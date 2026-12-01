@@ -22,7 +22,7 @@
 - [x] 4.1 Add `release-please-config.json` (`release-type: node`, `bump-minor-pre-major: true`, `include-v-in-tag: true`) and `.release-please-manifest.json` at `0.0.0`. Verify with release-please's CLI in dry-run mode, or by checking the files against its documented schema.
 - [x] 4.2 Add `.github/workflows/release.yml`: on push to `main`, a `release-please` job with `contents: write` and `pull-requests: write`, and a `build` job that runs only when `release_created`. The build job checks out the tag, uses `setup-node` with `.node-version`, caches Node downloads, runs `npm ci`, `npm run build` and the SEA build, smoke-tests `hactl-linux-x64` (`--version` equals the tag without `v`, and `ctx list` exits 0 with a temporary `XDG_CONFIG_HOME`), and uploads the three binaries and `SHA256SUMS` with `gh release upload`. Verify with `actionlint` locally.
 - [x] 4.3 Enable the one-time repository setting "Allow GitHub Actions to create and approve pull requests" (maintainer setup, not README material). Verify the setting is enabled on the repository.
-- [ ] 4.4 Add a daily midnight UTC schedule to `.github/workflows/release.yml`. On scheduled runs, squash-merge the open PR labelled `autorelease: pending` (if any) before the release-please step, so the same run creates the release and builds. Verify with `actionlint`, and confirm the merge step is skipped on push runs.
+- [x] 4.4 Add a daily midnight UTC schedule to `.github/workflows/release.yml`. On scheduled runs, squash-merge the open PR labelled `autorelease: pending` (if any) before the release-please step, so the same run creates the release and builds. Verify with `actionlint`, and confirm the merge step is skipped on push runs.
 
 ## 5. Install docs
 
