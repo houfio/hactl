@@ -1,0 +1,79 @@
+# connections Specification
+
+## Purpose
+
+Defines how `hactl` reaches a context's Home Assistant instance over HTTP and SSH, and the stable errors a command raises when it cannot.
+
+## Requirements
+
+### Requirement: HTTP requests use the context's URL and token
+HTTP requests to HA SHALL go only to the context's `url` and SHALL carry its token as a bearer token in the `Authorization` header. The token SHALL NOT appear in any URL, process argument list or output.
+
+#### Scenario: Token sent as a header
+- **GIVEN** `home-b` has a stored token
+- **WHEN** a command sends a request to `home-b`
+- **THEN** the request goes to `home-b`'s `url` with the token in the `Authorization` header, and no child process receives the token
+
+### Requirement: Unreachable instance
+A request that cannot complete because of DNS, connection, TLS or a 10-second timeout SHALL fail with `unreachable`, naming the URL and the cause.
+
+#### Scenario: Timeout
+- **GIVEN** the context's URL does not answer within 10 seconds
+- **WHEN** a command sends a request
+- **THEN** it fails with `unreachable`, naming the URL and the timeout, and a hint to check the URL and network
+
+### Requirement: Rejected token
+An HTTP 401 response SHALL fail with `unauthorized`, naming the context and telling the user to store a new token with `hactl ctx token-set <name>`.
+
+#### Scenario: Revoked token
+- **GIVEN** `home-b`'s token was revoked in HA
+- **WHEN** a command sends a request to `home-b`
+- **THEN** it fails with `unauthorized`, and the hint says to ask the user to run `hactl ctx token-set home-b`
+
+### Requirement: Unexpected response
+Any other non-2xx response, or a response that does not match the expected shape, SHALL fail with `ha_error`, naming the request and the HTTP status.
+
+#### Scenario: Server error
+- **WHEN** HA answers a request with HTTP 500
+- **THEN** it fails with `ha_error`, naming the path and status 500
+
+#### Scenario: Not Home Assistant
+- **GIVEN** the context's URL serves a page that is not HA's API
+- **WHEN** a command requests `/api/config`
+- **THEN** it fails with `ha_error`, saying the response is not what HA returns
+
+### Requirement: SSH needs a configured target
+A command that needs SSH SHALL fail with `ssh_not_configured` before any network call when the context has no `ssh`, telling the user to set one with `hactl ctx set <name> --ssh <target>`.
+
+#### Scenario: No SSH target
+- **GIVEN** `home-c` has no `ssh`
+- **WHEN** a command that needs SSH runs against `home-c`
+- **THEN** it fails with `ssh_not_configured`, and the hint names `hactl ctx set home-c --ssh <target>`
+
+### Requirement: SSH is non-interactive
+SSH calls SHALL use the context's `ssh` target, never prompt for a password, passphrase or host key, and time out after 10 seconds when connecting. Remote arguments built from context fields SHALL be quoted for the remote shell.
+
+#### Scenario: Key not set up
+- **GIVEN** the SSH target only accepts password login
+- **WHEN** a command makes an SSH call
+- **THEN** it fails without prompting
+
+### Requirement: SSH failure
+An SSH connection or login failure SHALL fail with `ssh_failed`, naming the target and the reason reported by `ssh`. When the host key is unknown or has changed, the hint SHALL tell the user to verify and accept the key themselves.
+
+#### Scenario: Unknown host key
+- **GIVEN** the SSH target's host key is not in `known_hosts`
+- **WHEN** a command makes an SSH call
+- **THEN** it fails with `ssh_failed`, and the hint says to connect once with `ssh <target>` to verify the key
+
+#### Scenario: Missing ssh binary
+- **GIVEN** `ssh` is not on `PATH`
+- **WHEN** a command makes an SSH call
+- **THEN** it fails with `ssh_failed`, saying `ssh` was not found
+
+### Requirement: Connection errors
+Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) with a next step on standard error.
+
+#### Scenario: Error shape
+- **WHEN** a command fails to reach HA
+- **THEN** standard error starts with one of these codes and includes a hint, and standard output is empty
