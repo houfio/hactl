@@ -42,6 +42,8 @@ export interface RunOptions {
   readonly fetch?: FakeFetch;
   readonly ssh?: FakeSsh;
   readonly ha?: FakeHa;
+  readonly binary?: string;
+  readonly platform?: string;
 }
 
 export interface RunResult {
@@ -165,7 +167,9 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     readToken: async () => options.tokenInput ?? '',
     fetch: (options.fetch ?? new FakeFetch()).fetch,
     ssh: (options.ssh ?? new FakeSsh()).run,
-    connect: (options.ha ?? new FakeHa()).connect
+    connect: (options.ha ?? new FakeHa()).connect,
+    binary: options.binary,
+    platform: options.platform ?? 'linux-x64'
   };
   await run(app, args, { ...context, process: proc });
   return { stdout, stderr, exitCode: Number(proc.exitCode ?? 0), json: () => JSON.parse(stdout) };

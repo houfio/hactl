@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": [".agents", ".claude", "openspec"],
+  "ignorePatterns": [".agents", ".claude", "openspec", "CHANGELOG.md"],
   "singleQuote": true,
   "sortImports": {
     "newlinesBetween": false,

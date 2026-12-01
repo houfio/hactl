@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { isSea } from 'node:sea';
 import type { CommandContext } from '@stricli/core';
 import { createKeychain, type Keychain } from './keychain/index.ts';
 import { connectWebSocket, type Connect } from './socket.ts';
@@ -20,6 +21,10 @@ export interface HactlContext extends CommandContext {
   readonly fetch: typeof fetch;
   readonly ssh: SshRunner;
   readonly connect: Connect;
+  /** Path of the running release binary, or undefined when running from source. */
+  readonly binary: string | undefined;
+  /** `<os>-<arch>`, as in the release asset names. */
+  readonly platform: string;
 }
 
 export function buildProcessContext(): HactlContext {
@@ -32,7 +37,9 @@ export function buildProcessContext(): HactlContext {
     readToken: () => readTokenInput(process.stdin, process.stderr),
     fetch: globalThis.fetch,
     ssh: createSshRunner(process.env),
-    connect: connectWebSocket
+    connect: connectWebSocket,
+    binary: isSea() ? process.execPath : undefined,
+    platform: `${process.platform}-${process.arch}`
   };
 }
 

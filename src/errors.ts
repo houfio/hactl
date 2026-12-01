@@ -13,7 +13,10 @@ export type ErrorCode =
   | 'install_mismatch'
   | 'container_not_running'
   | 'config_dir_missing'
-  | 'not_found';
+  | 'not_found'
+  | 'not_a_binary'
+  | 'upgrade_not_writable'
+  | 'download_failed';
 
 /** An expected failure: a stable code for machines, a message, and a hint when the next step isn't obvious. */
 export abstract class HactlError extends Error {
@@ -90,6 +93,18 @@ export class ConfigDirMissingError extends HactlError {
 
 export class NotFoundError extends HactlError {
   readonly code = 'not_found';
+}
+
+export class NotABinaryError extends HactlError {
+  readonly code = 'not_a_binary';
+}
+
+export class UpgradeNotWritableError extends HactlError {
+  readonly code = 'upgrade_not_writable';
+}
+
+export class DownloadFailedError extends HactlError {
+  readonly code = 'download_failed';
 }
 
 export function definedNamesHint(names: readonly string[]): string {

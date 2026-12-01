@@ -4,14 +4,13 @@ Manage Home Assistant instances from the command line. Built to be run by people
 
 ## Install
 
-Download `hactl-darwin-arm64`, `hactl-linux-x64` or `hactl-linux-arm64` from the [latest release](https://github.com/houfio/hactl/releases/latest). Linux needs `libatomic1`.
+macOS (Apple silicon) and Linux (x64, arm64; needs `libatomic1`). Installs to `~/.local/bin`, or to `HACTL_INSTALL_DIR`.
 
 ```bash
-gh release download --repo houfio/hactl --pattern hactl-darwin-arm64
-chmod +x hactl-darwin-arm64 && mv hactl-darwin-arm64 /usr/local/bin/hactl
+curl -fsSL https://raw.githubusercontent.com/houfio/hactl/main/install.sh | sh
 ```
 
-If you downloaded it with a browser on macOS, clear the quarantine flag: `xattr -d com.apple.quarantine /usr/local/bin/hactl`.
+Set `HACTL_VERSION` to install a specific version. To update, run `hactl upgrade`, or `hactl upgrade 0.2.0` for a specific version. Both check the download against the digest GitHub publishes for it.
 
 ## Contexts
 
@@ -84,6 +83,9 @@ Every failure exits non-zero, prints nothing on standard output, and starts its 
 | `container_not_running` | The Docker container is not running, or the SSH user cannot run docker |
 | `config_dir_missing`    | The config folder has no readable `.HA_VERSION`                        |
 | `not_found`             | The requested entity, device or area does not exist                    |
+| `not_a_binary`          | `hactl upgrade` was run from source, not from a release binary         |
+| `upgrade_not_writable`  | `hactl upgrade` cannot write to the folder the binary is in            |
+| `download_failed`       | The downloaded binary failed its digest or version check               |
 
 ## Reading
 

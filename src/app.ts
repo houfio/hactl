@@ -8,6 +8,7 @@ import {
 import pkg from '../package.json' with { type: 'json' };
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { getRoutes } from './commands/get/index.ts';
+import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
 import { HactlError } from './errors.ts';
 
@@ -38,7 +39,7 @@ const text: ApplicationText = {
 };
 
 const root = buildRouteMap({
-  routes: { ctx: ctxRoutes, get: getRoutes },
+  routes: { ctx: ctxRoutes, get: getRoutes, upgrade: upgradeCommand },
   docs: { brief: 'Manage Home Assistant instances' }
 });
 
