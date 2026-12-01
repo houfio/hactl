@@ -65,18 +65,6 @@ The schema SHALL contain `context`, the name of the active context. `--context` 
 - **WHEN** the user runs a command with `--context home-b`
 - **THEN** no file changes, and the next command without the flag uses the previous selection
 
-### Requirement: Show effective settings
-`hactl config view` SHALL print as JSON each setting's value, its source (`flag`, `env`, `project`, `global` or `default`), and for file sources the path.
-
-#### Scenario: Inside a project
-- **GIVEN** `/proj/.hactl.json` selects `home-b`
-- **WHEN** the user runs `hactl config view` in `/proj`
-- **THEN** it shows `context` = `home-b`, source `project`, path `/proj/.hactl.json`
-
-#### Scenario: Unset
-- **WHEN** no layer sets `context`
-- **THEN** it shows `context` as unset with source `default`
-
 ### Requirement: Safe file writes
 `hactl` SHALL write `contexts.json` and `config.json` atomically, creating the config folder with mode 0700 and the files with mode 0600. It SHALL never write `.hactl.json`.
 
