@@ -10,7 +10,7 @@
 - **Tokens** live in the OS keychain, one per context, stored and read through the system tools (`security` on macOS, `secret-tool` on Linux). There is no file fallback. Tokens are only read from standard input or a hidden prompt, never from a flag, and are never printed.
 - A layered **settings** file, `config.json`, holds settings that are safe for any folder to override, starting with the selected `context`. A project file, `.hactl.json`, uses the same schema and is found by searching upward from the current folder. Settings resolve as: flag, `HACTL_*` variable, nearest `.hactl.json`, global `config.json`, built-in default.
 - A trust rule decides which file a setting belongs in: only settings that are safe for an untrusted folder to set go in `config.json`. Anything that could redirect the token or run something belongs in `contexts.json`, which a project can never override.
-- Commands: `hactl ctx` (lists), `hactl ctx use|current|describe|set|delete|token-set`, `hactl config view`, and a `--context` flag on every command that resolves a context. Switching is always explicit (`ctx use <name>`), so any context name works, including one that matches a subcommand.
+- Commands: `hactl ctx list|use|current|describe|set|delete|token-set` (`hactl ctx` alone shows their help), `hactl config view`, and a `--context` flag on every command that resolves a context. Switching is always explicit (`ctx use <name>`), so any context name works, including one that matches a subcommand.
 - Every error from these commands has a stable code and says what to do next, so an agent knows when to ask the user (for example, to store a token).
 
 Out of scope: defining a context through environment variables alone (no config files), and Windows.

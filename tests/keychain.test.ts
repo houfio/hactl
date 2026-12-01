@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { KeychainUnavailableError, UsageError } from '../src/errors.ts';
+import { createKeychain } from '../src/keychain/index.ts';
+import { Secret } from '../src/secret.ts';
+import { fakeTool, tempDir } from './helpers.ts';
+
+const token = 'eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ4In0.c2lnbmF0dXJl';
+
+/** Fake `security`: stores items as files in $STORE, logs every argument list to $STORE/args.log. */
+const fakeSecurity = `
+echo "$@" >> "$STORE/args.log"
+case "$1" in
+  -i)
+    read -r cmd u s service a account w value
+    printf %s "$value" > "$STORE/$account" ;;
+  find-generic-password)
+    [ -f "$STORE/$5" ] || exit 44
+    /bin/cat "$STORE/$5"; echo ;;
+  delete-generic-password)
+    [ -f "$STORE/$5" ] || exit 44
+    /bin/rm "$STORE/$5" ;;
+esac
+`;
+
+/** Fake `secret-tool`: same idea, with the token read from stdin on store. */
+const fakeSecretTool = `
+echo "$@" >> "$STORE/args.log"
+case "$1" in
+  store) /bin/cat > "$STORE/$7" ;;
+  lookup) [ -f "$STORE/$5" ] || exit 1; /bin/cat "$STORE/$5" ;;
+  clear) /bin/rm -f "$STORE/$5" ;;
+esac
+`;
+
+async function setup(platform: NodeJS.Platform, tool: string, script: string) {
+  const store = await tempDir();
+  const bin = await fakeTool(tool, script);
+  const keychain = createKeychain(platform, { PATH: bin, STORE: store });
+  return { keychain, store };
+}
+
+for (const [platform, tool, script] of [
+  ['darwin', 'security', fakeSecurity],
+  ['linux', 'secret-tool', fakeSecretTool]
+] as const) {
+  test(`${platform}: set, get and delete through \`${tool}\`; the token never appears in its arguments`, async () => {
+    const { keychain, store } = await setup(platform, tool, script);
+    assert.equal(await keychain.get('home'), undefined);
+    await keychain.set('home', new Secret(token));
+    assert.equal((await keychain.get('home'))?.reveal(), token);
+    await keychain.delete('home');
+    assert.equal(await keychain.get('home'), undefined);
+    await keychain.delete('home'); // deleting a missing token is fine
+    const log = await readFile(join(store, 'args.log'), 'utf8');
+    assert.equal(log.includes(token), false);
+    assert.match(log, /hactl/);
+  });
+}
+
+test("darwin: tokens with characters outside a JWT's are rejected before reaching `security`", async () => {
+  const { keychain, store } = await setup('darwin', 'security', fakeSecurity);
+  await assert.rejects(keychain.set('home', new Secret('abc def\nrm -rf')), UsageError);
+  await assert.rejects(readFile(join(store, 'args.log'), 'utf8'), /ENOENT/);
+});
+
+test('a missing tool fails with keychain_unavailable naming it', async () => {
+  const keychain = createKeychain('linux', { PATH: await tempDir() });
+  await assert.rejects(keychain.set('home', new Secret(token)), (error: unknown) => {
+    assert.ok(error instanceof KeychainUnavailableError);
+    assert.match(error.message, /secret-tool/);
+    return true;
+  });
+});
+
+test('an empty PATH fails with keychain_unavailable', async () => {
+  await assert.rejects(createKeychain('darwin', {}).get('home'), KeychainUnavailableError);
+});
+
+test('an unsupported platform fails with keychain_unavailable', async () => {
+  await assert.rejects(
+    createKeychain('win32', { PATH: '/usr/bin' }).get('home'),
+    /not supported on win32/
+  );
+});
+
+test('a failing tool surfaces as keychain_unavailable', async () => {
+  const { keychain } = await setup('darwin', 'security', `echo "keychain is locked" >&2; exit 51`);
+  await assert.rejects(keychain.get('home'), /locked/);
+});

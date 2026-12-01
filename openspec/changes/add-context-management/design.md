@@ -73,14 +73,14 @@ Only the `ctx` family and `config view`. Long forms such as `config set-context`
 
 ```
 hactl (route map)
-  ctx (route map, defaultCommand: list)
+  ctx (route map; no default command, so `hactl ctx` alone prints help)
     list | use <name> | current | describe <name> | set <name> | delete <name> | token-set <name>
   config (route map)
     view
 ```
 
 - **Why stricli:** it has no dependencies, flag and argument types flow into each handler, `--help` is generated, command code loads lazily, and every handler gets an injected context. Alternative considered: `node:util` `parseArgs` with a hand-written typed command table. That would mean writing routing, help and per-command typing ourselves.
-- **Explicit `ctx use`.** Switching never relies on a bare `ctx <name>`, because a context name could match a subcommand. Because `list` is the default command, stricli passes an unknown word after `ctx` to `list` as a positional. `list` therefore declares one optional positional that it never uses for listing. If the positional is given, the handler fails with the usage error the spec asks for, suggesting `hactl ctx use <word>` when the word is a defined context. Without that positional, stricli would reject the word itself with its generic error, before the handler runs.
+- **Explicit `ctx use`, no default command.** Switching never relies on a bare `ctx <name>`, because a context name could match a subcommand. `ctx` has no default command: on its own it prints its help, and an unknown word after it is stricli's unknown-command error, reported as `usage_error`. Making `list` the default was considered and dropped, so that `hactl ctx` shows what the commands are instead of running one.
 - **`--context` is a shared flag definition**, added to each command that resolves a context (`ctx list`, `ctx current`, `config view`, and later every HA command). This uses no global-flag integration, so each command's type says whether it takes the flag.
 - **Kebab-case flags:** `scanner.caseStyle: "allow-kebab-for-camel"`, so `configDir` is accepted as `--config-dir`.
 - **The injected context** carries `process` (stdout, stderr, stdin, env, cwd) and the keychain backend. Tests run the real command tree against a fake context and fake keychain, with no child process.

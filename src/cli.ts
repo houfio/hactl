@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+import { run, type StricliProcess } from '@stricli/core';
+import { app } from './app.ts';
+import { buildProcessContext } from './context.ts';
+
+/** Lets stricli set the real process exit code. */
+const stricliProcess: StricliProcess = {
+  stdout: process.stdout,
+  stderr: process.stderr,
+  env: process.env,
+  get exitCode() {
+    return process.exitCode ?? null;
+  },
+  set exitCode(code) {
+    process.exitCode = code;
+  }
+};
+
+await run(app, process.argv.slice(2), { ...buildProcessContext(), process: stricliProcess });

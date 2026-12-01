@@ -11,7 +11,7 @@ Contexts SHALL be read only from `contexts.json` in the hactl config folder. Not
 
 #### Scenario: Missing file
 - **GIVEN** no `contexts.json` exists
-- **WHEN** the user runs `hactl ctx`
+- **WHEN** the user runs `hactl ctx list`
 - **THEN** it prints an empty list
 
 #### Scenario: Invalid file
@@ -46,12 +46,19 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 - **WHEN** the name is invalid, `--install` is missing on create, `--ssh` is missing for `docker`, or `--container` is given for `haos`
 - **THEN** it fails with `usage_error` naming the problem, and nothing is written
 
+### Requirement: ctx without a subcommand shows help
+`hactl ctx` on its own SHALL print the help for the `ctx` commands and change nothing.
+
+#### Scenario: Help
+- **WHEN** the user runs `hactl ctx`
+- **THEN** it prints the `ctx` help, listing every subcommand, and exits with code 0
+
 ### Requirement: List contexts
-`hactl ctx` SHALL print all contexts as JSON, marking the one active in the current folder.
+`hactl ctx list` SHALL print all contexts as JSON, marking the one active in the current folder.
 
 #### Scenario: Active marker
 - **GIVEN** contexts `home-a` and `home-b`, with `home-b` active
-- **WHEN** the user runs `hactl ctx`
+- **WHEN** the user runs `hactl ctx list`
 - **THEN** both are listed and only `home-b` is marked active
 
 ### Requirement: Describe a context
@@ -85,7 +92,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 
 #### Scenario: Bare name
 - **WHEN** the user runs `hactl ctx home-a`
-- **THEN** it fails with `usage_error` suggesting `hactl ctx use home-a`
+- **THEN** it fails with `usage_error` and the global `context` is unchanged
 
 ### Requirement: Show the active context
 `hactl ctx current` SHALL print the active context, its source (`flag`, `env`, `project` or `global`), and for `project` the file path.
@@ -132,7 +139,7 @@ A token SHALL NOT be written to any file, printed by any command, or passed in a
 
 #### Scenario: Not in output
 - **GIVEN** `home-b` has a stored token
-- **WHEN** the user runs `hactl ctx`, `hactl ctx describe home-b` or `hactl config view`
+- **WHEN** the user runs `hactl ctx list`, `hactl ctx describe home-b` or `hactl config view`
 - **THEN** the token appears in none of the output
 
 ### Requirement: Commands resolve the active context

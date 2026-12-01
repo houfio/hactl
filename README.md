@@ -1,0 +1,85 @@
+# hactl
+
+Manage Home Assistant instances from the command line. Built to be run by people and by AI agents.
+
+## Contexts
+
+A context is one Home Assistant instance: its URL, install type, and how to reach its host. Every command that talks to Home Assistant uses the active context.
+
+```bash
+# Create a context (does not switch to it)
+hactl ctx set home --url https://ha.example.ts.net --install docker --ssh lex@server
+
+# Store its token (read from a hidden prompt, or from standard input)
+hactl ctx token-set home
+
+# Select it
+hactl ctx use home
+```
+
+| Command                                                                                      | What it does                                                                             |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `hactl ctx`                                                                                  | Show help for the `ctx` commands                                                         |
+| `hactl ctx list`                                                                             | List all contexts as JSON, marking the one active in this folder                         |
+| `hactl ctx use <name>`                                                                       | Select a context globally                                                                |
+| `hactl ctx current`                                                                          | Show the active context and where it was selected (`flag`, `env`, `project` or `global`) |
+| `hactl ctx describe <name>`                                                                  | Show a context with defaults resolved, and `token: set` or `missing`                     |
+| `hactl ctx set <name> [--url] [--install haos\|docker] [--ssh] [--config-dir] [--container]` | Create a context, or update the given fields                                             |
+| `hactl ctx delete <name>`                                                                    | Delete a context, its token, and its global selection                                    |
+| `hactl ctx token-set <name>`                                                                 | Store the context's token in the OS keychain                                             |
+
+Defaults: on `haos`, `ssh` is `root@<host of url>` and `config-dir` is `/config`. On `docker`, `ssh` is required, `config-dir` is `/opt/homeassistant/config` and `container` is `homeassistant`.
+
+### Tokens
+
+Tokens live in the OS keychain only: macOS Keychain through `security`, or the Linux Secret Service through `secret-tool`. They are never written to a file, never printed, and never passed as a command-line argument. `hactl ctx token-set` reads the token from a hidden prompt on a terminal, otherwise from standard input:
+
+```bash
+printf %s "$TOKEN" | hactl ctx token-set home
+```
+
+### For agents
+
+An agent can create and select contexts, but storing a token is the user's job. When a command fails with `token_missing`, ask the user to run `hactl ctx token-set <name>`; do not try to store a token yourself.
+
+Every failure exits non-zero, prints nothing on standard output, and starts its standard error with a stable code and a `hint:` line:
+
+| Code                   | Meaning                                                          |
+| ---------------------- | ---------------------------------------------------------------- |
+| `usage_error`          | Wrong command, flag or argument                                  |
+| `config_error`         | A config file is invalid; the message names the file and the key |
+| `context_not_found`    | The selected or named context is not defined                     |
+| `no_context`           | No context is selected                                           |
+| `token_missing`        | The active context has no stored token                           |
+| `keychain_unavailable` | The keychain tool is missing or failed                           |
+
+## Settings
+
+Settings resolve per key from the highest layer that sets it:
+
+1. a command-line flag, such as `--context`
+2. a `HACTL_*` environment variable, such as `HACTL_CONTEXT` (empty counts as unset)
+3. the nearest `.hactl.json`, searching upward from the current folder
+4. the global `config.json`
+5. the built-in default
+
+`hactl config view` shows each setting's value and where it came from.
+
+### Files
+
+The config folder is `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl`:
+
+- `contexts.json`: the context definitions. Only ever read from here.
+- `config.json`: global settings, written by `hactl ctx use`.
+
+hactl writes both files atomically, with mode 0600, in a folder with mode 0700.
+
+### Project file
+
+A `.hactl.json` selects the context for a folder and everything below it. Only the nearest one counts, and hactl never writes it:
+
+```json
+{ "context": "home" }
+```
+
+`.hactl.json` and `config.json` share one strict schema; an unknown key is a `config_error`. A setting is allowed in that schema only if any folder may set it safely: nothing that changes where a token is sent, how a host is reached, or what is executed. Those values belong in `contexts.json`, so a cloned repository can select a context but can never redirect its token.

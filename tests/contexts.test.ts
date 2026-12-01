@@ -1,0 +1,139 @@
+import assert from 'node:assert/strict';
+import { readFile, stat, writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { type } from 'arktype';
+import {
+  contextDefinition,
+  loadContexts,
+  resolveContext,
+  type ContextDefinition
+} from '../src/contexts.ts';
+import { ConfigError } from '../src/errors.ts';
+import { writeJsonFile } from '../src/json-file.ts';
+import { configFolder } from '../src/paths.ts';
+import { tempDir } from './helpers.ts';
+
+test('config folder honors XDG_CONFIG_HOME', () => {
+  assert.equal(configFolder({ XDG_CONFIG_HOME: '/tmp/x' }, '/home/me'), '/tmp/x/hactl');
+});
+
+test('config folder falls back to ~/.config/hactl when XDG_CONFIG_HOME is unset or empty', () => {
+  assert.equal(configFolder({}, '/home/me'), '/home/me/.config/hactl');
+  assert.equal(configFolder({ XDG_CONFIG_HOME: '' }, '/home/me'), '/home/me/.config/hactl');
+});
+
+test('writeJsonFile creates the folder with 0700 and the file with 0600, atomically', async () => {
+  const folder = join(await tempDir(), 'nested', 'hactl');
+  const path = join(folder, 'contexts.json');
+  await writeJsonFile(path, { a: 1 });
+  assert.equal((await stat(folder)).mode & 0o777, 0o700);
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.equal(await readFile(path, 'utf8'), '{\n  "a": 1\n}\n');
+  await writeJsonFile(path, { a: 2 });
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { a: 2 });
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+});
+
+const valid: readonly unknown[] = [
+  { name: 'home-a', url: 'https://ha.local:8123', install: 'haos' },
+  { name: 'a1', url: 'https://ha.local', install: 'haos', ssh: 'root@x', configDir: '/cfg' },
+  { name: 'home-b', url: 'https://ha.example.ts.net', install: 'docker', ssh: 'lex@server' },
+  {
+    name: 'b',
+    url: 'https://x.example',
+    install: 'docker',
+    ssh: 'u@h',
+    container: 'ha',
+    configDir: '/opt/ha'
+  }
+];
+
+const invalid: readonly (readonly [string, unknown])[] = [
+  ['name with capitals', { name: 'Home_B', url: 'https://x', install: 'haos' }],
+  ['name starting with a dash', { name: '-a', url: 'https://x', install: 'haos' }],
+  ['bad url', { name: 'a', url: 'nope', install: 'haos' }],
+  ['unknown install', { name: 'a', url: 'https://x', install: 'k8s' }],
+  ['docker without ssh', { name: 'a', url: 'https://x', install: 'docker' }],
+  ['container on haos', { name: 'a', url: 'https://x', install: 'haos', container: 'c' }],
+  ['unknown field', { name: 'a', url: 'https://x', install: 'haos', extra: 1 }],
+  ['missing url', { name: 'a', install: 'haos' }]
+];
+
+for (const fixture of valid) {
+  test(`valid context ${JSON.stringify(fixture)}`, () => {
+    assert.equal(contextDefinition(fixture) instanceof type.errors, false);
+  });
+}
+
+for (const [label, fixture] of invalid) {
+  test(`invalid context: ${label}`, () => {
+    assert.equal(contextDefinition(fixture) instanceof type.errors, true);
+  });
+}
+
+test('haos defaults: ssh is root@<url host>, configDir is /config', () => {
+  const definition: ContextDefinition = {
+    name: 'a',
+    url: 'https://ha.local:8123',
+    install: 'haos'
+  };
+  assert.deepEqual(resolveContext(definition), {
+    name: 'a',
+    url: 'https://ha.local:8123',
+    install: 'haos',
+    ssh: 'root@ha.local',
+    configDir: '/config'
+  });
+});
+
+test('docker defaults: configDir /opt/homeassistant/config, container homeassistant', () => {
+  const definition: ContextDefinition = {
+    name: 'b',
+    url: 'https://x.example',
+    install: 'docker',
+    ssh: 'u@h'
+  };
+  assert.deepEqual(resolveContext(definition), {
+    name: 'b',
+    url: 'https://x.example',
+    install: 'docker',
+    ssh: 'u@h',
+    configDir: '/opt/homeassistant/config',
+    container: 'homeassistant'
+  });
+});
+
+test('a missing contexts.json means no contexts', async () => {
+  assert.deepEqual(await loadContexts(await tempDir()), []);
+});
+
+test('an invalid contexts.json fails with config_error naming file and field, and is left unchanged', async () => {
+  const folder = await tempDir();
+  const path = join(folder, 'contexts.json');
+  const content = JSON.stringify({
+    contexts: [{ name: 'a', url: 'https://x', install: 'haos', bogus: true }]
+  });
+  await writeFile(path, content);
+  await assert.rejects(loadContexts(folder), (error: unknown) => {
+    assert.ok(error instanceof ConfigError);
+    assert.match(error.message, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+    assert.match(error.message, /bogus/);
+    return true;
+  });
+  assert.equal(await readFile(path, 'utf8'), content);
+});
+
+test('contexts.json that is not JSON fails with config_error', async () => {
+  const folder = await tempDir();
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'contexts.json'), '{nope');
+  await assert.rejects(loadContexts(folder), ConfigError);
+});
+
+test('duplicate context names fail with config_error', async () => {
+  const folder = await tempDir();
+  const context = { name: 'a', url: 'https://x', install: 'haos' };
+  await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts: [context, context] }));
+  await assert.rejects(loadContexts(folder), /more than once/);
+});

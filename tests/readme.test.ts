@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { test } from 'node:test';
+import { type } from 'arktype';
+import { ctxRoutes } from '../src/commands/ctx/index.ts';
+import { settingsSchema } from '../src/settings.ts';
+
+const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+
+test("the README's example .hactl.json passes the settings schema", () => {
+  const section = readme.slice(readme.indexOf('### Project file'));
+  const example = /```json\n([\s\S]*?)```/.exec(section)?.[1];
+  assert.ok(example !== undefined, 'no json example in the Project file section');
+  assert.equal(settingsSchema(JSON.parse(example)) instanceof type.errors, false);
+});
+
+test('the README documents every ctx subcommand', () => {
+  for (const subcommand of ctxRoutes.getAllEntries().map((entry) => entry.name.original)) {
+    assert.ok(readme.includes(`hactl ctx ${subcommand}`), `missing hactl ctx ${subcommand}`);
+  }
+});

@@ -1,0 +1,83 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { resolveActiveContext } from '../src/active.ts';
+import { ContextNotFoundError, NoContextError, TokenMissingError } from '../src/errors.ts';
+import { FakeKeychain, tempDir } from './helpers.ts';
+
+/** A stub transport: resolution must fail before anything would be sent. */
+class StubTransport {
+  calls = 0;
+  async send(): Promise<void> {
+    this.calls += 1;
+  }
+}
+
+async function setup(context?: string) {
+  const home = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({ contexts: [{ name: 'home-b', url: 'https://ha.example', install: 'haos' }] })
+  );
+  if (context !== undefined) {
+    await writeFile(join(folder, 'config.json'), JSON.stringify({ context }));
+  }
+  return { home, keychain: new FakeKeychain(), transport: new StubTransport() };
+}
+
+async function useHa(
+  environment: Parameters<typeof resolveActiveContext>[0],
+  transport: StubTransport,
+  flags = {}
+) {
+  const active = await resolveActiveContext(environment, flags);
+  await transport.send();
+  return active;
+}
+
+test('returns the resolved context and its token', async () => {
+  const { home, keychain, transport } = await setup('home-b');
+  keychain.tokens.set('home-b', 'abc.def');
+  const active = await useHa({ env: {}, cwd: home, homedir: home, keychain }, transport);
+  assert.equal(active.context.ssh, 'root@ha.example');
+  assert.equal(active.token.reveal(), 'abc.def');
+  assert.equal(transport.calls, 1);
+});
+
+test('no selection fails with no_context before any call', async () => {
+  const { home, keychain, transport } = await setup();
+  await assert.rejects(
+    useHa({ env: {}, cwd: home, homedir: home, keychain }, transport),
+    NoContextError
+  );
+  assert.equal(transport.calls, 0);
+});
+
+test('an undefined selection from the environment fails with context_not_found naming HACTL_CONTEXT', async () => {
+  const { home, keychain, transport } = await setup('home-b');
+  await assert.rejects(
+    useHa({ env: { HACTL_CONTEXT: 'nope' }, cwd: home, homedir: home, keychain }, transport),
+    (error: unknown) => {
+      assert.ok(error instanceof ContextNotFoundError);
+      assert.match(error.message, /HACTL_CONTEXT/);
+      return true;
+    }
+  );
+  assert.equal(transport.calls, 0);
+});
+
+test('a missing token fails with token_missing naming ctx token-set, before any call', async () => {
+  const { home, keychain, transport } = await setup('home-b');
+  await assert.rejects(
+    useHa({ env: {}, cwd: home, homedir: home, keychain }, transport),
+    (error: unknown) => {
+      assert.ok(error instanceof TokenMissingError);
+      assert.match(error.hint, /hactl ctx token-set home-b/);
+      return true;
+    }
+  );
+  assert.equal(transport.calls, 0);
+});

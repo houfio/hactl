@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "ignorePatterns": [".agents", ".claude", "openspec"],
+  "singleQuote": true,
+  "sortImports": {
+    "newlinesBetween": false,
+    "sortSideEffects": true
+  },
+  "trailingComma": "none"
+}
