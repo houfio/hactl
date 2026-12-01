@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import type { CommandContext } from '@stricli/core';
 import { createKeychain, type Keychain } from './keychain/index.ts';
+import { createSshRunner, type SshRunner } from './ssh.ts';
 import { readTokenInput } from './token-input.ts';
 
 export interface Output {
@@ -15,6 +16,8 @@ export interface HactlContext extends CommandContext {
   readonly homedir: string;
   readonly keychain: Keychain;
   readonly readToken: () => Promise<string>;
+  readonly fetch: typeof fetch;
+  readonly ssh: SshRunner;
 }
 
 export function buildProcessContext(): HactlContext {
@@ -24,7 +27,9 @@ export function buildProcessContext(): HactlContext {
     cwd: process.cwd(),
     homedir: homedir(),
     keychain: createKeychain(process.platform, process.env),
-    readToken: () => readTokenInput(process.stdin, process.stderr)
+    readToken: () => readTokenInput(process.stdin, process.stderr),
+    fetch: globalThis.fetch,
+    ssh: createSshRunner(process.env)
   };
 }
 

@@ -10,21 +10,33 @@ export interface ActiveContext {
   readonly token: Secret;
 }
 
+type Environment = SettingsEnvironment & { readonly keychain: Keychain };
+
 /** Fails before any network or SSH call when the context or its token is missing. */
 export async function resolveActiveContext(
-  environment: SettingsEnvironment & { readonly keychain: Keychain },
+  environment: Environment,
   flags: { readonly context?: string | undefined }
 ): Promise<ActiveContext> {
   const settings = await loadSettings(environment, { context: flags.context });
-  const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
   const selected = settings.context;
   if (selected.value === undefined) {
+    const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
     throw new NoContextError(
       'no context is selected',
       `Run \`hactl ctx use <name>\` to select one. ${definedNamesHint(contexts.map((context) => context.name))}`
     );
   }
-  const definition = requireContext(contexts, selected.value, describeSource('context', selected));
+  return resolveNamedContext(environment, selected.value, describeSource('context', selected));
+}
+
+/** `source` names where the selection came from, for the `context_not_found` message. */
+export async function resolveNamedContext(
+  environment: Environment,
+  name: string,
+  source?: string
+): Promise<ActiveContext> {
+  const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
+  const definition = requireContext(contexts, name, source);
   const token = await environment.keychain.get(definition.name);
   if (token === undefined) {
     throw new TokenMissingError(

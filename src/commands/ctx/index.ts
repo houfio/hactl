@@ -7,9 +7,10 @@ import { listCommand } from './list.ts';
 import { setCommand } from './set.ts';
 import { tokenSetCommand } from './token-set.ts';
 import { useCommand } from './use.ts';
+import { verifyCommand } from './verify.ts';
 
 export const ctxRoutes = buildRouteMap<
-  'list' | 'use' | 'current' | 'describe' | 'set' | 'delete' | 'token-set',
+  'list' | 'use' | 'current' | 'describe' | 'set' | 'delete' | 'token-set' | 'verify',
   HactlContext
 >({
   routes: {
@@ -19,7 +20,8 @@ export const ctxRoutes = buildRouteMap<
     describe: describeCommand,
     set: setCommand,
     delete: deleteCommand,
-    'token-set': tokenSetCommand
+    'token-set': tokenSetCommand,
+    verify: verifyCommand
   },
   docs: { brief: 'Manage contexts: the Home Assistant instances hactl can talk to' }
 });

@@ -32,10 +32,7 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
     flags: {
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
-      ssh: text(
-        'SSH target, user@host (required for docker; haos defaults to root@<url host>)',
-        'target'
-      ),
+      ssh: text('SSH target, user@host (without it, the context has no SSH access)', 'target'),
       configDir: text('Path of /config on the SSH host', 'path'),
       container: text('Container name (docker only; default homeassistant)', 'name')
     },
@@ -69,12 +66,6 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
       }
     }
 
-    if (merged['install'] === 'docker' && merged['ssh'] === undefined) {
-      throw new UsageError(
-        `docker contexts require --ssh`,
-        `Add \`--ssh <user@host>\` for the Docker host.`
-      );
-    }
     if (merged['install'] === 'haos' && merged['container'] !== undefined) {
       throw new UsageError(
         `--container only applies to docker contexts`,

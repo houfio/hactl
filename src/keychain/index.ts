@@ -1,8 +1,8 @@
 import { KeychainUnavailableError } from '../errors.ts';
+import { findOnPath } from '../run.ts';
 import type { Secret } from '../secret.ts';
 import { linuxKeychain } from './linux.ts';
 import { macosKeychain } from './macos.ts';
-import { findOnPath } from './run.ts';
 
 /** One token per context, stored under service `hactl` with the context name as account. */
 export interface Keychain {

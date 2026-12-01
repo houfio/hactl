@@ -19,3 +19,12 @@ test('the README documents every ctx subcommand', () => {
     assert.ok(readme.includes(`hactl ctx ${subcommand}`), `missing hactl ctx ${subcommand}`);
   }
 });
+
+test('the README documents every error code', async () => {
+  const source = await readFile(new URL('../src/errors.ts', import.meta.url), 'utf8');
+  const codes = [...source.matchAll(/readonly code = '([a-z_]+)'/g)].map((match) => match[1]);
+  assert.ok(codes.length > 0);
+  for (const code of codes) {
+    assert.ok(readme.includes(`| \`${code}\``), `missing ${code}`);
+  }
+});

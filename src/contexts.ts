@@ -22,7 +22,7 @@ const dockerContext = type({
   name,
   url: 'string.url',
   install: "'docker'",
-  ssh: nonEmpty,
+  'ssh?': nonEmpty,
   'configDir?': nonEmpty,
   'container?': nonEmpty
 });
@@ -38,14 +38,14 @@ export type ResolvedContext =
       readonly name: string;
       readonly url: string;
       readonly install: 'haos';
-      readonly ssh: string;
+      readonly ssh?: string;
       readonly configDir: string;
     }
   | {
       readonly name: string;
       readonly url: string;
       readonly install: 'docker';
-      readonly ssh: string;
+      readonly ssh?: string;
       readonly configDir: string;
       readonly container: string;
     };
@@ -57,7 +57,7 @@ export function resolveContext(definition: ContextDefinition): ResolvedContext {
         name: definition.name,
         url: definition.url,
         install: 'haos',
-        ssh: definition.ssh ?? `root@${new URL(definition.url).hostname}`,
+        ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
         configDir: definition.configDir ?? '/config'
       };
     case 'docker':
@@ -65,7 +65,7 @@ export function resolveContext(definition: ContextDefinition): ResolvedContext {
         name: definition.name,
         url: definition.url,
         install: 'docker',
-        ssh: definition.ssh,
+        ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
         configDir: definition.configDir ?? '/opt/homeassistant/config',
         container: definition.container ?? 'homeassistant'
       };

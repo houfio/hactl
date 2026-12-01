@@ -44,6 +44,19 @@ test('ctx set creates a context and does not switch to it', async () => {
   assert.match(result.stderr, /hactl ctx token-set home-b/);
 });
 
+test('ctx set saves a docker context without ssh', async () => {
+  const home = await tempDir();
+  const result = await hactl(
+    ['ctx', 'set', 'home-c', '--url', 'https://ha.example.ts.net', '--install', 'docker'],
+    { home }
+  );
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(await readJson(join(folderOf(home), 'contexts.json')), {
+    contexts: [{ name: 'home-c', url: 'https://ha.example.ts.net', install: 'docker' }]
+  });
+  assert.equal('ssh' in (result.json() as object), false);
+});
+
 test('ctx set accepts --config-dir in kebab case', async () => {
   const home = await tempDir();
   const result = await hactl(
@@ -84,11 +97,6 @@ for (const [label, args, pattern] of [
     /invalid context name/
   ],
   ['--install missing on create', ['ctx', 'set', 'new-one', '--url', 'https://x'], /--install/],
-  [
-    '--ssh missing for docker',
-    ['ctx', 'set', 'd', '--url', 'https://x', '--install', 'docker'],
-    /--ssh/
-  ],
   [
     '--container on haos',
     ['ctx', 'set', 'h', '--url', 'https://x', '--install', 'haos', '--container', 'c'],
@@ -152,7 +160,6 @@ test('ctx describe shows resolved fields and the token state, never the token', 
     name: 'home-b',
     url: 'https://home-b.example',
     install: 'haos',
-    ssh: 'root@home-b.example',
     configDir: '/config',
     token: 'missing'
   });

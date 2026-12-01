@@ -29,18 +29,19 @@ hactl ctx token-set home
 hactl ctx use home
 ```
 
-| Command                                                                                      | What it does                                                                             |
-| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `hactl ctx`                                                                                  | Show help for the `ctx` commands                                                         |
-| `hactl ctx list`                                                                             | List all contexts as JSON, marking the one active in this folder                         |
-| `hactl ctx use <name>`                                                                       | Select a context globally                                                                |
-| `hactl ctx current`                                                                          | Show the active context and where it was selected (`flag`, `env`, `project` or `global`) |
-| `hactl ctx describe <name>`                                                                  | Show a context with defaults resolved, and `token: set` or `missing`                     |
-| `hactl ctx set <name> [--url] [--install haos\|docker] [--ssh] [--config-dir] [--container]` | Create a context, or update the given fields                                             |
-| `hactl ctx delete <name>`                                                                    | Delete a context, its token, and its global selection                                    |
-| `hactl ctx token-set <name>`                                                                 | Store the context's token in the OS keychain                                             |
+| Command                                                                                      | What it does                                                                                   |
+| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `hactl ctx`                                                                                  | Show help for the `ctx` commands                                                               |
+| `hactl ctx list`                                                                             | List all contexts as JSON, marking the one active in this folder                               |
+| `hactl ctx use <name>`                                                                       | Select a context globally                                                                      |
+| `hactl ctx current`                                                                          | Show the active context and where it was selected (`flag`, `env`, `project` or `global`)       |
+| `hactl ctx describe <name>`                                                                  | Show a context with defaults resolved, and `token: set` or `missing`                           |
+| `hactl ctx set <name> [--url] [--install haos\|docker] [--ssh] [--config-dir] [--container]` | Create a context, or update the given fields                                                   |
+| `hactl ctx delete <name>`                                                                    | Delete a context, its token, and its global selection                                          |
+| `hactl ctx token-set <name>`                                                                 | Store the context's token in the OS keychain                                                   |
+| `hactl ctx verify [name]`                                                                    | Check that a context works: URL, token, install type and SSH access; prints the verified setup |
 
-Defaults: on `haos`, `ssh` is `root@<host of url>` and `config-dir` is `/config`. On `docker`, `ssh` is required, `config-dir` is `/opt/homeassistant/config` and `container` is `homeassistant`.
+`ssh` is optional; without it, the context has no SSH access and commands that need SSH fail with `ssh_not_configured`. Defaults: on `haos`, `config-dir` is `/config`. On `docker`, `config-dir` is `/opt/homeassistant/config` and `container` is `homeassistant`.
 
 ### Tokens
 
@@ -56,14 +57,22 @@ An agent can create and select contexts, but storing a token is the user's job. 
 
 Every failure exits non-zero, prints nothing on standard output, and starts its standard error with a stable code and a `hint:` line:
 
-| Code                   | Meaning                                                          |
-| ---------------------- | ---------------------------------------------------------------- |
-| `usage_error`          | Wrong command, flag or argument                                  |
-| `config_error`         | A config file is invalid; the message names the file and the key |
-| `context_not_found`    | The selected or named context is not defined                     |
-| `no_context`           | No context is selected                                           |
-| `token_missing`        | The active context has no stored token                           |
-| `keychain_unavailable` | The keychain tool is missing or failed                           |
+| Code                    | Meaning                                                                |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `usage_error`           | Wrong command, flag or argument                                        |
+| `config_error`          | A config file is invalid; the message names the file and the key       |
+| `context_not_found`     | The selected or named context is not defined                           |
+| `no_context`            | No context is selected                                                 |
+| `token_missing`         | The active context has no stored token                                 |
+| `keychain_unavailable`  | The keychain tool is missing or failed                                 |
+| `unreachable`           | The URL does not answer, or redirects                                  |
+| `unauthorized`          | Home Assistant rejected the token                                      |
+| `ha_error`              | Home Assistant returned an error or an unexpected response             |
+| `ssh_not_configured`    | The command needs SSH, but the context has no `ssh`                    |
+| `ssh_failed`            | SSH could not connect or log in without a prompt                       |
+| `install_mismatch`      | The context's `install` does not match what Home Assistant reports     |
+| `container_not_running` | The Docker container is not running, or the SSH user cannot run docker |
+| `config_dir_missing`    | The config folder has no readable `.HA_VERSION`                        |
 
 ## Settings
 

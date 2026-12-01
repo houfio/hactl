@@ -1,7 +1,8 @@
 import { UsageError } from '../errors.ts';
+import { runTool } from '../run.ts';
 import { Secret } from '../secret.ts';
 import type { Keychain } from './index.ts';
-import { runTool, toolFailed } from './run.ts';
+import { toolFailed } from './run.ts';
 
 /** `security` exits with 44 when the item does not exist. */
 const itemNotFound = 44;

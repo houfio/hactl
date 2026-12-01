@@ -2,11 +2,19 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
 import {
+  ConfigDirMissingError,
   ConfigError,
+  ContainerNotRunningError,
   ContextNotFoundError,
+  HaError,
+  InstallMismatchError,
   KeychainUnavailableError,
   NoContextError,
+  SshFailedError,
+  SshNotConfiguredError,
   TokenMissingError,
+  UnauthorizedError,
+  UnreachableError,
   UsageError
 } from '../src/errors.ts';
 import { Secret } from '../src/secret.ts';
@@ -17,7 +25,15 @@ const cases = [
   [NoContextError, 'no_context'],
   [TokenMissingError, 'token_missing'],
   [KeychainUnavailableError, 'keychain_unavailable'],
-  [UsageError, 'usage_error']
+  [UsageError, 'usage_error'],
+  [UnreachableError, 'unreachable'],
+  [UnauthorizedError, 'unauthorized'],
+  [HaError, 'ha_error'],
+  [SshNotConfiguredError, 'ssh_not_configured'],
+  [SshFailedError, 'ssh_failed'],
+  [InstallMismatchError, 'install_mismatch'],
+  [ContainerNotRunningError, 'container_not_running'],
+  [ConfigDirMissingError, 'config_dir_missing']
 ] as const;
 
 for (const [ErrorClass, code] of cases) {

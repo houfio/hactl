@@ -39,6 +39,7 @@ const valid: readonly unknown[] = [
   { name: 'home-a', url: 'https://ha.local:8123', install: 'haos' },
   { name: 'a1', url: 'https://ha.local', install: 'haos', ssh: 'root@x', configDir: '/cfg' },
   { name: 'home-b', url: 'https://ha.example.ts.net', install: 'docker', ssh: 'lex@server' },
+  { name: 'home-c', url: 'https://ha.example.ts.net', install: 'docker' },
   {
     name: 'b',
     url: 'https://x.example',
@@ -54,7 +55,6 @@ const invalid: readonly (readonly [string, unknown])[] = [
   ['name starting with a dash', { name: '-a', url: 'https://x', install: 'haos' }],
   ['bad url', { name: 'a', url: 'nope', install: 'haos' }],
   ['unknown install', { name: 'a', url: 'https://x', install: 'k8s' }],
-  ['docker without ssh', { name: 'a', url: 'https://x', install: 'docker' }],
   ['container on haos', { name: 'a', url: 'https://x', install: 'haos', container: 'c' }],
   ['unknown field', { name: 'a', url: 'https://x', install: 'haos', extra: 1 }],
   ['missing url', { name: 'a', install: 'haos' }]
@@ -72,7 +72,7 @@ for (const [label, fixture] of invalid) {
   });
 }
 
-test('haos defaults: ssh is root@<url host>, configDir is /config', () => {
+test('haos defaults: configDir is /config, ssh stays unset', () => {
   const definition: ContextDefinition = {
     name: 'a',
     url: 'https://ha.local:8123',
@@ -82,7 +82,6 @@ test('haos defaults: ssh is root@<url host>, configDir is /config', () => {
     name: 'a',
     url: 'https://ha.local:8123',
     install: 'haos',
-    ssh: 'root@ha.local',
     configDir: '/config'
   });
 });

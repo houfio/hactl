@@ -4,7 +4,15 @@ export type ErrorCode =
   | 'no_context'
   | 'token_missing'
   | 'keychain_unavailable'
-  | 'usage_error';
+  | 'usage_error'
+  | 'unreachable'
+  | 'unauthorized'
+  | 'ha_error'
+  | 'ssh_not_configured'
+  | 'ssh_failed'
+  | 'install_mismatch'
+  | 'container_not_running'
+  | 'config_dir_missing';
 
 /** An expected failure: a stable code for machines, a message, and the next step to take. */
 export abstract class HactlError extends Error {
@@ -43,6 +51,38 @@ export class KeychainUnavailableError extends HactlError {
 
 export class UsageError extends HactlError {
   readonly code = 'usage_error';
+}
+
+export class UnreachableError extends HactlError {
+  readonly code = 'unreachable';
+}
+
+export class UnauthorizedError extends HactlError {
+  readonly code = 'unauthorized';
+}
+
+export class HaError extends HactlError {
+  readonly code = 'ha_error';
+}
+
+export class SshNotConfiguredError extends HactlError {
+  readonly code = 'ssh_not_configured';
+}
+
+export class SshFailedError extends HactlError {
+  readonly code = 'ssh_failed';
+}
+
+export class InstallMismatchError extends HactlError {
+  readonly code = 'install_mismatch';
+}
+
+export class ContainerNotRunningError extends HactlError {
+  readonly code = 'container_not_running';
+}
+
+export class ConfigDirMissingError extends HactlError {
+  readonly code = 'config_dir_missing';
 }
 
 export function definedNamesHint(names: readonly string[]): string {

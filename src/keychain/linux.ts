@@ -1,6 +1,7 @@
+import { runTool } from '../run.ts';
 import { Secret } from '../secret.ts';
 import type { Keychain } from './index.ts';
-import { runTool, toolFailed } from './run.ts';
+import { toolFailed } from './run.ts';
 
 const attributes = (context: string): readonly string[] => ['service', 'hactl', 'context', context];
 
