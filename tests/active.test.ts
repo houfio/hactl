@@ -77,7 +77,7 @@ test('a missing token fails with token_missing naming ctx token-set, before any 
     useHa({ env: {}, cwd: home, homedir: home, keychain }, transport),
     (error: unknown) => {
       assert.ok(error instanceof TokenMissingError);
-      assert.match(error.hint, /hactl ctx token-set home-b/);
+      assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
       return true;
     }
   );
@@ -90,7 +90,7 @@ test('a named context without a token fails with token_missing', async () => {
     resolveNamedContext({ env: {}, cwd: home, homedir: home, keychain }, 'home-b'),
     (error: unknown) => {
       assert.ok(error instanceof TokenMissingError);
-      assert.match(error.hint, /hactl ctx token-set home-b/);
+      assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
       return true;
     }
   );

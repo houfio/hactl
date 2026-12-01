@@ -64,12 +64,17 @@ const failures: readonly (readonly [string, () => Response, unknown, RegExp])[] 
   ],
   ['HTTP 401', () => new Response('', { status: 401 }), UnauthorizedError, /HTTP 401/],
   ['HTTP 500', () => new Response('', { status: 500 }), HaError, /\/api\/config.*500/],
-  ['an HTML page', () => new Response('<html></html>'), HaError, /not return what Home Assistant/],
+  [
+    'an HTML page',
+    () => new Response('<html></html>'),
+    HaError,
+    /did not answer like Home Assistant/
+  ],
   [
     'JSON without version',
     () => jsonResponse({ hello: 1 }),
     HaError,
-    /not return what Home Assistant/
+    /did not answer like Home Assistant/
   ]
 ];
 
@@ -93,16 +98,16 @@ test('the redirect hint names ctx set --url', async () => {
   };
   await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
-    assert.match(error.hint, /hactl ctx set home-b --url/);
+    assert.match(error.hint ?? '', /hactl ctx set home-b --url/);
     return true;
   });
 });
 
-test('the unreachable hint points at ctx list to check the URL', async () => {
+test('an unreachable URL other than a redirect has no hint', async () => {
   const fake = new FakeFetch();
   await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
-    assert.match(error.hint, /hactl ctx list/);
+    assert.equal(error.hint, undefined);
     return true;
   });
 });
@@ -112,7 +117,7 @@ test('the 401 hint names ctx token-set', async () => {
   fake.respond = () => new Response('', { status: 401 });
   await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
-    assert.match(error.hint, /hactl ctx token-set home-b/);
+    assert.match(error.hint ?? '', /^Store a new token with `hactl ctx token-set home-b`/);
     return true;
   });
 });

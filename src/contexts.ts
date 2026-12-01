@@ -40,10 +40,7 @@ export async function loadContexts(folder: string): Promise<readonly ContextDefi
   const seen = new Set<string>();
   for (const definition of file.contexts) {
     if (seen.has(definition.name)) {
-      throw new ConfigError(
-        `${path}: context name "${definition.name}" is defined more than once`,
-        'Fix or remove the file; hactl does not rewrite a file it cannot read.'
-      );
+      throw new ConfigError(`${path}: context name "${definition.name}" is defined more than once`);
     }
     seen.add(definition.name);
   }
@@ -84,7 +81,7 @@ export function parseContextName(input: string): string {
   if (!contextNamePattern.test(input)) {
     throw new UsageError(
       `invalid context name "${input}"`,
-      `Use lowercase letters, digits and dashes, starting with a letter or digit (${contextNamePattern.source}).`
+      'Use lowercase letters, digits and dashes.'
     );
   }
   return input;

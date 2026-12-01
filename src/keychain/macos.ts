@@ -48,10 +48,7 @@ export function macosKeychain(
     async set(context, token) {
       const value = token.reveal();
       if (!tokenPattern.test(value)) {
-        throw new UsageError(
-          'the token contains characters a Home Assistant token never has',
-          'Paste the long-lived access token exactly as Home Assistant shows it.'
-        );
+        throw new UsageError('the token contains characters a Home Assistant token never has');
       }
       // `security -i` reads commands from stdin, so the token never appears in an argument list.
       const command = `add-generic-password -U -s hactl -a ${context} -w ${value}\n`;

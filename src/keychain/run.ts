@@ -9,6 +9,6 @@ export function toolFailed(
   const detail = result.stderr.trim();
   return new KeychainUnavailableError(
     `\`${tool}\` failed to ${action} (exit ${result.code}${detail === '' ? '' : `: ${detail}`})`,
-    'Check that the keychain is unlocked and that hactl may use it, then try again.'
+    'Unlock the keychain and allow hactl to use it.'
   );
 }

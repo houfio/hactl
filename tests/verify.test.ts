@@ -49,7 +49,6 @@ function assertFails(result: { exitCode: number; stdout: string; stderr: string 
   assert.notEqual(result.exitCode, 0);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, new RegExp(`^${code}: `));
-  assert.match(result.stderr, /\nhint: /);
   assert.equal(result.stderr.includes(token), false);
 }
 
@@ -138,7 +137,7 @@ test('a haos SSH add-on without /config fails with config_dir_missing naming /co
   const result = await run(['home-a']);
   assertFails(result, 'config_dir_missing');
   assert.match(result.stderr, /\/config\/.HA_VERSION/);
-  assert.match(result.stderr, /SSH add-on must expose/);
+  assert.match(result.stderr, /SSH add-on that exposes `\/config`/);
 });
 
 test('a container without /config fails with config_dir_missing suggesting --container', async () => {

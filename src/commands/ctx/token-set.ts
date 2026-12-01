@@ -26,7 +26,7 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
     if (flags.token !== undefined) {
       throw new UsageError(
         'the token cannot be passed as a flag',
-        `The token is read from standard input or a hidden prompt: run \`hactl ctx token-set ${name}\` and paste it.`
+        'Paste it at the prompt or pipe it on standard input.'
       );
     }
     const definition = requireContext(
@@ -38,7 +38,7 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
     if (token === '') {
       throw new UsageError(
         'no token was given',
-        `Run \`hactl ctx token-set ${name}\` and paste the token.`
+        'Paste it at the prompt or pipe it on standard input.'
       );
     }
     await this.keychain.set(name, new Secret(token));

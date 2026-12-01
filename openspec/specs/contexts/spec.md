@@ -134,7 +134,7 @@ A token SHALL NOT be written to any file, printed by any command, or passed in a
 - **THEN** the token appears in none of the output
 
 ### Requirement: Commands resolve the active context
-Commands that talk to HA SHALL use the active context and its token. If the selected context is undefined, they fail with `context_not_found` naming the selection's source. If it has no token, they fail with `token_missing` telling the user to run `hactl ctx token-set <name>`.
+Commands that talk to HA SHALL use the active context and its token. If the selected context is undefined, they fail with `context_not_found` naming the selection's source. If it has no token, they fail with `token_missing`, with a hint naming `hactl ctx token-set <name>`.
 
 #### Scenario: Unknown context from the environment
 - **GIVEN** `HACTL_CONTEXT=nope`
@@ -147,11 +147,11 @@ Commands that talk to HA SHALL use the active context and its token. If the sele
 - **THEN** it fails with `token_missing`, naming `hactl ctx token-set home-b`
 
 ### Requirement: Errors
-Every failure SHALL exit non-zero, print nothing on standard output, and print to standard error a stable code (`config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, `usage_error`, the connection codes, `install_mismatch`, `container_not_running`, `config_dir_missing`) with a next step. Context errors SHALL occur before any network or SSH call.
+Every failure SHALL exit non-zero, print nothing on standard output, and print to standard error a stable code (`config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, `usage_error`, the connection codes, `install_mismatch`, `container_not_running`, `config_dir_missing`) and a message, followed by a short `hint:` line only when the next step is not clear from the message. Context errors SHALL occur before any network or SSH call.
 
 #### Scenario: Error shape
 - **WHEN** any command in this spec fails
-- **THEN** standard error starts with the code and includes a next step, and standard output is empty
+- **THEN** standard error starts with the code, and standard output is empty
 
 ### Requirement: Verify a context
 `hactl ctx verify [name]` SHALL check the named context, or the active one when no name is given, by running the HTTP checks and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check. A name together with `--context` SHALL fail with `usage_error`.

@@ -24,8 +24,8 @@ function checkInstall(context: ContextDefinition, config: HaConfig): void {
       supervised ? 'reports' : 'does not report'
     } the hassio component`,
     supervised
-      ? `Run \`hactl ctx set ${context.name} --install haos\` if this is a haos install.`
-      : `Run \`hactl ctx set ${context.name} --install docker --container <name>\` if this is a docker install.`
+      ? `Run \`hactl ctx set ${context.name} --install haos\`.`
+      : `Run \`hactl ctx set ${context.name} --install docker --container <name>\`.`
   );
 }
 
@@ -43,7 +43,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
       const detail = inspect.stderr.trim();
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
-        `Start the container, check the name with \`hactl ctx set ${context.name} --container <name>\`, or make sure the SSH user may run docker.`
+        `Start it, or fix the name with \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     const read = await runRemote(
@@ -54,7 +54,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
         `container "${install.container}" on ${target} has no readable ${versionFile}`,
-        `Check that \`--container\` names the Home Assistant container: \`hactl ctx set ${context.name} --container <name>\`.`
+        `Fix the name with \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     return;
@@ -63,7 +63,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
   if (read.code !== 0) {
     throw new ConfigDirMissingError(
       `${target} has no readable ${versionFile}`,
-      'The SSH add-on must expose the Home Assistant config at /config; use an SSH add-on that maps it.'
+      'Use an SSH add-on that exposes `/config`.'
     );
   }
 }
@@ -89,10 +89,7 @@ export const verifyCommand = buildCommand<
   },
   async func(flags, name) {
     if (name !== undefined && flags.context !== undefined) {
-      throw new UsageError(
-        'give a context name or --context, not both',
-        `Run \`hactl ctx verify ${name}\`.`
-      );
+      throw new UsageError('give a context name or --context, not both');
     }
     const { context, token } =
       name === undefined

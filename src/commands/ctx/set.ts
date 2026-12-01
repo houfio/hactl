@@ -33,10 +33,7 @@ function buildInstall(
   const kind = flags.install ?? existing?.install.type;
   if (kind === 'haos' || kind === undefined) {
     if (flags.container !== undefined) {
-      throw new UsageError(
-        '--container only applies to docker contexts',
-        'Remove --container, or use --install docker.'
-      );
+      throw new UsageError('--container only applies to docker contexts');
     }
     return { type: 'haos' };
   }
@@ -44,10 +41,7 @@ function buildInstall(
     flags.container ??
     (existing?.install.type === 'docker' ? existing.install.container : undefined);
   if (container === undefined) {
-    throw new UsageError(
-      'docker contexts require --container',
-      `Add \`--container <name>\` with the name of the Home Assistant container, e.g. \`hactl ctx set ${name} --install docker --container homeassistant\`.`
-    );
+    throw new UsageError('docker contexts require --container');
   }
   return { type: 'docker', container };
 }
@@ -80,14 +74,11 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
         flags.install === undefined ? '--install' : undefined
       ].filter((flag) => flag !== undefined);
       if (missing.length > 0) {
-        throw new UsageError(
-          `creating context "${name}" requires ${missing.join(' and ')}`,
-          `Run \`hactl ctx set ${name} --url <url> --install <haos|docker>\`.`
-        );
+        throw new UsageError(`creating context "${name}" requires ${missing.join(' and ')}`);
       }
     }
     if (flags.noSsh === true && flags.ssh !== undefined) {
-      throw new UsageError('--ssh and --no-ssh cannot be combined', 'Give only one of them.');
+      throw new UsageError('--ssh and --no-ssh cannot be combined');
     }
 
     const ssh = flags.noSsh === true ? undefined : (flags.ssh ?? existing?.ssh);
@@ -98,10 +89,7 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
       ...(ssh === undefined ? {} : { ssh })
     });
     if (definition instanceof type.errors) {
-      throw new UsageError(
-        `invalid context "${name}": ${definition.summary}`,
-        'Fix the flags named above and try again.'
-      );
+      throw new UsageError(`invalid context "${name}": ${definition.summary}`);
     }
 
     await saveContexts(
@@ -114,9 +102,7 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
     const entry = await loadEntry(this, definition);
     printJson(this, entry);
     if (entry.token === 'missing') {
-      this.process.stderr.write(
-        `next: ask the user to run \`hactl ctx token-set ${name}\` to store its token\n`
-      );
+      this.process.stderr.write(`next: run \`hactl ctx token-set ${name}\`\n`);
     }
   }
 });

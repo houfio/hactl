@@ -4,8 +4,6 @@ import { basename, dirname, join } from 'node:path';
 import { type } from 'arktype';
 import { ConfigError } from './errors.ts';
 
-const fixHint = 'Fix or remove the file; hactl does not rewrite a file it cannot read.';
-
 /** `undefined` when the file does not exist. */
 export async function readJsonFile<T>(
   path: string,
@@ -25,13 +23,12 @@ export async function readJsonFile<T>(
     data = JSON.parse(raw);
   } catch (exc) {
     throw new ConfigError(
-      `${path} is not valid JSON: ${exc instanceof Error ? exc.message : String(exc)}`,
-      fixHint
+      `${path} is not valid JSON: ${exc instanceof Error ? exc.message : String(exc)}`
     );
   }
   const result = schema(data);
   if (result instanceof type.errors) {
-    throw new ConfigError(`${path}: ${result.summary}`, fixHint);
+    throw new ConfigError(`${path}: ${result.summary}`);
   }
   return result;
 }

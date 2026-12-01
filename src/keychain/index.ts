@@ -32,18 +32,13 @@ export function createKeychain(
 
   const resolve = async (): Promise<Keychain> => {
     if (backend === undefined) {
-      throw new NoKeychainError(
-        `storing tokens is not supported on ${platform}`,
-        'hactl stores tokens in the macOS keychain or the Linux Secret Service; run it on macOS or Linux.'
-      );
+      throw new NoKeychainError(`storing tokens is not supported on ${platform}`);
     }
     const path = await findOnPath(backend.tool, env);
     if (path === undefined) {
       throw new NoKeychainError(
         `\`${backend.tool}\` was not found on PATH`,
-        backend.tool === 'secret-tool'
-          ? "Install libsecret's `secret-tool` (for example the `libsecret-tools` package) and make sure a Secret Service is running."
-          : '`security` ships with macOS in /usr/bin; make sure /usr/bin is on PATH.'
+        backend.tool === 'secret-tool' ? 'Install `libsecret-tools`.' : undefined
       );
     }
     return backend.build(path, env);

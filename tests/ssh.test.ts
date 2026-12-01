@@ -36,7 +36,7 @@ test('a context without ssh fails with ssh_not_configured', () => {
       }),
     (error: unknown) => {
       assert.ok(error instanceof SshNotConfiguredError);
-      assert.match(error.hint, /hactl ctx set home-c --ssh <target>/);
+      assert.match(error.hint ?? '', /hactl ctx set home-c --ssh <target>/);
       return true;
     }
   );
@@ -48,7 +48,7 @@ test('exit 255 with a host-key failure fails with ssh_failed and a host-key hint
   await assert.rejects(runRemote(ssh.run, 'lex@server', 'true'), (error: unknown) => {
     assert.ok(error instanceof SshFailedError);
     assert.match(error.message, /lex@server.*Host key verification failed/);
-    assert.match(error.hint, /ssh lex@server.*host key/);
+    assert.match(error.hint ?? '', /^Accept the host key with `ssh lex@server` first/);
     return true;
   });
 });
@@ -61,7 +61,7 @@ test('exit 255 for a login failure fails with ssh_failed and a key-login hint', 
   });
   await assert.rejects(runRemote(ssh.run, 'lex@server', 'true'), (error: unknown) => {
     assert.ok(error instanceof SshFailedError);
-    assert.match(error.hint, /without a password prompt/);
+    assert.match(error.hint ?? '', /key-based login/);
     return true;
   });
 });

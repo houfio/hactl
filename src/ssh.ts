@@ -16,10 +16,7 @@ export function createSshRunner(env: Readonly<Record<string, string | undefined>
   return async (target, command) => {
     const path = await findOnPath('ssh', env);
     if (path === undefined) {
-      throw new SshFailedError(
-        '`ssh` was not found on PATH',
-        'Install the OpenSSH client and make sure `ssh` is on PATH.'
-      );
+      throw new SshFailedError('`ssh` was not found on PATH');
     }
     return runTool(path, sshArgs(target, command), env);
   };
@@ -34,7 +31,7 @@ export function requireSshTarget(context: ContextDefinition): string {
   if (context.ssh === undefined) {
     throw new SshNotConfiguredError(
       `context "${context.name}" has no SSH target`,
-      `Set one with \`hactl ctx set ${context.name} --ssh <target>\`.`
+      `Run \`hactl ctx set ${context.name} --ssh <target>\`.`
     );
   }
   return context.ssh;
@@ -57,7 +54,7 @@ export async function runRemote(
   throw new SshFailedError(
     `ssh to ${target} failed${reason === '' ? '' : `: ${reason}`}`,
     hostKey
-      ? `Ask the user to connect once with \`ssh ${target}\` and verify the host key; hactl never accepts a key itself.`
-      : `Check that \`ssh ${target}\` logs in without a password prompt (key login or an agent).`
+      ? `Accept the host key with \`ssh ${target}\` first.`
+      : `Set up key-based login for \`ssh ${target}\`.`
   );
 }

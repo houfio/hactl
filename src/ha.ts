@@ -38,21 +38,18 @@ async function getJson(
     throw new UnreachableError(
       `cannot reach ${url}: ${cause}`,
       /redirect/i.test(cause)
-        ? `The URL redirects; set the final URL with \`hactl ctx set ${context.name} --url <url>\`.`
-        : `Check the URL (\`hactl ctx list\`) and the network, then try again.`
+        ? `Set the final URL with \`hactl ctx set ${context.name} --url <url>\`.`
+        : undefined
     );
   }
   if (response.status === 401) {
     throw new UnauthorizedError(
       `the token for context "${context.name}" was rejected (HTTP 401)`,
-      `Ask the user to run \`hactl ctx token-set ${context.name}\`; do not try to store a token yourself.`
+      `Store a new token with \`hactl ctx token-set ${context.name}\`.`
     );
   }
   if (!response.ok) {
-    throw new HaError(
-      `GET ${path} returned HTTP ${response.status}`,
-      'Check the Home Assistant logs, then try again.'
-    );
+    throw new HaError(`GET ${path} returned HTTP ${response.status}`);
   }
   try {
     return await response.json();
@@ -62,10 +59,7 @@ async function getJson(
 }
 
 function notHa(context: ContextDefinition, path: string): HaError {
-  return new HaError(
-    `GET ${path} did not return what Home Assistant returns`,
-    `Check that ${context.url} is the Home Assistant URL, not another service or a login page.`
-  );
+  return new HaError(`${baseUrl(context)}${path} did not answer like Home Assistant`);
 }
 
 export async function getConfig(

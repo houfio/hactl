@@ -23,7 +23,7 @@ export async function resolveActiveContext(
     const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
     throw new NoContextError(
       'no context is selected',
-      `Run \`hactl ctx use <name>\` to select one. ${definedNamesHint(contexts.map((context) => context.name))}`
+      `Select one with \`hactl ctx use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
     );
   }
   return resolveNamedContext(environment, selected.value, describeSource('context', selected));
@@ -41,7 +41,7 @@ export async function resolveNamedContext(
   if (token === undefined) {
     throw new TokenMissingError(
       `no token is stored for context "${definition.name}"`,
-      `Ask the user to run \`hactl ctx token-set ${definition.name}\`; do not try to store a token yourself.`
+      `Run \`hactl ctx token-set ${definition.name}\`.`
     );
   }
   return { context: definition, token };

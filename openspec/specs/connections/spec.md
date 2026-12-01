@@ -20,15 +20,15 @@ A request that cannot complete because of DNS, connection, TLS or a 10-second ti
 #### Scenario: Timeout
 - **GIVEN** the context's URL does not answer within 10 seconds
 - **WHEN** a command sends a request
-- **THEN** it fails with `unreachable`, naming the URL and the timeout, and a hint to check the URL and network
+- **THEN** it fails with `unreachable`, naming the URL and the timeout
 
 ### Requirement: Rejected token
-An HTTP 401 response SHALL fail with `unauthorized`, naming the context and telling the user to store a new token with `hactl ctx token-set <name>`.
+An HTTP 401 response SHALL fail with `unauthorized`, naming the context, with a hint naming `hactl ctx token-set <name>`.
 
 #### Scenario: Revoked token
 - **GIVEN** `home-b`'s token was revoked in HA
 - **WHEN** a command sends a request to `home-b`
-- **THEN** it fails with `unauthorized`, and the hint says to ask the user to run `hactl ctx token-set home-b`
+- **THEN** it fails with `unauthorized`, and the hint says to store a new token with `hactl ctx token-set home-b`
 
 ### Requirement: Unexpected response
 Any other non-2xx response, or a response that does not match the expected shape, SHALL fail with `ha_error`, naming the request and the HTTP status.
@@ -43,7 +43,7 @@ Any other non-2xx response, or a response that does not match the expected shape
 - **THEN** it fails with `ha_error`, saying the response is not what HA returns
 
 ### Requirement: SSH needs a configured target
-A command that needs SSH SHALL fail with `ssh_not_configured` before any network call when the context has no `ssh`, telling the user to set one with `hactl ctx set <name> --ssh <target>`.
+A command that needs SSH SHALL fail with `ssh_not_configured` before any network call when the context has no `ssh`, with a hint naming `hactl ctx set <name> --ssh <target>`.
 
 #### Scenario: No SSH target
 - **GIVEN** `home-c` has no `ssh`
@@ -59,7 +59,7 @@ SSH calls SHALL use the context's `ssh` target, never prompt for a password, pas
 - **THEN** it fails without prompting
 
 ### Requirement: SSH failure
-An SSH connection or login failure SHALL fail with `ssh_failed`, naming the target and the reason reported by `ssh`. When the host key is unknown or has changed, the hint SHALL tell the user to verify and accept the key themselves.
+An SSH connection or login failure SHALL fail with `ssh_failed`, naming the target and the reason reported by `ssh`. When the host key is unknown or has changed, the hint SHALL say to verify and accept the key with `ssh <target>`; hactl never accepts it.
 
 #### Scenario: Unknown host key
 - **GIVEN** the SSH target's host key is not in `known_hosts`
@@ -72,8 +72,8 @@ An SSH connection or login failure SHALL fail with `ssh_failed`, naming the targ
 - **THEN** it fails with `ssh_failed`, saying `ssh` was not found
 
 ### Requirement: Connection errors
-Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) with a next step on standard error.
+Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) on standard error, with a hint only when the next step is not clear from the message.
 
 #### Scenario: Error shape
 - **WHEN** a command fails to reach HA
-- **THEN** standard error starts with one of these codes and includes a hint, and standard output is empty
+- **THEN** standard error starts with one of these codes, and standard output is empty

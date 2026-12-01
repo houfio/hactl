@@ -64,11 +64,9 @@ Tokens live in the OS keychain only: macOS Keychain through `security`, or the L
 printf %s "$TOKEN" | hactl ctx token-set home
 ```
 
-### For agents
+### Errors
 
-An agent can create and select contexts, but storing a token is the user's job. When a command fails with `token_missing`, ask the user to run `hactl ctx token-set <name>`; do not try to store a token yourself.
-
-Every failure exits non-zero, prints nothing on standard output, and starts its standard error with a stable code and a `hint:` line:
+Every failure exits non-zero, prints nothing on standard output, and starts its standard error with a stable code and a message. When the next step isn't clear from the message, a `hint:` line follows. Scripts can branch on the code:
 
 | Code                    | Meaning                                                                |
 | ----------------------- | ---------------------------------------------------------------------- |

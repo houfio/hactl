@@ -10,14 +10,14 @@ import { ctxRoutes } from './commands/ctx/index.ts';
 import type { HactlContext } from './context.ts';
 import { HactlError } from './errors.ts';
 
-const usageHint = 'hint: Add --help to the command to see its usage.';
+const usageHint = 'hint: Add `--help` to see the usage.';
 
 function formatFailure(exc: unknown): string {
   if (exc instanceof HactlError) {
     return exc.format();
   }
   const message = exc instanceof Error ? exc.message : String(exc);
-  return `internal_error: ${message}\nhint: This is a bug in hactl; report it with the command you ran.`;
+  return `internal_error: ${message}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
 }
 
 /** Every failure starts with a stable code: hactl's own errors as is, stricli's parse errors as `usage_error`. */
