@@ -1,0 +1,10 @@
+# Dependencies and build output
+node_modules/
+dist/
+
+# Secrets
+.env
+
+# Editor and OS
+.idea/
+.DS_Store
