@@ -1,11 +1,3 @@
-/**
- * Builds hactl as Node single executable applications (SEA) for every release target.
- *
- * Run `npm run build` first; this injects `dist/cli.js` into the official Node binary of each
- * target, signs the darwin binary ad hoc, and writes `SHA256SUMS`. All targets build on any host.
- *
- * Usage: node scripts/build-sea.ts [target...]
- */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -47,7 +39,6 @@ function hasCommand(command: string): boolean {
   }
 }
 
-/** Returns the path of `bin/node` for a target, downloading and verifying it on first use. */
 async function nodeBinary(version: string, target: Target, sums: string): Promise<string> {
   const name = `node-${version}-${target}`;
   const binary = join(cacheDir, name, 'bin', 'node');

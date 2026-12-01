@@ -53,7 +53,7 @@ for (const [platform, tool, script] of [
     assert.equal((await keychain.get('home'))?.reveal(), token);
     await keychain.delete('home');
     assert.equal(await keychain.get('home'), undefined);
-    await keychain.delete('home'); // deleting a missing token is fine
+    await keychain.delete('home');
     const log = await readFile(join(store, 'args.log'), 'utf8');
     assert.equal(log.includes(token), false);
     assert.match(log, /hactl/);

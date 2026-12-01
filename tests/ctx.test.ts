@@ -16,8 +16,6 @@ async function withContexts(...names: string[]) {
   return { home, keychain: new FakeKeychain() };
 }
 
-// ctx set
-
 test('ctx set creates a context and does not switch to it', async () => {
   const home = await tempDir();
   const result = await hactl(
@@ -109,8 +107,6 @@ for (const [label, args, pattern] of [
   });
 }
 
-// ctx, ctx list
-
 test('ctx alone prints its help, listing the subcommands', async () => {
   const result = await hactl(['ctx'], { home: await tempDir() });
   assert.equal(result.exitCode, 0, result.stderr);
@@ -149,8 +145,6 @@ test('bare `ctx <name>` fails with usage_error and switches nothing', async () =
   await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
 });
 
-// ctx describe
-
 test('ctx describe shows resolved fields and the token state, never the token', async () => {
   const { home, keychain } = await withContexts('home-b');
   const missing = await hactl(['ctx', 'describe', 'home-b'], { home, keychain });
@@ -174,8 +168,6 @@ test('ctx describe of an unknown context fails with context_not_found listing th
   assert.match(result.stderr, /^context_not_found: /);
   assert.match(result.stderr, /home-a, home-b/);
 });
-
-// ctx use
 
 test('ctx use sets the global context', async () => {
   const { home, keychain } = await withContexts('home-a');
@@ -212,8 +204,6 @@ test('ctx use of an unknown context fails and leaves the global setting unchange
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
 });
 
-// ctx current
-
 test('ctx current reports a project selection with its path', async () => {
   const { home, keychain } = await withContexts('home-b');
   const proj = await tempDir();
@@ -236,8 +226,6 @@ test('ctx current with nothing selected fails with no_context, suggesting ctx us
   assert.match(result.stderr, /home-a/);
 });
 
-// ctx delete
-
 test('ctx delete removes the context, its token and its global selection', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   keychain.tokens.set('home-a', 'token-a');
@@ -253,8 +241,6 @@ test('ctx delete removes the context, its token and its global selection', async
   );
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), {});
 });
-
-// ctx token-set
 
 test('ctx token-set stores the token from standard input, trimming the trailing newline', async () => {
   const { home, keychain } = await withContexts('home-b');

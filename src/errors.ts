@@ -45,7 +45,6 @@ export class UsageError extends HactlError {
   readonly code = 'usage_error';
 }
 
-/** Hint listing the defined context names, shared by several errors. */
 export function definedNamesHint(names: readonly string[]): string {
   return names.length === 0
     ? 'No contexts are defined; create one with `hactl ctx set <name> --url <url> --install <haos|docker>`.'

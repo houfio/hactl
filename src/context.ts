@@ -7,14 +7,13 @@ export interface Output {
   readonly write: (text: string) => void;
 }
 
-/** Everything a command may touch outside its own arguments; injected so tests can fake it. */
+/** Injected so tests can fake everything outside a command's arguments. */
 export interface HactlContext extends CommandContext {
   readonly process: { readonly stdout: Output; readonly stderr: Output };
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly homedir: string;
   readonly keychain: Keychain;
-  /** Reads a token from a hidden prompt on a terminal, otherwise from standard input. */
   readonly readToken: () => Promise<string>;
 }
 

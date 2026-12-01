@@ -10,10 +10,7 @@ export interface ActiveContext {
   readonly token: Secret;
 }
 
-/**
- * The context and token a command that talks to HA uses. Fails before any network or SSH call
- * when nothing is selected, the selection is undefined, or the token is missing.
- */
+/** Fails before any network or SSH call when the context or its token is missing. */
 export async function resolveActiveContext(
   environment: SettingsEnvironment & { readonly keychain: Keychain },
   flags: { readonly context?: string | undefined }

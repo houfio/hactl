@@ -4,11 +4,7 @@ import { type } from 'arktype';
 import { isNotFound, readJsonFile, writeJsonFile } from './json-file.ts';
 import { configFolder, globalSettingsPath } from './paths.ts';
 
-/**
- * Settings shared by the global `config.json` and any `.hactl.json`.
- * Trust rule: a key belongs here only if any folder may set it safely. It must not affect
- * where a token is sent, how a host is reached, or what is executed; those go in contexts.
- */
+/** Any folder may set these, so nothing here may affect where a token goes, how a host is reached, or what runs. */
 export const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
 export type Settings = typeof settingsSchema.infer;
 export type SettingKey = keyof Settings & string;
@@ -67,7 +63,6 @@ export function resolveSettings(layers: Layers): ResolvedSettings {
   return { context: resolve('context') };
 }
 
-/** Human description of where a setting came from, for messages. */
 export function describeSource(key: SettingKey, setting: ResolvedSetting): string {
   switch (setting.source) {
     case 'flag':
@@ -86,7 +81,6 @@ export function describeSource(key: SettingKey, setting: ResolvedSetting): strin
   }
 }
 
-/** The first `.hactl.json` found from `cwd` upward to the filesystem root. */
 export async function findProjectFile(cwd: string): Promise<string | undefined> {
   const candidates = [join(cwd, projectFileName)];
   for (let folder = cwd; dirname(folder) !== folder; folder = dirname(folder)) {
@@ -118,7 +112,6 @@ export interface SettingsEnvironment {
   readonly homedir: string;
 }
 
-/** Reads every file layer and resolves the settings for the current folder. */
 export async function loadSettings(
   environment: SettingsEnvironment,
   flags: Layers['flags']
@@ -137,7 +130,7 @@ export async function loadSettings(
   });
 }
 
-/** Updates the global `config.json`; `undefined` removes a key. Never touches `.hactl.json`. */
+/** `undefined` removes a key. */
 export async function updateGlobalSettings(
   folder: string,
   update: Partial<Record<SettingKey, string | undefined>>

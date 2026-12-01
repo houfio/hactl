@@ -46,6 +46,5 @@ export const app = buildApplication<HactlContext>(root, {
   name: 'hactl',
   scanner: { caseStyle: 'allow-kebab-for-camel' },
   localization: { text },
-  // No getLatestVersion: hactl is not published, so there is nothing to check against.
   versionInfo: { currentVersion: pkg.version }
 });

@@ -6,7 +6,7 @@ import { ConfigError } from './errors.ts';
 
 const fixHint = 'Fix or remove the file; hactl does not rewrite a file it cannot read.';
 
-/** Reads and validates a JSON file. Returns `undefined` when the file does not exist. */
+/** `undefined` when the file does not exist. */
 export async function readJsonFile<T>(
   path: string,
   schema: (data: unknown) => T | type.errors

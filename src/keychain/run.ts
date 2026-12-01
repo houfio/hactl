@@ -3,7 +3,6 @@ import { access, constants } from 'node:fs/promises';
 import { delimiter, join } from 'node:path';
 import { KeychainUnavailableError } from '../errors.ts';
 
-/** The first executable `tool` in `PATH` order. */
 export async function findOnPath(
   tool: string,
   env: Readonly<Record<string, string | undefined>>

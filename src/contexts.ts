@@ -50,7 +50,6 @@ export type ResolvedContext =
       readonly container: string;
     };
 
-/** Applies the defaults that are not stored in the file. */
 export function resolveContext(definition: ContextDefinition): ResolvedContext {
   switch (definition.install) {
     case 'haos':
@@ -77,7 +76,6 @@ export function resolveContext(definition: ContextDefinition): ResolvedContext {
   }
 }
 
-/** Reads `contexts.json`; a missing file means no contexts. */
 export async function loadContexts(folder: string): Promise<readonly ContextDefinition[]> {
   const path = contextsPath(folder);
   const file = await readJsonFile(path, contextsFile);
@@ -127,7 +125,6 @@ export function requireContext(
   return definition;
 }
 
-/** Stricli parser for a context name argument. */
 export function parseContextName(input: string): string {
   if (!contextNamePattern.test(input)) {
     throw new UsageError(

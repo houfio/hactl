@@ -16,7 +16,6 @@ export const keychainService = 'hactl';
 /** No keychain at all on this machine (unsupported platform or tool missing), as opposed to a failing keychain. */
 export class NoKeychainError extends KeychainUnavailableError {}
 
-/** Picks the backend by platform; the system tool is looked up on `PATH` when first used. */
 export function createKeychain(
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>
