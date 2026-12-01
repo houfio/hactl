@@ -1,0 +1,46 @@
+[
+  {
+    "entity_id": "light.kitchen",
+    "state": "on",
+    "attributes": {
+      "brightness": 180,
+      "color_mode": "brightness",
+      "friendly_name": "Kitchen ceiling"
+    },
+    "last_changed": "2026-12-01T14:02:11.000000+00:00",
+    "last_reported": "2026-12-01T14:02:11.000000+00:00",
+    "last_updated": "2026-12-01T14:02:11.000000+00:00",
+    "context": { "id": "01J", "parent_id": null, "user_id": null }
+  },
+  {
+    "entity_id": "sensor.hall_temp",
+    "state": "19.5",
+    "attributes": {
+      "unit_of_measurement": "°C",
+      "device_class": "temperature",
+      "friendly_name": "Hall temperature"
+    },
+    "last_changed": "2026-12-01T13:00:00.000000+00:00",
+    "last_reported": "2026-12-01T13:00:00.000000+00:00",
+    "last_updated": "2026-12-01T13:00:00.000000+00:00",
+    "context": { "id": "01K", "parent_id": null, "user_id": null }
+  },
+  {
+    "entity_id": "sensor.yaml_only",
+    "state": "42",
+    "attributes": { "friendly_name": "YAML only" },
+    "last_changed": "2026-12-01T12:00:00.000000+00:00",
+    "last_reported": "2026-12-01T12:00:00.000000+00:00",
+    "last_updated": "2026-12-01T12:00:00.000000+00:00",
+    "context": { "id": "01L", "parent_id": null, "user_id": null }
+  },
+  {
+    "entity_id": "switch.hidden_plug",
+    "state": "off",
+    "attributes": { "friendly_name": "Hidden plug" },
+    "last_changed": "2026-12-01T11:00:00.000000+00:00",
+    "last_reported": "2026-12-01T11:00:00.000000+00:00",
+    "last_updated": "2026-12-01T11:00:00.000000+00:00",
+    "context": { "id": "01M", "parent_id": null, "user_id": null }
+  }
+]

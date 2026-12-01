@@ -1,0 +1,41 @@
+[
+  {
+    "aliases": [],
+    "area_id": "living",
+    "floor_id": "ground",
+    "humidity_entity_id": null,
+    "icon": null,
+    "labels": [],
+    "name": "Living room",
+    "picture": null,
+    "temperature_entity_id": null,
+    "created_at": 0,
+    "modified_at": 0
+  },
+  {
+    "aliases": [],
+    "area_id": "kitchen",
+    "floor_id": null,
+    "humidity_entity_id": null,
+    "icon": null,
+    "labels": [],
+    "name": "Kitchen",
+    "picture": null,
+    "temperature_entity_id": null,
+    "created_at": 0,
+    "modified_at": 0
+  },
+  {
+    "aliases": [],
+    "area_id": "hall",
+    "floor_id": "ground",
+    "humidity_entity_id": null,
+    "icon": null,
+    "labels": [],
+    "name": "Hall",
+    "picture": null,
+    "temperature_entity_id": null,
+    "created_at": 0,
+    "modified_at": 0
+  }
+]

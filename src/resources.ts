@@ -1,0 +1,152 @@
+import { type } from 'arktype';
+
+const optionalText = 'string | null';
+
+/** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
+export const states = type({
+  entity_id: 'string',
+  state: 'string',
+  attributes: 'Record<string, unknown>',
+  last_changed: 'string'
+}).array();
+
+export const entityRegistry = type({
+  entity_id: 'string',
+  'name?': optionalText,
+  'original_name?': optionalText,
+  'platform?': 'string',
+  'has_entity_name?': 'boolean',
+  'device_id?': optionalText,
+  'area_id?': optionalText,
+  'labels?': 'string[]',
+  'disabled_by?': optionalText,
+  'hidden_by?': optionalText
+}).array();
+
+export const deviceRegistry = type({
+  id: 'string',
+  'name?': optionalText,
+  'name_by_user?': optionalText,
+  'manufacturer?': optionalText,
+  'model?': optionalText,
+  'area_id?': optionalText,
+  'disabled_by?': optionalText,
+  'identifiers?': type(['string', 'string']).array()
+}).array();
+
+export const areaRegistry = type({
+  area_id: 'string',
+  name: 'string',
+  'floor_id?': optionalText
+}).array();
+
+export interface Area {
+  readonly id: string;
+  readonly name: string;
+  readonly floor?: string;
+}
+
+export interface Device {
+  readonly id: string;
+  readonly name?: string;
+  readonly area?: string;
+  readonly manufacturer?: string;
+  readonly model?: string;
+  readonly integrations: readonly string[];
+  readonly disabled?: true;
+}
+
+export interface Entity {
+  readonly id: string;
+  readonly name?: string;
+  readonly state?: string;
+  readonly area?: string;
+  readonly device?: string;
+  readonly integration?: string;
+  readonly labels?: readonly string[];
+  readonly attributes?: Readonly<Record<string, unknown>>;
+  readonly lastChanged?: string;
+  readonly hidden?: true;
+  readonly disabled?: true;
+}
+
+/** `T` with every field that may be `undefined` made optional instead. */
+export type Compact<T> = {
+  [K in keyof T as undefined extends T[K] ? never : K]: T[K];
+} & { [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined> };
+
+/** Drops `undefined` and `null` fields, so absent values never reach the output. */
+export function compact<T extends object>(value: T): Compact<T> {
+  return Object.fromEntries(
+    Object.entries(value).filter(([, field]) => field !== undefined && field !== null)
+  ) as Compact<T>;
+}
+
+const byId = <T extends { readonly id: string }>(a: T, b: T) => a.id.localeCompare(b.id);
+const text = (value: string | null | undefined) => value ?? undefined;
+const flag = (value: string | null | undefined): true | undefined =>
+  value === undefined || value === null ? undefined : true;
+
+export function toAreas(registry: typeof areaRegistry.infer): Area[] {
+  return registry
+    .map((area) => compact({ id: area.area_id, name: area.name, floor: text(area.floor_id) }))
+    .sort(byId);
+}
+
+export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
+  return registry
+    .map((device) =>
+      compact({
+        id: device.id,
+        name: text(device.name_by_user) ?? text(device.name),
+        area: text(device.area_id),
+        manufacturer: text(device.manufacturer),
+        model: text(device.model),
+        integrations: [...new Set((device.identifiers ?? []).map(([domain]) => domain))].sort(),
+        disabled: flag(device.disabled_by)
+      })
+    )
+    .sort(byId);
+}
+
+/** Entities with a state, plus registry-only (disabled) ones when `all` is set. */
+export function toEntities(
+  current: typeof states.infer,
+  registry: typeof entityRegistry.infer,
+  devices: typeof deviceRegistry.infer,
+  options: { readonly all: boolean }
+): Entity[] {
+  const stateOf = new Map(current.map((state) => [state.entity_id, state]));
+  const entryOf = new Map(registry.map((entry) => [entry.entity_id, entry]));
+  const deviceOf = new Map(devices.map((device) => [device.id, device]));
+  const ids = new Set([...stateOf.keys(), ...(options.all ? entryOf.keys() : [])]);
+  return [...ids]
+    .map((id) => {
+      const state = stateOf.get(id);
+      const entry = entryOf.get(id);
+      const device = text(entry?.device_id);
+      const friendlyName = state?.attributes['friendly_name'];
+      const owner = device === undefined ? undefined : deviceOf.get(device);
+      return compact({
+        id,
+        // The entity's own short name: a device's main entity has none and takes the device's.
+        name:
+          text(entry?.name) ??
+          text(entry?.original_name) ??
+          (entry?.has_entity_name === true && owner !== undefined
+            ? (text(owner.name_by_user) ?? text(owner.name))
+            : undefined) ??
+          (typeof friendlyName === 'string' ? friendlyName : undefined),
+        state: state?.state,
+        area: text(entry?.area_id) ?? text(owner?.area_id),
+        device,
+        integration: entry?.platform,
+        labels: entry?.labels,
+        attributes: state?.attributes,
+        lastChanged: state?.last_changed,
+        hidden: flag(entry?.hidden_by),
+        disabled: flag(entry?.disabled_by)
+      });
+    })
+    .sort(byId);
+}

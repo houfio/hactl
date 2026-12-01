@@ -7,6 +7,7 @@ import {
   ConfigDirMissingError,
   ConfigError,
   ContainerNotRunningError,
+  NotFoundError,
   ContextNotFoundError,
   HaError,
   InstallMismatchError,
@@ -35,7 +36,8 @@ const cases = [
   [SshFailedError, 'ssh_failed'],
   [InstallMismatchError, 'install_mismatch'],
   [ContainerNotRunningError, 'container_not_running'],
-  [ConfigDirMissingError, 'config_dir_missing']
+  [ConfigDirMissingError, 'config_dir_missing'],
+  [NotFoundError, 'not_found']
 ] as const;
 
 for (const [ErrorClass, code] of cases) {

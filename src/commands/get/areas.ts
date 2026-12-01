@@ -1,0 +1,21 @@
+import { buildCommand } from '@stricli/core';
+import type { HactlContext } from '../../context.ts';
+import { areaRegistry, toAreas } from '../../resources.ts';
+import { idParameter, parseResult, printItems, readHa } from './read.ts';
+
+const command = 'config/area_registry/list';
+
+export const areasCommand = buildCommand<{}, [string | undefined], HactlContext>({
+  docs: { brief: 'List areas, or show one' },
+  parameters: { positional: { kind: 'tuple', parameters: [idParameter('Area id')] } },
+  async func(_flags, id) {
+    const [registry] = await readHa(this, [command]);
+    printItems(
+      this,
+      toAreas(parseResult(areaRegistry, registry, command)),
+      id,
+      'area',
+      (area) => area
+    );
+  }
+});

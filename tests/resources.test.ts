@@ -1,0 +1,117 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type } from 'arktype';
+import {
+  areaRegistry,
+  deviceRegistry,
+  entityRegistry,
+  states,
+  toAreas,
+  toDevices,
+  toEntities
+} from '../src/resources.ts';
+import { haFixtures } from './helpers.ts';
+
+const fixtures = await haFixtures();
+const parse = <T>(schema: (data: unknown) => T | type.errors, data: unknown): T => {
+  const result = schema(data);
+  assert.ok(!(result instanceof type.errors), String(result));
+  return result as T;
+};
+const current = parse(states, fixtures['get_states']);
+const entities = parse(entityRegistry, fixtures['config/entity_registry/list']);
+const devices = parse(deviceRegistry, fixtures['config/device_registry/list']);
+const areas = parse(areaRegistry, fixtures['config/area_registry/list']);
+const entity = (id: string, all = false) =>
+  toEntities(current, entities, devices, { all }).find((item) => item.id === id);
+
+test('the schemas reject a registry entry without its id', () => {
+  assert.equal(areaRegistry([{ name: 'x' }]) instanceof type.errors, true);
+  assert.equal(entityRegistry([{ name: 'x' }]) instanceof type.errors, true);
+});
+
+test('areas: id, name and floor when set, sorted by id', () => {
+  assert.deepEqual(toAreas(areas), [
+    { id: 'hall', name: 'Hall', floor: 'ground' },
+    { id: 'kitchen', name: 'Kitchen' },
+    { id: 'living', name: 'Living room', floor: 'ground' }
+  ]);
+});
+
+test("devices: the user's name wins, integrations are unique and sorted, empty fields left out", () => {
+  assert.deepEqual(toDevices(devices), [
+    {
+      id: 'dev-kitchen',
+      name: 'Kitchen ceiling',
+      area: 'kitchen',
+      manufacturer: 'Signify',
+      model: 'LCA001',
+      integrations: ['hue']
+    },
+    { id: 'dev-plug', name: 'Desk plug', integrations: ['matter'] }
+  ]);
+});
+
+test("an entity without its own area takes its device's area", () => {
+  assert.equal(entity('light.kitchen')?.area, 'kitchen');
+});
+
+test("an entity's own area wins over its device's", () => {
+  assert.equal(entity('sensor.hall_temp')?.area, 'hall');
+});
+
+test("the name is the entity's own short name, not friendly_name", () => {
+  assert.equal(entity('sensor.hall_temp')?.name, 'Hall temperature');
+  assert.equal(entity('light.kitchen')?.name, 'Ceiling');
+});
+
+test("a device's main entity takes the device's name", () => {
+  assert.equal(entity('switch.hidden_plug')?.name, 'Desk plug');
+});
+
+test('an entity without a registry entry falls back to friendly_name', () => {
+  assert.equal(entity('sensor.yaml_only')?.name, 'YAML only');
+});
+
+test('an entity without a state is named by the registry', () => {
+  assert.equal(entity('sensor.unused', true)?.name, 'Signal strength');
+});
+
+test('a YAML-only entity has state and attributes but no registry fields', () => {
+  assert.deepEqual(entity('sensor.yaml_only'), {
+    id: 'sensor.yaml_only',
+    name: 'YAML only',
+    state: '42',
+    attributes: { friendly_name: 'YAML only' },
+    lastChanged: '2026-12-01T12:00:00.000000+00:00'
+  });
+});
+
+test('a full entity carries device, integration, labels and attributes', () => {
+  assert.deepEqual(entity('light.kitchen'), {
+    id: 'light.kitchen',
+    name: 'Ceiling',
+    state: 'on',
+    area: 'kitchen',
+    device: 'dev-kitchen',
+    integration: 'hue',
+    labels: ['lights'],
+    attributes: { brightness: 180, color_mode: 'brightness', friendly_name: 'Kitchen ceiling' },
+    lastChanged: '2026-12-01T14:02:11.000000+00:00'
+  });
+});
+
+test('hidden entities are listed and marked; disabled ones only with all', () => {
+  assert.equal(entity('switch.hidden_plug')?.hidden, true);
+  assert.equal(entity('sensor.unused'), undefined);
+  const unused = entity('sensor.unused', true);
+  assert.equal(unused?.disabled, true);
+  assert.equal(unused?.state, undefined);
+});
+
+test('entities are sorted by id', () => {
+  assert.deepEqual(
+    toEntities(current, entities, devices, { all: true }).map((item) => item.id),
+    ['light.kitchen', 'sensor.hall_temp', 'sensor.unused', 'sensor.yaml_only', 'switch.hidden_plug']
+  );
+});

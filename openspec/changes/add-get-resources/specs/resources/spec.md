@@ -60,7 +60,17 @@ An entity's `area` SHALL be its own area when set, otherwise its device's area.
 - **THEN** its `area` is `hall`
 
 ### Requirement: Entity fields
-An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area` and `device` when set. A single entity SHALL add `integration`, `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the registry name, otherwise the original name, otherwise the `friendly_name` attribute.
+An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area` and `device` when set. A single entity SHALL add `integration`, `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the entity's own short name, without its device or area: the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the `friendly_name` attribute.
+
+#### Scenario: Short name
+- **GIVEN** `binary_sensor.dimmer_battery` has original name `Battery` and `friendly_name` `Hue dimmer switch 1 Battery`
+- **WHEN** the user runs `hactl get entities binary_sensor.dimmer_battery`
+- **THEN** its `name` is `Battery`, and its `device` identifies the dimmer
+
+#### Scenario: Main entity of a device
+- **GIVEN** `switch.desk_plug` has no name or original name of its own, and its device is named `Desk plug`
+- **WHEN** the user runs `hactl get entities switch.desk_plug`
+- **THEN** its `name` is `Desk plug`
 
 #### Scenario: Entity without a registry entry
 - **GIVEN** `sensor.yaml_only` has a state but no registry entry

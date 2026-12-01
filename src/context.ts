@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
 import type { CommandContext } from '@stricli/core';
 import { createKeychain, type Keychain } from './keychain/index.ts';
+import { connectWebSocket, type Connect } from './socket.ts';
 import { createSshRunner, type SshRunner } from './ssh.ts';
 import { readTokenInput } from './token-input.ts';
 
@@ -18,6 +19,7 @@ export interface HactlContext extends CommandContext {
   readonly readToken: () => Promise<string>;
   readonly fetch: typeof fetch;
   readonly ssh: SshRunner;
+  readonly connect: Connect;
 }
 
 export function buildProcessContext(): HactlContext {
@@ -29,7 +31,8 @@ export function buildProcessContext(): HactlContext {
     keychain: createKeychain(process.platform, process.env),
     readToken: () => readTokenInput(process.stdin, process.stderr),
     fetch: globalThis.fetch,
-    ssh: createSshRunner(process.env)
+    ssh: createSshRunner(process.env),
+    connect: connectWebSocket
   };
 }
 

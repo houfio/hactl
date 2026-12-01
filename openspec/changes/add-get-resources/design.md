@@ -53,7 +53,7 @@ connect(wss://<host>/api/websocket)
 
 `src/resources.ts` holds arktype schemas for only the fields hactl reads (unknown fields allowed, since HA adds fields), and pure functions:
 
-- `toEntities(states, entityRegistry, deviceRegistry, { all })`: union of states and registry entries, keyed by `entity_id`; disabled registry entries are included only with `all`. `area` = entity `area_id` ?? device `area_id`. `name` = registry `name` ?? `original_name` ?? `attributes.friendly_name`. `integration` = registry `platform`.
+- `toEntities(states, entityRegistry, deviceRegistry, { all })`: union of states and registry entries, keyed by `entity_id`; disabled registry entries are included only with `all`. `area` = entity `area_id` ?? device `area_id`. `name` = registry `name` ?? `original_name` ?? the device's name (when `has_entity_name` is set, which marks a device's main entity) ?? `attributes.friendly_name` (YAML-only entities). This follows HA 2026.11's naming model: each thing is named once for what it is and context (device, area) is added where it is shown; `friendly_name`, which combines device and entity names, is being deprecated. `integration` = registry `platform`.
 - `toDevices(deviceRegistry)`: `name` = `name_by_user` ?? `name`; `integrations` = the unique first elements of `identifiers`, sorted.
 - `toAreas(areaRegistry)`: `id` = `area_id`, `floor` = `floor_id`.
 

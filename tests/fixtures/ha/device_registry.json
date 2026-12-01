@@ -1,0 +1,51 @@
+[
+  {
+    "area_id": "kitchen",
+    "configuration_url": null,
+    "config_entries": ["c1"],
+    "connections": [],
+    "created_at": 0,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": null,
+    "id": "dev-kitchen",
+    "identifiers": [
+      ["hue", "abc"],
+      ["hue", "def"]
+    ],
+    "labels": [],
+    "manufacturer": "Signify",
+    "model": "LCA001",
+    "model_id": null,
+    "modified_at": 0,
+    "name_by_user": null,
+    "name": "Kitchen ceiling",
+    "primary_config_entry": "c1",
+    "serial_number": null,
+    "sw_version": "1.0",
+    "via_device_id": null
+  },
+  {
+    "area_id": null,
+    "configuration_url": null,
+    "config_entries": ["c3"],
+    "connections": [],
+    "created_at": 0,
+    "disabled_by": null,
+    "entry_type": null,
+    "hw_version": null,
+    "id": "dev-plug",
+    "identifiers": [["matter", "x"]],
+    "labels": [],
+    "manufacturer": null,
+    "model": null,
+    "model_id": null,
+    "modified_at": 0,
+    "name_by_user": "Desk plug",
+    "name": "Smart plug",
+    "primary_config_entry": "c3",
+    "serial_number": null,
+    "sw_version": null,
+    "via_device_id": null
+  }
+]

@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { FakeHa, FakeKeychain, FakeSsh, haFixtures, hactl, tempDir } from './helpers.ts';
+
+const fixtures = await haFixtures();
+
+/** A home whose active context `home` has no SSH and a token the fake HA accepts. */
+async function setup() {
+  const home = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({
+      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
+    })
+  );
+  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
+  const keychain = new FakeKeychain();
+  const ha = new FakeHa();
+  keychain.tokens.set('home', ha.token);
+  ha.results = { ...fixtures };
+  const ssh = new FakeSsh();
+  const get = (...args: string[]) => hactl(['get', ...args], { home, keychain, ha, ssh });
+  return { get, keychain, ha, ssh };
+}
+
+const ids = (result: { json: () => unknown }) =>
+  (result.json() as { id: string }[]).map((item) => item.id);
+
+test('get alone prints help listing the three resources', async () => {
+  const result = await hactl(['get'], { home: await tempDir() });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
+  const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
+  assert.deepEqual(listed, ['entities', 'devices', 'areas']);
+});
+
+test('get areas lists areas sorted by id, without any SSH call', async () => {
+  const { get, ssh } = await setup();
+  const result = await get('areas');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(ids(result), ['hall', 'kitchen', 'living']);
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('get areas <id> prints one area', async () => {
+  const { get } = await setup();
+  assert.deepEqual((await get('areas', 'kitchen')).json(), { id: 'kitchen', name: 'Kitchen' });
+});
+
+test('an unknown id fails with not_found and prints nothing', async () => {
+  const { get } = await setup();
+  const result = await get('entities', 'light.nope');
+  assert.notEqual(result.exitCode, 0);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'not_found: entity "light.nope" does not exist\n');
+});
+
+test('get devices lists summaries, filters by area, and shows one in full', async () => {
+  const { get } = await setup();
+  assert.deepEqual((await get('devices')).json(), [
+    {
+      id: 'dev-kitchen',
+      name: 'Kitchen ceiling',
+      area: 'kitchen',
+      manufacturer: 'Signify',
+      model: 'LCA001'
+    },
+    { id: 'dev-plug', name: 'Desk plug' }
+  ]);
+  assert.deepEqual(ids(await get('devices', '--area', 'kitchen')), ['dev-kitchen']);
+  assert.deepEqual((await get('devices', 'dev-plug')).json(), {
+    id: 'dev-plug',
+    name: 'Desk plug',
+    integrations: ['matter']
+  });
+});
+
+test('get entities lists entities with a state as summaries', async () => {
+  const { get } = await setup();
+  const result = await get('entities');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), [
+    {
+      id: 'light.kitchen',
+      name: 'Ceiling',
+      state: 'on',
+      area: 'kitchen',
+      device: 'dev-kitchen'
+    },
+    {
+      id: 'sensor.hall_temp',
+      name: 'Hall temperature',
+      state: '19.5',
+      area: 'hall',
+      device: 'dev-kitchen'
+    },
+    { id: 'sensor.yaml_only', name: 'YAML only', state: '42' },
+    { id: 'switch.hidden_plug', name: 'Desk plug', state: 'off', device: 'dev-plug' }
+  ]);
+});
+
+test('get entities filters by domain, area and device, combined', async () => {
+  const { get } = await setup();
+  assert.deepEqual(ids(await get('entities', '--domain', 'sensor')), [
+    'sensor.hall_temp',
+    'sensor.yaml_only'
+  ]);
+  assert.deepEqual(ids(await get('entities', '--area', 'kitchen')), ['light.kitchen']);
+  assert.deepEqual(ids(await get('entities', '--device', 'dev-kitchen')), [
+    'light.kitchen',
+    'sensor.hall_temp'
+  ]);
+  assert.deepEqual(ids(await get('entities', '--domain', 'light', '--area', 'hall')), []);
+});
+
+test('get entities --all adds disabled entities without a state', async () => {
+  const { get } = await setup();
+  const unused = ((await get('entities', '--all')).json() as { id: string; state?: string }[]).find(
+    (entity) => entity.id === 'sensor.unused'
+  );
+  assert.deepEqual(unused, {
+    id: 'sensor.unused',
+    name: 'Signal strength',
+    device: 'dev-plug',
+    disabled: true
+  });
+});
+
+test('get entities <id> shows a disabled entity in full', async () => {
+  const { get } = await setup();
+  assert.deepEqual((await get('entities', 'sensor.unused')).json(), {
+    id: 'sensor.unused',
+    name: 'Signal strength',
+    device: 'dev-plug',
+    integration: 'matter',
+    labels: [],
+    disabled: true
+  });
+});
+
+test('a missing token fails with token_missing before connecting', async () => {
+  const { get, keychain, ha } = await setup();
+  keychain.tokens.delete('home');
+  const result = await get('entities');
+  assert.match(result.stderr, /^token_missing: /);
+  assert.deepEqual(ha.urls, []);
+});
+
+test('an unexpected registry shape fails with ha_error', async () => {
+  const { get, ha } = await setup();
+  ha.results['config/area_registry/list'] = [{ name: 'no id' }];
+  const result = await get('areas');
+  assert.match(
+    result.stderr,
+    /^ha_error: config\/area_registry\/list returned an unexpected result/
+  );
+});

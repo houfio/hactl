@@ -1,0 +1,152 @@
+import { type } from 'arktype';
+import { baseUrl, type ContextDefinition } from './contexts.ts';
+import { HaError, UnauthorizedError, UnreachableError } from './errors.ts';
+import type { Secret } from './secret.ts';
+import type { Connect, Socket } from './socket.ts';
+
+const message = type({
+  type: 'string',
+  'id?': 'number',
+  'success?': 'boolean',
+  'result?': 'unknown',
+  'error?': { message: 'string' }
+});
+
+export interface HaSession {
+  /** Sends one command and resolves with its `result`. */
+  readonly send: (command: string) => Promise<unknown>;
+  readonly close: () => void;
+}
+
+export function webSocketUrl(context: ContextDefinition): string {
+  return `${baseUrl(context).replace(/^http/, 'ws')}/api/websocket`;
+}
+
+/** Opens an authenticated session with the context's HA WebSocket API. */
+export function openHa(
+  connect: Connect,
+  context: ContextDefinition,
+  token: Secret,
+  timeoutMs = 10_000
+): Promise<HaSession> {
+  const url = webSocketUrl(context);
+  const pending = new Map<
+    number,
+    { command: string; resolve: (result: unknown) => void; reject: (error: Error) => void }
+  >();
+  const timers = new Set<ReturnType<typeof setTimeout>>();
+  let nextId = 1;
+  let finished = false;
+  let socket: Socket | undefined;
+
+  return new Promise((resolveSession, rejectSession) => {
+    const fail = (error: Error) => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      timers.forEach(clearTimeout);
+      socket?.close();
+      rejectSession(error);
+      pending.forEach((request) => request.reject(error));
+      pending.clear();
+    };
+    const timeout = (onTimeout: () => void) => {
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        onTimeout();
+      }, timeoutMs);
+      timers.add(timer);
+      return timer;
+    };
+    const unreachable = (reason: string) => new UnreachableError(`cannot reach ${url}: ${reason}`);
+    const notHa = () => new HaError(`${url} did not answer like Home Assistant`);
+
+    const session: HaSession = {
+      send: (command) =>
+        new Promise((resolve, reject) => {
+          if (finished) {
+            reject(unreachable('the connection is closed'));
+            return;
+          }
+          const id = nextId++;
+          const timer = timeout(() =>
+            fail(unreachable(`no answer to ${command} within ${timeoutMs / 1000} seconds`))
+          );
+          pending.set(id, {
+            command,
+            resolve: (result) => {
+              clearTimeout(timer);
+              timers.delete(timer);
+              resolve(result);
+            },
+            reject
+          });
+          socket?.send(JSON.stringify({ id, type: command }));
+        }),
+      close: () => {
+        finished = true;
+        timers.forEach(clearTimeout);
+        socket?.close();
+      }
+    };
+
+    const authTimer = timeout(() =>
+      fail(unreachable(`no answer within ${timeoutMs / 1000} seconds`))
+    );
+    socket = connect(url, {
+      opened: () => undefined,
+      closed: (reason) => fail(unreachable(reason)),
+      received: (data) => {
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(data);
+        } catch {
+          fail(notHa());
+          return;
+        }
+        const msg = message(parsed);
+        if (msg instanceof type.errors) {
+          fail(notHa());
+          return;
+        }
+        switch (msg.type) {
+          case 'auth_required':
+            socket?.send(JSON.stringify({ type: 'auth', access_token: token.reveal() }));
+            return;
+          case 'auth_ok':
+            clearTimeout(authTimer);
+            timers.delete(authTimer);
+            resolveSession(session);
+            return;
+          case 'auth_invalid':
+            fail(
+              new UnauthorizedError(
+                `the token for context "${context.name}" was rejected`,
+                `Store a new token with \`hactl ctx token-set ${context.name}\`.`
+              )
+            );
+            return;
+          case 'result': {
+            const request = msg.id === undefined ? undefined : pending.get(msg.id);
+            if (request === undefined || msg.id === undefined) {
+              return;
+            }
+            pending.delete(msg.id);
+            if (msg.success === true) {
+              request.resolve(msg.result);
+            } else {
+              const error = new HaError(
+                `${request.command} failed: ${msg.error?.message ?? 'unknown error'}`
+              );
+              request.reject(error);
+              fail(error);
+            }
+            return;
+          }
+          default:
+        }
+      }
+    });
+  });
+}

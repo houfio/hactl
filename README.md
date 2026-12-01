@@ -84,6 +84,27 @@ Every failure exits non-zero, prints nothing on standard output, and starts its 
 | `install_mismatch`      | The context's `install` does not match what Home Assistant reports     |
 | `container_not_running` | The Docker container is not running, or the SSH user cannot run docker |
 | `config_dir_missing`    | The config folder has no readable `.HA_VERSION`                        |
+| `not_found`             | The requested entity, device or area does not exist                    |
+
+## Reading
+
+`hactl get` reads entities, devices and areas from the active context over the WebSocket API. A list prints a JSON array sorted by `id`; an id prints one item in full. Resources refer to each other by id.
+
+```bash
+# Lights in the kitchen
+hactl get entities --domain light --area kitchen
+
+# One entity, with its attributes
+hactl get entities light.kitchen
+```
+
+| Command                                                          | What it does                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------- |
+| `hactl get entities [id] [--domain] [--area] [--device] [--all]` | Entities with a state; `--all` adds disabled ones |
+| `hactl get devices [id] [--area]`                                | Devices                                           |
+| `hactl get areas [id]`                                           | Areas                                             |
+
+An entity's area is its own area, otherwise its device's area.
 
 ## Settings
 

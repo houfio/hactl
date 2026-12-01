@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '@stricli/core';
@@ -7,6 +7,7 @@ import type { HactlContext } from '../src/context.ts';
 import type { Keychain } from '../src/keychain/index.ts';
 import type { ToolResult } from '../src/run.ts';
 import { Secret } from '../src/secret.ts';
+import type { Connect } from '../src/socket.ts';
 import type { SshRunner } from '../src/ssh.ts';
 
 export function tempDir(): Promise<string> {
@@ -40,6 +41,7 @@ export interface RunOptions {
   readonly tokenInput?: string;
   readonly fetch?: FakeFetch;
   readonly ssh?: FakeSsh;
+  readonly ha?: FakeHa;
 }
 
 export interface RunResult {
@@ -82,6 +84,66 @@ export class FakeSsh {
   };
 }
 
+/**
+ * Plays HA's side of the WebSocket API: auth with `token`, then answers each command from
+ * `results`, or with `success: false` from `failures`. `mode` simulates broken servers.
+ */
+export class FakeHa {
+  readonly urls: string[] = [];
+  readonly sent: Record<string, unknown>[] = [];
+  token = 'abc.def.ghi';
+  results: Record<string, unknown> = {};
+  failures: Record<string, string> = {};
+  mode: 'normal' | 'refuse' | 'silent' | 'garbage' = 'normal';
+  closes = 0;
+
+  connect: Connect = (url, events) => {
+    this.urls.push(url);
+    const later = (action: () => void) => void Promise.resolve().then(action);
+    const reply = (message: unknown) => later(() => events.received(JSON.stringify(message)));
+    if (this.mode === 'refuse') {
+      later(() => events.closed('connect ECONNREFUSED'));
+    } else if (this.mode === 'garbage') {
+      later(() => events.received('<html>'));
+    } else if (this.mode === 'normal') {
+      later(() => events.opened());
+      reply({ type: 'auth_required', ha_version: '2026.11.3' });
+    }
+    return {
+      send: (data) => {
+        const message = JSON.parse(data) as Record<string, unknown>;
+        this.sent.push(message);
+        if (message['type'] === 'auth') {
+          reply({ type: message['access_token'] === this.token ? 'auth_ok' : 'auth_invalid' });
+          return;
+        }
+        const command = String(message['type']);
+        const id = message['id'];
+        if (command in this.failures) {
+          reply({
+            id,
+            type: 'result',
+            success: false,
+            error: { code: 'x', message: this.failures[command] }
+          });
+        } else if (command in this.results) {
+          reply({ id, type: 'result', success: true, result: this.results[command] });
+        } else {
+          reply({
+            id,
+            type: 'result',
+            success: false,
+            error: { code: 'unknown_command', message: 'Unknown command.' }
+          });
+        }
+      },
+      close: () => {
+        this.closes += 1;
+      }
+    };
+  };
+}
+
 /** Runs the real command tree against a fake context. */
 export async function hactl(args: readonly string[], options: RunOptions): Promise<RunResult> {
   let stdout = '';
@@ -102,7 +164,8 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     keychain: options.keychain ?? new FakeKeychain(),
     readToken: async () => options.tokenInput ?? '',
     fetch: (options.fetch ?? new FakeFetch()).fetch,
-    ssh: (options.ssh ?? new FakeSsh()).run
+    ssh: (options.ssh ?? new FakeSsh()).run,
+    connect: (options.ha ?? new FakeHa()).connect
   };
   await run(app, args, { ...context, process: proc });
   return { stdout, stderr, exitCode: Number(proc.exitCode ?? 0), json: () => JSON.parse(stdout) };
@@ -115,4 +178,19 @@ export async function fakeTool(name: string, script: string): Promise<string> {
   await writeFile(path, `#!/bin/sh\n${script}`);
   await chmod(path, 0o755);
   return folder;
+}
+
+/** HA's answers to the registry and state commands, from `tests/fixtures/ha`. */
+export async function haFixtures(): Promise<Record<string, unknown>> {
+  const read = async (file: string): Promise<unknown> =>
+    JSON.parse(await readFile(new URL(`fixtures/ha/${file}.json`, import.meta.url), 'utf8'));
+  const [states, entities, devices, areas] = await Promise.all(
+    ['states', 'entity_registry', 'device_registry', 'area_registry'].map(read)
+  );
+  return {
+    get_states: states,
+    'config/entity_registry/list': entities,
+    'config/device_registry/list': devices,
+    'config/area_registry/list': areas
+  };
 }

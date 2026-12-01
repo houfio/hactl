@@ -12,7 +12,8 @@ export type ErrorCode =
   | 'ssh_failed'
   | 'install_mismatch'
   | 'container_not_running'
-  | 'config_dir_missing';
+  | 'config_dir_missing'
+  | 'not_found';
 
 /** An expected failure: a stable code for machines, a message, and a hint when the next step isn't obvious. */
 export abstract class HactlError extends Error {
@@ -85,6 +86,10 @@ export class ContainerNotRunningError extends HactlError {
 
 export class ConfigDirMissingError extends HactlError {
   readonly code = 'config_dir_missing';
+}
+
+export class NotFoundError extends HactlError {
+  readonly code = 'not_found';
 }
 
 export function definedNamesHint(names: readonly string[]): string {

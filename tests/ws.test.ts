@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { ContextDefinition } from '../src/contexts.ts';
+import { HaError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
+import { Secret } from '../src/secret.ts';
+import { openHa } from '../src/ws.ts';
+import { FakeHa } from './helpers.ts';
+
+const token = new Secret('abc.def.ghi');
+const context = (url = 'https://ha.example/'): ContextDefinition => ({
+  name: 'home-b',
+  url,
+  install: { type: 'haos' }
+});
+
+test('connects to /api/websocket on ws or wss, keeping a base path', async () => {
+  const ha = new FakeHa();
+  (await openHa(ha.connect, context(), token)).close();
+  (await openHa(ha.connect, context('http://proxy.local/ha'), token)).close();
+  assert.deepEqual(ha.urls, [
+    'wss://ha.example/api/websocket',
+    'ws://proxy.local/ha/api/websocket'
+  ]);
+});
+
+test('the token is sent only in the auth message', async () => {
+  const ha = new FakeHa();
+  ha.results['get_states'] = [];
+  const session = await openHa(ha.connect, context(), token);
+  await session.send('get_states');
+  session.close();
+  assert.deepEqual(ha.sent[0], { type: 'auth', access_token: 'abc.def.ghi' });
+  assert.equal(JSON.stringify(ha.sent.slice(1)).includes('abc.def.ghi'), false);
+  assert.equal(ha.urls.join().includes('abc.def.ghi'), false);
+  assert.equal(ha.closes, 1);
+});
+
+test('parallel commands get their own results, matched by id', async () => {
+  const ha = new FakeHa();
+  ha.results['a'] = 1;
+  ha.results['b'] = 2;
+  const session = await openHa(ha.connect, context(), token);
+  assert.deepEqual(await Promise.all([session.send('a'), session.send('b')]), [1, 2]);
+  session.close();
+  assert.deepEqual(
+    ha.sent.slice(1).map((message) => message['id']),
+    [1, 2]
+  );
+});
+
+test('a refused connection fails with unreachable naming the URL', async () => {
+  const ha = new FakeHa();
+  ha.mode = 'refuse';
+  await assert.rejects(openHa(ha.connect, context(), token), (error: unknown) => {
+    assert.ok(error instanceof UnreachableError);
+    assert.match(error.message, /wss:\/\/ha\.example\/api\/websocket.*ECONNREFUSED/);
+    return true;
+  });
+});
+
+test('no answer within the timeout fails with unreachable', async () => {
+  const ha = new FakeHa();
+  ha.mode = 'silent';
+  await assert.rejects(openHa(ha.connect, context(), token, 20), (error: unknown) => {
+    assert.ok(error instanceof UnreachableError);
+    assert.match(error.message, /no answer within/);
+    return true;
+  });
+});
+
+test('a rejected token fails with unauthorized and a token-set hint', async () => {
+  const ha = new FakeHa();
+  ha.token = 'other';
+  await assert.rejects(openHa(ha.connect, context(), token), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedError);
+    assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
+    return true;
+  });
+});
+
+test('success false fails with ha_error naming the command and the message', async () => {
+  const ha = new FakeHa();
+  ha.failures['config/area_registry/list'] = 'Unknown command';
+  const session = await openHa(ha.connect, context(), token);
+  await assert.rejects(session.send('config/area_registry/list'), (error: unknown) => {
+    assert.ok(error instanceof HaError);
+    assert.match(error.message, /config\/area_registry\/list failed: Unknown command/);
+    return true;
+  });
+});
+
+test('a message that is not HA JSON fails with ha_error', async () => {
+  const ha = new FakeHa();
+  ha.mode = 'garbage';
+  await assert.rejects(openHa(ha.connect, context(), token), HaError);
+});
