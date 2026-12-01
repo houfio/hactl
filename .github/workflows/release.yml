@@ -87,7 +87,6 @@ jobs:
       - name: Smoke test
         working-directory: dist/release
         run: |
-          sha256sum -c SHA256SUMS
           version="$(./hactl-linux-x64 --version)"
           test "$version" = "${TAG#v}" || { echo "--version printed '$version', expected '${TAG#v}'"; exit 1; }
           XDG_CONFIG_HOME="$(mktemp -d)" ./hactl-linux-x64 ctx list

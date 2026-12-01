@@ -7,8 +7,7 @@ Manage Home Assistant instances from the command line. Built to be run by people
 Download `hactl-darwin-arm64`, `hactl-linux-x64` or `hactl-linux-arm64` from the [latest release](https://github.com/houfio/hactl/releases/latest). Linux needs `libatomic1`.
 
 ```bash
-gh release download --repo houfio/hactl --pattern hactl-darwin-arm64 --pattern SHA256SUMS
-shasum -a 256 -c --ignore-missing SHA256SUMS
+gh release download --repo houfio/hactl --pattern hactl-darwin-arm64
 chmod +x hactl-darwin-arm64 && mv hactl-darwin-arm64 /usr/local/bin/hactl
 ```
 

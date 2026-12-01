@@ -96,14 +96,6 @@ Binaries SHALL be released for macOS on Apple silicon (arm64), and for glibc-bas
 - **WHEN** a user runs `hactl-linux-arm64`
 - **THEN** it fails to load `libatomic.so.1`, and works once `libatomic1` is installed
 
-### Requirement: Checksums
-Each GitHub release SHALL include a `SHA256SUMS` file with one SHA-256 line for each binary in that release, in the format `sha256sum -c` accepts.
-
-#### Scenario: Verify a download
-- **GIVEN** a user downloaded `hactl-linux-x64` and `SHA256SUMS` from the same release
-- **WHEN** they run `sha256sum -c --ignore-missing SHA256SUMS`
-- **THEN** it reports `hactl-linux-x64: OK`
-
 ### Requirement: Signed macOS binary
 The macOS binary SHALL carry a valid ad-hoc code signature, so it runs on Apple silicon once the quarantine flag is cleared. It is not notarized.
 
@@ -126,7 +118,7 @@ The macOS binary SHALL carry a valid ad-hoc code signature, so it runs on Apple 
 - **THEN** it prints `0.3.0`
 
 ### Requirement: Install instructions
-The README SHALL explain how to download the binary for a platform, verify it against `SHA256SUMS`, make it executable, and on macOS clear the quarantine flag.
+The README SHALL explain how to download the binary for a platform, make it executable, and on macOS clear the quarantine flag.
 
 #### Scenario: macOS install
 - **WHEN** a user follows the README to install on macOS

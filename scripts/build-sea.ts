@@ -132,13 +132,7 @@ async function main(): Promise<void> {
     await download(`https://nodejs.org/dist/${pinned}/SHASUMS256.txt`)
   );
 
-  const lines = await Promise.all(
-    selected.map(async (target) => {
-      const output = await build(pinned, target, sums);
-      return `${sha256(await readFile(output))}  hactl-${target}`;
-    })
-  );
-  await writeFile(join(outDir, 'SHA256SUMS'), `${lines.join('\n')}\n`);
+  await Promise.all(selected.map((target) => build(pinned, target, sums)));
 }
 
 await main();

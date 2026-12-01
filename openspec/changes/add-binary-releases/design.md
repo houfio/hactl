@@ -39,7 +39,7 @@ release-please (ubuntu, ~1 min, every push and every day)
    |  outputs: release_created, tag_name
    v  if release_created
 build (ubuntu, single job)
-   bundle -> build-sea x3 -> sign darwin -> smoke test -> SHA256SUMS -> gh release upload
+   bundle -> build-sea x3 -> sign darwin -> smoke test -> gh release upload
 ```
 
 Both jobs live in one workflow because a release created with `GITHUB_TOKEN` does not trigger other workflows. An `on: release` workflow would never run, unless it used a personal access token, which is another secret to manage. Permissions: `contents: write` and `pull-requests: write`.
@@ -87,7 +87,7 @@ Injecting the blob invalidates the Node binary's signature, and Apple silicon ki
 
 ### Smoke test and assets
 
-CI runs `hactl-linux-x64` with a temporary `XDG_CONFIG_HOME`. It checks that `--version` prints the version from the release tag without the `v`, and that `ctx list` exits 0. Then `sha256sum hactl-* > SHA256SUMS`, and the three binaries plus `SHA256SUMS` are uploaded with `gh release upload <tag>`. Binaries are uploaded uncompressed, so `curl -LO` followed by `chmod +x` is the whole install.
+CI runs `hactl-linux-x64` with a temporary `XDG_CONFIG_HOME`. It checks that `--version` prints the version from the release tag without the `v`, and that `ctx list` exits 0. Then the three binaries are uploaded with `gh release upload <tag>`. Binaries are uploaded uncompressed, so `curl -LO` followed by `chmod +x` is the whole install.
 
 ## Risks / Trade-offs
 
