@@ -20,7 +20,9 @@ async function setup(context?: string) {
   await mkdir(folder, { recursive: true });
   await writeFile(
     join(folder, 'contexts.json'),
-    JSON.stringify({ contexts: [{ name: 'home-b', url: 'https://ha.example', install: 'haos' }] })
+    JSON.stringify({
+      contexts: [{ name: 'home-b', url: 'https://ha.example', install: { type: 'haos' } }]
+    })
   );
   if (context !== undefined) {
     await writeFile(join(folder, 'config.json'), JSON.stringify({ context }));

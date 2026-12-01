@@ -32,9 +32,7 @@ test('a context without ssh fails with ssh_not_configured', () => {
       requireSshTarget({
         name: 'home-c',
         url: 'https://x',
-        install: 'docker',
-        configDir: '/c',
-        container: 'h'
+        install: { type: 'docker', container: 'h' }
       }),
     (error: unknown) => {
       assert.ok(error instanceof SshNotConfiguredError);

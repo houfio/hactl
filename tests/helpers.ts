@@ -21,6 +21,8 @@ export class FakeKeychain implements Keychain {
     return value === undefined ? undefined : new Secret(value);
   };
 
+  has = async (context: string): Promise<boolean> => this.tokens.has(context);
+
   set = async (context: string, token: Secret): Promise<void> => {
     this.tokens.set(context, token.reveal());
   };

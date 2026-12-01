@@ -6,7 +6,6 @@ import {
   type ApplicationText
 } from '@stricli/core';
 import pkg from '../package.json' with { type: 'json' };
-import { configRoutes } from './commands/config/index.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import type { HactlContext } from './context.ts';
 import { HactlError } from './errors.ts';
@@ -38,7 +37,7 @@ const text: ApplicationText = {
 };
 
 const root = buildRouteMap({
-  routes: { ctx: ctxRoutes, config: configRoutes },
+  routes: { ctx: ctxRoutes },
   docs: { brief: 'Manage Home Assistant instances' }
 });
 

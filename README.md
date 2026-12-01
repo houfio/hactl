@@ -16,11 +16,11 @@ If you downloaded it with a browser on macOS, clear the quarantine flag: `xattr 
 
 ## Contexts
 
-A context is one Home Assistant instance: its URL, install type, and how to reach its host. Every command that talks to Home Assistant uses the active context.
+A context is one Home Assistant instance: its URL, install type, and optionally the SSH target of its host. Every command that talks to Home Assistant uses the active context.
 
 ```bash
 # Create a context (does not switch to it)
-hactl ctx set home --url https://ha.example.ts.net --install docker --ssh lex@server
+hactl ctx set home --url https://ha.example.ts.net --install docker --container homeassistant --ssh lex@server
 
 # Store its token (read from a hidden prompt, or from standard input)
 hactl ctx token-set home
@@ -29,19 +29,32 @@ hactl ctx token-set home
 hactl ctx use home
 ```
 
-| Command                                                                                      | What it does                                                                                   |
-| -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `hactl ctx`                                                                                  | Show help for the `ctx` commands                                                               |
-| `hactl ctx list`                                                                             | List all contexts as JSON, marking the one active in this folder                               |
-| `hactl ctx use <name>`                                                                       | Select a context globally                                                                      |
-| `hactl ctx current`                                                                          | Show the active context and where it was selected (`flag`, `env`, `project` or `global`)       |
-| `hactl ctx describe <name>`                                                                  | Show a context with defaults resolved, and `token: set` or `missing`                           |
-| `hactl ctx set <name> [--url] [--install haos\|docker] [--ssh] [--config-dir] [--container]` | Create a context, or update the given fields                                                   |
-| `hactl ctx delete <name>`                                                                    | Delete a context, its token, and its global selection                                          |
-| `hactl ctx token-set <name>`                                                                 | Store the context's token in the OS keychain                                                   |
-| `hactl ctx verify [name]`                                                                    | Check that a context works: URL, token, install type and SSH access; prints the verified setup |
+| Command                                                                                  | What it does                                                                                         |
+| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `hactl ctx`                                                                              | Show help for the `ctx` commands                                                                     |
+| `hactl ctx list`                                                                         | List all contexts, with their token state and which one is active and why                            |
+| `hactl ctx use <name>`                                                                   | Select a context globally                                                                            |
+| `hactl ctx set <name> [--url] [--install haos\|docker] [--container] [--ssh] [--no-ssh]` | Create a context, or update the given fields                                                         |
+| `hactl ctx delete <name>`                                                                | Delete a context, its token, and its global selection                                                |
+| `hactl ctx token-set <name>`                                                             | Store the context's token in the OS keychain                                                         |
+| `hactl ctx verify [name]`                                                                | Check that a context works: URL, token, install type and SSH access; prints the HA version and state |
 
-`ssh` is optional; without it, the context has no SSH access and commands that need SSH fail with `ssh_not_configured`. Defaults: on `haos`, `config-dir` is `/config`. On `docker`, `config-dir` is `/opt/homeassistant/config` and `container` is `homeassistant`.
+Creating a context requires `--url` and `--install`, and `--container` for `docker`. `--ssh` is optional; without it, the context has no SSH access and commands that need SSH fail with `ssh_not_configured`. Over SSH, hactl reads the Home Assistant config at `/config`: on `haos` the SSH add-on must expose it there, on `docker` hactl reads it inside the container.
+
+Every command except `verify` prints the context it worked on in the same shape as a `ctx list` entry:
+
+```json
+{
+  "name": "home",
+  "url": "https://ha.example.ts.net",
+  "install": { "type": "docker", "container": "homeassistant" },
+  "ssh": "lex@server",
+  "token": "set",
+  "active": { "source": "global", "path": "/Users/me/.config/hactl/config.json" }
+}
+```
+
+`token` is `set`, `missing` or `unknown` (no keychain). `active` is `false`, or the `source` that selects the context (`flag`, `env`, `project` or `global`) with the file `path` for the last two.
 
 ### Tokens
 
@@ -84,7 +97,7 @@ Settings resolve per key from the highest layer that sets it:
 4. the global `config.json`
 5. the built-in default
 
-`hactl config view` shows each setting's value and where it came from.
+`hactl ctx list` shows which context is active and where that came from.
 
 ### Files
 

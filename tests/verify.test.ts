@@ -14,9 +14,14 @@ const withoutHassio = {
 };
 
 const contexts = [
-  { name: 'home-a', url: 'https://a.example', install: 'haos', ssh: 'root@a.example' },
-  { name: 'home-b', url: 'https://b.example', install: 'docker', ssh: 'lex@server' },
-  { name: 'home-c', url: 'https://c.example', install: 'haos' }
+  { name: 'home-a', url: 'https://a.example', install: { type: 'haos' }, ssh: 'root@a.example' },
+  {
+    name: 'home-b',
+    url: 'https://b.example',
+    install: { type: 'docker', container: 'ha' },
+    ssh: 'lex@server'
+  },
+  { name: 'home-c', url: 'https://c.example', install: { type: 'haos' } }
 ];
 
 async function setup(options: { active?: string; config?: unknown } = {}) {
@@ -98,7 +103,7 @@ test('a haos context without a Supervisor fails with install_mismatch suggesting
   const { run } = await setup({ config: withoutHassio });
   const result = await run(['home-a']);
   assertFails(result, 'install_mismatch');
-  assert.match(result.stderr, /hactl ctx set home-a --install docker/);
+  assert.match(result.stderr, /hactl ctx set home-a --install docker --container <name>/);
 });
 
 test('a context without ssh makes no SSH call', async () => {
@@ -113,7 +118,7 @@ test('a stopped container fails with container_not_running naming the container 
   ssh.respond = (command) => (command.startsWith('docker inspect') ? { stdout: 'false\n' } : {});
   const result = await run(['home-b']);
   assertFails(result, 'container_not_running');
-  assert.match(result.stderr, /"homeassistant".*lex@server/);
+  assert.match(result.stderr, /"ha".*lex@server/);
 });
 
 test('an SSH user that cannot run docker fails with container_not_running', async () => {
@@ -127,13 +132,22 @@ test('an SSH user that cannot run docker fails with container_not_running', asyn
   assert.match(result.stderr, /permission denied/);
 });
 
-test('a wrong config folder fails with config_dir_missing naming the folder', async () => {
+test('a haos SSH add-on without /config fails with config_dir_missing naming /config', async () => {
   const { run, ssh } = await setup();
   ssh.respond = (command) => (command.startsWith('test -r') ? { code: 1 } : {});
   const result = await run(['home-a']);
   assertFails(result, 'config_dir_missing');
-  assert.match(result.stderr, /\/config/);
-  assert.match(result.stderr, /hactl ctx set home-a --config-dir <path>/);
+  assert.match(result.stderr, /\/config\/.HA_VERSION/);
+  assert.match(result.stderr, /SSH add-on must expose/);
+});
+
+test('a container without /config fails with config_dir_missing suggesting --container', async () => {
+  const { run, ssh } = await setup();
+  ssh.respond = (command) =>
+    command.startsWith('docker inspect') ? { stdout: 'true\n' } : { code: 1 };
+  const result = await run(['home-b']);
+  assertFails(result, 'config_dir_missing');
+  assert.match(result.stderr, /hactl ctx set home-b --container <name>/);
 });
 
 test('an SSH login failure fails with ssh_failed', async () => {
@@ -142,55 +156,29 @@ test('an SSH login failure fails with ssh_failed', async () => {
   assertFails(await run(['home-a']), 'ssh_failed');
 });
 
-test('docker checks run in order with quoted arguments', async () => {
+test('haos checks /config directly over SSH', async () => {
   const { run, ssh } = await setup();
-  assert.equal((await run(['home-b'])).exitCode, 0);
+  assert.equal((await run(['home-a'])).exitCode, 0);
   assert.deepEqual(ssh.calls, [
-    { target: 'lex@server', command: "docker inspect -f '{{.State.Running}}' 'homeassistant'" },
-    { target: 'lex@server', command: "test -r '/opt/homeassistant/config/.HA_VERSION'" }
+    { target: 'root@a.example', command: 'test -r /config/.HA_VERSION' }
   ]);
 });
 
-test('haos output has the verified fields and no token', async () => {
-  const { run } = await setup();
-  const result = await run(['home-a']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    context: 'home-a',
-    url: 'https://a.example',
-    install: 'haos',
-    version: '2026.11.3',
-    state: 'RUNNING',
-    ssh: 'root@a.example',
-    configDir: '/config'
-  });
-  assert.equal(result.stdout.includes(token), false);
+test('docker checks the container, then /config inside it, with quoted arguments', async () => {
+  const { run, ssh } = await setup();
+  assert.equal((await run(['home-b'])).exitCode, 0);
+  assert.deepEqual(ssh.calls, [
+    { target: 'lex@server', command: "docker inspect -f '{{.State.Running}}' 'ha'" },
+    { target: 'lex@server', command: "docker exec 'ha' test -r /config/.HA_VERSION" }
+  ]);
 });
 
-test('docker output includes the container', async () => {
-  const { run } = await setup();
-  const result = await run(['home-b']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    context: 'home-b',
-    url: 'https://b.example',
-    install: 'docker',
-    version: '2026.11.3',
-    state: 'RUNNING',
-    ssh: 'lex@server',
-    configDir: '/opt/homeassistant/config',
-    container: 'homeassistant'
+for (const name of ['home-a', 'home-c']) {
+  test(`${name}: output is only what HA reported, without the token`, async () => {
+    const { run } = await setup();
+    const result = await run([name]);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(result.json(), { version: '2026.11.3', state: 'RUNNING' });
+    assert.equal(result.stdout.includes(token), false);
   });
-});
-
-test('HTTP-only output leaves out ssh, configDir and container', async () => {
-  const { run } = await setup();
-  const result = await run(['home-c']);
-  assert.deepEqual(result.json(), {
-    context: 'home-c',
-    url: 'https://c.example',
-    install: 'haos',
-    version: '2026.11.3',
-    state: 'RUNNING'
-  });
-});
+}

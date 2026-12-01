@@ -130,32 +130,33 @@ test('an unknown key in .hactl.json fails with config_error naming file and key'
   );
 });
 
-test('config view inside a project shows value, source and path', async () => {
-  const root = await tempDir();
-  await writeFile(join(root, '.hactl.json'), JSON.stringify({ context: 'home-b' }));
-  const result = await hactl(['config', 'view'], { home: await tempDir(), cwd: root });
-  assert.equal(result.exitCode, 0);
-  assert.deepEqual(result.json(), {
-    context: { value: 'home-b', source: 'project', path: join(root, '.hactl.json') }
-  });
-});
-
-test('config view shows an unset context with source default', async () => {
-  const result = await hactl(['config', 'view'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0);
-  assert.deepEqual(result.json(), { context: { value: null, source: 'default' } });
-});
-
 test('--context selects for one command only and changes no file', async () => {
   const home = await tempDir();
-  await mkdir(join(home, '.config', 'hactl'), { recursive: true });
-  const globalPath = join(home, '.config', 'hactl', 'config.json');
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  const contexts = ['home-a', 'home-b'].map((name) => ({
+    name,
+    url: `https://${name}.example`,
+    install: { type: 'haos' }
+  }));
+  await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts }));
+  const globalPath = join(folder, 'config.json');
   await writeFile(globalPath, JSON.stringify({ context: 'home-a' }));
-  const withFlag = await hactl(['config', 'view', '--context', 'home-b'], { home });
-  assert.deepEqual(withFlag.json(), { context: { value: 'home-b', source: 'flag' } });
+  const activeOf = (result: { json: () => unknown }) =>
+    (result.json() as { name: string; active: unknown }[]).map((entry) => [
+      entry.name,
+      entry.active
+    ]);
+
+  const withFlag = await hactl(['ctx', 'list', '--context', 'home-b'], { home });
+  assert.deepEqual(activeOf(withFlag), [
+    ['home-a', false],
+    ['home-b', { source: 'flag' }]
+  ]);
   assert.equal(await readFile(globalPath, 'utf8'), JSON.stringify({ context: 'home-a' }));
-  const without = await hactl(['config', 'view'], { home });
-  assert.deepEqual(without.json(), {
-    context: { value: 'home-a', source: 'global', path: globalPath }
-  });
+  const without = await hactl(['ctx', 'list'], { home });
+  assert.deepEqual(activeOf(without), [
+    ['home-a', { source: 'global', path: globalPath }],
+    ['home-b', false]
+  ]);
 });

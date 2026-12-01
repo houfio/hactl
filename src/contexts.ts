@@ -8,72 +8,27 @@ export const contextNamePattern = /^[a-z0-9][a-z0-9-]*$/;
 const name = type(contextNamePattern);
 const nonEmpty = type('string > 0');
 
-const haosContext = type({
+const install = type({ '+': 'reject', type: "'haos'" }).or({
+  '+': 'reject',
+  type: "'docker'",
+  container: nonEmpty
+});
+
+/** A context as stored in `contexts.json`; there are no defaults, so this is also what commands use. */
+export const contextDefinition = type({
   '+': 'reject',
   name,
   url: 'string.url',
-  install: "'haos'",
-  'ssh?': nonEmpty,
-  'configDir?': nonEmpty
+  install,
+  'ssh?': nonEmpty
 });
-
-const dockerContext = type({
-  '+': 'reject',
-  name,
-  url: 'string.url',
-  install: "'docker'",
-  'ssh?': nonEmpty,
-  'configDir?': nonEmpty,
-  'container?': nonEmpty
-});
-
-/** A context as stored in `contexts.json`: only the fields the user set. */
-export const contextDefinition = haosContext.or(dockerContext);
 export type ContextDefinition = typeof contextDefinition.infer;
 
 const contextsFile = type({ '+': 'reject', contexts: contextDefinition.array() });
 
-export type ResolvedContext =
-  | {
-      readonly name: string;
-      readonly url: string;
-      readonly install: 'haos';
-      readonly ssh?: string;
-      readonly configDir: string;
-    }
-  | {
-      readonly name: string;
-      readonly url: string;
-      readonly install: 'docker';
-      readonly ssh?: string;
-      readonly configDir: string;
-      readonly container: string;
-    };
-
-export function resolveContext(definition: ContextDefinition): ResolvedContext {
-  switch (definition.install) {
-    case 'haos':
-      return {
-        name: definition.name,
-        url: definition.url,
-        install: 'haos',
-        ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
-        configDir: definition.configDir ?? '/config'
-      };
-    case 'docker':
-      return {
-        name: definition.name,
-        url: definition.url,
-        install: 'docker',
-        ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
-        configDir: definition.configDir ?? '/opt/homeassistant/config',
-        container: definition.container ?? 'homeassistant'
-      };
-    default: {
-      const exhaustive: never = definition;
-      return exhaustive;
-    }
-  }
+/** The context URL without trailing slashes, so paths can be appended and output stays stable. */
+export function baseUrl(definition: ContextDefinition): string {
+  return definition.url.replace(/\/+$/, '');
 }
 
 export async function loadContexts(folder: string): Promise<readonly ContextDefinition[]> {

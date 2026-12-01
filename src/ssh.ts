@@ -1,4 +1,4 @@
-import type { ResolvedContext } from './contexts.ts';
+import type { ContextDefinition } from './contexts.ts';
 import { SshFailedError, SshNotConfiguredError } from './errors.ts';
 import { findOnPath, runTool, type ToolResult } from './run.ts';
 
@@ -30,7 +30,7 @@ export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-export function requireSshTarget(context: ResolvedContext): string {
+export function requireSshTarget(context: ContextDefinition): string {
   if (context.ssh === undefined) {
     throw new SshNotConfiguredError(
       `context "${context.name}" has no SSH target`,

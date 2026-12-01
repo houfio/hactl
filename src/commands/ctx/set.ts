@@ -6,23 +6,51 @@ import {
   contextDefinition,
   findContext,
   loadContexts,
-  parseContextName,
-  resolveContext,
-  saveContexts
+  saveContexts,
+  type ContextDefinition
 } from '../../contexts.ts';
+import { loadEntry } from '../../entry.ts';
 import { UsageError } from '../../errors.ts';
 import { configFolder } from '../../paths.ts';
+import { contextNameParameter } from '../flags.ts';
 
 interface SetFlags {
   readonly url?: string;
   readonly install?: 'haos' | 'docker';
-  readonly ssh?: string;
-  readonly configDir?: string;
   readonly container?: string;
+  readonly ssh?: string;
+  readonly noSsh?: boolean;
 }
 
 const text = (brief: string, placeholder: string) =>
   ({ kind: 'parsed', parse: String, optional: true, brief, placeholder }) as const;
+
+function buildInstall(
+  name: string,
+  flags: SetFlags,
+  existing: ContextDefinition | undefined
+): ContextDefinition['install'] {
+  const kind = flags.install ?? existing?.install.type;
+  if (kind === 'haos' || kind === undefined) {
+    if (flags.container !== undefined) {
+      throw new UsageError(
+        '--container only applies to docker contexts',
+        'Remove --container, or use --install docker.'
+      );
+    }
+    return { type: 'haos' };
+  }
+  const container =
+    flags.container ??
+    (existing?.install.type === 'docker' ? existing.install.container : undefined);
+  if (container === undefined) {
+    throw new UsageError(
+      'docker contexts require --container',
+      `Add \`--container <name>\` with the name of the Home Assistant container, e.g. \`hactl ctx set ${name} --install docker --container homeassistant\`.`
+    );
+  }
+  return { type: 'docker', container };
+}
 
 export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
   docs: {
@@ -32,13 +60,13 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
     flags: {
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
+      container: text('Home Assistant container name (docker only, required there)', 'name'),
       ssh: text('SSH target, user@host (without it, the context has no SSH access)', 'target'),
-      configDir: text('Path of /config on the SSH host', 'path'),
-      container: text('Container name (docker only; default homeassistant)', 'name')
+      noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
     },
     positional: {
       kind: 'tuple',
-      parameters: [{ brief: 'Context name', placeholder: 'name', parse: parseContextName }]
+      parameters: [contextNameParameter]
     }
   },
   async func(flags, name) {
@@ -58,22 +86,17 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
         );
       }
     }
-
-    const merged: Record<string, string> = { ...existing, name };
-    for (const [key, value] of Object.entries(flags)) {
-      if (typeof value === 'string') {
-        merged[key] = value;
-      }
+    if (flags.noSsh === true && flags.ssh !== undefined) {
+      throw new UsageError('--ssh and --no-ssh cannot be combined', 'Give only one of them.');
     }
 
-    if (merged['install'] === 'haos' && merged['container'] !== undefined) {
-      throw new UsageError(
-        `--container only applies to docker contexts`,
-        `Remove --container, or use --install docker.`
-      );
-    }
-
-    const definition = contextDefinition(merged);
+    const ssh = flags.noSsh === true ? undefined : (flags.ssh ?? existing?.ssh);
+    const definition = contextDefinition({
+      name,
+      url: flags.url ?? existing?.url,
+      install: buildInstall(name, flags, existing),
+      ...(ssh === undefined ? {} : { ssh })
+    });
     if (definition instanceof type.errors) {
       throw new UsageError(
         `invalid context "${name}": ${definition.summary}`,
@@ -81,18 +104,16 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
       );
     }
 
-    const updated =
+    await saveContexts(
+      folder,
       existing === undefined
         ? [...contexts, definition]
-        : contexts.map((c) => (c.name === name ? definition : c));
-    await saveContexts(folder, updated);
-
-    const token = await this.keychain.get(name).then(
-      (secret) => (secret === undefined ? 'missing' : 'set'),
-      () => 'missing'
+        : contexts.map((context) => (context.name === name ? definition : context))
     );
-    printJson(this, { ...resolveContext(definition), token });
-    if (token === 'missing') {
+
+    const entry = await loadEntry(this, definition);
+    printJson(this, entry);
+    if (entry.token === 'missing') {
       this.process.stderr.write(
         `next: ask the user to run \`hactl ctx token-set ${name}\` to store its token\n`
       );

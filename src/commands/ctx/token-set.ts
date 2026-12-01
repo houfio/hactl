@@ -1,10 +1,12 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
-import { loadContexts, parseContextName, requireContext } from '../../contexts.ts';
+import { loadContexts, requireContext } from '../../contexts.ts';
+import { loadEntry } from '../../entry.ts';
 import { UsageError } from '../../errors.ts';
 import { configFolder } from '../../paths.ts';
 import { Secret } from '../../secret.ts';
+import { contextNameParameter } from '../flags.ts';
 
 export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string], HactlContext>({
   docs: {
@@ -17,7 +19,7 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
     },
     positional: {
       kind: 'tuple',
-      parameters: [{ brief: 'Context name', placeholder: 'name', parse: parseContextName }]
+      parameters: [contextNameParameter]
     }
   },
   async func(flags, name) {
@@ -27,7 +29,10 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
         `The token is read from standard input or a hidden prompt: run \`hactl ctx token-set ${name}\` and paste it.`
       );
     }
-    requireContext(await loadContexts(configFolder(this.env, this.homedir)), name);
+    const definition = requireContext(
+      await loadContexts(configFolder(this.env, this.homedir)),
+      name
+    );
 
     const token = (await this.readToken()).replace(/\r?\n$/, '');
     if (token === '') {
@@ -37,6 +42,6 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
       );
     }
     await this.keychain.set(name, new Secret(token));
-    printJson(this, { context: name, token: 'set' });
+    printJson(this, await loadEntry(this, definition));
   }
 });

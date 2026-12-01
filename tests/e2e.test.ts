@@ -36,26 +36,26 @@ test('full flow: set, token-set, list, project override, view, use, delete; the 
     'https://b.example',
     '--install',
     'docker',
+    '--container',
+    'homeassistant',
     '--ssh',
     'lex@server'
   ]);
   await run(['ctx', 'token-set', 'home-b'], { tokenInput: `${token}\n` });
   await run(['ctx', 'use', 'home-a']);
 
-  const listed = (await run(['ctx', 'list'])).json() as { name: string; active: boolean }[];
+  type Entry = { name: string; token: string; active: unknown };
+  const list = async (cwd?: string) =>
+    (await run(['ctx', 'list'], cwd === undefined ? {} : { cwd })).json() as Entry[];
   assert.deepEqual(
-    listed.filter((c) => c.active).map((c) => c.name),
+    (await list()).filter((c) => c.active !== false).map((c) => c.name),
     ['home-a']
   );
 
   await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'home-b' }));
-  assert.deepEqual((await run(['config', 'view'], { cwd: proj })).json(), {
-    context: { value: 'home-b', source: 'project', path: join(proj, '.hactl.json') }
-  });
-  assert.equal(
-    ((await run(['ctx', 'describe', 'home-b'])).json() as { token: string }).token,
-    'set'
-  );
+  const inProject = (await list(proj)).find((c) => c.name === 'home-b');
+  assert.deepEqual(inProject?.active, { source: 'project', path: join(proj, '.hactl.json') });
+  assert.equal(inProject?.token, 'set');
 
   const use = await run(['ctx', 'use', 'home-a'], { cwd: proj });
   assert.match(use.stderr, /stays active here/);

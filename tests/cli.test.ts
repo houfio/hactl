@@ -10,15 +10,28 @@ test('--version prints the package.json version and exits 0', async () => {
   assert.equal(result.stderr, '');
 });
 
-test('help lists the ctx and config route maps', async () => {
+test('help lists only the ctx route map', async () => {
   const result = await hactl(['--help'], { home: await tempDir() });
   assert.equal(result.exitCode, 0);
   assert.match(result.stdout, /ctx/);
-  assert.match(result.stdout, /config/);
+  assert.doesNotMatch(result.stdout, /config/);
 });
 
+for (const args of [
+  ['config', 'view'],
+  ['ctx', 'describe', 'a'],
+  ['ctx', 'current']
+]) {
+  test(`the removed \`${args.join(' ')}\` fails with usage_error`, async () => {
+    const result = await hactl(args, { home: await tempDir() });
+    assert.notEqual(result.exitCode, 0);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^usage_error: /);
+  });
+}
+
 test('an unknown flag fails with usage_error, a hint and empty stdout', async () => {
-  const result = await hactl(['ctx', 'current', '--nope'], { home: await tempDir() });
+  const result = await hactl(['ctx', 'list', '--nope'], { home: await tempDir() });
   assert.notEqual(result.exitCode, 0);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^usage_error: /);
@@ -33,7 +46,7 @@ test('an unknown command fails with usage_error', async () => {
 });
 
 test('a hactl error thrown by a command keeps its own code', async () => {
-  const result = await hactl(['ctx', 'describe', 'nope'], { home: await tempDir() });
+  const result = await hactl(['ctx', 'delete', 'nope'], { home: await tempDir() });
   assert.notEqual(result.exitCode, 0);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^context_not_found: /);
@@ -41,7 +54,7 @@ test('a hactl error thrown by a command keeps its own code', async () => {
 });
 
 test("an invalid name argument reports the parser's usage_error", async () => {
-  const result = await hactl(['ctx', 'describe', 'Home_B'], { home: await tempDir() });
+  const result = await hactl(['ctx', 'delete', 'Home_B'], { home: await tempDir() });
   assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /^usage_error: invalid context name "Home_B"/);
 });

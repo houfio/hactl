@@ -2,7 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext, resolveNamedContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
-import { parseContextName, type ResolvedContext } from '../../contexts.ts';
+import type { ContextDefinition } from '../../contexts.ts';
 import {
   ConfigDirMissingError,
   ContainerNotRunningError,
@@ -11,44 +11,59 @@ import {
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
-import { contextFlag } from '../flags.ts';
+import { contextFlag, contextNameParameter } from '../flags.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
-function checkInstall(context: ResolvedContext, config: HaConfig): void {
+function checkInstall(context: ContextDefinition, config: HaConfig): void {
   const supervised = config.components.includes('hassio');
-  if (supervised === (context.install === 'haos')) {
+  if (supervised === (context.install.type === 'haos')) {
     return;
   }
-  const actual = supervised ? 'haos' : 'docker';
   throw new InstallMismatchError(
-    `context "${context.name}" has install ${context.install}, but Home Assistant ${
+    `context "${context.name}" has install ${context.install.type}, but Home Assistant ${
       supervised ? 'reports' : 'does not report'
     } the hassio component`,
-    `Run \`hactl ctx set ${context.name} --install ${actual}\` if this is a ${actual} install.`
+    supervised
+      ? `Run \`hactl ctx set ${context.name} --install haos\` if this is a haos install.`
+      : `Run \`hactl ctx set ${context.name} --install docker --container <name>\` if this is a docker install.`
   );
 }
 
-async function checkSsh(ssh: SshRunner, context: ResolvedContext, target: string): Promise<void> {
-  if (context.install === 'docker') {
+const versionFile = '/config/.HA_VERSION';
+
+async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: string): Promise<void> {
+  const { install } = context;
+  if (install.type === 'docker') {
     const inspect = await runRemote(
       ssh,
       target,
-      `docker inspect -f '{{.State.Running}}' ${shellQuote(context.container)}`
+      `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`
     );
     if (inspect.code !== 0 || inspect.stdout.trim() !== 'true') {
       const detail = inspect.stderr.trim();
       throw new ContainerNotRunningError(
-        `container "${context.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
+        `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
         `Start the container, check the name with \`hactl ctx set ${context.name} --container <name>\`, or make sure the SSH user may run docker.`
       );
     }
+    const read = await runRemote(
+      ssh,
+      target,
+      `docker exec ${shellQuote(install.container)} test -r ${versionFile}`
+    );
+    if (read.code !== 0) {
+      throw new ConfigDirMissingError(
+        `container "${install.container}" on ${target} has no readable ${versionFile}`,
+        `Check that \`--container\` names the Home Assistant container: \`hactl ctx set ${context.name} --container <name>\`.`
+      );
+    }
+    return;
   }
-  const marker = `${context.configDir.replace(/\/+$/, '')}/.HA_VERSION`;
-  const read = await runRemote(ssh, target, `test -r ${shellQuote(marker)}`);
+  const read = await runRemote(ssh, target, `test -r ${versionFile}`);
   if (read.code !== 0) {
     throw new ConfigDirMissingError(
-      `${context.configDir} on ${target} is not a readable Home Assistant config folder (no ${marker})`,
-      `Set the right folder with \`hactl ctx set ${context.name} --config-dir <path>\`.`
+      `${target} has no readable ${versionFile}`,
+      'The SSH add-on must expose the Home Assistant config at /config; use an SSH add-on that maps it.'
     );
   }
 }
@@ -65,9 +80,8 @@ export const verifyCommand = buildCommand<
       kind: 'tuple',
       parameters: [
         {
+          ...contextNameParameter,
           brief: 'Context name (default: the active context)',
-          placeholder: 'name',
-          parse: parseContextName,
           optional: true
         }
       ]
@@ -91,19 +105,6 @@ export const verifyCommand = buildCommand<
       await checkSsh(this.ssh, context, context.ssh);
     }
 
-    printJson(this, {
-      context: context.name,
-      url: context.url,
-      install: context.install,
-      version: config.version,
-      state: config.state,
-      ...(context.ssh === undefined
-        ? {}
-        : {
-            ssh: context.ssh,
-            configDir: context.configDir,
-            ...(context.install === 'docker' ? { container: context.container } : {})
-          })
-    });
+    printJson(this, { version: config.version, state: config.state });
   }
 });

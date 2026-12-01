@@ -3,12 +3,7 @@ import { readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type } from 'arktype';
-import {
-  contextDefinition,
-  loadContexts,
-  resolveContext,
-  type ContextDefinition
-} from '../src/contexts.ts';
+import { contextDefinition, loadContexts } from '../src/contexts.ts';
 import { ConfigError } from '../src/errors.ts';
 import { writeJsonFile } from '../src/json-file.ts';
 import { configFolder } from '../src/paths.ts';
@@ -35,29 +30,29 @@ test('writeJsonFile creates the folder with 0700 and the file with 0600, atomica
   assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
 
+const haos = { type: 'haos' };
+const docker = { type: 'docker', container: 'ha' };
+
 const valid: readonly unknown[] = [
-  { name: 'home-a', url: 'https://ha.local:8123', install: 'haos' },
-  { name: 'a1', url: 'https://ha.local', install: 'haos', ssh: 'root@x', configDir: '/cfg' },
-  { name: 'home-b', url: 'https://ha.example.ts.net', install: 'docker', ssh: 'lex@server' },
-  { name: 'home-c', url: 'https://ha.example.ts.net', install: 'docker' },
-  {
-    name: 'b',
-    url: 'https://x.example',
-    install: 'docker',
-    ssh: 'u@h',
-    container: 'ha',
-    configDir: '/opt/ha'
-  }
+  { name: 'home-a', url: 'https://ha.local:8123', install: haos },
+  { name: 'a1', url: 'https://ha.local', install: haos, ssh: 'root@x' },
+  { name: 'home-b', url: 'https://ha.example.ts.net', install: docker, ssh: 'lex@server' },
+  { name: 'home-c', url: 'https://ha.example.ts.net', install: docker }
 ];
 
 const invalid: readonly (readonly [string, unknown])[] = [
-  ['name with capitals', { name: 'Home_B', url: 'https://x', install: 'haos' }],
-  ['name starting with a dash', { name: '-a', url: 'https://x', install: 'haos' }],
-  ['bad url', { name: 'a', url: 'nope', install: 'haos' }],
-  ['unknown install', { name: 'a', url: 'https://x', install: 'k8s' }],
-  ['container on haos', { name: 'a', url: 'https://x', install: 'haos', container: 'c' }],
-  ['unknown field', { name: 'a', url: 'https://x', install: 'haos', extra: 1 }],
-  ['missing url', { name: 'a', install: 'haos' }]
+  ['name with capitals', { name: 'Home_B', url: 'https://x', install: haos }],
+  ['name starting with a dash', { name: '-a', url: 'https://x', install: haos }],
+  ['bad url', { name: 'a', url: 'nope', install: haos }],
+  ['unknown install type', { name: 'a', url: 'https://x', install: { type: 'k8s' } }],
+  ['docker without a container', { name: 'a', url: 'https://x', install: { type: 'docker' } }],
+  ['container on haos', { name: 'a', url: 'https://x', install: { type: 'haos', container: 'c' } }],
+  ['install as a string', { name: 'a', url: 'https://x', install: 'haos' }],
+  ['top-level configDir', { name: 'a', url: 'https://x', install: haos, configDir: '/c' }],
+  ['top-level container', { name: 'a', url: 'https://x', install: docker, container: 'c' }],
+  ['empty ssh', { name: 'a', url: 'https://x', install: haos, ssh: '' }],
+  ['unknown field', { name: 'a', url: 'https://x', install: haos, extra: 1 }],
+  ['missing url', { name: 'a', install: haos }]
 ];
 
 for (const fixture of valid) {
@@ -72,34 +67,18 @@ for (const [label, fixture] of invalid) {
   });
 }
 
-test('haos defaults: configDir is /config, ssh stays unset', () => {
-  const definition: ContextDefinition = {
-    name: 'a',
-    url: 'https://ha.local:8123',
-    install: 'haos'
-  };
-  assert.deepEqual(resolveContext(definition), {
-    name: 'a',
-    url: 'https://ha.local:8123',
-    install: 'haos',
-    configDir: '/config'
-  });
-});
-
-test('docker defaults: configDir /opt/homeassistant/config, container homeassistant', () => {
-  const definition: ContextDefinition = {
-    name: 'b',
-    url: 'https://x.example',
-    install: 'docker',
-    ssh: 'u@h'
-  };
-  assert.deepEqual(resolveContext(definition), {
-    name: 'b',
-    url: 'https://x.example',
-    install: 'docker',
-    ssh: 'u@h',
-    configDir: '/opt/homeassistant/config',
-    container: 'homeassistant'
+test('a docker context without a container fails with config_error naming the file and container', async () => {
+  const folder = await tempDir();
+  const path = join(folder, 'contexts.json');
+  await writeFile(
+    path,
+    JSON.stringify({ contexts: [{ name: 'a', url: 'https://x', install: { type: 'docker' } }] })
+  );
+  await assert.rejects(loadContexts(folder), (error: unknown) => {
+    assert.ok(error instanceof ConfigError);
+    assert.ok(error.message.includes(path));
+    assert.match(error.message, /container/);
+    return true;
   });
 });
 
@@ -111,7 +90,7 @@ test('an invalid contexts.json fails with config_error naming file and field, an
   const folder = await tempDir();
   const path = join(folder, 'contexts.json');
   const content = JSON.stringify({
-    contexts: [{ name: 'a', url: 'https://x', install: 'haos', bogus: true }]
+    contexts: [{ name: 'a', url: 'https://x', install: { type: 'haos' }, bogus: true }]
   });
   await writeFile(path, content);
   await assert.rejects(loadContexts(folder), (error: unknown) => {
@@ -132,7 +111,7 @@ test('contexts.json that is not JSON fails with config_error', async () => {
 
 test('duplicate context names fail with config_error', async () => {
   const folder = await tempDir();
-  const context = { name: 'a', url: 'https://x', install: 'haos' };
+  const context = { name: 'a', url: 'https://x', install: { type: 'haos' } };
   await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts: [context, context] }));
   await assert.rejects(loadContexts(folder), /more than once/);
 });

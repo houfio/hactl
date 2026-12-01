@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { type } from 'arktype';
-import type { ResolvedContext } from '../src/contexts.ts';
+import type { ContextDefinition } from '../src/contexts.ts';
 import { HaError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
 import { getConfig, haConfig } from '../src/ha.ts';
 import { Secret } from '../src/secret.ts';
@@ -12,11 +12,10 @@ const fixture: unknown = JSON.parse(
   await readFile(new URL('fixtures/api-config.json', import.meta.url), 'utf8')
 );
 const token = new Secret('abc.def.ghi');
-const context = (url = 'https://ha.example'): ResolvedContext => ({
+const context = (url = 'https://ha.example'): ContextDefinition => ({
   name: 'home-b',
   url,
-  install: 'haos',
-  configDir: '/config'
+  install: { type: 'haos' }
 });
 
 test('the token is sent only in the Authorization header', async () => {
@@ -95,6 +94,15 @@ test('the redirect hint names ctx set --url', async () => {
   await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
     assert.match(error.hint, /hactl ctx set home-b --url/);
+    return true;
+  });
+});
+
+test('the unreachable hint points at ctx list to check the URL', async () => {
+  const fake = new FakeFetch();
+  await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+    assert.ok(error instanceof UnreachableError);
+    assert.match(error.hint, /hactl ctx list/);
     return true;
   });
 });

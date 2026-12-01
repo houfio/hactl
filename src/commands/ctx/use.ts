@@ -1,9 +1,11 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
-import { loadContexts, parseContextName, requireContext } from '../../contexts.ts';
-import { configFolder, globalSettingsPath } from '../../paths.ts';
+import { loadContexts, requireContext } from '../../contexts.ts';
+import { activeState, contextEntry, tokenState } from '../../entry.ts';
+import { configFolder } from '../../paths.ts';
 import { describeSource, loadSettings, updateGlobalSettings } from '../../settings.ts';
+import { contextNameParameter } from '../flags.ts';
 
 export const useCommand = buildCommand<{}, [string], HactlContext>({
   docs: {
@@ -13,20 +15,26 @@ export const useCommand = buildCommand<{}, [string], HactlContext>({
   parameters: {
     positional: {
       kind: 'tuple',
-      parameters: [{ brief: 'Context name', placeholder: 'name', parse: parseContextName }]
+      parameters: [contextNameParameter]
     }
   },
   async func(_flags, name) {
     const folder = configFolder(this.env, this.homedir);
-    requireContext(await loadContexts(folder), name);
+    const definition = requireContext(await loadContexts(folder), name);
     await updateGlobalSettings(folder, { context: name });
 
-    const effective = (await loadSettings(this, {})).context;
-    if (effective.value !== name) {
+    const selected = (await loadSettings(this, {})).context;
+    if (selected.value !== name) {
       this.process.stderr.write(
-        `warning: "${effective.value ?? ''}" stays active here because of ${describeSource('context', effective)}\n`
+        `warning: "${selected.value ?? ''}" stays active here because of ${describeSource('context', selected)}\n`
       );
     }
-    printJson(this, { context: name, source: 'global', path: globalSettingsPath(folder) });
+    printJson(
+      this,
+      contextEntry(definition, {
+        token: await tokenState(this.keychain, name),
+        active: activeState(selected, name)
+      })
+    );
   }
 });

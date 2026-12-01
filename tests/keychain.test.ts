@@ -60,6 +60,30 @@ for (const [platform, tool, script] of [
   });
 }
 
+for (const [platform, tool, script] of [
+  ['darwin', 'security', fakeSecurity],
+  ['linux', 'secret-tool', fakeSecretTool]
+] as const) {
+  test(`${platform}: has reports whether a token is stored, returning no value`, async () => {
+    const { keychain } = await setup(platform, tool, script);
+    assert.equal(await keychain.has('home'), false);
+    await keychain.set('home', new Secret(token));
+    assert.equal(await keychain.has('home'), true);
+  });
+}
+
+test('darwin: has asks `security` without -w, so the token is not printed', async () => {
+  const { keychain, store } = await setup('darwin', 'security', fakeSecurity);
+  await keychain.has('home');
+  const log = await readFile(join(store, 'args.log'), 'utf8');
+  assert.equal(log.trim(), 'find-generic-password -s hactl -a home');
+});
+
+test('has on a failing tool surfaces as keychain_unavailable', async () => {
+  const { keychain } = await setup('darwin', 'security', `echo "keychain is locked" >&2; exit 51`);
+  await assert.rejects(keychain.has('home'), KeychainUnavailableError);
+});
+
 test("darwin: tokens with characters outside a JWT's are rejected before reaching `security`", async () => {
   const { keychain, store } = await setup('darwin', 'security', fakeSecurity);
   await assert.rejects(keychain.set('home', new Secret('abc def\nrm -rf')), UsageError);

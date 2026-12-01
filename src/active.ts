@@ -1,4 +1,4 @@
-import { loadContexts, requireContext, resolveContext, type ResolvedContext } from './contexts.ts';
+import { loadContexts, requireContext, type ContextDefinition } from './contexts.ts';
 import { definedNamesHint, NoContextError, TokenMissingError } from './errors.ts';
 import type { Keychain } from './keychain/index.ts';
 import { configFolder } from './paths.ts';
@@ -6,7 +6,7 @@ import type { Secret } from './secret.ts';
 import { describeSource, loadSettings, type SettingsEnvironment } from './settings.ts';
 
 export interface ActiveContext {
-  readonly context: ResolvedContext;
+  readonly context: ContextDefinition;
   readonly token: Secret;
 }
 
@@ -44,5 +44,5 @@ export async function resolveNamedContext(
       `Ask the user to run \`hactl ctx token-set ${definition.name}\`; do not try to store a token yourself.`
     );
   }
-  return { context: resolveContext(definition), token };
+  return { context: definition, token };
 }

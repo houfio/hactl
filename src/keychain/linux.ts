@@ -9,18 +9,25 @@ export function linuxKeychain(
   path: string,
   env: Readonly<Record<string, string | undefined>>
 ): Keychain {
-  return {
-    async get(context) {
-      const result = await runTool(path, ['lookup', ...attributes(context)], env);
-      // `secret-tool lookup` exits 1 with no output when nothing matches.
-      if (result.code !== 0) {
-        if (result.stdout === '' && result.stderr.trim() === '') {
-          return undefined;
-        }
-        throw toolFailed('secret-tool', 'read the token', result);
+  const get = async (context: string): Promise<Secret | undefined> => {
+    const result = await runTool(path, ['lookup', ...attributes(context)], env);
+    // `secret-tool lookup` exits 1 with no output when nothing matches.
+    if (result.code !== 0) {
+      if (result.stdout === '' && result.stderr.trim() === '') {
+        return undefined;
       }
-      const value = result.stdout.replace(/\r?\n$/, '');
-      return value === '' ? undefined : new Secret(value);
+      throw toolFailed('secret-tool', 'read the token', result);
+    }
+    const value = result.stdout.replace(/\r?\n$/, '');
+    return value === '' ? undefined : new Secret(value);
+  };
+
+  return {
+    get,
+
+    // `secret-tool` has no existence-only query; the value is read but never kept.
+    async has(context) {
+      return (await get(context)) !== undefined;
     },
 
     async set(context, token) {

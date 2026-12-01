@@ -30,6 +30,21 @@ export function macosKeychain(
       return new Secret(result.stdout.replace(/\r?\n$/, ''));
     },
 
+    async has(context) {
+      const result = await runTool(
+        path,
+        ['find-generic-password', '-s', 'hactl', '-a', context],
+        env
+      );
+      if (result.code === itemNotFound) {
+        return false;
+      }
+      if (result.code !== 0) {
+        throw toolFailed('security', 'look up the token', result);
+      }
+      return true;
+    },
+
     async set(context, token) {
       const value = token.reveal();
       if (!tokenPattern.test(value)) {
