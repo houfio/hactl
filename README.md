@@ -2,6 +2,18 @@
 
 Manage Home Assistant instances from the command line. Built to be run by people and by AI agents.
 
+## Install
+
+Download `hactl-darwin-arm64`, `hactl-linux-x64` or `hactl-linux-arm64` from the [latest release](https://github.com/houfio/hactl/releases/latest). Linux needs `libatomic1`.
+
+```bash
+gh release download --repo houfio/hactl --pattern hactl-darwin-arm64 --pattern SHA256SUMS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+chmod +x hactl-darwin-arm64 && mv hactl-darwin-arm64 /usr/local/bin/hactl
+```
+
+If you downloaded it with a browser on macOS, clear the quarantine flag: `xattr -d com.apple.quarantine /usr/local/bin/hactl`.
+
 ## Contexts
 
 A context is one Home Assistant instance: its URL, install type, and how to reach its host. Every command that talks to Home Assistant uses the active context.

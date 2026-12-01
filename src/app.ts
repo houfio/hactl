@@ -5,6 +5,7 @@ import {
   text_en,
   type ApplicationText
 } from '@stricli/core';
+import pkg from '../package.json' with { type: 'json' };
 import { configRoutes } from './commands/config/index.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import type { HactlContext } from './context.ts';
@@ -44,5 +45,7 @@ const root = buildRouteMap({
 export const app = buildApplication<HactlContext>(root, {
   name: 'hactl',
   scanner: { caseStyle: 'allow-kebab-for-camel' },
-  localization: { text }
+  localization: { text },
+  // No getLatestVersion: hactl is not published, so there is nothing to check against.
+  versionInfo: { currentVersion: pkg.version }
 });

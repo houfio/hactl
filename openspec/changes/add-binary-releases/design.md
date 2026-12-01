@@ -77,7 +77,7 @@ The targets are `darwin-arm64`, `linux-x64` and `linux-arm64`. Intel Macs are dr
 
 ### Ad-hoc sign the macOS binary on Linux
 
-Injecting the blob invalidates the Node binary's signature, and Apple silicon kills unsigned binaries. After `--build-sea`, the macOS binary is ad-hoc signed with `rcodesign` from the apple-codesign project, which runs on Linux. It is installed from a pinned release with a checked checksum. `ldid` is the second choice. There is no notarization, so downloads from a browser stay quarantined. The README covers clearing that with `xattr`.
+Injecting the blob invalidates the Node binary's signature, and Apple silicon kills unsigned binaries. After `--build-sea`, the macOS binary is ad-hoc signed with `rcodesign` from the apple-codesign project, which runs on Linux. With no signing key, `rcodesign sign <file>` makes an ad-hoc signature. CI installs apple-codesign 0.29.0 (`x86_64-unknown-linux-musl`) from its GitHub release and checks the published `.sha256`. When the build script runs on a Mac, it uses the system `codesign --sign -` instead, so local builds don't need `rcodesign`. There is no notarization, so downloads from a browser stay quarantined. The README covers clearing that with `xattr`.
 
 ### Smoke test and assets
 
@@ -85,7 +85,7 @@ CI runs `hactl-linux-x64` with a temporary `XDG_CONFIG_HOME`. It checks that `--
 
 ## Risks / Trade-offs
 
-- [Ad-hoc signing a SEA-injected Mach-O from Linux is unproven, as is whether `--build-sea` on Linux writes a valid Mach-O] → The first task is a spike: build `hactl-darwin-arm64` on Linux (locally in a container is fine), sign it, and run it on a Mac. If it fails, move the macOS target into one `macos-latest` job that builds it natively and runs `codesign --sign -` (about 1–2 minutes ×10 per release). Linux targets stay on the Linux job.
+- [Ad-hoc signing a SEA-injected Mach-O from Linux could break with a future Node or apple-codesign release] → The spike (task 1.1) passed on Node v26.13.1 with apple-codesign 0.29.0. In a Linux container, `node --build-sea` with `executable` pointed at the darwin-arm64 Node binary wrote a valid arm64 Mach-O, and `rcodesign sign` gave it an ad-hoc signature. On an Apple silicon Mac, `codesign --verify` passed, and after quarantine was cleared, an ESM main script with top-level `await` ran. If this breaks later, the fallback is one `macos-latest` job that builds the macOS target natively and runs `codesign --sign -` (about 1–2 minutes ×10 per release).
 - [Two of the three binaries are never run in CI] → linux-x64 is smoke-tested in CI. darwin-arm64 gets a manual check on the first release and after Node upgrades. The build step itself fails loudly if injection fails.
 - [SEA is still in active development; config fields may change between Node versions] → Node is pinned in `.node-version` and upgraded on purpose, with the spike-style manual check repeated.
 - [Binaries are large, around 100 MB, because each one embeds Node] → Accepted. Compression or a smaller Node build is not worth the complexity now.

@@ -72,11 +72,16 @@ Each GitHub release SHALL include a standalone `hactl` binary for each supported
 - **THEN** it behaves as `hactl ctx list` does when run from source
 
 ### Requirement: Supported platforms
-Binaries SHALL be released for macOS on Apple silicon (arm64), and for glibc-based Linux on x64 and arm64. Intel Macs, Windows and musl-based Linux, such as Alpine, are not supported.
+Binaries SHALL be released for macOS on Apple silicon (arm64), and for glibc-based Linux on x64 and arm64. The Linux binaries need the same system libraries as the official Node binaries, including `libatomic.so.1`. Intel Macs, Windows and musl-based Linux, such as Alpine, are not supported.
 
 #### Scenario: Unsupported platform
 - **WHEN** a user looks for a Windows or Intel Mac binary in a release
 - **THEN** there is none
+
+#### Scenario: Minimal Linux image
+- **GIVEN** a Debian slim image without `libatomic1`
+- **WHEN** a user runs `hactl-linux-arm64`
+- **THEN** it fails to load `libatomic.so.1`, and works once `libatomic1` is installed
 
 ### Requirement: Checksums
 Each GitHub release SHALL include a `SHA256SUMS` file with one SHA-256 line for each binary in that release, in the format `sha256sum -c` accepts.

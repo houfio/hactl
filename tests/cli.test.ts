@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import pkg from '../package.json' with { type: 'json' };
 import { hactl, tempDir } from './helpers.ts';
+
+test('--version prints the package.json version and exits 0', async () => {
+  const result = await hactl(['--version'], { home: await tempDir() });
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stdout, `${pkg.version}\n`);
+  assert.equal(result.stderr, '');
+});
 
 test('help lists the ctx and config route maps', async () => {
   const result = await hactl(['--help'], { home: await tempDir() });
