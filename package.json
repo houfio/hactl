@@ -1,6 +1,6 @@
 {
   "name": "hactl",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Manage Home Assistant instances from the command line",
   "type": "module",

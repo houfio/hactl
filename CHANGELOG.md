@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/houfio/hactl/compare/v0.1.0...v0.2.0) (2026-12-01)
+
+
+### Features
+
+* add install script and upgrade command ([fa8fb59](https://github.com/houfio/hactl/commit/fa8fb59f685593ae587899471d997a051ba741d8))
+
+
+### Bug Fixes
+
+* rename RCODESIGN_VERSION so rcodesign doesn't read it as config ([ee90ae2](https://github.com/houfio/hactl/commit/ee90ae299ddcfbe23565ac91aa8a76e9df7c1725))
+
 ## 0.1.0 (2026-12-01)
 
 
