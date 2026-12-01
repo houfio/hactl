@@ -3,7 +3,7 @@
 ## 1. Installer
 
 - [x] 1.1 Write `install.sh`: platform mapping, `HACTL_VERSION` and `HACTL_INSTALL_DIR`, release lookup and digest parsing, download to a temp file in the install dir, digest check, `--version` check, rename, PATH note, `libatomic1` hint; verify with `sh -n` and a run against a stub `curl` for the latest, pinned, unknown-version, unsupported-platform, interrupted-download, digest-mismatch, missing-digest and API-failure scenarios, with the parsing checked against a captured API response
-- [ ] 1.2 Run the script against the real latest release on this machine and verify `hactl --version` prints the release version
+- [x] 1.2 Run the script against the real latest release on this machine and verify `hactl --version` prints the release version
 
 ## 2. Upgrade command
 
