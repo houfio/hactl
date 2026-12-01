@@ -22,6 +22,7 @@
 - [x] 4.1 Add `release-please-config.json` (`release-type: node`, `bump-minor-pre-major: true`, `include-v-in-tag: true`) and `.release-please-manifest.json` at `0.0.0`. Verify with release-please's CLI in dry-run mode, or by checking the files against its documented schema.
 - [x] 4.2 Add `.github/workflows/release.yml`: on push to `main`, a `release-please` job with `contents: write` and `pull-requests: write`, and a `build` job that runs only when `release_created`. The build job checks out the tag, uses `setup-node` with `.node-version`, caches Node downloads, runs `npm ci`, `npm run build` and the SEA build, smoke-tests `hactl-linux-x64` (`--version` equals the tag without `v`, and `ctx list` exits 0 with a temporary `XDG_CONFIG_HOME`), and uploads the three binaries and `SHA256SUMS` with `gh release upload`. Verify with `actionlint` locally.
 - [x] 4.3 Enable the one-time repository setting "Allow GitHub Actions to create and approve pull requests" (maintainer setup, not README material). Verify the setting is enabled on the repository.
+- [ ] 4.4 Add a daily midnight UTC schedule to `.github/workflows/release.yml`. On scheduled runs, squash-merge the open PR labelled `autorelease: pending` (if any) before the release-please step, so the same run creates the release and builds. Verify with `actionlint`, and confirm the merge step is skipped on push runs.
 
 ## 5. Install docs
 
@@ -29,8 +30,8 @@
 
 ## 6. First release
 
-- [ ] 6.1 Push to `main` and verify a release PR appears proposing `0.1.0`, with a `CHANGELOG.md` that lists `feat:` commits and no `chore:` commits.
-- [ ] 6.2 Merge the release PR and verify: tag `v0.1.0`, a GitHub release with the changelog as its notes, the three binaries and `SHA256SUMS` attached, and the job's run time in the expected range of a few minutes.
+- [x] 6.1 Push to `main` and verify a release PR appears proposing `0.1.0`, with a `CHANGELOG.md` that lists `feat:` commits and no `chore:` commits.
+- [ ] 6.2 Let the midnight UTC run merge the release PR, and verify: the PR was merged by the scheduled run, tag `v0.1.0`, a GitHub release with the changelog as its notes, the three binaries and `SHA256SUMS` attached, and the job's run time in the expected range of a few minutes.
 - [ ] 6.3 Download `hactl-darwin-arm64` from the release, follow the README install steps on a Mac, and verify `hactl --version` prints `0.1.0`.
 
 ## Workflow follow-up

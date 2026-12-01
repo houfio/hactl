@@ -6,7 +6,7 @@
 
 ## What Changes
 
-- **Versioned releases** driven by release-please. Every push to `main` updates one open release PR that bumps the version in `package.json` and adds the new commits to `CHANGELOG.md`, grouped by their Conventional Commit type. Merging that PR tags `vX.Y.Z` and creates a GitHub release. Before 1.0, a `feat:` bumps the minor version, not the major.
+- **Versioned releases** driven by release-please. Every push to `main` updates one open release PR that bumps the version in `package.json` and adds the new commits to `CHANGELOG.md`, grouped by their Conventional Commit type. Merging that PR tags `vX.Y.Z` and creates a GitHub release. A daily run at midnight UTC merges the release PR if one is open, so releases happen without a manual step. Merging by hand still works. Before 1.0, a `feat:` bumps the minor version, not the major.
 - **Standalone binaries** built as Node single executable applications (SEA) for `darwin-arm64`, `linux-x64` and `linux-arm64`, attached to each GitHub release with a `SHA256SUMS` file. They need no Node install.
 - **One build job on one Linux runner**, which only runs when a release is created. It bundles the CLI once with esbuild, then injects it into the official Node binary for each target. The macOS binary is ad-hoc signed on Linux.
 - **`hactl --version`** prints the version the binary was built from.
@@ -30,5 +30,5 @@ None.
 - New files: a GitHub Actions workflow, release-please config and manifest, a SEA config and a build script, and `CHANGELOG.md` (maintained by release-please).
 - `src/app.ts` gains version info. The version comes from `package.json` and is inlined at bundle time.
 - `engines` is raised to `>=26`, the current LTS, which also covers `node --build-sea` (Node 25.5 and later).
-- CI cost: about one Linux minute per push to `main`, plus a few Linux minutes per release. No macOS runners.
+- CI cost: about one Linux minute per push to `main` and per daily run, plus a few Linux minutes per release. No macOS runners.
 - Main risk: ad-hoc signing a SEA-injected macOS binary from Linux is unproven. The first task is a spike. If it fails, the macOS binary moves to one macOS job.

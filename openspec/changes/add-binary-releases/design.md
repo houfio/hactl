@@ -30,10 +30,12 @@ Alternatives: semantic-release releases on every qualifying push, with no releas
 
 ### One workflow, two jobs
 
-`.github/workflows/release.yml`, triggered on push to `main`:
+`.github/workflows/release.yml`, triggered on push to `main` and daily at midnight UTC (`cron: '0 0 * * *'`):
 
 ```
-release-please (ubuntu, ~1 min, every push)
+release-please (ubuntu, ~1 min, every push and every day)
+   |  schedule only: squash-merge the open PR labelled "autorelease: pending", if any
+   |  then release-please: tags and releases a merged release PR, or updates the open one
    |  outputs: release_created, tag_name
    v  if release_created
 build (ubuntu, single job)
@@ -41,6 +43,10 @@ build (ubuntu, single job)
 ```
 
 Both jobs live in one workflow because a release created with `GITHUB_TOKEN` does not trigger other workflows. An `on: release` workflow would never run, unless it used a personal access token, which is another secret to manage. Permissions: `contents: write` and `pull-requests: write`.
+
+The scheduled merge happens in the same job, just before the release-please step, for the same reason: a merge made with `GITHUB_TOKEN` does not trigger the push workflow. The release-please step that follows sees the merged PR and creates the release in that same run. That also means a scheduled merge never causes a second, duplicate run. The release PR is found by release-please's `autorelease: pending` label, and it is squash-merged so `main` gets one `chore(main): release X.Y.Z` commit. Runs share the `release` concurrency group, so a push and the schedule never race. A day with only `chore:` commits has no release PR, so the run ends without doing anything.
+
+Alternatives: GitHub's auto-merge merges once required checks pass, not on a schedule, and it needs branch protection with checks the release PR doesn't run. A separate scheduled workflow would need a personal access token for its merge to trigger the release.
 
 ### Bundle with esbuild, also for `npm run build`
 

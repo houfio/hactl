@@ -59,6 +59,19 @@ Merging the release PR SHALL tag the merge commit `vX.Y.Z` and create a GitHub r
 - **WHEN** a commit other than the release PR merge is pushed to `main`
 - **THEN** no tag or GitHub release is created
 
+### Requirement: Daily release
+Every day at midnight UTC, an open release PR SHALL be merged automatically, which releases its version as if it had been merged by hand. When no release PR is open, the daily run does nothing. Merging the release PR by hand before then remains possible.
+
+#### Scenario: Release PR open at midnight
+- **GIVEN** the release PR proposes `0.3.0` and is open at 00:00 UTC
+- **WHEN** the daily run happens
+- **THEN** the PR is merged, and tag `v0.3.0`, its GitHub release and its binaries exist
+
+#### Scenario: Nothing to release
+- **GIVEN** every commit on `main` since the last release is a `chore:` commit
+- **WHEN** the daily run happens
+- **THEN** no PR is merged and no tag or GitHub release is created
+
 ### Requirement: Release binaries
 Each GitHub release SHALL include a standalone `hactl` binary for each supported platform, named `hactl-<os>-<arch>`, where `<os>` is `darwin` or `linux` (Node's platform names) and `<arch>` is `arm64` or `x64`. A binary MUST run without Node installed.
 
