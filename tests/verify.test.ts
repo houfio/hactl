@@ -66,13 +66,6 @@ test('with a name, verify checks that context and leaves the selection alone', a
   assert.equal(fetch.requests[0]?.url, 'https://c.example/api/config');
 });
 
-test('a name together with --context fails with usage_error before any request', async () => {
-  const { run, fetch, ssh } = await setup();
-  assertFails(await run(['home-b', '--context', 'home-a']), 'usage_error');
-  assert.equal(fetch.requests.length, 0);
-  assert.equal(ssh.calls.length, 0);
-});
-
 test('a missing token fails with token_missing before any request or SSH call', async () => {
   const { run, keychain, fetch, ssh } = await setup();
   keychain.tokens.delete('home-b');

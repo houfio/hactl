@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Resolves `hactl`'s settings from layered sources (flags, environment, a project file and the global settings file) while keeping anything that could redirect a token or run code out of reach of a project folder.
+Resolves `hactl`'s settings from the nearest project file and the global settings file, while keeping anything that could redirect a token or run code out of reach of a project folder.
 
 ## Requirements
 
@@ -14,16 +14,11 @@ The hactl config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` 
 - **THEN** the config folder is `/tmp/x/hactl`
 
 ### Requirement: Settings layers
-Each setting SHALL take its value from the highest layer that sets it: flag, `HACTL_*` environment variable, nearest `.hactl.json`, global `config.json`, built-in default. An empty environment variable counts as unset. A missing `config.json` counts as empty.
+Each setting SHALL take its value from the nearest `.hactl.json` that sets it, then the global `config.json`, then the built-in default. No flag or environment variable sets a setting. A missing `config.json` counts as empty.
 
-#### Scenario: Flag over environment
-- **GIVEN** `HACTL_CONTEXT=home-c`
-- **WHEN** a command runs with `--context home-b`
-- **THEN** `home-b` is used
-
-#### Scenario: Environment over project file
-- **GIVEN** `.hactl.json` selects `home-a` and `HACTL_CONTEXT=home-c`
-- **THEN** `home-c` is used
+#### Scenario: Environment ignored
+- **GIVEN** `config.json` selects `home-a` and `HACTL_CONTEXT=home-c`
+- **THEN** `home-a` is used
 
 #### Scenario: Project file over global
 - **GIVEN** `config.json` selects `home-a` and `.hactl.json` selects `home-b`
@@ -59,11 +54,11 @@ A setting SHALL be in the shared schema only if any folder may set it safely: it
 - **THEN** the token for `home-b` goes only to the URL in `home-b`'s definition
 
 ### Requirement: The context setting
-The schema SHALL contain `context`, the name of the active context. `--context` sets it for one command without changing any file.
+The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use` or per folder with a `.hactl.json`; no command takes a `--context` flag.
 
-#### Scenario: Flag does not persist
-- **WHEN** the user runs a command with `--context home-b`
-- **THEN** no file changes, and the next command without the flag uses the previous selection
+#### Scenario: No flag
+- **WHEN** the user runs `hactl ctx list --context home-b`
+- **THEN** it fails with `usage_error`
 
 ### Requirement: Safe file writes
 `hactl` SHALL write `contexts.json` and `config.json` atomically, creating the config folder with mode 0700 and the files with mode 0600. It SHALL never write `.hactl.json`.

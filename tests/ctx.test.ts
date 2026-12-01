@@ -225,12 +225,6 @@ test('ctx list shows a project selection with its path', async () => {
   ]);
 });
 
-test('ctx list shows an environment selection', async () => {
-  const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['ctx', 'list'], { home, keychain, env: { HACTL_CONTEXT: 'home-b' } });
-  assert.deepEqual((result.json() as { active: unknown }[])[0]?.active, { source: 'env' });
-});
-
 test('ctx list without a keychain succeeds with token unknown', async () => {
   const { home } = await withContexts('home-a');
   const result = await hactl(['ctx', 'list'], { home, keychain: await noKeychain() });
@@ -238,12 +232,23 @@ test('ctx list without a keychain succeeds with token unknown', async () => {
   assert.equal((result.json() as { token: string }[])[0]?.token, 'unknown');
 });
 
-test('ctx list with an undefined selection fails with context_not_found naming its source', async () => {
+test('ctx list with an undefined selection fails with context_not_found naming the file', async () => {
   const { home, keychain } = await withContexts('home-a');
-  const result = await hactl(['ctx', 'list'], { home, keychain, env: { HACTL_CONTEXT: 'nope' } });
+  const proj = await tempDir();
+  await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'nope' }));
+  const result = await hactl(['ctx', 'list'], { home, keychain, cwd: proj });
   assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^context_not_found: .*HACTL_CONTEXT/);
+  assert.ok(result.stderr.startsWith('context_not_found: '));
+  assert.ok(result.stderr.includes(join(proj, '.hactl.json')));
   assert.match(result.stderr, /home-a/);
+});
+
+test('ctx list ignores HACTL_CONTEXT and --context is not accepted', async () => {
+  const { home, keychain } = await withContexts('home-a');
+  const listed = await hactl(['ctx', 'list'], { home, keychain, env: { HACTL_CONTEXT: 'home-a' } });
+  assert.equal((listed.json() as { active: unknown }[])[0]?.active, false);
+  const flag = await hactl(['ctx', 'list', '--context', 'home-a'], { home, keychain });
+  assert.match(flag.stderr, /^usage_error: /);
 });
 
 test('bare `ctx <name>` fails with usage_error and switches nothing', async () => {

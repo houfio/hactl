@@ -32,10 +32,9 @@ async function setup(context?: string) {
 
 async function useHa(
   environment: Parameters<typeof resolveActiveContext>[0],
-  transport: StubTransport,
-  flags = {}
+  transport: StubTransport
 ) {
-  const active = await resolveActiveContext(environment, flags);
+  const active = await resolveActiveContext(environment);
   await transport.send();
   return active;
 }
@@ -58,13 +57,15 @@ test('no selection fails with no_context before any call', async () => {
   assert.equal(transport.calls, 0);
 });
 
-test('an undefined selection from the environment fails with context_not_found naming HACTL_CONTEXT', async () => {
+test('an undefined selection from a project file fails with context_not_found naming the file', async () => {
   const { home, keychain, transport } = await setup('home-b');
+  const proj = await tempDir();
+  await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'nope' }));
   await assert.rejects(
-    useHa({ env: { HACTL_CONTEXT: 'nope' }, cwd: home, homedir: home, keychain }, transport),
+    useHa({ env: {}, cwd: proj, homedir: home, keychain }, transport),
     (error: unknown) => {
       assert.ok(error instanceof ContextNotFoundError);
-      assert.match(error.message, /HACTL_CONTEXT/);
+      assert.ok(error.message.includes(join(proj, '.hactl.json')));
       return true;
     }
   );

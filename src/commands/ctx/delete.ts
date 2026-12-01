@@ -4,8 +4,8 @@ import { printJson } from '../../context.ts';
 import { loadContexts, requireContext, saveContexts } from '../../contexts.ts';
 import { loadEntry } from '../../entry.ts';
 import { NoKeychainError } from '../../keychain/index.ts';
-import { configFolder, globalSettingsPath } from '../../paths.ts';
-import { loadSettingsFile, updateGlobalSettings } from '../../settings.ts';
+import { configFolder } from '../../paths.ts';
+import { clearGlobalContext } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
 export const deleteCommand = buildCommand<{}, [string], HactlContext>({
@@ -33,9 +33,7 @@ export const deleteCommand = buildCommand<{}, [string], HactlContext>({
       folder,
       contexts.filter((definition) => definition.name !== name)
     );
-    if ((await loadSettingsFile(globalSettingsPath(folder)))?.context === name) {
-      await updateGlobalSettings(folder, { context: undefined });
-    }
+    await clearGlobalContext(folder, name);
     printJson(this, entry);
   }
 });

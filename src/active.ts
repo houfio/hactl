@@ -3,7 +3,7 @@ import { definedNamesHint, NoContextError, TokenMissingError } from './errors.ts
 import type { Keychain } from './keychain/index.ts';
 import { configFolder } from './paths.ts';
 import type { Secret } from './secret.ts';
-import { describeSource, loadSettings, type SettingsEnvironment } from './settings.ts';
+import { loadSelection, type SettingsEnvironment } from './settings.ts';
 
 export interface ActiveContext {
   readonly context: ContextDefinition;
@@ -13,23 +13,19 @@ export interface ActiveContext {
 type Environment = SettingsEnvironment & { readonly keychain: Keychain };
 
 /** Fails before any network or SSH call when the context or its token is missing. */
-export async function resolveActiveContext(
-  environment: Environment,
-  flags: { readonly context?: string | undefined }
-): Promise<ActiveContext> {
-  const settings = await loadSettings(environment, { context: flags.context });
-  const selected = settings.context;
-  if (selected.value === undefined) {
+export async function resolveActiveContext(environment: Environment): Promise<ActiveContext> {
+  const selection = await loadSelection(environment);
+  if (selection === undefined) {
     const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
     throw new NoContextError(
       'no context is selected',
       `Select one with \`hactl ctx use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
     );
   }
-  return resolveNamedContext(environment, selected.value, describeSource('context', selected));
+  return resolveNamedContext(environment, selection.name, selection.path);
 }
 
-/** `source` names where the selection came from, for the `context_not_found` message. */
+/** `source` is the file that selected `name`, for the `context_not_found` message. */
 export async function resolveNamedContext(
   environment: Environment,
   name: string,

@@ -1,13 +1,10 @@
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import type { Keychain } from './keychain/index.ts';
-import { loadSettings, type ResolvedSetting, type SettingsEnvironment } from './settings.ts';
+import { loadSelection, type Selection, type SettingsEnvironment } from './settings.ts';
 
 export type TokenState = 'set' | 'missing' | 'unknown';
 
-export type ActiveState =
-  | false
-  | { readonly source: 'flag' | 'env' }
-  | { readonly source: 'project' | 'global'; readonly path: string };
+export type ActiveState = false | { readonly source: 'project' | 'global'; readonly path: string };
 
 export interface ContextEntry {
   readonly name: string;
@@ -16,26 +13,6 @@ export interface ContextEntry {
   readonly ssh?: string;
   readonly token: TokenState;
   readonly active: ActiveState;
-}
-
-export function activeState(selected: ResolvedSetting, name: string): ActiveState {
-  if (selected.value !== name) {
-    return false;
-  }
-  switch (selected.source) {
-    case 'flag':
-    case 'env':
-      return { source: selected.source };
-    case 'project':
-    case 'global':
-      return { source: selected.source, path: selected.path ?? '' };
-    case 'default':
-      return false;
-    default: {
-      const exhaustive: never = selected.source;
-      return exhaustive;
-    }
-  }
 }
 
 /** Never fails: a missing or broken keychain shows as `unknown`. */
@@ -49,26 +26,29 @@ export async function tokenState(keychain: Keychain, name: string): Promise<Toke
 
 export function contextEntry(
   definition: ContextDefinition,
-  state: { readonly token: TokenState; readonly active: ActiveState }
+  state: { readonly token: TokenState; readonly selection: Selection | undefined }
 ): ContextEntry {
+  const { selection } = state;
   return {
     name: definition.name,
     url: baseUrl(definition),
     install: definition.install,
     ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
     token: state.token,
-    active: state.active
+    active:
+      selection?.name === definition.name
+        ? { source: selection.source, path: selection.path }
+        : false
   };
 }
 
-/** The entry of one context, as selected without any `--context` flag. */
+/** The entry of one context, with its current token and active state. */
 export async function loadEntry(
   environment: SettingsEnvironment & { readonly keychain: Keychain },
   definition: ContextDefinition
 ): Promise<ContextEntry> {
-  const selected = (await loadSettings(environment, {})).context;
   return contextEntry(definition, {
     token: await tokenState(environment.keychain, definition.name),
-    active: activeState(selected, definition.name)
+    selection: await loadSelection(environment)
   });
 }

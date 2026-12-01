@@ -54,7 +54,7 @@ Every command except `verify` prints the context it worked on in the same shape 
 }
 ```
 
-`token` is `set`, `missing` or `unknown` (no keychain). `active` is `false`, or the `source` that selects the context (`flag`, `env`, `project` or `global`) with the file `path` for the last two.
+`token` is `set`, `missing` or `unknown` (no keychain). `active` is `false`, or the file that selects the context: `source` `project` (a `.hactl.json`) or `global` (`config.json`), with its `path`.
 
 ### Tokens
 
@@ -87,13 +87,10 @@ Every failure exits non-zero, prints nothing on standard output, and starts its 
 
 ## Settings
 
-Settings resolve per key from the highest layer that sets it:
+Settings come only from config files, per key from the first that sets it:
 
-1. a command-line flag, such as `--context`
-2. a `HACTL_*` environment variable, such as `HACTL_CONTEXT` (empty counts as unset)
-3. the nearest `.hactl.json`, searching upward from the current folder
-4. the global `config.json`
-5. the built-in default
+1. the nearest `.hactl.json`, searching upward from the current folder
+2. the global `config.json`
 
 `hactl ctx list` shows which context is active and where that came from.
 

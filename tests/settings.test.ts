@@ -1,88 +1,61 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type } from 'arktype';
 import { ConfigError } from '../src/errors.ts';
 import {
-  envName,
+  clearGlobalContext,
   findProjectFile,
-  loadSettings,
-  resolveSettings,
-  settingsSchema,
-  type Layers
+  loadSelection,
+  setGlobalContext,
+  settingsSchema
 } from '../src/settings.ts';
-import { hactl, tempDir } from './helpers.ts';
+import { tempDir } from './helpers.ts';
 
-const globalFile = (context?: string): Layers['global'] => ({
-  path: '/home/.config/hactl/config.json',
-  settings: context === undefined ? {} : { context }
-});
-const projectFile = (context: string): Layers['project'] => ({
-  path: '/proj/.hactl.json',
-  settings: { context }
-});
+/** A home with an optional global selection, and a project folder with an optional .hactl.json. */
+async function layout(global: string | undefined, project: object | undefined) {
+  const home = await tempDir();
+  const proj = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  if (global !== undefined) {
+    await setGlobalContext(folder, global);
+  }
+  if (project !== undefined) {
+    await writeFile(join(proj, '.hactl.json'), JSON.stringify(project));
+  }
+  return { environment: { env: {}, cwd: proj, homedir: home }, folder, proj };
+}
 
-test('env names: context → HACTL_CONTEXT, camelCase → upper snake case', () => {
-  assert.equal(envName('context'), 'HACTL_CONTEXT');
-});
-
-test('flag beats environment', () => {
-  const settings = resolveSettings({
-    flags: { context: 'home-b' },
-    env: { HACTL_CONTEXT: 'home-c' },
-    project: undefined,
-    global: globalFile()
-  });
-  assert.deepEqual(settings.context, { value: 'home-b', source: 'flag' });
-});
-
-test('environment beats project file', () => {
-  const settings = resolveSettings({
-    flags: {},
-    env: { HACTL_CONTEXT: 'home-c' },
-    project: projectFile('home-a'),
-    global: globalFile()
-  });
-  assert.deepEqual(settings.context, { value: 'home-c', source: 'env' });
-});
-
-test('project file beats global', () => {
-  const settings = resolveSettings({
-    flags: {},
-    env: {},
-    project: projectFile('home-b'),
-    global: globalFile('home-a')
-  });
-  assert.deepEqual(settings.context, {
-    value: 'home-b',
+test('a project file selection beats the global one', async () => {
+  const { environment, proj } = await layout('home-a', { context: 'home-b' });
+  assert.deepEqual(await loadSelection(environment), {
+    name: 'home-b',
     source: 'project',
-    path: '/proj/.hactl.json'
+    path: join(proj, '.hactl.json')
   });
 });
 
-test('global applies when nothing higher sets the key; an empty env var counts as unset', () => {
-  const settings = resolveSettings({
-    flags: {},
-    env: { HACTL_CONTEXT: '' },
-    project: undefined,
-    global: globalFile('home-a')
-  });
-  assert.deepEqual(settings.context, {
-    value: 'home-a',
+test('the global selection applies when the project file selects nothing', async () => {
+  const { environment, folder } = await layout('home-a', {});
+  assert.deepEqual(await loadSelection(environment), {
+    name: 'home-a',
     source: 'global',
-    path: '/home/.config/hactl/config.json'
+    path: join(folder, 'config.json')
   });
 });
 
-test('default when no layer sets the key', () => {
-  const settings = resolveSettings({
-    flags: {},
-    env: {},
-    project: { path: '/p/.hactl.json', settings: {} },
-    global: globalFile()
-  });
-  assert.deepEqual(settings.context, { value: undefined, source: 'default' });
+test('nothing is selected when no file selects a context', async () => {
+  const { environment } = await layout(undefined, undefined);
+  assert.equal(await loadSelection(environment), undefined);
+});
+
+test('clearing the global selection only removes it for the named context', async () => {
+  const { environment, folder } = await layout('home-a', undefined);
+  await clearGlobalContext(folder, 'home-b');
+  assert.equal((await loadSelection(environment))?.name, 'home-a');
+  await clearGlobalContext(folder, 'home-a');
+  assert.equal(await loadSelection(environment), undefined);
 });
 
 test('schema rejects unknown keys and wrong types', () => {
@@ -106,8 +79,7 @@ test('only the nearest .hactl.json applies, with no stacking', async () => {
   await writeFile(join(root, '.hactl.json'), JSON.stringify({ context: 'outer' }));
   await writeFile(join(root, 'sub', '.hactl.json'), '{}');
   assert.equal(await findProjectFile(join(root, 'sub')), join(root, 'sub', '.hactl.json'));
-  const settings = await loadSettings({ env: {}, cwd: join(root, 'sub'), homedir: home }, {});
-  assert.deepEqual(settings.context, { value: undefined, source: 'default' });
+  assert.equal(await loadSelection({ env: {}, cwd: join(root, 'sub'), homedir: home }), undefined);
 });
 
 test('no .hactl.json anywhere up the tree', async () => {
@@ -120,7 +92,7 @@ test('an unknown key in .hactl.json fails with config_error naming file and key'
   const path = join(root, '.hactl.json');
   await writeFile(path, JSON.stringify({ context: 'home-b', url: 'https://x' }));
   await assert.rejects(
-    loadSettings({ env: {}, cwd: root, homedir: await tempDir() }, {}),
+    loadSelection({ env: {}, cwd: root, homedir: await tempDir() }),
     (error: unknown) => {
       assert.ok(error instanceof ConfigError);
       assert.ok(error.message.includes(path));
@@ -128,35 +100,4 @@ test('an unknown key in .hactl.json fails with config_error naming file and key'
       return true;
     }
   );
-});
-
-test('--context selects for one command only and changes no file', async () => {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  const contexts = ['home-a', 'home-b'].map((name) => ({
-    name,
-    url: `https://${name}.example`,
-    install: { type: 'haos' }
-  }));
-  await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts }));
-  const globalPath = join(folder, 'config.json');
-  await writeFile(globalPath, JSON.stringify({ context: 'home-a' }));
-  const activeOf = (result: { json: () => unknown }) =>
-    (result.json() as { name: string; active: unknown }[]).map((entry) => [
-      entry.name,
-      entry.active
-    ]);
-
-  const withFlag = await hactl(['ctx', 'list', '--context', 'home-b'], { home });
-  assert.deepEqual(activeOf(withFlag), [
-    ['home-a', false],
-    ['home-b', { source: 'flag' }]
-  ]);
-  assert.equal(await readFile(globalPath, 'utf8'), JSON.stringify({ context: 'home-a' }));
-  const without = await hactl(['ctx', 'list'], { home });
-  assert.deepEqual(activeOf(without), [
-    ['home-a', { source: 'global', path: globalPath }],
-    ['home-b', false]
-  ]);
 });

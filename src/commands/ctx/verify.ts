@@ -6,12 +6,11 @@ import type { ContextDefinition } from '../../contexts.ts';
 import {
   ConfigDirMissingError,
   ContainerNotRunningError,
-  InstallMismatchError,
-  UsageError
+  InstallMismatchError
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
-import { contextFlag, contextNameParameter } from '../flags.ts';
+import { contextNameParameter } from '../flags.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
 function checkInstall(context: ContextDefinition, config: HaConfig): void {
@@ -68,14 +67,9 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
   }
 }
 
-export const verifyCommand = buildCommand<
-  { readonly context?: string },
-  [string | undefined],
-  HactlContext
->({
+export const verifyCommand = buildCommand<{}, [string | undefined], HactlContext>({
   docs: { brief: 'Check that a context works: URL, token, install type and SSH access' },
   parameters: {
-    flags: { context: contextFlag },
     positional: {
       kind: 'tuple',
       parameters: [
@@ -87,14 +81,9 @@ export const verifyCommand = buildCommand<
       ]
     }
   },
-  async func(flags, name) {
-    if (name !== undefined && flags.context !== undefined) {
-      throw new UsageError('give a context name or --context, not both');
-    }
+  async func(_flags, name) {
     const { context, token } =
-      name === undefined
-        ? await resolveActiveContext(this, flags)
-        : await resolveNamedContext(this, name);
+      name === undefined ? await resolveActiveContext(this) : await resolveNamedContext(this, name);
 
     const config = await getConfig(this.fetch, context, token);
     checkInstall(context, config);

@@ -7,78 +7,14 @@ import { configFolder, globalSettingsPath } from './paths.ts';
 /** Any folder may set these, so nothing here may affect where a token goes, how a host is reached, or what runs. */
 export const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
 export type Settings = typeof settingsSchema.infer;
-export type SettingKey = keyof Settings & string;
-export const settingKeys = ['context'] as const satisfies readonly SettingKey[];
 
 export const projectFileName = '.hactl.json';
 
-export type Source = 'flag' | 'env' | 'project' | 'global' | 'default';
-
-export interface ResolvedSetting {
-  readonly value: string | undefined;
-  readonly source: Source;
-  readonly path?: string;
-}
-
-export type ResolvedSettings = { readonly [K in SettingKey]: ResolvedSetting };
-
-export interface SettingsFile {
+/** The selected context and the file that selects it. */
+export interface Selection {
+  readonly name: string;
+  readonly source: 'project' | 'global';
   readonly path: string;
-  readonly settings: Settings;
-}
-
-export interface Layers {
-  readonly flags: Partial<Record<SettingKey, string | undefined>>;
-  readonly env: Readonly<Record<string, string | undefined>>;
-  readonly project: SettingsFile | undefined;
-  readonly global: SettingsFile;
-}
-
-/** `context` → `HACTL_CONTEXT`, `fooBar` → `HACTL_FOO_BAR`. */
-export function envName(key: SettingKey): string {
-  return `HACTL_${key.replace(/[A-Z]/g, (letter) => `_${letter}`).toUpperCase()}`;
-}
-
-/** Highest layer wins per key: flag, environment, nearest project file, global file, default. */
-export function resolveSettings(layers: Layers): ResolvedSettings {
-  const resolve = (key: SettingKey): ResolvedSetting => {
-    const flag = layers.flags[key];
-    if (flag !== undefined) {
-      return { value: flag, source: 'flag' };
-    }
-    const env = layers.env[envName(key)];
-    if (env !== undefined && env !== '') {
-      return { value: env, source: 'env' };
-    }
-    const project = layers.project?.settings[key];
-    if (layers.project !== undefined && project !== undefined) {
-      return { value: project, source: 'project', path: layers.project.path };
-    }
-    const global = layers.global.settings[key];
-    if (global !== undefined) {
-      return { value: global, source: 'global', path: layers.global.path };
-    }
-    return { value: undefined, source: 'default' };
-  };
-  return { context: resolve('context') };
-}
-
-export function describeSource(key: SettingKey, setting: ResolvedSetting): string {
-  switch (setting.source) {
-    case 'flag':
-      return `--${key}`;
-    case 'env':
-      return envName(key);
-    case 'project':
-    case 'global':
-      return setting.path ?? setting.source;
-    case 'default':
-      return 'default';
-    default: {
-      const exhaustive: never = setting.source;
-      return exhaustive;
-    }
-  }
 }
 
 export async function findProjectFile(cwd: string): Promise<string | undefined> {
@@ -112,40 +48,34 @@ export interface SettingsEnvironment {
   readonly homedir: string;
 }
 
-export async function loadSettings(
-  environment: SettingsEnvironment,
-  flags: Layers['flags']
-): Promise<ResolvedSettings> {
-  const globalPath = globalSettingsPath(configFolder(environment.env, environment.homedir));
+/** The nearest `.hactl.json` that selects a context wins over the global `config.json`. */
+export async function loadSelection(
+  environment: SettingsEnvironment
+): Promise<Selection | undefined> {
   const projectPath = await findProjectFile(environment.cwd);
-  const project = projectPath === undefined ? undefined : await loadSettingsFile(projectPath);
-  return resolveSettings({
-    flags,
-    env: environment.env,
-    project:
-      projectPath === undefined || project === undefined
-        ? undefined
-        : { path: projectPath, settings: project },
-    global: { path: globalPath, settings: (await loadSettingsFile(globalPath)) ?? {} }
-  });
+  const files = [
+    ...(projectPath === undefined ? [] : [{ source: 'project', path: projectPath } as const]),
+    {
+      source: 'global',
+      path: globalSettingsPath(configFolder(environment.env, environment.homedir))
+    } as const
+  ];
+  const names = await Promise.all(
+    files.map(async (file) => (await loadSettingsFile(file.path))?.context)
+  );
+  const index = names.findIndex((name) => name !== undefined);
+  const file = files[index];
+  const name = names[index];
+  return file === undefined || name === undefined ? undefined : { name, ...file };
 }
 
-/** `undefined` removes a key. */
-export async function updateGlobalSettings(
-  folder: string,
-  update: Partial<Record<SettingKey, string | undefined>>
-): Promise<void> {
-  const path = globalSettingsPath(folder);
-  const current: Record<string, string> = { ...((await loadSettingsFile(path)) ?? {}) };
-  for (const key of settingKeys) {
-    if (key in update) {
-      const value = update[key];
-      if (value === undefined) {
-        delete current[key];
-      } else {
-        current[key] = value;
-      }
-    }
+/** `undefined` removes the global selection. */
+export async function setGlobalContext(folder: string, name: string | undefined): Promise<void> {
+  await writeJsonFile(globalSettingsPath(folder), name === undefined ? {} : { context: name });
+}
+
+export async function clearGlobalContext(folder: string, name: string): Promise<void> {
+  if ((await loadSettingsFile(globalSettingsPath(folder)))?.context === name) {
+    await setGlobalContext(folder, undefined);
   }
-  await writeJsonFile(path, current);
 }

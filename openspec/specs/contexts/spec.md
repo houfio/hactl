@@ -68,9 +68,9 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 - **THEN** both are listed and only `home-b` has `active` other than `false`
 
 #### Scenario: Unknown context selected
-- **GIVEN** `HACTL_CONTEXT=nope`
-- **WHEN** the user runs `hactl ctx list`
-- **THEN** it fails with `context_not_found`, naming `HACTL_CONTEXT`
+- **GIVEN** `/proj/.hactl.json` selects `nope`
+- **WHEN** the user runs `hactl ctx list` in `/proj`
+- **THEN** it fails with `context_not_found`, naming `/proj/.hactl.json`
 
 ### Requirement: Switch the global context
 `hactl ctx use <name>` SHALL set `context` in the global `config.json` and print the context's entry. If a higher layer overrides it in the current folder, it SHALL still succeed, the entry's `active` SHALL be `false`, and it SHALL warn on standard error, naming the override. There is no `hactl ctx <name>` shortcut.
@@ -136,10 +136,10 @@ A token SHALL NOT be written to any file, printed by any command, or passed in a
 ### Requirement: Commands resolve the active context
 Commands that talk to HA SHALL use the active context and its token. If the selected context is undefined, they fail with `context_not_found` naming the selection's source. If it has no token, they fail with `token_missing`, with a hint naming `hactl ctx token-set <name>`.
 
-#### Scenario: Unknown context from the environment
-- **GIVEN** `HACTL_CONTEXT=nope`
-- **WHEN** a command that talks to HA runs
-- **THEN** it fails with `context_not_found`, naming `HACTL_CONTEXT`
+#### Scenario: Unknown context from a project file
+- **GIVEN** `/proj/.hactl.json` selects `nope`
+- **WHEN** a command that talks to HA runs in `/proj`
+- **THEN** it fails with `context_not_found`, naming `/proj/.hactl.json`
 
 #### Scenario: Missing token
 - **GIVEN** `home-b` is active and has no token
@@ -154,7 +154,7 @@ Every failure SHALL exit non-zero, print nothing on standard output, and print t
 - **THEN** standard error starts with the code, and standard output is empty
 
 ### Requirement: Verify a context
-`hactl ctx verify [name]` SHALL check the named context, or the active one when no name is given, by running the HTTP checks and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check. A name together with `--context` SHALL fail with `usage_error`.
+`hactl ctx verify [name]` SHALL check the named context, or the active one when no name is given, by running the HTTP checks and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check.
 
 #### Scenario: Active context
 - **GIVEN** `home-b` is active
@@ -165,10 +165,6 @@ Every failure SHALL exit non-zero, print nothing on standard output, and print t
 - **GIVEN** `home-a` is active
 - **WHEN** the user runs `hactl ctx verify home-b`
 - **THEN** it checks `home-b`, and the selection is unchanged
-
-#### Scenario: Name and flag
-- **WHEN** the user runs `hactl ctx verify home-b --context home-a`
-- **THEN** it fails with `usage_error` and makes no request
 
 #### Scenario: Missing token
 - **GIVEN** `home-b` has no token
@@ -246,17 +242,12 @@ The entry's `token` SHALL be `set` when the keychain holds a token for the conte
 - **THEN** it succeeds and every entry has `token` `unknown`
 
 ### Requirement: Active state in the entry
-The entry's `active` SHALL be `false` unless the context is the active one, and otherwise an object with the selection's `source` (`flag`, `env`, `project` or `global`) and, for `project` and `global`, the file `path`.
+The entry's `active` SHALL be `false` unless the context is the active one, and otherwise an object with the selection's `source` (`project` or `global`) and the file `path`.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
 - **WHEN** the user runs `hactl ctx list` in `/proj/sub`
 - **THEN** `home-b` has `active` `{ "source": "project", "path": "/proj/.hactl.json" }` and every other entry has `active` `false`
-
-#### Scenario: Selected by the environment
-- **GIVEN** `HACTL_CONTEXT=home-b`
-- **WHEN** the user runs `hactl ctx list`
-- **THEN** `home-b` has `active` `{ "source": "env" }`
 
 ### Requirement: Remove SSH access
 `hactl ctx set <name> --no-ssh` SHALL remove `ssh` from the context. Combining `--no-ssh` with `--ssh` SHALL fail with `usage_error`.

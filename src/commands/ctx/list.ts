@@ -2,25 +2,24 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import { loadContexts, requireContext } from '../../contexts.ts';
-import { activeState, contextEntry, tokenState } from '../../entry.ts';
+import { contextEntry, tokenState } from '../../entry.ts';
 import { configFolder } from '../../paths.ts';
-import { describeSource, loadSettings } from '../../settings.ts';
-import { contextFlag } from '../flags.ts';
+import { loadSelection } from '../../settings.ts';
 
-export const listCommand = buildCommand<{ readonly context?: string }, [], HactlContext>({
+export const listCommand = buildCommand<{}, [], HactlContext>({
   docs: { brief: 'List all contexts: their fields, token state, and which one is active and why' },
-  parameters: { flags: { context: contextFlag } },
-  async func(flags) {
+  parameters: {},
+  async func() {
     const contexts = await loadContexts(configFolder(this.env, this.homedir));
-    const selected = (await loadSettings(this, { context: flags.context })).context;
-    if (selected.value !== undefined) {
-      requireContext(contexts, selected.value, describeSource('context', selected));
+    const selection = await loadSelection(this);
+    if (selection !== undefined) {
+      requireContext(contexts, selection.name, selection.path);
     }
     const entries = await Promise.all(
       contexts.map(async (definition) =>
         contextEntry(definition, {
           token: await tokenState(this.keychain, definition.name),
-          active: activeState(selected, definition.name)
+          selection
         })
       )
     );

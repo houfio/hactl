@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { activeState, contextEntry, tokenState } from '../src/entry.ts';
+import { contextEntry, tokenState } from '../src/entry.ts';
 import { KeychainUnavailableError } from '../src/errors.ts';
 import type { Keychain } from '../src/keychain/index.ts';
 import { FakeKeychain } from './helpers.ts';
@@ -9,7 +9,7 @@ test('the entry drops a trailing slash from the url and leaves out an absent ssh
   assert.deepEqual(
     contextEntry(
       { name: 'home-c', url: 'https://c.example//', install: { type: 'haos' } },
-      { token: 'missing', active: false }
+      { token: 'missing', selection: undefined }
     ),
     {
       name: 'home-c',
@@ -29,7 +29,7 @@ test('the entry keeps the install object and ssh as stored', () => {
       install: { type: 'docker', container: 'ha' },
       ssh: 'lex@server'
     },
-    { token: 'set', active: { source: 'env' } }
+    { token: 'set', selection: { name: 'home-b', source: 'project', path: '/p/.hactl.json' } }
   );
   assert.deepEqual(entry, {
     name: 'home-b',
@@ -37,23 +37,21 @@ test('the entry keeps the install object and ssh as stored', () => {
     install: { type: 'docker', container: 'ha' },
     ssh: 'lex@server',
     token: 'set',
-    active: { source: 'env' }
+    active: { source: 'project', path: '/p/.hactl.json' }
   });
 });
 
-test('active state for each source', () => {
-  assert.deepEqual(activeState({ value: 'a', source: 'flag' }, 'a'), { source: 'flag' });
-  assert.deepEqual(activeState({ value: 'a', source: 'env' }, 'a'), { source: 'env' });
-  assert.deepEqual(activeState({ value: 'a', source: 'project', path: '/p/.hactl.json' }, 'a'), {
-    source: 'project',
-    path: '/p/.hactl.json'
-  });
-  assert.deepEqual(activeState({ value: 'a', source: 'global', path: '/g/config.json' }, 'a'), {
+test('a context is active only when the selection names it', () => {
+  const definition = { name: 'a', url: 'https://a.example', install: { type: 'haos' } } as const;
+  const selection = { name: 'a', source: 'global', path: '/g/config.json' } as const;
+  assert.deepEqual(contextEntry(definition, { token: 'set', selection }).active, {
     source: 'global',
     path: '/g/config.json'
   });
-  assert.equal(activeState({ value: 'a', source: 'global', path: '/g' }, 'b'), false);
-  assert.equal(activeState({ value: undefined, source: 'default' }, 'a'), false);
+  assert.equal(
+    contextEntry(definition, { token: 'set', selection: { ...selection, name: 'b' } }).active,
+    false
+  );
 });
 
 test('token state is set or missing from the keychain', async () => {
