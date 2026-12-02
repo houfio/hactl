@@ -19,12 +19,5 @@ export const ctxRoutes = buildRouteMap<
     'token-set': tokenSetCommand,
     verify: verifyCommand
   },
-  docs: {
-    brief: 'Manage contexts: the Home Assistant instances hactl can talk to',
-    fullDescription: [
-      'Manage contexts: the Home Assistant instances hactl can talk to.',
-      '',
-      'To select a context for one folder and everything below it, put {"context": "<name>"} in a .hactl.json there. The nearest one wins over the global selection.'
-    ].join('\n')
-  }
+  docs: { brief: 'Manage contexts: the Home Assistant instances hactl can talk to' }
 });

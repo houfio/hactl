@@ -74,6 +74,15 @@ export async function setGlobalContext(folder: string, name: string | undefined)
   await writeJsonFile(globalSettingsPath(folder), name === undefined ? {} : { context: name });
 }
 
+/** Selects `name` for `cwd` and everything below it. */
+export async function setProjectContext(cwd: string, name: string): Promise<void> {
+  const path = join(cwd, projectFileName);
+  // An invalid file is reported, not overwritten.
+  await loadSettingsFile(path);
+  // Not secret, and often committed, so it gets the same mode as any other project file.
+  await writeJsonFile(path, { context: name }, 0o666);
+}
+
 export async function clearGlobalContext(folder: string, name: string): Promise<void> {
   if ((await loadSettingsFile(globalSettingsPath(folder)))?.context === name) {
     await setGlobalContext(folder, undefined);

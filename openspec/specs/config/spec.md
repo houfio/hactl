@@ -54,14 +54,14 @@ A setting SHALL be in the shared schema only if any folder may set it safely: it
 - **THEN** the token for `home-b` goes only to the URL in `home-b`'s definition
 
 ### Requirement: The context setting
-The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use` or per folder with a `.hactl.json`; no command takes a `--context` flag.
+The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use`, or per folder with a `.hactl.json`, written by hand or with `hactl ctx use --project`; no command takes a `--context` flag.
 
 #### Scenario: No flag
 - **WHEN** the user runs `hactl ctx list --context home-b`
 - **THEN** it fails with `usage_error`
 
 ### Requirement: Safe file writes
-`hactl` SHALL write `contexts.json` and `config.json` atomically, creating the config folder with mode 0700 and the files with mode 0600. It SHALL never write `.hactl.json`.
+`hactl` SHALL write `contexts.json` and `config.json` atomically, creating the config folder with mode 0700 and the files with mode 0600. It SHALL write `.hactl.json` only for `hactl ctx use --project`, atomically and with the user's default file mode.
 
 #### Scenario: First write
 - **GIVEN** the config folder does not exist

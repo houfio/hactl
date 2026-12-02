@@ -93,6 +93,18 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 - **WHEN** the user runs `hactl ctx home-a`
 - **THEN** it fails with `usage_error` and the global `context` is unchanged
 
+### Requirement: Select a context for a folder
+`hactl ctx use <name> --project` SHALL set `context` in `.hactl.json` in the current folder, creating or replacing it, leave the global `config.json` unchanged, and print the context's entry. An existing `.hactl.json` that is invalid SHALL fail with `config_error` and stay unchanged.
+
+#### Scenario: Create
+- **GIVEN** `config.json` selects `home-a`
+- **WHEN** the user runs `hactl ctx use home-b --project` in `/proj`
+- **THEN** `/proj/.hactl.json` is `{ "context": "home-b" }`, `config.json` still selects `home-a`, and the printed entry has `active` `{ "source": "project", "path": "/proj/.hactl.json" }`
+
+#### Scenario: Unknown context
+- **WHEN** the user runs `hactl ctx use nope --project` in `/proj`
+- **THEN** it fails with `context_not_found` and writes nothing
+
 ### Requirement: Delete a context
 `hactl ctx delete <name>` SHALL remove the context and its token, and print the context's entry as it was before deleting. If the global `config.json` selects it, that selection SHALL be removed.
 

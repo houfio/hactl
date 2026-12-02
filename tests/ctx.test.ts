@@ -283,6 +283,37 @@ test('ctx use under an overriding project file prints no active and warns', asyn
   assert.equal(await readFile(projectPath, 'utf8'), JSON.stringify({ context: 'home-b' }));
 });
 
+test('ctx use --project writes .hactl.json in the folder and leaves the global one', async () => {
+  const { home, keychain } = await withContexts('home-a', 'home-b');
+  await hactl(['ctx', 'use', 'home-a'], { home, keychain });
+  const proj = await tempDir();
+  const projectPath = join(proj, '.hactl.json');
+  const result = await hactl(['ctx', 'use', 'home-b', '--project'], { home, keychain, cwd: proj });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(await readJson(projectPath), { context: 'home-b' });
+  assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
+  assert.deepEqual((result.json() as { active: unknown }).active, {
+    source: 'project',
+    path: projectPath
+  });
+});
+
+test('ctx use --project writes nothing for an unknown context or over an invalid file', async () => {
+  const { home, keychain } = await withContexts('home-a');
+  const proj = await tempDir();
+  const projectPath = join(proj, '.hactl.json');
+  const options = { home, keychain, cwd: proj };
+  const unknown = await hactl(['ctx', 'use', 'nope', '--project'], options);
+  assert.match(unknown.stderr, /^context_not_found: /);
+  await assert.rejects(readFile(projectPath), /ENOENT/);
+
+  await writeFile(projectPath, '{"url":"x"}');
+  const invalid = await hactl(['ctx', 'use', 'home-a', '--project'], options);
+  assert.match(invalid.stderr, /^config_error: /);
+  assert.equal(await readFile(projectPath, 'utf8'), '{"url":"x"}');
+});
+
 test('ctx use works for a context named like a subcommand', async () => {
   const { home, keychain } = await withContexts('list');
   const result = await hactl(['ctx', 'use', 'list'], { home, keychain });

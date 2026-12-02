@@ -31,7 +31,7 @@ hactl ctx use home
 | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | `hactl ctx`                                                                              | Show help for the `ctx` commands                                                                     |
 | `hactl ctx list`                                                                         | List all contexts, with their token state and which one is active and why                            |
-| `hactl ctx use <name>`                                                                   | Select a context globally                                                                            |
+| `hactl ctx use <name> [--project]`                                                       | Select a context globally, or with `--project` for the current folder                                |
 | `hactl ctx set <name> [--url] [--install haos\|docker] [--container] [--ssh] [--no-ssh]` | Create a context, or update the given fields                                                         |
 | `hactl ctx delete <name>`                                                                | Delete a context, its token, and its global selection                                                |
 | `hactl ctx token-set <name>`                                                             | Store the context's token in the OS keychain                                                         |
@@ -127,7 +127,7 @@ hactl writes both files atomically, with mode 0600, in a folder with mode 0700.
 
 ### Project file
 
-A `.hactl.json` selects the context for a folder and everything below it. Only the nearest one counts, and hactl never writes it:
+A `.hactl.json` selects the context for a folder and everything below it. Only the nearest one counts. `hactl ctx use --project <name>` writes one in the current folder:
 
 ```json
 { "context": "home" }

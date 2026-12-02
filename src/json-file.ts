@@ -33,13 +33,13 @@ export async function readJsonFile<T>(
   return result;
 }
 
-/** Writes JSON atomically: folder created with mode 0700, file written with mode 0600 and renamed into place. */
-export async function writeJsonFile(path: string, value: unknown): Promise<void> {
+/** Writes JSON atomically. A missing folder is created with mode 0700; `mode` is subject to the umask. */
+export async function writeJsonFile(path: string, value: unknown, mode = 0o600): Promise<void> {
   const folder = dirname(path);
   await mkdir(folder, { recursive: true, mode: 0o700 });
   const temp = join(folder, `.${basename(path)}.${randomBytes(6).toString('hex')}.tmp`);
   try {
-    await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    await writeFile(temp, `${JSON.stringify(value, null, 2)}\n`, { mode, flag: 'wx' });
     await rename(temp, path);
   } catch (exc) {
     await rm(temp, { force: true });
