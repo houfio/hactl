@@ -27,8 +27,8 @@ async function setup(options: Options = {}) {
   await writeFile(binary, 'old');
   await chmod(binary, 0o755);
 
-  const latest = options.latest ?? '0.3.0';
-  const known = options.known ?? [latest, '0.2.0'];
+  const latest = options.latest ?? '999.0.0';
+  const known = options.known ?? [latest, '0.0.1'];
   const fetch = new FakeFetch();
   fetch.respond = ({ url }) => {
     if (url.startsWith('https://api.github.com/')) {
@@ -80,19 +80,19 @@ test('upgrades to the latest release', async () => {
   const { run, binary, folder } = await setup();
   const result = await run();
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { from: pkg.version, to: '0.3.0' });
-  assert.equal(await readFile(binary, 'utf8'), script('0.3.0'));
+  assert.deepEqual(result.json(), { from: pkg.version, to: '999.0.0' });
+  assert.equal(await readFile(binary, 'utf8'), script('999.0.0'));
   assert.deepEqual(await readdir(folder), ['hactl']);
 });
 
 test('installs a specific version, with or without a v, older included', async () => {
   await Promise.all(
-    ['0.2.0', 'v0.2.0'].map(async (version) => {
+    ['0.0.1', 'v0.0.1'].map(async (version) => {
       const { run, binary } = await setup({ latest: '9.0.0' });
       const result = await run(version);
       assert.equal(result.exitCode, 0, result.stderr);
-      assert.deepEqual(result.json(), { from: pkg.version, to: '0.2.0' });
-      assert.equal(await readFile(binary, 'utf8'), script('0.2.0'));
+      assert.deepEqual(result.json(), { from: pkg.version, to: '0.0.1' });
+      assert.equal(await readFile(binary, 'utf8'), script('0.0.1'));
     })
   );
 });
@@ -139,7 +139,7 @@ test('an offline machine is unreachable, and so is rate limiting', async () => {
 
 test('a digest mismatch is download_failed and changes nothing', async () => {
   const { run, folder } = await setup({
-    body: script('0.3.0'),
+    body: script('999.0.0'),
     digest: `sha256:${'0'.repeat(64)}`
   });
   assertFails(await run(), 'download_failed');
@@ -153,7 +153,7 @@ test('a missing digest is download_failed', async () => {
 });
 
 test('a binary reporting another version is download_failed', async () => {
-  const { run, folder } = await setup({ innerVersion: '0.2.9', latest: '0.3.0' });
+  const { run, folder } = await setup({ innerVersion: '998.0.0', latest: '999.0.0' });
   const result = await run();
   assertFails(result, 'download_failed');
   await assertUntouched(folder);
