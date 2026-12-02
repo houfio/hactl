@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/houfio/hactl/compare/v0.4.0...v0.5.0) (2026-12-02)
+
+
+### Features
+
+* call services and list them ([86a28fc](https://github.com/houfio/hactl/commit/86a28fc2dd352fe2eda5205085cec46b1c2260bc))
+
 ## [0.4.0](https://github.com/houfio/hactl/compare/v0.3.0...v0.4.0) (2026-12-02)
 
 
