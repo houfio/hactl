@@ -2,6 +2,7 @@ import {
   ArgumentParseError,
   buildApplication,
   buildRouteMap,
+  ExitCode,
   text_en,
   type ApplicationText
 } from '@stricli/core';
@@ -10,7 +11,7 @@ import { ctxRoutes } from './commands/ctx/index.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
-import { HactlError } from './errors.ts';
+import { HactlError, UsageError } from './errors.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
@@ -47,5 +48,7 @@ export const app = buildApplication<HactlContext>(root, {
   name: 'hactl',
   scanner: { caseStyle: 'allow-kebab-for-camel' },
   localization: { text },
-  versionInfo: { currentVersion: pkg.version }
+  versionInfo: { currentVersion: pkg.version },
+  determineExitCode: (exc) =>
+    exc instanceof UsageError ? ExitCode.InvalidArgument : ExitCode.CommandRunError
 });

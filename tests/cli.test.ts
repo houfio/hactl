@@ -58,3 +58,21 @@ test("an invalid name argument reports the parser's usage_error", async () => {
   assert.notEqual(result.exitCode, 0);
   assert.match(result.stderr, /^usage_error: invalid context name "Home_B"/);
 });
+
+// The test process keeps stricli's negative codes; a shell sees -4 as 252 and -5 as 251.
+test('usage_error exits with a stricli code, and other failures with 1', async () => {
+  const home = await tempDir();
+  const cases = [
+    [['nope'], -5],
+    [['ctx', 'list', '--nope'], -4],
+    [['ctx', 'set', 'a', '--install', 'nope'], -4],
+    [['ctx', 'set', 'a'], -4],
+    [['ctx', 'delete', 'Home_B'], -4],
+    [['ctx', 'delete', 'nope'], 1]
+  ] as const;
+  await Promise.all(
+    cases.map(async ([args, exitCode]) => {
+      assert.equal((await hactl([...args], { home })).exitCode, exitCode, args.join(' '));
+    })
+  );
+});

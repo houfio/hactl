@@ -147,7 +147,7 @@ Commands that talk to HA SHALL use the active context and its token. If the sele
 - **THEN** it fails with `token_missing`, naming `hactl ctx token-set home-b`
 
 ### Requirement: Errors
-Every failure SHALL exit non-zero, print nothing on standard output, and print to standard error a stable code (`config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, `usage_error`, the connection codes, `install_mismatch`, `container_not_running`, `config_dir_missing`) and a message, followed by a short `hint:` line only when the next step is not clear from the message. Context errors SHALL occur before any network or SSH call.
+Every failure SHALL exit with code 251 or 252 for `usage_error` (an unknown command, or bad flags or arguments) and 1 otherwise, print nothing on standard output, and print to standard error a stable code (`config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, `usage_error`, the connection codes, `install_mismatch`, `container_not_running`, `config_dir_missing`) and a message, followed by a short `hint:` line only when the next step is not clear from the message. Context errors SHALL occur before any network or SSH call.
 
 #### Scenario: Error shape
 - **WHEN** any command in this spec fails

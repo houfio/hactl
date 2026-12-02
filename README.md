@@ -64,7 +64,7 @@ printf %s "$TOKEN" | hactl ctx token-set home
 
 ### Errors
 
-Every failure exits non-zero, prints nothing on standard output, and starts its standard error with a stable code and a message. When the next step isn't clear from the message, a `hint:` line follows. Scripts can branch on the code:
+Every failure exits non-zero (for `usage_error`, 251 for an unknown command and 252 for bad flags or arguments; 1 for everything else), prints nothing on standard output, and starts its standard error with a stable code and a message. When the next step isn't clear from the message, a `hint:` line follows. Scripts can branch on the code:
 
 | Code                    | Meaning                                                                |
 | ----------------------- | ---------------------------------------------------------------------- |
