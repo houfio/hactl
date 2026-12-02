@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.6.0](https://github.com/houfio/hactl/compare/v0.5.0...v0.6.0) (2026-12-02)
+
+
+### Features
+
+* publish releases to npm ([d2b1e9b](https://github.com/houfio/hactl/commit/d2b1e9bdee3d851d98a3bc71e1aade7337c550a5))
+
+
+### Bug Fixes
+
+* **call:** fail with not_found on a target that does not exist ([bfeb060](https://github.com/houfio/hactl/commit/bfeb0605a5ad7d0aeb720dbefca13d0755ac04d4))
+* **call:** fail with timeout when a sent call gets no answer ([1b2b6f7](https://github.com/houfio/hactl/commit/1b2b6f70d4c7cd666d5e80d2bed2d4ab13b7267f))
+* **call:** print the attributes a call changed ([141ae51](https://github.com/houfio/hactl/commit/141ae5118ecb911d00b1673868127040ffecc152))
+* **cli:** say that homeassistant services reject --entity all ([dae2b21](https://github.com/houfio/hactl/commit/dae2b213ab94f7e156616b1ad990b1ec33c1012a))
+* **get:** hint at --domain when a service id is a domain ([a97b1f9](https://github.com/houfio/hactl/commit/a97b1f9f237a168803a6ba119e8d037b9f39d5ad))
+* **get:** take service names and descriptions from translations ([4d9fda2](https://github.com/houfio/hactl/commit/4d9fda2ab22ae24837d10f80478f45eff515f981))
+* redact credentials from Home Assistant data ([14916fe](https://github.com/houfio/hactl/commit/14916fe03e5f96dbcc9ee283d9b0aba4fbc880c5))
+
 ## [0.5.0](https://github.com/houfio/hactl/compare/v0.4.0...v0.5.0) (2026-12-02)
 
 
