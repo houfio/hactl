@@ -12,6 +12,12 @@ curl -fsSL https://raw.githubusercontent.com/houfio/hactl/main/install.sh | sh
 
 Set `HACTL_VERSION` to install a specific version. To update, run `hactl upgrade`, or `hactl upgrade 0.2.0` for a specific version. Both check the download against the digest GitHub publishes for it.
 
+To check that a binary was built by this repository's release workflow, use the GitHub CLI:
+
+```bash
+gh attestation verify ~/.local/bin/hactl --repo houfio/hactl
+```
+
 ## Contexts
 
 A context is one Home Assistant instance: its URL, install type, and optionally the SSH target of its host. Every command that talks to Home Assistant uses the active context.

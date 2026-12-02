@@ -71,6 +71,14 @@ Each GitHub release SHALL include a standalone `hactl` binary for each supported
 - **WHEN** a user downloads `hactl-linux-x64`, makes it executable and runs `./hactl-linux-x64 ctx list`
 - **THEN** it behaves as `hactl ctx list` does when run from source
 
+### Requirement: Build provenance
+Each released binary SHALL have a GitHub artifact attestation of its build provenance, signed by the release workflow of `houfio/hactl`.
+
+#### Scenario: Verify a binary
+- **GIVEN** a binary downloaded from a release
+- **WHEN** a user runs `gh attestation verify <binary> --repo houfio/hactl`
+- **THEN** verification succeeds
+
 ### Requirement: Supported platforms
 Binaries SHALL be released for macOS on Apple silicon (arm64), and for glibc-based Linux on x64 and arm64. The Linux binaries need the same system libraries as the official Node binaries, including `libatomic.so.1`. Intel Macs, Windows and musl-based Linux, such as Alpine, are not supported.
 
