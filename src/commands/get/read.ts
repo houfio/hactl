@@ -3,21 +3,25 @@ import { resolveActiveContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import { HaError, NotFoundError } from '../../errors.ts';
-import { openHa } from '../../ws.ts';
+import { openHa, type HaSession } from '../../ws.ts';
 
-/** Sends `commands` over one WebSocket session to the active context and returns their results. */
-export async function readHa(
+/** Runs `use` with one WebSocket session to the active context. */
+export async function withHa<T>(
   context: HactlContext,
-  commands: readonly string[]
-): Promise<unknown[]> {
+  use: (session: HaSession) => Promise<T>
+): Promise<T> {
   const { context: target, token } = await resolveActiveContext(context);
   const session = await openHa(context.connect, target, token);
   try {
-    return await Promise.all(commands.map((command) => session.send(command)));
+    return await use(session);
   } finally {
     session.close();
   }
 }
+
+/** Sends `commands` over one session and returns their results. */
+export const readHa = (context: HactlContext, commands: readonly string[]): Promise<unknown[]> =>
+  withHa(context, (session) => Promise.all(commands.map((command) => session.send(command))));
 
 export function parseResult<T>(
   schema: (data: unknown) => T | type.errors,

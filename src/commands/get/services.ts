@@ -1,9 +1,26 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { services, toServices } from '../../resources.ts';
-import { filterFlag, idParameter, parseResult, pick, printItems, readHa } from './read.ts';
+import { HaCommandError } from '../../errors.ts';
+import { services, toServices, translations } from '../../resources.ts';
+import type { HaSession } from '../../ws.ts';
+import { filterFlag, idParameter, parseResult, pick, printItems, withHa } from './read.ts';
 
 const command = 'get_services';
+
+const translationCommand = 'frontend/get_translations';
+
+/** Empty when HA runs without the frontend. Send last: a failed command ends the session. */
+async function serviceTexts(session: HaSession): Promise<Record<string, string>> {
+  try {
+    const result = await session.send(translationCommand, { language: 'en', category: 'services' });
+    return parseResult(translations, result, translationCommand).resources;
+  } catch (error) {
+    if (error instanceof HaCommandError) {
+      return {};
+    }
+    throw error;
+  }
+}
 
 interface ServiceFlags {
   readonly domain?: string;
@@ -15,7 +32,7 @@ export const servicesCommand = buildCommand<ServiceFlags, [string | undefined], 
     fullDescription: `List services, or show one with its fields
 
 The id is <domain>.<service>, as \`hactl call\` takes it. A list has "id", "name" and
-"description"; Home Assistant gives no name or description for many services.
+"description", in English; some services and fields have neither.
 
 An id adds:
   "target"    true when the service takes --entity, --area or --device
@@ -31,8 +48,12 @@ An id adds:
     positional: { kind: 'tuple', parameters: [idParameter('Service id, e.g. light.turn_on')] }
   },
   async func(flags, id) {
-    const [result] = await readHa(this, [command]);
-    const found = toServices(parseResult(services, result, command)).filter(
+    const [result, texts] = await withHa(
+      this,
+      async (session) => [await session.send(command), await serviceTexts(session)] as const
+    );
+    const all = toServices(parseResult(services, result, command), texts);
+    const found = all.filter(
       (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
     );
     printItems(this, found, id, 'service', (service) =>

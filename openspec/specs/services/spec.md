@@ -148,7 +148,7 @@ With `--response`, `hactl call` SHALL ask HA for the service's response data and
 - **THEN** it fails with `ha_error` carrying HA's message
 
 ### Requirement: List services
-`hactl get services` SHALL print a JSON array of `{ id, name, description }` for every service, `id` being `<domain>.<service>`, sorted by `id`. `--domain` SHALL keep only that domain. Absent fields SHALL be left out, never `null`.
+`hactl get services` SHALL print a JSON array of `{ id, name, description }` for every service, `id` being `<domain>.<service>`, sorted by `id`. `--domain` SHALL keep only that domain. Names and descriptions HA lists no text for SHALL be taken from its English translations, for services and fields alike, when HA offers them. Absent fields SHALL be left out, never `null`.
 
 #### Scenario: One domain
 - **WHEN** the user runs `hactl get services --domain light`

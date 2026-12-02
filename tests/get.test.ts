@@ -230,3 +230,28 @@ test('get entities redacts credentials in attributes', async () => {
     has_password: true
   });
 });
+
+test('get services takes missing names and descriptions from the translations', async () => {
+  const { get, ha } = await setup();
+  const key = 'component.light.services.turn_on';
+  ha.results['frontend/get_translations'] = {
+    resources: {
+      [`${key}.description`]: 'Turns on lights.',
+      [`${key}.fields.flash.name`]: 'Flash',
+      [`${key}.fields.brightness.name`]: 'Other'
+    }
+  };
+  const service = (await get('services', 'light.turn_on')).json() as {
+    description: string;
+    fields: { id: string; name?: string }[];
+  };
+  assert.equal(service.description, 'Turns on lights.');
+  assert.deepEqual(
+    service.fields.map((field) => [field.id, field.name]),
+    [
+      ['brightness', 'Brightness'],
+      ['flash', 'Flash'],
+      ['transition', undefined]
+    ]
+  );
+});

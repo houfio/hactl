@@ -64,6 +64,8 @@ export const services = type({
   })
 });
 
+export const translations = type({ resources: 'Record<string, string>' });
+
 export interface ServiceField {
   readonly id: string;
   readonly name?: string;
@@ -199,7 +201,11 @@ export function toEntities(
     .sort(byId);
 }
 
-export function toServices(registry: typeof services.infer): Service[] {
+/** `texts` holds HA's translations, which carry the names the registry mostly lacks. */
+export function toServices(
+  registry: typeof services.infer,
+  texts: Readonly<Record<string, string>> = {}
+): Service[] {
   return Object.entries(registry)
     .flatMap(([domain, entries]) =>
       Object.entries(entries).map(([name, service]) => {
@@ -213,18 +219,21 @@ export function toServices(registry: typeof services.infer): Service[] {
             : service.response.optional
               ? 'optional'
               : 'required';
+        const key = `component.${domain}.services.${name}`;
+        const labelled = (own: string | null | undefined, path: string) =>
+          text(own) || texts[`${key}.${path}`] || undefined;
         return compact({
           id: `${domain}.${name}`,
-          name: text(service.name),
-          description: text(service.description),
+          name: labelled(service.name, 'name'),
+          description: labelled(service.description, 'description'),
           target: service.target === undefined || service.target === null ? undefined : true,
           response,
           fields: fields
             .map(([id, field]) =>
               compact({
                 id,
-                name: text(field.name),
-                description: text(field.description),
+                name: labelled(field.name, `fields.${id}.name`),
+                description: labelled(field.description, `fields.${id}.description`),
                 required: field.required ?? undefined,
                 example: field.example,
                 selector: field.selector
