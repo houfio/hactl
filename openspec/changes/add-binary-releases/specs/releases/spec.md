@@ -59,19 +59,6 @@ Merging the release PR SHALL tag the merge commit `vX.Y.Z` and create a GitHub r
 - **WHEN** a commit other than the release PR merge is pushed to `main`
 - **THEN** no tag or GitHub release is created
 
-### Requirement: Daily release
-Every day at midnight UTC, an open release PR SHALL be merged automatically, which releases its version as if it had been merged by hand. When no release PR is open, the daily run does nothing. Merging the release PR by hand before then remains possible.
-
-#### Scenario: Release PR open at midnight
-- **GIVEN** the release PR proposes `0.3.0` and is open at 00:00 UTC
-- **WHEN** the daily run happens
-- **THEN** the PR is merged, and tag `v0.3.0`, its GitHub release and its binaries exist
-
-#### Scenario: Nothing to release
-- **GIVEN** every commit on `main` since the last release is a `chore:` commit
-- **WHEN** the daily run happens
-- **THEN** no PR is merged and no tag or GitHub release is created
-
 ### Requirement: Release binaries
 Each GitHub release SHALL include a standalone `hactl` binary for each supported platform, named `hactl-<os>-<arch>`, where `<os>` is `darwin` or `linux` (Node's platform names) and `<arch>` is `arm64` or `x64`. A binary MUST run without Node installed.
 
@@ -97,10 +84,10 @@ Binaries SHALL be released for macOS on Apple silicon (arm64), and for glibc-bas
 - **THEN** it fails to load `libatomic.so.1`, and works once `libatomic1` is installed
 
 ### Requirement: Signed macOS binary
-The macOS binary SHALL carry a valid ad-hoc code signature, so it runs on Apple silicon once the quarantine flag is cleared. It is not notarized.
+The macOS binary SHALL carry a valid ad-hoc code signature, so it runs on Apple silicon. It is not notarized.
 
 #### Scenario: Run on Apple silicon
-- **GIVEN** `hactl-darwin-arm64` was downloaded and its quarantine flag cleared with `xattr -d com.apple.quarantine`
+- **GIVEN** `hactl-darwin-arm64` was installed with `install.sh`
 - **WHEN** the user runs it
 - **THEN** macOS runs it and does not kill it for an invalid signature
 
@@ -116,10 +103,3 @@ The macOS binary SHALL carry a valid ad-hoc code signature, so it runs on Apple 
 - **GIVEN** a checkout whose `package.json` has version `0.3.0`
 - **WHEN** `hactl --version` runs from source
 - **THEN** it prints `0.3.0`
-
-### Requirement: Install instructions
-The README SHALL explain how to download the binary for a platform, make it executable, and on macOS clear the quarantine flag.
-
-#### Scenario: macOS install
-- **WHEN** a user follows the README to install on macOS
-- **THEN** the steps include `xattr -d com.apple.quarantine` on the downloaded binary
