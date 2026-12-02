@@ -31,11 +31,15 @@ The service SHALL be given as `<domain>.<service>`. Anything else fails with `us
 - **THEN** it fails with `not_found` naming `light.nope`, and standard output is empty
 
 ### Requirement: Targets and data
-`--entity`, `--area` and `--device` SHALL be repeatable and take ids as printed by `hactl get`; they become the call's `entity_id`, `area_id` and `device_id`. `--data` SHALL be a JSON object holding the service's other fields. A target flag SHALL replace the same key in `--data`. `--data` that is not a JSON object fails with `usage_error`. Targets are not checked for existence. `--entity all` on its own SHALL be sent as `all`, which HA reads as every entity of the service's domain.
+`--entity`, `--area` and `--device` SHALL be repeatable and take ids as printed by `hactl get`; they become the call's `entity_id`, `area_id` and `device_id`. `--data` SHALL be a JSON object holding the service's other fields. A target flag SHALL replace the same key in `--data`. `--data` that is not a JSON object fails with `usage_error`. A target flag naming an entity, area or device that does not exist SHALL fail with `not_found` naming it, without calling the service; a disabled entity exists. Ids in `--data` are not checked. `--entity all` on its own SHALL be sent as `all`, which HA reads as every entity of the service's domain.
 
 #### Scenario: Targets and data
 - **WHEN** the user runs `hactl call light.turn_on --area kitchen --area hall --data '{"brightness": 128}'`
 - **THEN** HA receives `area_id` `["kitchen", "hall"]` and `brightness` `128`
+
+#### Scenario: Unknown target
+- **WHEN** the user runs `hactl call homeassistant.update_entity --entity sensor.nope`
+- **THEN** it fails with `not_found` naming `sensor.nope`, and no service is called
 
 #### Scenario: Every entity
 - **WHEN** the user runs `hactl call light.turn_off --entity all`

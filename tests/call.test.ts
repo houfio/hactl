@@ -28,7 +28,10 @@ async function setup() {
   ha.results = {
     call_service: { context: { id: 'call' }, response: null },
     extract_from_target: { referenced_entities: [] },
-    get_states: []
+    get_states: [],
+    'config/entity_registry/list': ['cover.named', 'light.a'].map((id) => ({ entity_id: id })),
+    'config/area_registry/list': ['a', 'b', 'hall'].map((id) => ({ area_id: id, name: id })),
+    'config/device_registry/list': [{ id: 'dev' }]
   };
   const ssh = new FakeSsh();
   const call = (...args: string[]) => hactl(['call', ...args], { home, keychain, ha, ssh });
@@ -127,7 +130,12 @@ test('--wait 0 looks nothing up and does not wait', async () => {
   after(20, change('light.a', 'on', 'call'));
   const result = await call('light.turn_on', '--entity', 'light.a', '--wait', '0');
   assert.deepEqual(result.json(), []);
-  assert.deepEqual(types(), ['subscribe_events', 'call_service']);
+  assert.deepEqual(types(), [
+    'get_states',
+    'config/entity_registry/list',
+    'subscribe_events',
+    'call_service'
+  ]);
 });
 
 test('a connection lost while waiting fails with unreachable', async () => {
@@ -235,4 +243,20 @@ test('a missing token fails with token_missing before connecting', async () => {
   keychain.tokens.delete('home');
   assert.match((await call('light.turn_on')).stderr, /^token_missing: /);
   assert.deepEqual(ha.urls, []);
+});
+
+test('a target flag naming nothing fails with not_found without calling', async () => {
+  const cases = [
+    ['--entity', 'light.nope', 'entity "light.nope"'],
+    ['--area', 'nope', 'area "nope"'],
+    ['--device', 'nope', 'device "nope"']
+  ] as const;
+  await Promise.all(
+    cases.map(async ([flag, id, named]) => {
+      const { call, sent } = await setup();
+      const result = await call('light.turn_on', flag, id);
+      assert.equal(result.stderr, `not_found: ${named} does not exist\n`);
+      assert.equal(sent('call_service'), undefined);
+    })
+  );
 });

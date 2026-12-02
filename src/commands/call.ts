@@ -3,6 +3,7 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { areaRegistry, deviceRegistry, entityRegistry, states as stateList } from '../resources.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 
@@ -75,6 +76,44 @@ export function buildServiceData(flags: CallFlags): Record<string, unknown> {
 
 const strings = (value: unknown): string[] =>
   [value].flat().filter((item): item is string => typeof item === 'string');
+
+/** Fails on a target flag HA would silently ignore. Ids in --data are not checked. */
+async function checkTargets(session: HaSession, flags: CallFlags): Promise<void> {
+  const check = (kind: string, wanted: readonly string[], known: readonly string[]) => {
+    const missing = wanted.find((id) => !known.includes(id));
+    if (missing !== undefined) {
+      throw new NotFoundError(`${kind} "${missing}" does not exist`);
+    }
+  };
+  const list = async <T>(schema: (data: unknown) => T | type.errors, command: string) =>
+    parseResult(schema, await session.send(command), command);
+
+  const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
+  if (entities.length > 0) {
+    const current = (await list(stateList, 'get_states')).map((state) => state.entity_id);
+    if (!entities.every((id) => current.includes(id))) {
+      // Disabled entities have a registry entry but no state.
+      const registry = await list(entityRegistry, 'config/entity_registry/list');
+      check('entity', entities, [...current, ...registry.map((entry) => entry.entity_id)]);
+    }
+  }
+  if (flags.area !== undefined) {
+    const areas = await list(areaRegistry, 'config/area_registry/list');
+    check(
+      'area',
+      flags.area,
+      areas.map((area) => area.area_id)
+    );
+  }
+  if (flags.device !== undefined) {
+    const devices = await list(deviceRegistry, 'config/device_registry/list');
+    check(
+      'device',
+      flags.device,
+      devices.map((device) => device.id)
+    );
+  }
+}
 
 /** The entities whose changes count even without the call's context, which HA drops after 5 seconds. */
 async function targetedEntities(
@@ -206,9 +245,10 @@ List services with \`hactl get services\`, and a service's fields with
 \`hactl get services <id>\`.
 
 Targets: --entity, --area and --device are repeatable and replace the same key in --data.
-Floors and labels go in --data as floor_id and label_id. Targets that do not exist are
-ignored by Home Assistant. A lone --entity all targets every entity of the service's domain:
-\`light.turn_off --entity all\` turns off every light. The
+Floors and labels go in --data as floor_id and label_id. An --entity, --area or --device
+that does not exist fails with not_found and nothing is called. Ids in --data are not
+checked: Home Assistant ignores unknown ones. A lone --entity all targets every entity of
+the service's domain: \`light.turn_off --entity all\` turns off every light. The
 homeassistant.turn_on, turn_off and toggle services reject all.
 
 Output: [{"id", "state"}] of what changed, collected for --wait seconds after Home
@@ -270,6 +310,7 @@ returns at once.
     const data = buildServiceData(flags);
     const session = await openHa(this.connect, context, token);
     try {
+      await checkTargets(session, flags);
       printJson(
         this,
         flags.response === true
