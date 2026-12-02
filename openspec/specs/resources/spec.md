@@ -11,7 +11,7 @@ Lets a person or script read what a Home Assistant instance contains (its entiti
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `entities`, `devices` and `areas`, and exits with code 0
+- **THEN** it prints the help listing `entities`, `devices`, `areas` and `services`, and exits with code 0
 
 ### Requirement: Read from the active context
 `hactl get` commands SHALL read from the active context, failing with the context and connection errors before printing anything. They SHALL NOT use SSH, so they work on contexts without `ssh`.
