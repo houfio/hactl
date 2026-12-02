@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.3.0](https://github.com/houfio/hactl/compare/v0.2.0...v0.3.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* exit with stricli's argument code for every usage_error
+* leave active out of inactive context entries
+
+### Features
+
+* include integrations in entity and device lists ([11dce9d](https://github.com/houfio/hactl/commit/11dce9d8a161c9207f033e622dbacbecdefd18d2))
+* mark whether an entity's area is its own or its device's ([107334c](https://github.com/houfio/hactl/commit/107334c4e2954cf1e96b030ab49d6c08b06a3c1e))
+
+
+### Bug Fixes
+
+* exit with stricli's argument code for every usage_error ([d4551c4](https://github.com/houfio/hactl/commit/d4551c4223d3b8e006a310a720e97f90c72dc3f6))
+* fail with not_found for filter values that do not exist ([45fef95](https://github.com/houfio/hactl/commit/45fef950f3c65bf09312169d7c4eac4acde305b0))
+* leave active out of inactive context entries ([4e8aa4d](https://github.com/houfio/hactl/commit/4e8aa4dcae1b8d9b627458d06c6da9080854a495))
+* name the cause when the WebSocket cannot connect ([0f986c1](https://github.com/houfio/hactl/commit/0f986c183c9f27bd094eee1bd5f2c6e75bbdaf18))
+* return an empty list for a domain no entity has ([f958ffa](https://github.com/houfio/hactl/commit/f958ffad05289f1be32cf7fd8e543ec438c75e59))
+
 ## [0.2.0](https://github.com/houfio/hactl/compare/v0.1.0...v0.2.0) (2026-12-01)
 
 
