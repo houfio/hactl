@@ -55,8 +55,7 @@ test('ctx set creates a context, prints its entry and does not switch to it', as
     url: 'https://b.example',
     install: { type: 'docker', container: 'ha' },
     ssh: 'lex@server',
-    token: 'missing',
-    active: false
+    token: 'missing'
   });
   assert.match(result.stderr, /^next: .*hactl ctx token-set home-b/);
   await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
@@ -190,8 +189,7 @@ test('ctx list prints every entry and marks only the active one', async () => {
       name: 'home-a',
       url: 'https://home-a.example',
       install: { type: 'haos' },
-      token: 'missing',
-      active: false
+      token: 'missing'
     },
     {
       name: 'home-b',
@@ -220,7 +218,7 @@ test('ctx list shows a project selection with its path', async () => {
     e.active
   ]);
   assert.deepEqual(active, [
-    ['home-a', false],
+    ['home-a', undefined],
     ['home-b', { source: 'project', path: join(proj, '.hactl.json') }]
   ]);
 });
@@ -246,7 +244,7 @@ test('ctx list with an undefined selection fails with context_not_found naming t
 test('ctx list ignores HACTL_CONTEXT and --context is not accepted', async () => {
   const { home, keychain } = await withContexts('home-a');
   const listed = await hactl(['ctx', 'list'], { home, keychain, env: { HACTL_CONTEXT: 'home-a' } });
-  assert.equal((listed.json() as { active: unknown }[])[0]?.active, false);
+  assert.ok(!('active' in (listed.json() as object[])[0]!));
   const flag = await hactl(['ctx', 'list', '--context', 'home-a'], { home, keychain });
   assert.match(flag.stderr, /^usage_error: /);
 });
@@ -272,7 +270,7 @@ test('ctx use sets the global context and prints the entry', async () => {
   });
 });
 
-test('ctx use under an overriding project file prints active false and warns', async () => {
+test('ctx use under an overriding project file prints no active and warns', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   const proj = await tempDir();
   const projectPath = join(proj, '.hactl.json');
@@ -280,7 +278,7 @@ test('ctx use under an overriding project file prints active false and warns', a
   const result = await hactl(['ctx', 'use', 'home-a'], { home, keychain, cwd: proj });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
-  assert.equal((result.json() as { active: unknown }).active, false);
+  assert.ok(!('active' in (result.json() as object)));
   assert.match(result.stderr, /"home-b" stays active here because of .*\.hactl\.json/);
   assert.equal(await readFile(projectPath, 'utf8'), JSON.stringify({ context: 'home-b' }));
 });

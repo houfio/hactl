@@ -52,7 +52,7 @@ Every command except `verify` prints the context it worked on in the same shape 
 }
 ```
 
-`token` is `set`, `missing` or `unknown` (no keychain). `active` is `false`, or the file that selects the context: `source` `project` (a `.hactl.json`) or `global` (`config.json`), with its `path`.
+`token` is `set`, `missing` or `unknown` (no keychain). `active` is only there on the active context and names the file that selects it: `source` `project` (a `.hactl.json`) or `global` (`config.json`), with its `path`.
 
 ### Tokens
 

@@ -15,8 +15,7 @@ test('the entry drops a trailing slash from the url and leaves out an absent ssh
       name: 'home-c',
       url: 'https://c.example',
       install: { type: 'haos' },
-      token: 'missing',
-      active: false
+      token: 'missing'
     }
   );
 });
@@ -48,10 +47,8 @@ test('a context is active only when the selection names it', () => {
     source: 'global',
     path: '/g/config.json'
   });
-  assert.equal(
-    contextEntry(definition, { token: 'set', selection: { ...selection, name: 'b' } }).active,
-    false
-  );
+  const other = contextEntry(definition, { token: 'set', selection: { ...selection, name: 'b' } });
+  assert.ok(!('active' in other));
 });
 
 test('token state is set or missing from the keychain', async () => {

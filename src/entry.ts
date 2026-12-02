@@ -4,7 +4,10 @@ import { loadSelection, type Selection, type SettingsEnvironment } from './setti
 
 export type TokenState = 'set' | 'missing' | 'unknown';
 
-export type ActiveState = false | { readonly source: 'project' | 'global'; readonly path: string };
+export interface ActiveState {
+  readonly source: 'project' | 'global';
+  readonly path: string;
+}
 
 export interface ContextEntry {
   readonly name: string;
@@ -12,7 +15,7 @@ export interface ContextEntry {
   readonly install: ContextDefinition['install'];
   readonly ssh?: string;
   readonly token: TokenState;
-  readonly active: ActiveState;
+  readonly active?: ActiveState;
 }
 
 /** Never fails: a missing or broken keychain shows as `unknown`. */
@@ -35,10 +38,9 @@ export function contextEntry(
     install: definition.install,
     ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
     token: state.token,
-    active:
-      selection?.name === definition.name
-        ? { source: selection.source, path: selection.path }
-        : false
+    ...(selection?.name === definition.name
+      ? { active: { source: selection.source, path: selection.path } }
+      : {})
   };
 }
 

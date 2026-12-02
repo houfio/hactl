@@ -65,7 +65,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 #### Scenario: Active marker
 - **GIVEN** contexts `home-a` and `home-b`, with `home-b` active
 - **WHEN** the user runs `hactl ctx list`
-- **THEN** both are listed and only `home-b` has `active` other than `false`
+- **THEN** both are listed and only `home-b` has `active`
 
 #### Scenario: Unknown context selected
 - **GIVEN** `/proj/.hactl.json` selects `nope`
@@ -73,7 +73,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 - **THEN** it fails with `context_not_found`, naming `/proj/.hactl.json`
 
 ### Requirement: Switch the global context
-`hactl ctx use <name>` SHALL set `context` in the global `config.json` and print the context's entry. If a higher layer overrides it in the current folder, it SHALL still succeed, the entry's `active` SHALL be `false`, and it SHALL warn on standard error, naming the override. There is no `hactl ctx <name>` shortcut.
+`hactl ctx use <name>` SHALL set `context` in the global `config.json` and print the context's entry. If a higher layer overrides it in the current folder, it SHALL still succeed, the entry SHALL have no `active`, and it SHALL warn on standard error, naming the override. There is no `hactl ctx <name>` shortcut.
 
 #### Scenario: Switch
 - **WHEN** the user runs `hactl ctx use home-a`
@@ -82,7 +82,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `
 #### Scenario: Overridden by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
 - **WHEN** the user runs `hactl ctx use home-a` in `/proj`
-- **THEN** the global `context` is `home-a`, the printed entry has `active` `false`, and a warning says `home-b` stays active here because of `/proj/.hactl.json`
+- **THEN** the global `context` is `home-a`, the printed entry has no `active`, and a warning says `home-b` stays active here because of `/proj/.hactl.json`
 
 #### Scenario: Name matches a subcommand
 - **GIVEN** a context named `list`
@@ -221,7 +221,7 @@ When every check passes, verify SHALL print only what HA reported: a JSON object
 - **THEN** it exits with code 0 and prints the same two fields, and nothing about SSH
 
 ### Requirement: Context entry
-Commands that print a context SHALL print one JSON object: `name`, `url` without a trailing slash, `install`, `ssh` when set, `token` and `active`. Absent values SHALL be left out, never `null`.
+Commands that print a context SHALL print one JSON object: `name`, `url` without a trailing slash, `install`, `ssh` when set, `token`, and `active` on the active context. Absent values SHALL be left out, never `null`.
 
 #### Scenario: docker with SSH
 - **GIVEN** `home-b` has url `https://b.example/`, install `{ "type": "docker", "container": "ha" }` and ssh `lex@server`
@@ -242,12 +242,12 @@ The entry's `token` SHALL be `set` when the keychain holds a token for the conte
 - **THEN** it succeeds and every entry has `token` `unknown`
 
 ### Requirement: Active state in the entry
-The entry's `active` SHALL be `false` unless the context is the active one, and otherwise an object with the selection's `source` (`project` or `global`) and the file `path`.
+The entry SHALL have `active` only when the context is the active one: an object with the selection's `source` (`project` or `global`) and the file `path`.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
 - **WHEN** the user runs `hactl ctx list` in `/proj/sub`
-- **THEN** `home-b` has `active` `{ "source": "project", "path": "/proj/.hactl.json" }` and every other entry has `active` `false`
+- **THEN** `home-b` has `active` `{ "source": "project", "path": "/proj/.hactl.json" }` and no other entry has `active`
 
 ### Requirement: Remove SSH access
 `hactl ctx set <name> --no-ssh` SHALL remove `ssh` from the context. Combining `--no-ssh` with `--ssh` SHALL fail with `usage_error`.

@@ -44,11 +44,11 @@ test('full flow: set, token-set, list, project override, view, use, delete; the 
   await run(['ctx', 'token-set', 'home-b'], { tokenInput: `${token}\n` });
   await run(['ctx', 'use', 'home-a']);
 
-  type Entry = { name: string; token: string; active: unknown };
+  type Entry = { name: string; token: string; active?: unknown };
   const list = async (cwd?: string) =>
     (await run(['ctx', 'list'], cwd === undefined ? {} : { cwd })).json() as Entry[];
   assert.deepEqual(
-    (await list()).filter((c) => c.active !== false).map((c) => c.name),
+    (await list()).filter((c) => c.active !== undefined).map((c) => c.name),
     ['home-a']
   );
 
