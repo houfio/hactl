@@ -1,4 +1,5 @@
 import { type } from 'arktype';
+import { causeMessage } from './cause.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { HaError, UnauthorizedError, UnreachableError } from './errors.ts';
 import type { Secret } from './secret.ts';
@@ -13,8 +14,7 @@ function describeCause(exc: unknown): string {
   if (exc instanceof Error && exc.name === 'TimeoutError') {
     return `no answer within ${timeoutMs / 1000} seconds`;
   }
-  const cause = exc instanceof Error && exc.cause instanceof Error ? exc.cause : exc;
-  return cause instanceof Error ? cause.message : String(cause);
+  return causeMessage(exc instanceof Error && exc.cause instanceof Error ? exc.cause : exc);
 }
 
 /** GETs `path` from the context's HA and returns the parsed JSON body. */

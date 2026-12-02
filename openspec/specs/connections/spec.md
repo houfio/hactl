@@ -87,7 +87,7 @@ WebSocket connections SHALL go only to the context's `url`, with `http` replaced
 - **THEN** it connects to `wss://ha.example/api/websocket` and sends the token only in the auth message
 
 ### Requirement: WebSocket failures
-A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`. A rejected auth message SHALL fail with `unauthorized`, with a hint naming `hactl ctx token-set <name>`. A command answered with `success: false`, or a message that does not match the expected shape, SHALL fail with `ha_error`, naming the command and HA's error message.
+A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`, naming the URL and the cause: the network or TLS error, the HTTP status of a refused upgrade, or the timeout. A rejected auth message SHALL fail with `unauthorized`, with a hint naming `hactl ctx token-set <name>`. A command answered with `success: false`, or a message that does not match the expected shape, SHALL fail with `ha_error`, naming the command and HA's error message.
 
 #### Scenario: Token rejected
 - **GIVEN** `home-b`'s token was revoked in HA
