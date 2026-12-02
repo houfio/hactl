@@ -88,14 +88,14 @@ Every failure exits non-zero (for `usage_error`, 251 for an unknown command and 
 | `install_mismatch`      | The context's `install` does not match what Home Assistant reports     |
 | `container_not_running` | The Docker container is not running, or the SSH user cannot run docker |
 | `config_dir_missing`    | The config folder has no readable `.HA_VERSION`                        |
-| `not_found`             | The requested entity, device or area does not exist                    |
+| `not_found`             | The requested entity, device, area or service does not exist           |
 | `not_a_binary`          | `hactl upgrade` was run from source, not from a release binary         |
 | `upgrade_not_writable`  | `hactl upgrade` cannot write to the folder the binary is in            |
 | `download_failed`       | The downloaded binary failed its digest or version check               |
 
 ## Reading
 
-`hactl get` reads entities, devices and areas from the active context over the WebSocket API. A list prints a JSON array sorted by `id`; an id prints one item in full. Resources refer to each other by id.
+`hactl get` reads entities, devices, areas and services from the active context over the WebSocket API. A list prints a JSON array sorted by `id`; an id prints one item in full. Resources refer to each other by id.
 
 ```bash
 # Lights in the kitchen
@@ -110,8 +110,34 @@ hactl get entities light.kitchen
 | `hactl get entities [id] [--domain] [--area] [--device] [--all]` | Entities with a state; `--all` adds disabled ones |
 | `hactl get devices [id] [--area]`                                | Devices                                           |
 | `hactl get areas [id]`                                           | Areas                                             |
+| `hactl get services [id] [--domain]`                             | Services; an id adds its fields                   |
 
 An entity's area is its own area, otherwise its device's area; `areaFrom` says which (`entity` or `device`).
+
+## Calling services
+
+`hactl call <domain>.<service>` calls a service, waits for changes, and prints the changed states as `[{ "id", "state" }]`. It does not ask for confirmation.
+
+```bash
+hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
+
+# A slow device
+hactl call cover.open_cover --entity cover.garage --wait 30
+
+# Fields of a service
+hactl get services light.turn_on
+
+# A service that returns data
+hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response
+```
+
+`--entity`, `--area` and `--device` are repeatable and replace the same key in `--data`, a JSON object with the service's other fields. HA ignores targets that do not exist.
+
+`--entity all` targets every entity of the service's domain, without asking: `light.turn_off --entity all` turns off every light, and `homeassistant.turn_off --entity all` everything that can be turned off.
+
+`--wait <seconds>` sets how long to collect changes after HA replies: 2 by default, `0` to not wait. It always waits the whole time. `[]` means no change was seen in time, not that nothing changed. Past 5 seconds, only targeted entities, members of targeted groups and scenes, and devices commanded late (by a script, say) are reliably reported.
+
+`--response` prints the service's response data instead of the changed states. `hactl get services <id>` shows `response` as `optional` or `required` for services that have it.
 
 ## Settings
 

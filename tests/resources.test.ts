@@ -5,10 +5,12 @@ import {
   areaRegistry,
   deviceRegistry,
   entityRegistry,
+  services,
   states,
   toAreas,
   toDevices,
-  toEntities
+  toEntities,
+  toServices
 } from '../src/resources.ts';
 import { haFixtures } from './helpers.ts';
 
@@ -115,4 +117,30 @@ test('entities are sorted by id', () => {
     toEntities(current, entities, devices, { all: true }).map((item) => item.id),
     ['light.kitchen', 'sensor.hall_temp', 'sensor.unused', 'sensor.yaml_only', 'switch.hidden_plug']
   );
+});
+
+test('services: flat ids, sorted fields lifted out of sections, absent fields left out', () => {
+  const found = toServices(parse(services, fixtures['get_services']));
+  assert.deepEqual(found, [
+    { id: 'light.turn_off', fields: [] },
+    {
+      id: 'light.turn_on',
+      name: 'Turn on',
+      target: true,
+      fields: [
+        { id: 'brightness', name: 'Brightness', required: true },
+        { id: 'flash', required: false, selector: { select: {} } },
+        { id: 'transition', example: 2, selector: { number: { min: 0, max: 300 } } }
+      ]
+    },
+    {
+      id: 'weather.get_forecasts',
+      name: 'Get forecasts',
+      description: 'Get the forecast.',
+      response: 'required',
+      fields: []
+    }
+  ]);
+  const optional = toServices({ script: { run: { response: { optional: true } } } });
+  assert.equal(optional[0]?.response, 'optional');
 });

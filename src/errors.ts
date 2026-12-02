@@ -71,6 +71,18 @@ export class HaError extends HactlError {
   readonly code = 'ha_error';
 }
 
+/** A WebSocket command HA answered with `success: false`. */
+export class HaCommandError extends HaError {
+  readonly haCode: string | undefined;
+  readonly translationKey: string | undefined;
+
+  constructor(message: string, haCode: string | undefined, translationKey: string | undefined) {
+    super(message);
+    this.haCode = haCode;
+    this.translationKey = translationKey;
+  }
+}
+
 export class SshNotConfiguredError extends HactlError {
   readonly code = 'ssh_not_configured';
 }

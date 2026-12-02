@@ -6,13 +6,13 @@
 
 ## What Changes
 
-- New `hactl call <domain>.<service> [--entity] [--area] [--device] [--data]`: calls a service on the active context over REST and prints the states that changed, as `[{ id, state }]` sorted by `id`.
+- New `hactl call <domain>.<service> [--entity] [--area] [--device] [--data] [--response] [--wait <seconds>]`: calls a service on the active context over WebSocket, waits for the targeted entities (including group and scene members) and others HA attributes to the call to report back, and prints the states that changed, as `[{ id, state }]` sorted by `id`. `--wait` sets how long it waits (default 2, no maximum, `0` returns as soon as HA replies). With `--response` it prints the service's response data instead.
 - `--entity`, `--area` and `--device` are repeatable targets and take the same ids `hactl get` prints. `--data` is a JSON object of the service's other fields.
-- New `hactl get services [id] [--domain]`: lists services (`domain.service`) from HA, or one service in full with its fields.
-- HTTP `POST` with a JSON body joins the HTTP transport; a service call that HA rejects maps to `ha_error` with HA's message, an unknown service to `not_found`.
+- New `hactl get services [id] [--domain]`: lists services (`domain.service`) from HA, or one service in full with its fields and whether it returns response data.
+- The WebSocket transport gains command parameters and event subscriptions; a service call that HA rejects maps to `ha_error` with HA's message, an unknown service to `not_found`.
 - `hactl get` help lists `services` too.
 
-Out of scope: services that return response data (they fail with `ha_error` for now), waiting for a state to settle, and confirmation prompts.
+Out of scope: waiting until a device reaches a particular state, and confirmation prompts.
 
 ## Capabilities
 
@@ -23,11 +23,11 @@ Out of scope: services that return response data (they fail with `ha_error` for 
 ### Modified Capabilities
 
 - `resources`: `hactl get` help lists `services`.
-- `connections`: HTTP requests may carry a JSON body (`POST`), under the same URL, token, timeout and error rules.
+- `connections`: WebSocket commands may carry parameters and subscribe to events, under the same URL, token, timeout and error rules.
 
 ## Impact
 
-- New source: `src/commands/call.ts`, `src/commands/get/services.ts`, a `postJson` next to `getJson` in `src/ha.ts`, a services schema and mapper in `src/resources.ts`.
+- New source: `src/commands/call.ts`, `src/commands/get/services.ts`, parameters and subscriptions in `src/ws.ts`, a services schema and mapper in `src/resources.ts`.
 - `src/app.ts` gains the `call` route.
 - `README.md`: a section for `hactl call` and `get services`.
 - No new dependencies and no new error codes.

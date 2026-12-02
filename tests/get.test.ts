@@ -30,12 +30,12 @@ async function setup() {
 const ids = (result: { json: () => unknown }) =>
   (result.json() as { id: string }[]).map((item) => item.id);
 
-test('get alone prints help listing the three resources', async () => {
+test('get alone prints help listing the resources', async () => {
   const result = await hactl(['get'], { home: await tempDir() });
   assert.equal(result.exitCode, 0, result.stderr);
   const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
   const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
-  assert.deepEqual(listed, ['entities', 'devices', 'areas']);
+  assert.deepEqual(listed, ['entities', 'devices', 'areas', 'services']);
 });
 
 test('get areas lists areas sorted by id, without any SSH call', async () => {
@@ -44,6 +44,29 @@ test('get areas lists areas sorted by id, without any SSH call', async () => {
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(ids(result), ['hall', 'kitchen', 'living']);
   assert.equal(ssh.calls.length, 0);
+});
+
+test('get services lists summaries and filters by domain, without any SSH call', async () => {
+  const { get, ssh } = await setup();
+  assert.deepEqual(
+    ids(await get('services')),
+    ['light.turn_on', 'light.turn_off', 'weather.get_forecasts'].sort()
+  );
+  assert.deepEqual((await get('services', '--domain', 'weather')).json(), [
+    { id: 'weather.get_forecasts', name: 'Get forecasts', description: 'Get the forecast.' }
+  ]);
+  assert.deepEqual((await get('services', '--domain', 'foo')).json(), []);
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('get services <id> shows one service with its fields', async () => {
+  const { get } = await setup();
+  const result = (await get('services', 'weather.get_forecasts')).json() as { response: string };
+  assert.equal(result.response, 'required');
+  assert.equal(
+    (await get('services', 'light.nope')).stderr,
+    'not_found: service "light.nope" does not exist\n'
+  );
 });
 
 test('get areas <id> prints one area', async () => {

@@ -95,7 +95,14 @@ export class FakeHa {
   readonly sent: Record<string, unknown>[] = [];
   token = 'abc.def.ghi';
   results: Record<string, unknown> = {};
-  failures: Record<string, string> = {};
+  failures: Record<string, string | { code: string; message: string; translation_key?: string }> =
+    {};
+  /** Runs when a command arrives, before it is answered. */
+  onCommand: (command: string) => void = () => undefined;
+  /** Sends an event to the subscriber. */
+  emit: (event: unknown) => void = () => undefined;
+  /** Drops the connection. */
+  drop: () => void = () => undefined;
   mode: 'normal' | 'refuse' | 'silent' | 'garbage' = 'normal';
   closes = 0;
 
@@ -103,6 +110,7 @@ export class FakeHa {
     this.urls.push(url);
     const later = (action: () => void) => void Promise.resolve().then(action);
     const reply = (message: unknown) => later(() => events.received(JSON.stringify(message)));
+    this.drop = () => events.closed('connection reset');
     if (this.mode === 'refuse') {
       later(() => events.closed('connect ECONNREFUSED'));
     } else if (this.mode === 'garbage') {
@@ -121,13 +129,18 @@ export class FakeHa {
         }
         const command = String(message['type']);
         const id = message['id'];
-        if (command in this.failures) {
+        this.onCommand(command);
+        const failure = this.failures[command];
+        if (failure !== undefined) {
           reply({
             id,
             type: 'result',
             success: false,
-            error: { code: 'x', message: this.failures[command] }
+            error: typeof failure === 'string' ? { code: 'x', message: failure } : failure
           });
+        } else if (command === 'subscribe_events') {
+          this.emit = (event) => events.received(JSON.stringify({ id, type: 'event', event }));
+          reply({ id, type: 'result', success: true, result: null });
         } else if (command in this.results) {
           reply({ id, type: 'result', success: true, result: this.results[command] });
         } else {
@@ -188,13 +201,14 @@ export async function fakeTool(name: string, script: string): Promise<string> {
 export async function haFixtures(): Promise<Record<string, unknown>> {
   const read = async (file: string): Promise<unknown> =>
     JSON.parse(await readFile(new URL(`fixtures/ha/${file}.json`, import.meta.url), 'utf8'));
-  const [states, entities, devices, areas] = await Promise.all(
-    ['states', 'entity_registry', 'device_registry', 'area_registry'].map(read)
+  const [states, entities, devices, areas, services] = await Promise.all(
+    ['states', 'entity_registry', 'device_registry', 'area_registry', 'services'].map(read)
   );
   return {
     get_states: states,
     'config/entity_registry/list': entities,
     'config/device_registry/list': devices,
-    'config/area_registry/list': areas
+    'config/area_registry/list': areas,
+    get_services: services
   };
 }

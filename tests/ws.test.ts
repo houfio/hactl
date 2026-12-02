@@ -94,3 +94,37 @@ test('a message that is not HA JSON fails with ha_error', async () => {
   ha.mode = 'garbage';
   await assert.rejects(openHa(ha.connect, context(), token), HaError);
 });
+
+test('parameters are sent with the command, and events reach the subscriber', async () => {
+  const ha = new FakeHa();
+  ha.results['call_service'] = null;
+  const session = await openHa(ha.connect, context(), token);
+  const events: unknown[] = [];
+  await session.subscribe('state_changed', (event) => events.push(event));
+  await session.send('call_service', { domain: 'light' });
+  ha.emit({ n: 1 });
+  session.close();
+  assert.deepEqual(events, [{ n: 1 }]);
+  assert.deepEqual(ha.sent.slice(1), [
+    { event_type: 'state_changed', id: 1, type: 'subscribe_events' },
+    { domain: 'light', id: 2, type: 'call_service' }
+  ]);
+});
+
+test('a connection dropped while waiting fails with unreachable', async () => {
+  const ha = new FakeHa();
+  const session = await openHa(ha.connect, context(), token);
+  const waiting = session.wait(60_000);
+  ha.drop();
+  await assert.rejects(waiting, UnreachableError);
+});
+
+test("a rejected command keeps HA's code and translation key", async () => {
+  const ha = new FakeHa();
+  ha.failures['x'] = { code: 'not_found', message: 'no', translation_key: 'service_not_found' };
+  const session = await openHa(ha.connect, context(), token);
+  await assert.rejects(session.send('x'), {
+    haCode: 'not_found',
+    translationKey: 'service_not_found'
+  });
+});

@@ -2,10 +2,10 @@
 
 ## ADDED Requirements
 
-### Requirement: HTTP requests may carry a JSON body
-A command MAY send an HTTP `POST` with a JSON body. It SHALL follow the same rules as any HTTP request: only the context's `url`, the token only in the `Authorization` header, the 10-second timeout, and the same `unreachable`, `unauthorized` and `ha_error` mapping.
+### Requirement: WebSocket commands may carry parameters and subscribe to events
+A command MAY send parameters with a WebSocket command and subscribe to HA's events. Both SHALL follow the same rules as any WebSocket use: only the context's `url`, the token only in the auth message, the 10-second timeout for each reply, and the same `unreachable`, `unauthorized` and `ha_error` mapping. A connection lost while waiting for events SHALL fail with `unreachable`.
 
-#### Scenario: POST with a body
+#### Scenario: Subscribe, then call
 - **GIVEN** `home-b` has a stored token
-- **WHEN** a command posts `{"entity_id": "light.kitchen"}` to `/api/services/light/turn_on`
-- **THEN** the request goes to `home-b`'s `url` with the token in the `Authorization` header and the JSON as its body, and no child process receives the token
+- **WHEN** a command subscribes to `state_changed` and sends `call_service` with parameters
+- **THEN** both go over one connection to `home-b`'s `url`, and the command receives the events HA sends

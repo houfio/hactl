@@ -1,6 +1,6 @@
 import { type } from 'arktype';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
-import { HaError, UnauthorizedError, UnreachableError } from './errors.ts';
+import { HaCommandError, HaError, UnauthorizedError, UnreachableError } from './errors.ts';
 import type { Secret } from './secret.ts';
 import type { Connect, Socket } from './socket.ts';
 
@@ -9,12 +9,20 @@ const message = type({
   'id?': 'number',
   'success?': 'boolean',
   'result?': 'unknown',
-  'error?': { message: 'string' }
+  'event?': 'unknown',
+  'error?': { message: 'string', 'code?': 'string', 'translation_key?': 'string | null' }
 });
 
 export interface HaSession {
   /** Sends one command and resolves with its `result`. */
-  readonly send: (command: string) => Promise<unknown>;
+  readonly send: (
+    command: string,
+    parameters?: Readonly<Record<string, unknown>>
+  ) => Promise<unknown>;
+  /** Passes each event of `eventType` to `listener` until the session closes. */
+  readonly subscribe: (eventType: string, listener: (event: unknown) => void) => Promise<void>;
+  /** Resolves after `ms`, or rejects as soon as the connection is lost. */
+  readonly wait: (ms: number) => Promise<void>;
   readonly close: () => void;
 }
 
@@ -35,6 +43,9 @@ export function openHa(
     { command: string; resolve: (result: unknown) => void; reject: (error: Error) => void }
   >();
   const timers = new Set<ReturnType<typeof setTimeout>>();
+  const listeners = new Map<number, (event: unknown) => void>();
+  const waiting = new Set<(error: Error) => void>();
+  let lost: Error | undefined;
   let nextId = 1;
   let finished = false;
   let socket: Socket | undefined;
@@ -45,9 +56,11 @@ export function openHa(
         return;
       }
       finished = true;
+      lost = error;
       timers.forEach(clearTimeout);
       socket?.close();
       rejectSession(error);
+      waiting.forEach((reject) => reject(error));
       pending.forEach((request) => request.reject(error));
       pending.clear();
     };
@@ -62,27 +75,53 @@ export function openHa(
     const unreachable = (reason: string) => new UnreachableError(`cannot reach ${url}: ${reason}`);
     const notHa = () => new HaError(`${url} did not answer like Home Assistant`);
 
+    const send = (
+      command: string,
+      parameters?: Readonly<Record<string, unknown>>,
+      listener?: (event: unknown) => void
+    ) =>
+      new Promise<unknown>((resolve, reject) => {
+        if (finished) {
+          reject(lost ?? unreachable('the connection is closed'));
+          return;
+        }
+        const id = nextId++;
+        const timer = timeout(() =>
+          fail(unreachable(`no answer to ${command} within ${timeoutMs / 1000} seconds`))
+        );
+        pending.set(id, {
+          command,
+          resolve: (result) => {
+            clearTimeout(timer);
+            timers.delete(timer);
+            resolve(result);
+          },
+          reject
+        });
+        if (listener !== undefined) {
+          listeners.set(id, listener);
+        }
+        socket?.send(JSON.stringify({ ...parameters, id, type: command }));
+      });
+
     const session: HaSession = {
-      send: (command) =>
+      send: (command, parameters) => send(command, parameters),
+      subscribe: async (eventType, listener) => {
+        await send('subscribe_events', { event_type: eventType }, listener);
+      },
+      wait: (ms) =>
         new Promise((resolve, reject) => {
           if (finished) {
-            reject(unreachable('the connection is closed'));
+            reject(lost ?? unreachable('the connection is closed'));
             return;
           }
-          const id = nextId++;
-          const timer = timeout(() =>
-            fail(unreachable(`no answer to ${command} within ${timeoutMs / 1000} seconds`))
+          waiting.add(reject);
+          timers.add(
+            setTimeout(() => {
+              waiting.delete(reject);
+              resolve();
+            }, ms)
           );
-          pending.set(id, {
-            command,
-            resolve: (result) => {
-              clearTimeout(timer);
-              timers.delete(timer);
-              resolve(result);
-            },
-            reject
-          });
-          socket?.send(JSON.stringify({ id, type: command }));
         }),
       close: () => {
         finished = true;
@@ -136,14 +175,21 @@ export function openHa(
             if (msg.success === true) {
               request.resolve(msg.result);
             } else {
-              const error = new HaError(
-                `${request.command} failed: ${msg.error?.message ?? 'unknown error'}`
+              const error = new HaCommandError(
+                `${request.command} failed: ${msg.error?.message ?? 'unknown error'}`,
+                msg.error?.code,
+                msg.error?.translation_key ?? undefined
               );
               request.reject(error);
               fail(error);
             }
             return;
           }
+          case 'event':
+            if (msg.id !== undefined) {
+              listeners.get(msg.id)?.(msg.event);
+            }
+            return;
           default:
         }
       }

@@ -1,0 +1,253 @@
+import { buildCommand } from '@stricli/core';
+import { type } from 'arktype';
+import { resolveActiveContext } from '../active.ts';
+import { printJson, type HactlContext } from '../context.ts';
+import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { openHa, type HaSession } from '../ws.ts';
+import { parseResult } from './get/read.ts';
+
+const defaultWaitSeconds = 2;
+// A longer delay would overflow the timer and fire at once.
+const maxDelayMs = 2 ** 31 - 1;
+const targetKeys = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id'] as const;
+
+const callResult = type({ context: { id: 'string' } });
+const responseResult = type({ response: 'unknown' });
+const extractResult = type({ referenced_entities: 'string[]' });
+const memberStates = type({ entity_id: 'string', attributes: 'Record<string, unknown>' }).array();
+const stateChange = type({
+  data: { entity_id: 'string', new_state: type({ state: 'string' }).or('null') },
+  context: { id: 'string' }
+});
+
+export interface ServiceId {
+  readonly domain: string;
+  readonly service: string;
+}
+
+export function parseServiceId(input: string): ServiceId {
+  const [, domain, service] = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(input) ?? [];
+  if (domain === undefined || service === undefined) {
+    throw new UsageError(`"${input}" is not a service id like \`light.turn_on\``);
+  }
+  return { domain, service };
+}
+
+export function parseData(input: string): Record<string, unknown> {
+  let data: unknown;
+  try {
+    data = JSON.parse(input);
+  } catch {
+    data = undefined;
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
+    throw new UsageError('--data must be a JSON object');
+  }
+  return data as Record<string, unknown>;
+}
+
+export function parseWait(input: string): number {
+  const seconds = Number(input);
+  if (input.trim() === '' || !Number.isFinite(seconds) || seconds < 0) {
+    throw new UsageError('--wait must be a number of seconds, 0 or more');
+  }
+  return seconds;
+}
+
+interface CallFlags {
+  readonly entity?: readonly string[];
+  readonly area?: readonly string[];
+  readonly device?: readonly string[];
+  readonly data?: Record<string, unknown>;
+  readonly response?: boolean;
+  readonly wait?: number;
+}
+
+export function buildServiceData(flags: CallFlags): Record<string, unknown> {
+  // HA takes `all` only as a plain string, never in a list.
+  const entity = flags.entity?.length === 1 && flags.entity[0] === 'all' ? 'all' : flags.entity;
+  const targets = { entity_id: entity, area_id: flags.area, device_id: flags.device };
+  return {
+    ...flags.data,
+    ...Object.fromEntries(Object.entries(targets).filter(([, ids]) => ids !== undefined))
+  };
+}
+
+const strings = (value: unknown): string[] =>
+  [value].flat().filter((item): item is string => typeof item === 'string');
+
+/** The entities whose changes count even without the call's context, which HA drops after 5 seconds. */
+async function targetedEntities(
+  session: HaSession,
+  domain: string,
+  data: Readonly<Record<string, unknown>>
+): Promise<Set<string>> {
+  const named = strings(data['entity_id']);
+  const everything = named.includes('all');
+  const ids = named.filter((id) => id !== 'all' && id !== 'none');
+  const target = Object.fromEntries(
+    targetKeys
+      .map((key) => [key, key === 'entity_id' ? ids : strings(data[key])] as const)
+      .filter(([, values]) => values.length > 0)
+  );
+  if (Object.keys(target).length === 0 && !everything) {
+    return new Set();
+  }
+  const [extracted, states] = await Promise.all([
+    Object.keys(target).length === 0
+      ? { referenced_entities: [] }
+      : session.send('extract_from_target', { target }),
+    session.send('get_states')
+  ]);
+  const members = new Map(
+    parseResult(memberStates, states, 'get_states').map((state) => [
+      state.entity_id,
+      strings(state.attributes['entity_id'])
+    ])
+  );
+  const inDomain = (id: string) => domain === 'homeassistant' || id.startsWith(`${domain}.`);
+  const targeted = new Set([
+    ...ids,
+    ...parseResult(extractResult, extracted, 'extract_from_target').referenced_entities.filter(
+      inDomain
+    ),
+    ...(everything ? [...members.keys()].filter(inDomain) : [])
+  ]);
+  // A set visits what is added while iterating, and adds nothing twice, so nesting and cycles end.
+  for (const id of targeted) {
+    members.get(id)?.forEach((member) => targeted.add(member));
+  }
+  return targeted;
+}
+
+/** Calls the service and resolves with the changes seen until `seconds` after HA's reply. */
+async function callAndWatch(
+  session: HaSession,
+  { domain, service }: ServiceId,
+  data: Readonly<Record<string, unknown>>,
+  seconds: number
+): Promise<{ id: string; state: string }[]> {
+  const targeted =
+    seconds === 0
+      ? new Set(strings(data['entity_id']))
+      : await targetedEntities(session, domain, data);
+  const events: (typeof stateChange.infer)[] = [];
+  await session.subscribe('state_changed', (event) => {
+    const change = stateChange(event);
+    if (!(change instanceof type.errors)) {
+      events.push(change);
+    }
+  });
+  const reply = await session.send('call_service', { domain, service, service_data: data });
+  const { context } = parseResult(callResult, reply, 'call_service');
+  if (seconds > 0) {
+    await session.wait(Math.min(seconds * 1000, maxDelayMs));
+  }
+  const changed = new Map<string, string>();
+  for (const event of events) {
+    const { entity_id: id, new_state: state } = event.data;
+    if (state !== null && (event.context.id === context.id || targeted.has(id))) {
+      changed.set(id, state.state);
+    }
+  }
+  return [...changed]
+    .map(([id, state]) => ({ id, state }))
+    .sort((a, b) => a.id.localeCompare(b.id));
+}
+
+async function callForResponse(
+  session: HaSession,
+  { domain, service }: ServiceId,
+  data: Readonly<Record<string, unknown>>
+): Promise<unknown> {
+  const reply = await session.send('call_service', {
+    domain,
+    service,
+    service_data: data,
+    return_response: true
+  });
+  return parseResult(responseResult, reply, 'call_service').response;
+}
+
+function explain({ domain, service }: ServiceId, error: unknown): unknown {
+  if (!(error instanceof HaCommandError)) {
+    return error;
+  }
+  const id = `${domain}.${service}`;
+  if (error.translationKey === 'service_not_found') {
+    return new NotFoundError(`service "${id}" does not exist`);
+  }
+  if (error.translationKey === 'service_lacks_response_request') {
+    return new HaError(error.message, 'Add `--response`.');
+  }
+  if (error.haCode === 'invalid_format') {
+    return new HaError(error.message, `See \`hactl get services ${id}\` for its fields.`);
+  }
+  return error;
+}
+
+const targetFlag = (kind: string) =>
+  ({
+    kind: 'parsed',
+    parse: String,
+    variadic: true,
+    optional: true,
+    brief: `Target ${kind} id, as \`hactl get\` prints it; repeatable`,
+    placeholder: 'id'
+  }) as const;
+
+export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
+  docs: { brief: 'Call a service and print the states it changed' },
+  parameters: {
+    flags: {
+      entity: targetFlag('entity'),
+      area: targetFlag('area'),
+      device: targetFlag('device'),
+      data: {
+        kind: 'parsed',
+        parse: parseData,
+        optional: true,
+        brief: "The service's other fields, as a JSON object",
+        placeholder: 'json'
+      },
+      response: {
+        kind: 'boolean',
+        optional: true,
+        brief: "Print the service's response data instead of the changed states"
+      },
+      wait: {
+        kind: 'parsed',
+        parse: parseWait,
+        optional: true,
+        brief: `Seconds to collect changes after HA replies (default ${defaultWaitSeconds})`,
+        placeholder: 'seconds'
+      }
+    },
+    positional: {
+      kind: 'tuple',
+      parameters: [
+        { brief: 'Service id, e.g. light.turn_on', placeholder: 'service', parse: parseServiceId }
+      ]
+    }
+  },
+  async func(flags, service) {
+    if (flags.response === true && flags.wait !== undefined) {
+      throw new UsageError('--wait cannot be combined with --response');
+    }
+    const { context, token } = await resolveActiveContext(this);
+    const data = buildServiceData(flags);
+    const session = await openHa(this.connect, context, token);
+    try {
+      printJson(
+        this,
+        flags.response === true
+          ? await callForResponse(session, service, data)
+          : await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds)
+      );
+    } catch (error) {
+      throw explain(service, error);
+    } finally {
+      session.close();
+    }
+  }
+});

@@ -40,6 +40,47 @@ export const areaRegistry = type({
   'floor_id?': optionalText
 }).array();
 
+const serviceField = type({
+  'name?': optionalText,
+  'description?': optionalText,
+  'required?': 'boolean | null',
+  'example?': 'unknown',
+  'selector?': 'unknown'
+});
+
+export const services = type({
+  '[string]': type({
+    '[string]': {
+      'name?': optionalText,
+      'description?': optionalText,
+      'target?': 'unknown',
+      'response?': { optional: 'boolean' },
+      // A section is a field that has `fields` of its own.
+      'fields?': type({
+        '[string]': serviceField.and({ 'fields?': type({ '[string]': serviceField }) })
+      })
+    }
+  })
+});
+
+export interface ServiceField {
+  readonly id: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly required?: boolean;
+  readonly example?: unknown;
+  readonly selector?: unknown;
+}
+
+export interface Service {
+  readonly id: string;
+  readonly name?: string;
+  readonly description?: string;
+  readonly target?: true;
+  readonly response?: 'optional' | 'required';
+  readonly fields: readonly ServiceField[];
+}
+
 export interface Area {
   readonly id: string;
   readonly name: string;
@@ -154,5 +195,43 @@ export function toEntities(
         disabled: flag(entry?.disabled_by)
       });
     })
+    .sort(byId);
+}
+
+export function toServices(registry: typeof services.infer): Service[] {
+  return Object.entries(registry)
+    .flatMap(([domain, entries]) =>
+      Object.entries(entries).map(([name, service]) => {
+        const fields = Object.entries(service.fields ?? {}).flatMap(
+          ([id, field]): [string, typeof serviceField.infer][] =>
+            field.fields === undefined ? [[id, field]] : Object.entries(field.fields)
+        );
+        const response: Service['response'] =
+          service.response === undefined
+            ? undefined
+            : service.response.optional
+              ? 'optional'
+              : 'required';
+        return compact({
+          id: `${domain}.${name}`,
+          name: text(service.name),
+          description: text(service.description),
+          target: service.target === undefined || service.target === null ? undefined : true,
+          response,
+          fields: fields
+            .map(([id, field]) =>
+              compact({
+                id,
+                name: text(field.name),
+                description: text(field.description),
+                required: field.required ?? undefined,
+                example: field.example,
+                selector: field.selector
+              })
+            )
+            .sort(byId)
+        } as const);
+      })
+    )
     .sort(byId);
 }

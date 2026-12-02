@@ -1,0 +1,26 @@
+{
+  "light": {
+    "turn_on": {
+      "name": "Turn on",
+      "target": { "entity": [{ "domain": ["light"] }] },
+      "fields": {
+        "transition": { "selector": { "number": { "min": 0, "max": 300 } }, "example": 2 },
+        "advanced_fields": {
+          "collapsed": true,
+          "fields": { "flash": { "required": false, "selector": { "select": {} } } }
+        },
+        "brightness": { "name": "Brightness", "description": null, "required": true }
+      }
+    },
+    "turn_off": { "fields": {} }
+  },
+  "weather": {
+    "get_forecasts": {
+      "name": "Get forecasts",
+      "description": "Get the forecast.",
+      "response": { "optional": false },
+      "fields": {}
+    }
+  },
+  "script": {}
+}

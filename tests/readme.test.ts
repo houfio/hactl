@@ -35,3 +35,17 @@ test('the README documents every get subcommand', () => {
     assert.ok(readme.includes(`hactl get ${subcommand}`), `missing hactl get ${subcommand}`);
   }
 });
+
+test('the README documents call and its flags', () => {
+  for (const text of [
+    'hactl call',
+    '--entity',
+    '--area',
+    '--device',
+    '--data',
+    '--response',
+    '--wait'
+  ]) {
+    assert.ok(readme.includes(text), `missing ${text}`);
+  }
+});
