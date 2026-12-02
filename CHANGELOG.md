@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0](https://github.com/houfio/hactl/compare/v0.3.0...v0.4.0) (2026-12-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* verify only the active context
+
+### Features
+
+* add ctx use --project ([af0ae84](https://github.com/houfio/hactl/commit/af0ae8440362540ce08fea883e9601e256b27c19))
+* verify only the active context ([cb06ca1](https://github.com/houfio/hactl/commit/cb06ca1df9c2a4b4dc38146162177fbc1c961874))
+
 ## [0.3.0](https://github.com/houfio/hactl/compare/v0.2.0...v0.3.0) (2026-12-02)
 
 
