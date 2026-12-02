@@ -255,3 +255,11 @@ test('get services takes missing names and descriptions from the translations', 
     ]
   );
 });
+
+test('get services <domain> points to --domain', async () => {
+  const { get } = await setup();
+  assert.equal(
+    (await get('services', 'light')).stderr,
+    'not_found: service "light" does not exist\nhint: "light" is a domain: use `--domain light`.\n'
+  );
+});

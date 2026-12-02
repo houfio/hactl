@@ -160,7 +160,7 @@ With `--response`, `hactl call` SHALL ask HA for the service's response data and
 - **THEN** it succeeds without any SSH call
 
 ### Requirement: One service in full
-`hactl get services <id>` SHALL print one object that adds `target: true` when the service accepts targets, `response` (`"optional"` or `"required"`) when it returns response data, and `fields`: an array of `{ id, name, description, required, example, selector }`, sorted by `id`, with absent fields left out. Fields that HA groups in a section SHALL be listed like any other, and the section itself SHALL NOT appear. An unknown id fails with `not_found`.
+`hactl get services <id>` SHALL print one object that adds `target: true` when the service accepts targets, `response` (`"optional"` or `"required"`) when it returns response data, and `fields`: an array of `{ id, name, description, required, example, selector }`, sorted by `id`, with absent fields left out. Fields that HA groups in a section SHALL be listed like any other, and the section itself SHALL NOT appear. An unknown id fails with `not_found`; when the id is a domain, a hint SHALL name `--domain`.
 
 #### Scenario: Fields of a service
 - **GIVEN** `light.turn_on` has a field `brightness`
@@ -175,6 +175,10 @@ With `--response`, `hactl call` SHALL ask HA for the service's response data and
 #### Scenario: Service that requires a response
 - **WHEN** the user runs `hactl get services weather.get_forecasts`
 - **THEN** it prints `response` as `"required"`
+
+#### Scenario: Domain as id
+- **WHEN** the user runs `hactl get services light`
+- **THEN** it fails with `not_found` and a hint naming `--domain light`
 
 #### Scenario: Unknown service
 - **WHEN** the user runs `hactl get services light.nope`

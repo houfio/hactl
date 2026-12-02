@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { HaCommandError } from '../../errors.ts';
+import { HaCommandError, NotFoundError } from '../../errors.ts';
 import { services, toServices, translations } from '../../resources.ts';
 import type { HaSession } from '../../ws.ts';
 import { filterFlag, idParameter, parseResult, pick, printItems, withHa } from './read.ts';
@@ -53,6 +53,12 @@ An id adds:
       async (session) => [await session.send(command), await serviceTexts(session)] as const
     );
     const all = toServices(parseResult(services, result, command), texts);
+    if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
+      throw new NotFoundError(
+        `service "${id}" does not exist`,
+        `"${id}" is a domain: use \`--domain ${id}\`.`
+      );
+    }
     const found = all.filter(
       (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
     );
