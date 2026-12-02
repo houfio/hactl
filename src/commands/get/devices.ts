@@ -1,9 +1,17 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { deviceRegistry, toDevices } from '../../resources.ts';
-import { filterFlag, idParameter, parseResult, pick, printItems, readHa } from './read.ts';
+import { areaRegistry, deviceRegistry, toAreas, toDevices } from '../../resources.ts';
+import {
+  filterFlag,
+  findById,
+  idParameter,
+  parseResult,
+  pick,
+  printItems,
+  readHa
+} from './read.ts';
 
-const command = 'config/device_registry/list';
+const commands = ['config/device_registry/list', 'config/area_registry/list'] as const;
 
 export const devicesCommand = buildCommand<
   { readonly area?: string },
@@ -16,8 +24,11 @@ export const devicesCommand = buildCommand<
     positional: { kind: 'tuple', parameters: [idParameter('Device id')] }
   },
   async func(flags, id) {
-    const [registry] = await readHa(this, [command]);
-    const devices = toDevices(parseResult(deviceRegistry, registry, command)).filter(
+    const [registry, areas] = await readHa(this, commands);
+    if (flags.area !== undefined) {
+      findById(toAreas(parseResult(areaRegistry, areas, commands[1])), flags.area, 'area');
+    }
+    const devices = toDevices(parseResult(deviceRegistry, registry, commands[0])).filter(
       (device) => flags.area === undefined || device.area === flags.area
     );
     printItems(this, devices, id, 'device', (device) =>

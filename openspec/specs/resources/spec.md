@@ -96,14 +96,23 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **THEN** it prints `sensor.unused` with `disabled: true`
 
 ### Requirement: Entity filters
-`hactl get entities` SHALL accept `--domain`, `--area` and `--device`, each keeping only entities that match; combined filters SHALL all apply. A filter value that matches nothing SHALL print an empty array.
+`hactl get entities` SHALL accept `--domain`, `--area` and `--device`, each keeping only entities that match; combined filters SHALL all apply. A filter value that does not exist SHALL fail with `not_found`: an area or device id that is not registered, or a domain that no entity has, disabled ones included. Existing values that match nothing SHALL print an empty array.
 
 #### Scenario: Lights in the kitchen
 - **WHEN** the user runs `hactl get entities --domain light --area kitchen`
 - **THEN** it prints only `light.*` entities whose area is `kitchen`
 
+#### Scenario: Unknown filter value
+- **WHEN** the user runs `hactl get entities --domain foo`
+- **THEN** it fails with `not_found` naming the domain, and standard output is empty
+
+#### Scenario: Nothing matches
+- **GIVEN** there are lights, but none in area `hall`
+- **WHEN** the user runs `hactl get entities --domain light --area hall`
+- **THEN** it prints an empty array
+
 ### Requirement: Device fields
-A device summary SHALL have `id`, `name`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `integrations` and `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`.
+A device summary SHALL have `id`, `name`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `integrations` and `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
 
 #### Scenario: Devices in an area
 - **WHEN** the user runs `hactl get devices --area kitchen`
@@ -117,7 +126,7 @@ An area SHALL have `id`, `name`, and `floor` when set; a single area SHALL be th
 - **THEN** it prints `{ "id": "kitchen", "name": "Kitchen" }` plus `floor` when set
 
 ### Requirement: Errors
-Failures SHALL follow the shared error shape, with codes from the context and connection errors plus `not_found` for an id that does not exist.
+Failures SHALL follow the shared error shape, with codes from the context and connection errors plus `not_found` for an id or filter value that does not exist.
 
 #### Scenario: Error shape
 - **WHEN** any `get` command fails

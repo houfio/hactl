@@ -1,7 +1,24 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { deviceRegistry, entityRegistry, states, toEntities } from '../../resources.ts';
-import { filterFlag, idParameter, parseResult, pick, printItems, readHa } from './read.ts';
+import { NotFoundError } from '../../errors.ts';
+import {
+  areaRegistry,
+  deviceRegistry,
+  entityRegistry,
+  states,
+  toAreas,
+  toDevices,
+  toEntities
+} from '../../resources.ts';
+import {
+  filterFlag,
+  findById,
+  idParameter,
+  parseResult,
+  pick,
+  printItems,
+  readHa
+} from './read.ts';
 
 interface EntityFlags {
   readonly domain?: string;
@@ -13,7 +30,8 @@ interface EntityFlags {
 const commands = [
   'get_states',
   'config/entity_registry/list',
-  'config/device_registry/list'
+  'config/device_registry/list',
+  'config/area_registry/list'
 ] as const;
 
 export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], HactlContext>({
@@ -28,11 +46,27 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
     positional: { kind: 'tuple', parameters: [idParameter('Entity id')] }
   },
   async func(flags, id) {
-    const [current, registry, devices] = await readHa(this, commands);
+    const results = await readHa(this, commands);
+    const current = parseResult(states, results[0], commands[0]);
+    const registry = parseResult(entityRegistry, results[1], commands[1]);
+    const devices = parseResult(deviceRegistry, results[2], commands[2]);
+    const { domain, area, device } = flags;
+    if (
+      domain !== undefined &&
+      ![...current, ...registry].some((entry) => entry.entity_id.startsWith(`${domain}.`))
+    ) {
+      throw new NotFoundError(`no entity has domain "${domain}"`);
+    }
+    if (area !== undefined) {
+      findById(toAreas(parseResult(areaRegistry, results[3], commands[3])), area, 'area');
+    }
+    if (device !== undefined) {
+      findById(toDevices(devices), device, 'device');
+    }
     const entities = toEntities(
-      parseResult(states, current, 'get_states'),
-      parseResult(entityRegistry, registry, 'config/entity_registry/list'),
-      parseResult(deviceRegistry, devices, 'config/device_registry/list'),
+      current,
+      registry,
+      devices,
       // A single id is found whether or not it is disabled.
       { all: flags.all === true || id !== undefined }
     ).filter(

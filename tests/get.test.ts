@@ -117,6 +117,24 @@ test('get entities filters by domain, area and device, combined', async () => {
   assert.deepEqual(ids(await get('entities', '--domain', 'light', '--area', 'hall')), []);
 });
 
+test('a filter value that does not exist fails with not_found', async () => {
+  const { get } = await setup();
+  const cases = [
+    [['entities', '--domain', 'foo'], 'no entity has domain "foo"'],
+    [['entities', '--area', 'foo'], 'area "foo" does not exist'],
+    [['entities', '--device', 'foo'], 'device "foo" does not exist'],
+    [['devices', '--area', 'foo'], 'area "foo" does not exist']
+  ] as const;
+  await Promise.all(
+    cases.map(async ([args, message]) => {
+      const result = await get(...args);
+      assert.equal(result.stdout, '');
+      assert.equal(result.stderr, `not_found: ${message}\n`);
+    })
+  );
+  assert.deepEqual((await get('devices', '--area', 'hall')).json(), []);
+});
+
 test('get entities --all adds disabled entities without a state', async () => {
   const { get } = await setup();
   const unused = ((await get('entities', '--all')).json() as { id: string; state?: string }[]).find(

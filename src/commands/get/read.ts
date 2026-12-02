@@ -43,11 +43,19 @@ export function printItems<T extends { readonly id: string }>(
     printJson(context, items.map(summary));
     return;
   }
+  printJson(context, findById(items, id, kind));
+}
+
+export function findById<T extends { readonly id: string }>(
+  items: readonly T[],
+  id: string,
+  kind: string
+): T {
   const item = items.find((candidate) => candidate.id === id);
   if (item === undefined) {
     throw new NotFoundError(`${kind} "${id}" does not exist`);
   }
-  printJson(context, item);
+  return item;
 }
 
 export function pick<T extends object, K extends keyof T>(item: T, keys: readonly K[]): Pick<T, K> {
