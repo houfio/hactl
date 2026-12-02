@@ -18,6 +18,27 @@ export type ErrorCode =
   | 'upgrade_not_writable'
   | 'download_failed';
 
+export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
+  usage_error: 'Wrong command, flag or argument',
+  config_error: 'A config file is invalid; the message names the file and the key',
+  context_not_found: 'The selected or named context is not defined',
+  no_context: 'No context is selected',
+  token_missing: 'The active context has no stored token',
+  keychain_unavailable: 'The keychain tool is missing or failed',
+  unreachable: 'The URL does not answer, or redirects',
+  unauthorized: 'Home Assistant rejected the token',
+  ha_error: 'Home Assistant returned an error or an unexpected response',
+  ssh_not_configured: 'The command needs SSH, but the context has no SSH target',
+  ssh_failed: 'SSH could not connect or log in without a prompt',
+  install_mismatch: "The context's install type does not match what Home Assistant reports",
+  container_not_running: 'The Docker container is not running, or the SSH user cannot run docker',
+  config_dir_missing: 'The config folder has no readable .HA_VERSION',
+  not_found: 'The named entity, device, area, service or release does not exist',
+  not_a_binary: '`hactl upgrade` was run from source, not from a release binary',
+  upgrade_not_writable: '`hactl upgrade` cannot write to the folder the binary is in',
+  download_failed: 'The downloaded binary failed its digest or version check'
+};
+
 /** An expected failure: a stable code for machines, a message, and a hint when the next step isn't obvious. */
 export abstract class HactlError extends Error {
   abstract readonly code: ErrorCode;

@@ -48,7 +48,16 @@ function buildInstall(
 
 export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
   docs: {
-    brief: 'Create a context, or update the given fields of an existing one (does not switch to it)'
+    brief:
+      'Create a context, or update the given fields of an existing one (does not switch to it)',
+    fullDescription: `Create a context, or update the given fields of an existing one (does not switch to it)
+
+Creating requires --url and --install, and --container for docker. Updating changes only
+the flags given. Context names use lowercase letters, digits and dashes.
+Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
+
+  hactl ctx set home --url https://ha.example.ts.net --install haos --ssh root@ha.local
+  hactl ctx set lab --url http://server:8123 --install docker --container homeassistant`
   },
   parameters: {
     flags: {

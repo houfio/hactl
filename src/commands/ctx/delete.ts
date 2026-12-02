@@ -9,7 +9,13 @@ import { clearGlobalContext } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
 export const deleteCommand = buildCommand<{}, [string], HactlContext>({
-  docs: { brief: 'Delete a context, its token, and its global selection' },
+  docs: {
+    brief: 'Delete a context, its token, and its global selection',
+    fullDescription: `Delete a context, its token, and its global selection
+
+Does not ask for confirmation. Prints the deleted context as it was.
+A .hactl.json that names it is left as is.`
+  },
   parameters: {
     positional: {
       kind: 'tuple',

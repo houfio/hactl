@@ -13,6 +13,14 @@ export const getRoutes = buildRouteMap<'entities' | 'devices' | 'areas' | 'servi
       areas: areasCommand,
       services: servicesCommand
     },
-    docs: { brief: 'Read entities, devices, areas and services from Home Assistant' }
+    docs: {
+      brief: 'Read entities, devices, areas and services from Home Assistant',
+      fullDescription: `Read entities, devices, areas and services from Home Assistant
+
+Reads from the active context over the WebSocket API; SSH is not needed.
+Without an id a command prints an array sorted by "id". With an id it prints that one item
+in full. Items refer to each other by id, so an "area" or "device" value can be passed to
+another command.`
+    }
   }
 );

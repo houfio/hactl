@@ -10,7 +10,16 @@ import { contextNameParameter } from '../flags.ts';
 
 export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string], HactlContext>({
   docs: {
-    brief: "Store a context's token in the OS keychain, read from a hidden prompt or standard input"
+    brief:
+      "Store a context's token in the OS keychain, read from a hidden prompt or standard input",
+    fullDescription: `Store a context's token in the OS keychain, read from a hidden prompt or standard input
+
+The token is a long-lived access token, created in your Home Assistant profile.
+On a terminal it is read from a hidden prompt, otherwise from standard input:
+
+  printf %s "$TOKEN" | hactl ctx token-set home
+
+Prints the context.`
   },
   parameters: {
     flags: {

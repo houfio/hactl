@@ -12,7 +12,7 @@ import { ctxRoutes } from './commands/ctx/index.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
-import { HactlError, UsageError } from './errors.ts';
+import { errorMeanings, HactlError, UsageError } from './errors.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
@@ -42,7 +42,31 @@ const text: ApplicationText = {
 
 const root = buildRouteMap({
   routes: { ctx: ctxRoutes, get: getRoutes, call: callCommand, upgrade: upgradeCommand },
-  docs: { brief: 'Manage Home Assistant instances' }
+  docs: {
+    brief: 'Manage Home Assistant instances',
+    fullDescription: `Manage Home Assistant instances
+
+hactl works on one context at a time: a Home Assistant instance and how to reach it.
+Set one up first (details in \`hactl ctx --help\`):
+
+  hactl ctx set home --url https://ha.example.ts.net --install haos
+  hactl ctx token-set home
+  hactl ctx use home
+
+Then read with \`hactl get\` and act with \`hactl call\`. Every command and group has its own
+\`--help\` with its behavior, output and examples.
+
+Output is JSON on standard output. Fields without a value are left out.
+
+A failure prints nothing on standard output. Standard error starts with a stable code and
+a message, sometimes followed by a \`hint:\` line. The exit code is 252 for bad flags or
+arguments, 251 for an unknown command, and 1 otherwise.
+
+Error codes:
+${Object.entries(errorMeanings)
+  .map(([code, meaning]) => `  ${code.padEnd(23)}${meaning}`)
+  .join('\n')}`
+  }
 });
 
 export const app = buildApplication<HactlContext>(root, {

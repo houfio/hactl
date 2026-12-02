@@ -197,7 +197,37 @@ const targetFlag = (kind: string) =>
   }) as const;
 
 export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
-  docs: { brief: 'Call a service and print the states it changed' },
+  docs: {
+    brief: 'Call a service and print the states it changed',
+    fullDescription: `Call a service and print the states it changed
+
+Calls <domain>.<service> on the active context. It never asks for confirmation.
+List services with \`hactl get services\`, and a service's fields with
+\`hactl get services <id>\`.
+
+Targets: --entity, --area and --device are repeatable and replace the same key in --data.
+Floors and labels go in --data as floor_id and label_id. Targets that do not exist are
+ignored by Home Assistant. A lone --entity all targets every entity of the service's domain:
+\`light.turn_off --entity all\` turns off every light, and
+\`homeassistant.turn_off --entity all\` everything that can be turned off.
+
+Output: [{"id", "state"}] of what changed, collected for --wait seconds after Home
+Assistant replies. The whole time is always waited; there is no maximum.
+[] means no change was seen in time, not that nothing changed.
+A change counts when Home Assistant attributes it to this call or it is on a targeted
+entity, including members of targeted groups and scenes. Home Assistant attributes for
+5 seconds after commanding a device, so slower changes of untargeted devices are missed.
+
+With --response, the service's response data is printed instead, without waiting.
+It cannot be combined with --wait.
+
+A script called as script.<name> blocks until it ends, and one running longer than 10
+seconds fails with unreachable; script.turn_on returns at once.
+
+  hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
+  hactl call cover.open_cover --entity cover.garage --wait 30
+  hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
+  },
   parameters: {
     flags: {
       entity: targetFlag('entity'),

@@ -9,7 +9,15 @@ import { contextNameParameter } from '../flags.ts';
 
 export const useCommand = buildCommand<{ readonly project?: boolean }, [string], HactlContext>({
   docs: {
-    brief: "Select a context globally (a project's .hactl.json still wins where it sets one)"
+    brief: "Select a context globally (a project's .hactl.json still wins where it sets one)",
+    fullDescription: `Select a context globally (a project's .hactl.json still wins where it sets one)
+
+With --project it writes ./.hactl.json, which applies to this folder and everything below.
+Warns on standard error when another file keeps a different context active here.
+Prints the context.
+
+  hactl ctx use home
+  hactl ctx use home --project`
   },
   parameters: {
     flags: {

@@ -7,7 +7,12 @@ import { configFolder } from '../../paths.ts';
 import { loadSelection } from '../../settings.ts';
 
 export const listCommand = buildCommand<{}, [], HactlContext>({
-  docs: { brief: 'List all contexts: their fields, token state, and which one is active and why' },
+  docs: {
+    brief: 'List all contexts: their fields, token state, and which one is active and why',
+    fullDescription: `List all contexts: their fields, token state, and which one is active and why
+
+Prints an array of contexts, in the shape \`hactl ctx --help\` describes.`
+  },
   parameters: {},
   async func() {
     const contexts = await loadContexts(configFolder(this.env, this.homedir));

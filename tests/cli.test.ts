@@ -13,8 +13,9 @@ test('--version prints the package.json version and exits 0', async () => {
 test('help lists only the ctx route map', async () => {
   const result = await hactl(['--help'], { home: await tempDir() });
   assert.equal(result.exitCode, 0);
-  assert.match(result.stdout, /ctx/);
-  assert.doesNotMatch(result.stdout, /config/);
+  const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
+  assert.match(commands, /ctx/);
+  assert.doesNotMatch(commands, /config/);
 });
 
 for (const args of [

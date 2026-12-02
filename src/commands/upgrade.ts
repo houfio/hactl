@@ -4,7 +4,15 @@ import { parseVersion, upgrade } from '../upgrade.ts';
 
 export const upgradeCommand = buildCommand<{}, [string?], HactlContext>({
   docs: {
-    brief: 'Replace this binary with the latest release, or with a specific version'
+    brief: 'Replace this binary with the latest release, or with a specific version',
+    fullDescription: `Replace this binary with the latest release, or with a specific version
+
+Without a version, installs the latest release. Older versions can be installed too.
+The download is checked against the SHA-256 digest GitHub publishes for it.
+Only works on a release binary. Prints {"from", "to"}.
+
+  hactl upgrade
+  hactl upgrade 0.2.0`
   },
   parameters: {
     positional: {

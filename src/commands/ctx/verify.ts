@@ -67,7 +67,14 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
 }
 
 export const verifyCommand = buildCommand<{}, [], HactlContext>({
-  docs: { brief: 'Check that the active context works: URL, token, install type and SSH access' },
+  docs: {
+    brief: 'Check that the active context works: URL, token, install type and SSH access',
+    fullDescription: `Check that the active context works: URL, token, install type and SSH access
+
+Checks that the URL answers and accepts the token, and that the install type matches.
+With an SSH target, also checks SSH login, the container (docker) and /config.
+Prints {"version", "state"} of Home Assistant.`
+  },
   parameters: {},
   async func() {
     const { context, token } = await resolveActiveContext(this);

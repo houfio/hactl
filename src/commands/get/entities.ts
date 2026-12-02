@@ -34,7 +34,21 @@ const commands = [
 ] as const;
 
 export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], HactlContext>({
-  docs: { brief: 'List entities with a state, or show one' },
+  docs: {
+    brief: 'List entities with a state, or show one',
+    fullDescription: `List entities with a state, or show one
+
+Lists entities that have a state, hidden ones included. --all adds disabled entities, which
+have "disabled": true and no "state". Filters combine. An unknown --area or --device is
+not_found; a domain without entities gives [].
+
+Fields: "id", "name", "state", "area", "areaFrom", "device", "integration", "disabled".
+An id adds "labels", "attributes", "lastChanged" and "hidden".
+"area" is the entity's own area, else its device's; "areaFrom" says which (entity, device).
+
+  hactl get entities --domain light --area kitchen
+  hactl get entities light.kitchen`
+  },
   parameters: {
     flags: {
       domain: filterFlag('Only entities in this domain, e.g. light', 'domain'),

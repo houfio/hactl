@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { type } from 'arktype';
+import { app } from '../src/app.ts';
+import { errorMeanings } from '../src/errors.ts';
+import { settingsSchema } from '../src/settings.ts';
+import { hactl, tempDir } from './helpers.ts';
+
+interface Target {
+  readonly fullDescription?: string | undefined;
+  readonly getAllEntries?: () => readonly {
+    readonly name: { readonly original: string };
+    readonly target: unknown;
+  }[];
+}
+
+function commandPaths(target: Target, path: readonly string[] = []): [string[], Target][] {
+  return [
+    [[...path], target],
+    ...(target.getAllEntries?.() ?? []).flatMap((entry) =>
+      commandPaths(entry.target as Target, [...path, entry.name.original])
+    )
+  ];
+}
+
+const help = async (...path: string[]) =>
+  (await hactl([...path, '--help'], { home: await tempDir() })).stdout;
+
+test('every command and group explains itself beyond its one-line summary', () => {
+  for (const [path, target] of commandPaths(app.root as unknown as Target)) {
+    assert.ok(target.fullDescription?.includes('\n'), `hactl ${path.join(' ')}`);
+  }
+});
+
+test('the root help lists every error code', async () => {
+  const text = await help();
+  for (const code of Object.keys(errorMeanings)) {
+    assert.ok(text.includes(`  ${code} `), `missing ${code}`);
+  }
+});
+
+test("the ctx help's example .hactl.json passes the settings schema", async () => {
+  const example = /^ *(\{"context".*\})$/m.exec(await help('ctx'))?.[1];
+  assert.ok(example !== undefined, 'no .hactl.json example');
+  assert.equal(settingsSchema(JSON.parse(example)) instanceof type.errors, false);
+});
