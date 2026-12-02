@@ -32,7 +32,7 @@ export const devicesCommand = buildCommand<
       (device) => flags.area === undefined || device.area === flags.area
     );
     printItems(this, devices, id, 'device', (device) =>
-      pick(device, ['id', 'name', 'area', 'manufacturer', 'model'])
+      pick(device, ['id', 'name', 'area', 'manufacturer', 'model', 'integrations'])
     );
   }
 });

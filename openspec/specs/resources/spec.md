@@ -60,7 +60,7 @@ An entity's `area` SHALL be its own area when set, otherwise its device's area.
 - **THEN** its `area` is `hall`
 
 ### Requirement: Entity fields
-An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area` and `device` when set. A single entity SHALL add `integration`, `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the entity's own short name, without its device or area: the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the `friendly_name` attribute.
+An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area`, `device` and `integration` when set. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the entity's own short name, without its device or area: the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the `friendly_name` attribute.
 
 #### Scenario: Short name
 - **GIVEN** `binary_sensor.dimmer_battery` has original name `Battery` and `friendly_name` `Hue dimmer switch 1 Battery`
@@ -112,7 +112,7 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **THEN** it prints an empty array
 
 ### Requirement: Device fields
-A device summary SHALL have `id`, `name`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `integrations` and `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
+A device summary SHALL have `id`, `name`, `integrations`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
 
 #### Scenario: Devices in an area
 - **WHEN** the user runs `hactl get devices --area kitchen`

@@ -67,9 +67,10 @@ test('get devices lists summaries, filters by area, and shows one in full', asyn
       name: 'Kitchen ceiling',
       area: 'kitchen',
       manufacturer: 'Signify',
-      model: 'LCA001'
+      model: 'LCA001',
+      integrations: ['hue']
     },
-    { id: 'dev-plug', name: 'Desk plug' }
+    { id: 'dev-plug', name: 'Desk plug', integrations: ['matter'] }
   ]);
   assert.deepEqual(ids(await get('devices', '--area', 'kitchen')), ['dev-kitchen']);
   assert.deepEqual((await get('devices', 'dev-plug')).json(), {
@@ -89,17 +90,25 @@ test('get entities lists entities with a state as summaries', async () => {
       name: 'Ceiling',
       state: 'on',
       area: 'kitchen',
-      device: 'dev-kitchen'
+      device: 'dev-kitchen',
+      integration: 'hue'
     },
     {
       id: 'sensor.hall_temp',
       name: 'Hall temperature',
       state: '19.5',
       area: 'hall',
-      device: 'dev-kitchen'
+      device: 'dev-kitchen',
+      integration: 'hue'
     },
     { id: 'sensor.yaml_only', name: 'YAML only', state: '42' },
-    { id: 'switch.hidden_plug', name: 'Desk plug', state: 'off', device: 'dev-plug' }
+    {
+      id: 'switch.hidden_plug',
+      name: 'Desk plug',
+      state: 'off',
+      device: 'dev-plug',
+      integration: 'matter'
+    }
   ]);
 });
 
@@ -144,6 +153,7 @@ test('get entities --all adds disabled entities without a state', async () => {
     id: 'sensor.unused',
     name: 'Signal strength',
     device: 'dev-plug',
+    integration: 'matter',
     disabled: true
   });
 });
