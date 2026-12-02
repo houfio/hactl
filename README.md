@@ -105,7 +105,7 @@ hactl get entities light.kitchen
 | `hactl get devices [id] [--area]`                                | Devices                                           |
 | `hactl get areas [id]`                                           | Areas                                             |
 
-An entity's area is its own area, otherwise its device's area.
+An entity's area is its own area, otherwise its device's area; `areaFrom` says which (`entity` or `device`).
 
 ## Settings
 

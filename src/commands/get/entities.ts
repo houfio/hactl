@@ -69,7 +69,7 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
         (flags.device === undefined || entity.device === flags.device)
     );
     printItems(this, entities, id, 'entity', (entity) =>
-      pick(entity, ['id', 'name', 'state', 'area', 'device', 'integration', 'disabled'])
+      pick(entity, ['id', 'name', 'state', 'area', 'areaFrom', 'device', 'integration', 'disabled'])
     );
   }
 });

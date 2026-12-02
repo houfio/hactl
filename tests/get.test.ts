@@ -90,6 +90,7 @@ test('get entities lists entities with a state as summaries', async () => {
       name: 'Ceiling',
       state: 'on',
       area: 'kitchen',
+      areaFrom: 'device',
       device: 'dev-kitchen',
       integration: 'hue'
     },
@@ -98,6 +99,7 @@ test('get entities lists entities with a state as summaries', async () => {
       name: 'Hall temperature',
       state: '19.5',
       area: 'hall',
+      areaFrom: 'entity',
       device: 'dev-kitchen',
       integration: 'hue'
     },

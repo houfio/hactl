@@ -61,6 +61,7 @@ export interface Entity {
   readonly name?: string;
   readonly state?: string;
   readonly area?: string;
+  readonly areaFrom?: 'entity' | 'device';
   readonly device?: string;
   readonly integration?: string;
   readonly labels?: readonly string[];
@@ -127,6 +128,10 @@ export function toEntities(
       const device = text(entry?.device_id);
       const friendlyName = state?.attributes['friendly_name'];
       const owner = device === undefined ? undefined : deviceOf.get(device);
+      const ownArea = text(entry?.area_id);
+      const area = ownArea ?? text(owner?.area_id);
+      const areaFrom: Entity['areaFrom'] =
+        area === undefined ? undefined : ownArea === undefined ? 'device' : 'entity';
       return compact({
         id,
         // The entity's own short name: a device's main entity has none and takes the device's.
@@ -138,7 +143,8 @@ export function toEntities(
             : undefined) ??
           (typeof friendlyName === 'string' ? friendlyName : undefined),
         state: state?.state,
-        area: text(entry?.area_id) ?? text(owner?.area_id),
+        area,
+        areaFrom,
         device,
         integration: entry?.platform,
         labels: entry?.labels,

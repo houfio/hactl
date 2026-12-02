@@ -93,6 +93,7 @@ test('a full entity carries device, integration, labels and attributes', () => {
     name: 'Ceiling',
     state: 'on',
     area: 'kitchen',
+    areaFrom: 'device',
     device: 'dev-kitchen',
     integration: 'hue',
     labels: ['lights'],

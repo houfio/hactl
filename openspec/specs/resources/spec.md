@@ -47,20 +47,20 @@ Resources SHALL refer to related resources by their ids: an entity's `area` and 
 - **THEN** it has `device` `8f3c` and `area` `kitchen`
 
 ### Requirement: Area of an entity
-An entity's `area` SHALL be its own area when set, otherwise its device's area.
+An entity's `area` SHALL be its own area when set, otherwise its device's area. `areaFrom` SHALL be `entity` or `device` accordingly, and left out when there is no area.
 
 #### Scenario: Area from the device
 - **GIVEN** entity `light.kitchen` has no area, and its device is in `kitchen`
 - **WHEN** the user runs `hactl get entities light.kitchen`
-- **THEN** its `area` is `kitchen`
+- **THEN** its `area` is `kitchen`, and `areaFrom` is `device`
 
 #### Scenario: Own area wins
 - **GIVEN** entity `sensor.hall_temp` is in `hall`, and its device is in `kitchen`
 - **WHEN** the user runs `hactl get entities sensor.hall_temp`
-- **THEN** its `area` is `hall`
+- **THEN** its `area` is `hall`, and `areaFrom` is `entity`
 
 ### Requirement: Entity fields
-An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area`, `device` and `integration` when set. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the entity's own short name, without its device or area: the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the `friendly_name` attribute.
+An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area`, `areaFrom`, `device` and `integration` when set. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the entity's own short name, without its device or area: the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the `friendly_name` attribute.
 
 #### Scenario: Short name
 - **GIVEN** `binary_sensor.dimmer_battery` has original name `Battery` and `friendly_name` `Hue dimmer switch 1 Battery`
