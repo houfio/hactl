@@ -4,7 +4,7 @@ Manage Home Assistant instances from the command line. Built to be run by people
 
 ## Install
 
-macOS (Apple silicon) and Linux (x64, arm64; needs `libatomic1`). Installs to `~/.local/bin`, or to `HACTL_INSTALL_DIR`.
+A standalone binary for macOS (Apple silicon) and Linux (x64, arm64; needs `libatomic1`). Installs to `~/.local/bin`, or to `HACTL_INSTALL_DIR`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/houfio/hactl/main/install.sh | sh
@@ -16,6 +16,12 @@ To check that a binary was built by this repository's release workflow, use the 
 
 ```bash
 gh attestation verify ~/.local/bin/hactl --repo houfio/hactl
+```
+
+With Node 26 or later, on macOS or Linux, you can install from npm instead. Update that with the same command.
+
+```bash
+npm install -g hactl@latest
 ```
 
 ## Usage

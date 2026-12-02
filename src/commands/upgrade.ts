@@ -10,6 +10,7 @@ export const upgradeCommand = buildCommand<{}, [string?], HactlContext>({
 Without a version, installs the latest release. Older versions can be installed too.
 The download is checked against the SHA-256 digest GitHub publishes for it.
 Only works on a release binary. Prints {"from", "to"}.
+Update an npm install with \`npm install -g hactl@latest\` instead.
 
   hactl upgrade
   hactl upgrade 0.2.0`

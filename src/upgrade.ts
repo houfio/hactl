@@ -97,7 +97,7 @@ export async function upgrade(
   if (binary === undefined) {
     throw new NotABinaryError(
       'hactl is not running as a release binary',
-      'Install a release with install.sh, or update your checkout.'
+      'Update an npm install with `npm install -g hactl@latest`, or a checkout with git.'
     );
   }
   const folder = dirname(binary);
