@@ -108,6 +108,14 @@ When HA rejects a call, the command SHALL fail with `ha_error` carrying HA's mes
 - **WHEN** HA rejects `hactl call light.turn_on --data '{"bogus": 1}'` as invalid with message `not a valid option at 'bogus'`
 - **THEN** it fails with `ha_error` containing that message and a hint naming `hactl get services light.turn_on`, and standard output is empty
 
+### Requirement: Calls without an answer
+When HA does not answer a sent call within 10 seconds, the command SHALL fail with `timeout`, saying the call was sent, with a hint that it may still be running or have succeeded.
+
+#### Scenario: Restart
+- **GIVEN** HA does not answer `homeassistant.restart` within 10 seconds
+- **WHEN** the user runs `hactl call homeassistant.restart`
+- **THEN** it fails with `timeout`
+
 ### Requirement: Response data
 With `--response`, `hactl call` SHALL ask HA for the service's response data and print it as JSON, unchanged, instead of the changed states. Calling a service that requires a response without `--response` SHALL fail with `ha_error` and a hint to add it. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
 

@@ -221,8 +221,10 @@ entity, including members of targeted groups and scenes. Home Assistant attribut
 With --response, the service's response data is printed instead, without waiting.
 It cannot be combined with --wait.
 
-A script called as script.<name> blocks until it ends, and one running longer than 10
-seconds fails with unreachable; script.turn_on returns at once.
+Home Assistant answers a call when the service is done. After 10 seconds without an answer
+the command fails with timeout: the call was sent and may still succeed. This happens with
+homeassistant.restart and with long scripts called as script.<name>; script.turn_on
+returns at once.
 
   hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
   hactl call cover.open_cover --entity cover.garage --wait 30

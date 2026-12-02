@@ -99,7 +99,7 @@ A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fai
 - **THEN** it fails with `ha_error`, naming the command and `Unknown command`
 
 ### Requirement: WebSocket commands may carry parameters and subscribe to events
-A command MAY send parameters with a WebSocket command and subscribe to HA's events. Both SHALL follow the same rules as any WebSocket use: only the context's `url`, the token only in the auth message, the 10-second timeout for each reply, and the same `unreachable`, `unauthorized` and `ha_error` mapping. A connection lost while waiting for events SHALL fail with `unreachable`.
+A command MAY send parameters with a WebSocket command and subscribe to HA's events. Both SHALL follow the same rules as any WebSocket use: only the context's `url`, the token only in the auth message, the 10-second timeout for each reply, and the same `unreachable`, `unauthorized` and `ha_error` mapping, except that a service call without a reply SHALL fail with `timeout`. A connection lost while waiting for events SHALL fail with `unreachable`.
 
 #### Scenario: Subscribe, then call
 - **GIVEN** `home-b` has a stored token

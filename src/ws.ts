@@ -1,6 +1,12 @@
 import { type } from 'arktype';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
-import { HaCommandError, HaError, UnauthorizedError, UnreachableError } from './errors.ts';
+import {
+  HaCommandError,
+  HaError,
+  TimeoutError,
+  UnauthorizedError,
+  UnreachableError
+} from './errors.ts';
 import type { Secret } from './secret.ts';
 import type { Connect, Socket } from './socket.ts';
 
@@ -86,9 +92,18 @@ export function openHa(
           return;
         }
         const id = nextId++;
-        const timer = timeout(() =>
-          fail(unreachable(`no answer to ${command} within ${timeoutMs / 1000} seconds`))
-        );
+        const timer = timeout(() => {
+          const reason = `no answer to ${command} within ${timeoutMs / 1000} seconds`;
+          // HA answers a call only when the service is done, so silence is not a lost connection.
+          fail(
+            command === 'call_service'
+              ? new TimeoutError(
+                  `the call was sent, but there was ${reason}`,
+                  'It may still be running or have succeeded. Check with `hactl get`.'
+                )
+              : unreachable(reason)
+          );
+        });
         pending.set(id, {
           command,
           resolve: (result) => {

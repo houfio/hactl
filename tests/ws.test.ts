@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ContextDefinition } from '../src/contexts.ts';
-import { HaError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
+import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
 import { Secret } from '../src/secret.ts';
 import { openHa } from '../src/ws.ts';
 import { FakeHa } from './helpers.ts';
@@ -66,6 +66,19 @@ test('no answer within the timeout fails with unreachable', async () => {
     assert.match(error.message, /no answer within/);
     return true;
   });
+});
+
+test('a service call without an answer fails with timeout', async () => {
+  const ha = new FakeHa();
+  const connect: typeof ha.connect = (url, events) => {
+    const socket = ha.connect(url, events);
+    return {
+      ...socket,
+      send: (data) => void (data.includes('call_service') || socket.send(data))
+    };
+  };
+  const session = await openHa(connect, context(), token, 20);
+  await assert.rejects(session.send('call_service'), TimeoutError);
 });
 
 test('a rejected token fails with unauthorized and a token-set hint', async () => {
