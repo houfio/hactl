@@ -1,4 +1,5 @@
 import { type } from 'arktype';
+import { redact } from './redact.ts';
 
 const optionalText = 'string | null';
 
@@ -189,7 +190,7 @@ export function toEntities(
         device,
         integration: entry?.platform,
         labels: entry?.labels,
-        attributes: state?.attributes,
+        attributes: redact(state?.attributes) as Entity['attributes'],
         lastChanged: state?.last_changed,
         hidden: flag(entry?.hidden_by),
         disabled: flag(entry?.disabled_by)

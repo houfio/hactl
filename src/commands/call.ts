@@ -3,6 +3,7 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { redact } from '../redact.ts';
 import { areaRegistry, deviceRegistry, entityRegistry, states as stateList } from '../resources.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
@@ -205,7 +206,7 @@ async function callForResponse(
     service_data: data,
     return_response: true
   });
-  return parseResult(responseResult, reply, 'call_service').response;
+  return redact(parseResult(responseResult, reply, 'call_service').response);
 }
 
 function explain({ domain, service }: ServiceId, error: unknown): unknown {
@@ -259,7 +260,7 @@ entity, including members of targeted groups and scenes. Home Assistant attribut
 5 seconds after commanding a device, so slower changes of untargeted devices are missed.
 
 With --response, the service's response data is printed instead, without waiting.
-It cannot be combined with --wait.
+It cannot be combined with --wait. Credentials in either output are printed as REDACTED.
 
 Home Assistant answers a call when the service is done. After 10 seconds without an answer
 the command fails with timeout: the call was sent and may still succeed. This happens with

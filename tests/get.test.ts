@@ -212,3 +212,21 @@ test('an unexpected registry shape fails with ha_error', async () => {
     /^ha_error: config\/area_registry\/list returned an unexpected result/
   );
 });
+
+test('get entities redacts credentials in attributes', async () => {
+  const { get, ha } = await setup();
+  ha.results['get_states'] = [
+    {
+      entity_id: 'camera.door',
+      state: 'idle',
+      attributes: { access_token: 'abc', entity_picture: '/p?token=abc', has_password: true },
+      last_changed: '2026-01-01T00:00:00Z'
+    }
+  ];
+  const entity = (await get('entities', 'camera.door')).json() as { attributes: object };
+  assert.deepEqual(entity.attributes, {
+    access_token: 'REDACTED',
+    entity_picture: '/p?token=REDACTED',
+    has_password: true
+  });
+});

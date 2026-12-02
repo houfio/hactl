@@ -43,7 +43,8 @@ have "disabled": true and no "state". Filters combine. An unknown --area or --de
 not_found; a domain without entities gives [].
 
 Fields: "id", "name", "state", "area", "areaFrom", "device", "integration", "disabled".
-An id adds "labels", "attributes", "lastChanged" and "hidden".
+An id adds "labels", "attributes", "lastChanged" and "hidden". Credentials in
+"attributes", such as camera access tokens, are printed as REDACTED.
 "area" is the entity's own area, else its device's; "areaFrom" says which (entity, device).
 
   hactl get entities --domain light --area kitchen

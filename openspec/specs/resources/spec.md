@@ -77,6 +77,13 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **WHEN** the user runs `hactl get entities sensor.yaml_only`
 - **THEN** it has `id`, `name` from `friendly_name`, `state`, `attributes` and `lastChanged`, and no `area`, `device` or `integration`
 
+### Requirement: Credentials are redacted
+An entity's `attributes` SHALL have credentials replaced by `REDACTED`: values under keys naming a token, password, secret, passcode, pairing or discriminator, and `token` or `authSig` parameters in URLs.
+
+#### Scenario: Camera
+- **WHEN** the user runs `hactl get entities camera.door`
+- **THEN** `access_token` is `REDACTED`, as is the `token` parameter of `entity_picture`
+
 ### Requirement: Which entities are listed
 `hactl get entities` SHALL list every entity that has a state, including hidden ones. With `--all`, it SHALL also list disabled entities, which have `disabled: true` and no `state`.
 

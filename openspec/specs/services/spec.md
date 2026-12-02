@@ -120,8 +120,15 @@ When HA does not answer a sent call within 10 seconds, the command SHALL fail wi
 - **WHEN** the user runs `hactl call homeassistant.restart`
 - **THEN** it fails with `timeout`
 
+### Requirement: Credentials are redacted
+Response data SHALL have credentials replaced by `REDACTED`: values under keys naming a token, password, secret, passcode, pairing or discriminator, and `token` or `authSig` parameters in URLs.
+
+#### Scenario: Picture URL
+- **WHEN** response data holds a URL with `?token=abc`
+- **THEN** it is printed with `?token=REDACTED`
+
 ### Requirement: Response data
-With `--response`, `hactl call` SHALL ask HA for the service's response data and print it as JSON, unchanged, instead of the changed states. Calling a service that requires a response without `--response` SHALL fail with `ha_error` and a hint to add it. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
+With `--response`, `hactl call` SHALL ask HA for the service's response data and print it as JSON, unchanged apart from redacted credentials, instead of the changed states. Calling a service that requires a response without `--response` SHALL fail with `ha_error` and a hint to add it. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
 
 #### Scenario: Forecast
 - **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
