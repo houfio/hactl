@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { resolveActiveContext, resolveNamedContext } from '../src/active.ts';
+import { resolveActiveContext } from '../src/active.ts';
 import { ContextNotFoundError, NoContextError, TokenMissingError } from '../src/errors.ts';
 import { FakeKeychain, tempDir } from './helpers.ts';
 
@@ -83,26 +83,4 @@ test('a missing token fails with token_missing naming ctx token-set, before any 
     }
   );
   assert.equal(transport.calls, 0);
-});
-
-test('a named context without a token fails with token_missing', async () => {
-  const { home, keychain } = await setup('home-b');
-  await assert.rejects(
-    resolveNamedContext({ env: {}, cwd: home, homedir: home, keychain }, 'home-b'),
-    (error: unknown) => {
-      assert.ok(error instanceof TokenMissingError);
-      assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
-      return true;
-    }
-  );
-});
-
-test('a named context resolves regardless of the selection', async () => {
-  const { home, keychain } = await setup();
-  keychain.tokens.set('home-b', 'abc.def');
-  const active = await resolveNamedContext(
-    { env: {}, cwd: home, homedir: home, keychain },
-    'home-b'
-  );
-  assert.equal(active.context.name, 'home-b');
 });

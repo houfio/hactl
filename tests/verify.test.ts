@@ -41,7 +41,13 @@ async function setup(options: { active?: string; config?: unknown } = {}) {
     jsonResponse(options.config ?? (url.startsWith('https://b.') ? withoutHassio : apiConfig));
   const ssh = new FakeSsh();
   ssh.respond = (command) => (command.startsWith('docker inspect') ? { stdout: 'true\n' } : {});
-  const run = (args: string[]) => hactl(['ctx', 'verify', ...args], { home, keychain, fetch, ssh });
+  /** Runs verify, first selecting `name` when given. */
+  const run = async (name?: string, args: string[] = []) => {
+    if (name !== undefined) {
+      await writeFile(join(folder, 'config.json'), JSON.stringify({ context: name }));
+    }
+    return hactl(['ctx', 'verify', ...args], { home, keychain, fetch, ssh });
+  };
   return { run, keychain, fetch, ssh };
 }
 
@@ -52,24 +58,23 @@ function assertFails(result: { exitCode: number; stdout: string; stderr: string 
   assert.equal(result.stderr.includes(token), false);
 }
 
-test('without a name, verify checks the active context', async () => {
+test('verify checks the active context', async () => {
   const { run, fetch } = await setup({ active: 'home-c' });
-  const result = await run([]);
+  const result = await run();
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(fetch.requests[0]?.url, 'https://c.example/api/config');
 });
 
-test('with a name, verify checks that context and leaves the selection alone', async () => {
+test('verify takes no context name', async () => {
   const { run, fetch } = await setup({ active: 'home-a' });
-  const result = await run(['home-c']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(fetch.requests[0]?.url, 'https://c.example/api/config');
+  assertFails(await run(undefined, ['home-c']), 'usage_error');
+  assert.equal(fetch.requests.length, 0);
 });
 
 test('a missing token fails with token_missing before any request or SSH call', async () => {
   const { run, keychain, fetch, ssh } = await setup();
   keychain.tokens.delete('home-b');
-  assertFails(await run(['home-b']), 'token_missing');
+  assertFails(await run('home-b'), 'token_missing');
   assert.equal(fetch.requests.length, 0);
   assert.equal(ssh.calls.length, 0);
 });
@@ -77,7 +82,7 @@ test('a missing token fails with token_missing before any request or SSH call', 
 test('a rejected token fails with unauthorized and makes no SSH call', async () => {
   const { run, fetch, ssh } = await setup();
   fetch.respond = () => new Response('', { status: 401 });
-  const result = await run(['home-b']);
+  const result = await run('home-b');
   assertFails(result, 'unauthorized');
   assert.match(result.stderr, /hactl ctx token-set home-b/);
   assert.equal(ssh.calls.length, 0);
@@ -85,7 +90,7 @@ test('a rejected token fails with unauthorized and makes no SSH call', async () 
 
 test('a docker context on a HAOS host fails with install_mismatch suggesting haos', async () => {
   const { run, ssh } = await setup({ config: apiConfig });
-  const result = await run(['home-b']);
+  const result = await run('home-b');
   assertFails(result, 'install_mismatch');
   assert.match(result.stderr, /hactl ctx set home-b --install haos/);
   assert.equal(ssh.calls.length, 0);
@@ -93,14 +98,14 @@ test('a docker context on a HAOS host fails with install_mismatch suggesting hao
 
 test('a haos context without a Supervisor fails with install_mismatch suggesting docker', async () => {
   const { run } = await setup({ config: withoutHassio });
-  const result = await run(['home-a']);
+  const result = await run('home-a');
   assertFails(result, 'install_mismatch');
   assert.match(result.stderr, /hactl ctx set home-a --install docker --container <name>/);
 });
 
 test('a context without ssh makes no SSH call', async () => {
   const { run, ssh } = await setup();
-  const result = await run(['home-c']);
+  const result = await run('home-c');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(ssh.calls.length, 0);
 });
@@ -108,7 +113,7 @@ test('a context without ssh makes no SSH call', async () => {
 test('a stopped container fails with container_not_running naming the container and target', async () => {
   const { run, ssh } = await setup();
   ssh.respond = (command) => (command.startsWith('docker inspect') ? { stdout: 'false\n' } : {});
-  const result = await run(['home-b']);
+  const result = await run('home-b');
   assertFails(result, 'container_not_running');
   assert.match(result.stderr, /"ha".*lex@server/);
 });
@@ -119,7 +124,7 @@ test('an SSH user that cannot run docker fails with container_not_running', asyn
     code: 1,
     stderr: 'permission denied while trying to connect to the Docker daemon socket'
   });
-  const result = await run(['home-b']);
+  const result = await run('home-b');
   assertFails(result, 'container_not_running');
   assert.match(result.stderr, /permission denied/);
 });
@@ -127,7 +132,7 @@ test('an SSH user that cannot run docker fails with container_not_running', asyn
 test('a haos SSH add-on without /config fails with config_dir_missing naming /config', async () => {
   const { run, ssh } = await setup();
   ssh.respond = (command) => (command.startsWith('test -r') ? { code: 1 } : {});
-  const result = await run(['home-a']);
+  const result = await run('home-a');
   assertFails(result, 'config_dir_missing');
   assert.match(result.stderr, /\/config\/.HA_VERSION/);
   assert.match(result.stderr, /SSH add-on that exposes `\/config`/);
@@ -137,7 +142,7 @@ test('a container without /config fails with config_dir_missing suggesting --con
   const { run, ssh } = await setup();
   ssh.respond = (command) =>
     command.startsWith('docker inspect') ? { stdout: 'true\n' } : { code: 1 };
-  const result = await run(['home-b']);
+  const result = await run('home-b');
   assertFails(result, 'config_dir_missing');
   assert.match(result.stderr, /hactl ctx set home-b --container <name>/);
 });
@@ -145,12 +150,12 @@ test('a container without /config fails with config_dir_missing suggesting --con
 test('an SSH login failure fails with ssh_failed', async () => {
   const { run, ssh } = await setup();
   ssh.respond = () => ({ code: 255, stderr: 'root@a.example: Permission denied (publickey).' });
-  assertFails(await run(['home-a']), 'ssh_failed');
+  assertFails(await run('home-a'), 'ssh_failed');
 });
 
 test('haos checks /config directly over SSH', async () => {
   const { run, ssh } = await setup();
-  assert.equal((await run(['home-a'])).exitCode, 0);
+  assert.equal((await run('home-a')).exitCode, 0);
   assert.deepEqual(ssh.calls, [
     { target: 'root@a.example', command: 'test -r /config/.HA_VERSION' }
   ]);
@@ -158,7 +163,7 @@ test('haos checks /config directly over SSH', async () => {
 
 test('docker checks the container, then /config inside it, with quoted arguments', async () => {
   const { run, ssh } = await setup();
-  assert.equal((await run(['home-b'])).exitCode, 0);
+  assert.equal((await run('home-b')).exitCode, 0);
   assert.deepEqual(ssh.calls, [
     { target: 'lex@server', command: "docker inspect -f '{{.State.Running}}' 'ha'" },
     { target: 'lex@server', command: "docker exec 'ha' test -r /config/.HA_VERSION" }
@@ -168,7 +173,7 @@ test('docker checks the container, then /config inside it, with quoted arguments
 for (const name of ['home-a', 'home-c']) {
   test(`${name}: output is only what HA reported, without the token`, async () => {
     const { run } = await setup();
-    const result = await run([name]);
+    const result = await run(name);
     assert.equal(result.exitCode, 0, result.stderr);
     assert.deepEqual(result.json(), { version: '2026.11.3', state: 'RUNNING' });
     assert.equal(result.stdout.includes(token), false);

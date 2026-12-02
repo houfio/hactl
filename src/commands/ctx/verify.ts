@@ -1,5 +1,5 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext, resolveNamedContext } from '../../active.ts';
+import { resolveActiveContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import type { ContextDefinition } from '../../contexts.ts';
@@ -10,7 +10,6 @@ import {
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
-import { contextNameParameter } from '../flags.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
 function checkInstall(context: ContextDefinition, config: HaConfig): void {
@@ -67,23 +66,11 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
   }
 }
 
-export const verifyCommand = buildCommand<{}, [string | undefined], HactlContext>({
-  docs: { brief: 'Check that a context works: URL, token, install type and SSH access' },
-  parameters: {
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        {
-          ...contextNameParameter,
-          brief: 'Context name (default: the active context)',
-          optional: true
-        }
-      ]
-    }
-  },
-  async func(_flags, name) {
-    const { context, token } =
-      name === undefined ? await resolveActiveContext(this) : await resolveNamedContext(this, name);
+export const verifyCommand = buildCommand<{}, [], HactlContext>({
+  docs: { brief: 'Check that the active context works: URL, token, install type and SSH access' },
+  parameters: {},
+  async func() {
+    const { context, token } = await resolveActiveContext(this);
 
     const config = await getConfig(this.fetch, context, token);
     checkInstall(context, config);

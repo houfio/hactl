@@ -27,15 +27,15 @@ hactl ctx token-set home
 hactl ctx use home
 ```
 
-| Command                                                                                  | What it does                                                                                         |
-| ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `hactl ctx`                                                                              | Show help for the `ctx` commands                                                                     |
-| `hactl ctx list`                                                                         | List all contexts, with their token state and which one is active and why                            |
-| `hactl ctx use <name> [--project]`                                                       | Select a context globally, or with `--project` for the current folder                                |
-| `hactl ctx set <name> [--url] [--install haos\|docker] [--container] [--ssh] [--no-ssh]` | Create a context, or update the given fields                                                         |
-| `hactl ctx delete <name>`                                                                | Delete a context, its token, and its global selection                                                |
-| `hactl ctx token-set <name>`                                                             | Store the context's token in the OS keychain                                                         |
-| `hactl ctx verify [name]`                                                                | Check that a context works: URL, token, install type and SSH access; prints the HA version and state |
+| Command                                                                                  | What it does                                                                                                  |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `hactl ctx`                                                                              | Show help for the `ctx` commands                                                                              |
+| `hactl ctx list`                                                                         | List all contexts, with their token state and which one is active and why                                     |
+| `hactl ctx use <name> [--project]`                                                       | Select a context globally, or with `--project` for the current folder                                         |
+| `hactl ctx set <name> [--url] [--install haos\|docker] [--container] [--ssh] [--no-ssh]` | Create a context, or update the given fields                                                                  |
+| `hactl ctx delete <name>`                                                                | Delete a context, its token, and its global selection                                                         |
+| `hactl ctx token-set <name>`                                                             | Store the context's token in the OS keychain                                                                  |
+| `hactl ctx verify`                                                                       | Check that the active context works: URL, token, install type and SSH access; prints the HA version and state |
 
 Creating a context requires `--url` and `--install`, and `--container` for `docker`. `--ssh` is optional; without it, the context has no SSH access and commands that need SSH fail with `ssh_not_configured`. Over SSH, hactl reads the Home Assistant config at `/config`: on `haos` the SSH add-on must expose it there, on `docker` hactl reads it inside the container.
 

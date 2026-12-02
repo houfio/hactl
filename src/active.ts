@@ -22,17 +22,8 @@ export async function resolveActiveContext(environment: Environment): Promise<Ac
       `Select one with \`hactl ctx use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
     );
   }
-  return resolveNamedContext(environment, selection.name, selection.path);
-}
-
-/** `source` is the file that selected `name`, for the `context_not_found` message. */
-export async function resolveNamedContext(
-  environment: Environment,
-  name: string,
-  source?: string
-): Promise<ActiveContext> {
   const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
-  const definition = requireContext(contexts, name, source);
+  const definition = requireContext(contexts, selection.name, selection.path);
   const token = await environment.keychain.get(definition.name);
   if (token === undefined) {
     throw new TokenMissingError(
