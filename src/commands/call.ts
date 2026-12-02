@@ -208,8 +208,8 @@ List services with \`hactl get services\`, and a service's fields with
 Targets: --entity, --area and --device are repeatable and replace the same key in --data.
 Floors and labels go in --data as floor_id and label_id. Targets that do not exist are
 ignored by Home Assistant. A lone --entity all targets every entity of the service's domain:
-\`light.turn_off --entity all\` turns off every light, and
-\`homeassistant.turn_off --entity all\` everything that can be turned off.
+\`light.turn_off --entity all\` turns off every light. The
+homeassistant.turn_on, turn_off and toggle services reject all.
 
 Output: [{"id", "state"}] of what changed, collected for --wait seconds after Home
 Assistant replies. The whole time is always waited; there is no maximum.
