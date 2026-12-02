@@ -1,6 +1,5 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { NotFoundError } from '../../errors.ts';
 import {
   areaRegistry,
   deviceRegistry,
@@ -50,13 +49,7 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
     const current = parseResult(states, results[0], commands[0]);
     const registry = parseResult(entityRegistry, results[1], commands[1]);
     const devices = parseResult(deviceRegistry, results[2], commands[2]);
-    const { domain, area, device } = flags;
-    if (
-      domain !== undefined &&
-      ![...current, ...registry].some((entry) => entry.entity_id.startsWith(`${domain}.`))
-    ) {
-      throw new NotFoundError(`no entity has domain "${domain}"`);
-    }
+    const { area, device } = flags;
     if (area !== undefined) {
       findById(toAreas(parseResult(areaRegistry, results[3], commands[3])), area, 'area');
     }

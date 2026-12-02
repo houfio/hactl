@@ -96,15 +96,15 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **THEN** it prints `sensor.unused` with `disabled: true`
 
 ### Requirement: Entity filters
-`hactl get entities` SHALL accept `--domain`, `--area` and `--device`, each keeping only entities that match; combined filters SHALL all apply. A filter value that does not exist SHALL fail with `not_found`: an area or device id that is not registered, or a domain that no entity has, disabled ones included. Existing values that match nothing SHALL print an empty array.
+`hactl get entities` SHALL accept `--domain`, `--area` and `--device`, each keeping only entities that match; combined filters SHALL all apply. An `--area` or `--device` id that is not registered SHALL fail with `not_found`. Filters that match nothing, including any domain no entity has, SHALL print an empty array.
 
 #### Scenario: Lights in the kitchen
 - **WHEN** the user runs `hactl get entities --domain light --area kitchen`
 - **THEN** it prints only `light.*` entities whose area is `kitchen`
 
 #### Scenario: Unknown filter value
-- **WHEN** the user runs `hactl get entities --domain foo`
-- **THEN** it fails with `not_found` naming the domain, and standard output is empty
+- **WHEN** the user runs `hactl get entities --area foo`
+- **THEN** it fails with `not_found` naming the area, and standard output is empty
 
 #### Scenario: Nothing matches
 - **GIVEN** there are lights, but none in area `hall`

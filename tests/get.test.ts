@@ -120,7 +120,6 @@ test('get entities filters by domain, area and device, combined', async () => {
 test('a filter value that does not exist fails with not_found', async () => {
   const { get } = await setup();
   const cases = [
-    [['entities', '--domain', 'foo'], 'no entity has domain "foo"'],
     [['entities', '--area', 'foo'], 'area "foo" does not exist'],
     [['entities', '--device', 'foo'], 'device "foo" does not exist'],
     [['devices', '--area', 'foo'], 'area "foo" does not exist']
@@ -133,6 +132,7 @@ test('a filter value that does not exist fails with not_found', async () => {
     })
   );
   assert.deepEqual((await get('devices', '--area', 'hall')).json(), []);
+  assert.deepEqual((await get('entities', '--domain', 'foo')).json(), []);
 });
 
 test('get entities --all adds disabled entities without a state', async () => {
