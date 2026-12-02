@@ -260,3 +260,31 @@ test('a target flag naming nothing fails with not_found without calling', async 
     })
   );
 });
+
+test('changes carry only the attributes that differ, with credentials redacted', async () => {
+  const { call, after } = await setup();
+  const changed = (before: object, now: object) => ({
+    data: {
+      entity_id: 'light.a',
+      old_state: { state: 'on', attributes: before },
+      new_state: { state: 'on', attributes: now }
+    },
+    context: { id: 'call' }
+  });
+  after(
+    5,
+    changed({ brightness: 80, mode: 'x', gone: 1 }, { brightness: 50, mode: 'x' }),
+    changed(
+      { brightness: 50, mode: 'x' },
+      { brightness: 20, mode: 'x', entity_picture: '/p?token=abc&v=1' }
+    )
+  );
+  const result = await call('light.turn_on', '--wait', '0.05');
+  assert.deepEqual(result.json(), [
+    {
+      id: 'light.a',
+      state: 'on',
+      attributes: { brightness: 20, gone: null, entity_picture: '/p?token=REDACTED&v=1' }
+    }
+  ]);
+});

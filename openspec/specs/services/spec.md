@@ -7,12 +7,17 @@ Lets a person or script call Home Assistant services, and discover which service
 ## Requirements
 
 ### Requirement: Call a service
-`hactl call <domain>.<service>` SHALL call that service on the active context and print the states it changed as a JSON array of `{ id, state }`, sorted by `id`, each with its latest state seen. When no change is seen in time it SHALL print `[]`, which does not prove nothing changed. With `--response`, the output is the response data instead. It SHALL NOT use SSH or ask for confirmation.
+`hactl call <domain>.<service>` SHALL call that service on the active context and print the states it changed as a JSON array of `{ id, state, attributes }`, sorted by `id`, each with its latest state seen. `attributes` SHALL hold only those that differ between the first and last state seen, a removed one being `null`, and SHALL be left out when none differ. When no change is seen in time it SHALL print `[]`, which does not prove nothing changed. With `--response`, the output is the response data instead. It SHALL NOT use SSH or ask for confirmation.
 
 #### Scenario: Turn on a light
 - **GIVEN** `light.kitchen` is off
 - **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen`
 - **THEN** it prints `[{ "id": "light.kitchen", "state": "on" }]`
+
+#### Scenario: Attribute change
+- **GIVEN** `light.kitchen` is on with `brightness` 200
+- **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen --data '{"brightness": 50}'`
+- **THEN** it prints the light with `attributes` holding `brightness` 50
 
 #### Scenario: Missing token
 - **GIVEN** the active context has no token
@@ -121,10 +126,10 @@ When HA does not answer a sent call within 10 seconds, the command SHALL fail wi
 - **THEN** it fails with `timeout`
 
 ### Requirement: Credentials are redacted
-Response data SHALL have credentials replaced by `REDACTED`: values under keys naming a token, password, secret, passcode, pairing or discriminator, and `token` or `authSig` parameters in URLs.
+Changed attributes and response data SHALL have credentials replaced by `REDACTED`: values under keys naming a token, password, secret, passcode, pairing or discriminator, and `token` or `authSig` parameters in URLs.
 
 #### Scenario: Picture URL
-- **WHEN** response data holds a URL with `?token=abc`
+- **WHEN** a call changes `entity_picture` to a URL with `?token=abc`
 - **THEN** it is printed with `?token=REDACTED`
 
 ### Requirement: Response data

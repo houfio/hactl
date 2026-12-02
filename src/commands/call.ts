@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
@@ -17,10 +18,23 @@ const callResult = type({ context: { id: 'string' } });
 const responseResult = type({ response: 'unknown' });
 const extractResult = type({ referenced_entities: 'string[]' });
 const memberStates = type({ entity_id: 'string', attributes: 'Record<string, unknown>' }).array();
+const entityState = type({ state: 'string', 'attributes?': 'Record<string, unknown>' });
 const stateChange = type({
-  data: { entity_id: 'string', new_state: type({ state: 'string' }).or('null') },
+  data: {
+    entity_id: 'string',
+    'old_state?': entityState.or('null'),
+    new_state: entityState.or('null')
+  },
   context: { id: 'string' }
 });
+
+type Attributes = Readonly<Record<string, unknown>>;
+
+interface Change {
+  readonly id: string;
+  readonly state: string;
+  readonly attributes?: unknown;
+}
 
 export interface ServiceId {
   readonly domain: string;
@@ -116,6 +130,15 @@ async function checkTargets(session: HaSession, flags: CallFlags): Promise<void>
   }
 }
 
+/** Attributes that differ; one that was removed is `null`. */
+function changedAttributes(before: Attributes, after: Attributes): Attributes {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((key) => !isDeepStrictEqual(before[key], after[key]))
+      .map((key) => [key, after[key] ?? null])
+  );
+}
+
 /** The entities whose changes count even without the call's context, which HA drops after 5 seconds. */
 async function targetedEntities(
   session: HaSession,
@@ -166,7 +189,7 @@ async function callAndWatch(
   { domain, service }: ServiceId,
   data: Readonly<Record<string, unknown>>,
   seconds: number
-): Promise<{ id: string; state: string }[]> {
+): Promise<Change[]> {
   const targeted =
     seconds === 0
       ? new Set(strings(data['entity_id']))
@@ -183,15 +206,22 @@ async function callAndWatch(
   if (seconds > 0) {
     await session.wait(Math.min(seconds * 1000, maxDelayMs));
   }
-  const changed = new Map<string, string>();
+  const changed = new Map<string, { before: Attributes; after: typeof entityState.infer }>();
   for (const event of events) {
-    const { entity_id: id, new_state: state } = event.data;
+    const { entity_id: id, old_state: old, new_state: state } = event.data;
     if (state !== null && (event.context.id === context.id || targeted.has(id))) {
-      changed.set(id, state.state);
+      const before = changed.get(id)?.before ?? old?.attributes ?? {};
+      changed.set(id, { before, after: state });
     }
   }
   return [...changed]
-    .map(([id, state]) => ({ id, state }))
+    .map(([id, { before, after }]): Change => {
+      const attributes = changedAttributes(before, after.attributes ?? {});
+      const summary = { id, state: after.state };
+      return Object.keys(attributes).length === 0
+        ? summary
+        : Object.assign(summary, { attributes: redact(attributes) });
+    })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
@@ -252,7 +282,8 @@ checked: Home Assistant ignores unknown ones. A lone --entity all targets every 
 the service's domain: \`light.turn_off --entity all\` turns off every light. The
 homeassistant.turn_on, turn_off and toggle services reject all.
 
-Output: [{"id", "state"}] of what changed, collected for --wait seconds after Home
+Output: [{"id", "state", "attributes"}] of what changed, "attributes" holding only the
+changed ones (null when removed) and left out when none did. Changes are collected for --wait seconds after Home
 Assistant replies. The whole time is always waited; there is no maximum.
 [] means no change was seen in time, not that nothing changed.
 A change counts when Home Assistant attributes it to this call or it is on a targeted
