@@ -22,11 +22,19 @@ Every value hactl prints that comes from the instance or its host SHALL be redac
 - **THEN** its `id` is printed unchanged
 
 ### Requirement: Credential names
-A name SHALL count as a credential name when, ignoring case, `_` and `-`, it ends in `token`, `apikey`, `accesskey`, `privatekey`, `networkkey` or `psk`; contains `password`, `passwd`, `secret`, `passcode`, `pairing` or `discriminator`; or is `pwd`, `pin`, `pincode`, `usercode`, `authorization`, `cookie`, `webhookid` or `authsig`.
+A name SHALL count as a credential name when, ignoring case, `_` and `-`, it ends in `token`, `apikey`, `accesskey`, `privatekey`, `networkkey` or `psk`; contains `password`, `passwd`, `secret`, `passcode`, `pairing` or `discriminator`; or is `pwd`, `pin`, `pincode`, `usercode`, `authorization`, `cookie`, `webhookid` or `authsig`. The plural of a name that these match only at its end or as a whole counts too, but a number under such a plural stays, as it is a count.
 
 #### Scenario: Spellings
 - **WHEN** data has keys `accessToken`, `API-Key` and `client_secret`
 - **THEN** all three values are hidden
+
+#### Scenario: Plurals
+- **WHEN** data has `access_tokens: ["abc"]` and `api_keys: ["def"]`
+- **THEN** both values are hidden
+
+#### Scenario: Count
+- **WHEN** data has `max_tokens: 4096`
+- **THEN** it is printed as `4096`
 
 #### Scenario: Not a credential
 - **WHEN** data has keys `token_type`, `code_format` and `spinning`

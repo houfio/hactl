@@ -23,7 +23,8 @@
 ### Modified Capabilities
 - `resources`: its redaction requirement moves to `redaction`.
 - `services`: its redaction requirement moves to `redaction`.
-- `contexts`: a `url` must not hold credentials.
+- `contexts`: a `url` must not hold credentials; a lost followed log keeps its output.
+- `connections`: a log refused to a non-admin is not a rejected token; a lost followed log keeps its output.
 
 ## Impact
 

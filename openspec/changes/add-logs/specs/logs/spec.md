@@ -7,16 +7,12 @@ Lets a person or script read and follow the logs of a Home Assistant instance, t
 ## ADDED Requirements
 
 ### Requirement: Read the Core log
-`hactl logs` without a source SHALL print the most recent lines of the active context's Core log to standard output as plain text, oldest first, and exit. It SHALL NOT use SSH, need Supervisor or change the instance. Terminal color codes SHALL be removed.
+`hactl logs` without a source SHALL print the most recent lines of the active context's Core log to standard output as plain text, oldest first, and exit. It SHALL NOT use SSH, need Supervisor or change the instance.
 
 #### Scenario: Instance without Supervisor
 - **GIVEN** the instance has no Supervisor and the context has no `ssh`
 - **WHEN** the user runs `hactl logs`
 - **THEN** it prints the recent log lines and exits with code 0
-
-#### Scenario: Colored line
-- **WHEN** HA delivers a line wrapped in color codes
-- **THEN** it is printed without them
 
 #### Scenario: Empty log
 - **WHEN** HA has no log lines to give
@@ -37,6 +33,25 @@ Lets a person or script read and follow the logs of a Home Assistant instance, t
 #### Scenario: Unknown app
 - **WHEN** the user runs `hactl logs nope` against an instance with Supervisor
 - **THEN** it fails with `not_found` naming `nope`
+
+### Requirement: Plain lines
+Terminal color codes SHALL be removed from the lines of every source. A line is a line of text: a record spanning several is printed, redacted and counted as that many lines.
+
+#### Scenario: Colored line
+- **WHEN** a source delivers a line wrapped in color codes
+- **THEN** it is printed without them
+
+#### Scenario: Record of several lines
+- **WHEN** the newest record spans three lines and the user runs `hactl logs --lines 2`
+- **THEN** it prints the last two of them
+
+### Requirement: Admin token
+Reading any log needs the token of an admin user. When HA refuses a log to a token it otherwise accepts, the command SHALL fail with `ha_error`, saying logs need an admin user's token.
+
+#### Scenario: Not an admin
+- **GIVEN** the context's token belongs to a user who is not an admin
+- **WHEN** the user runs `hactl logs`
+- **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
 
 ### Requirement: Limit the lines
 `--lines <n>` SHALL print at most the last `n` existing lines; `n` that is not a whole number of at least 1 fails with `usage_error`. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
@@ -83,7 +98,7 @@ With `--follow`, `hactl logs` SHALL print the existing lines and then each new l
 - **THEN** the command ends with code 0 and prints no error
 
 ### Requirement: Lost while following
-When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally. It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
+When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally; lines already printed stay on standard output. It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
 
 #### Scenario: Restart
 - **GIVEN** `hactl logs --follow` is running
@@ -95,7 +110,7 @@ When the connection ends other than by the user interrupting, `--follow` SHALL f
 - **THEN** it fails with `unreachable` within 60 seconds
 
 ### Requirement: Self-describing help
-`hactl logs --help` SHALL describe the sources, every flag, the output, that HA's logger settings decide which levels are logged, the limit on existing Core lines, the need for Supervisor, that `--follow` never ends by itself, and that redaction cannot catch every secret in free text.
+`hactl logs --help` SHALL describe the sources, every flag, the output, that HA's logger settings decide which levels are logged, the limit on existing Core lines, that existing Core lines go back only to HA's last start, the need for an admin token, the need for Supervisor, that `--follow` never ends by itself, and that redaction cannot catch every secret in free text.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl logs --help`
