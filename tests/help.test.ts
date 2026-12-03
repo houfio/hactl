@@ -49,6 +49,7 @@ test('help says what is redacted and where redaction stops', async () => {
   await Promise.all(
     [
       ['call'],
+      ['query'],
       ['get', 'entities'],
       ['get', 'devices'],
       ['get', 'areas'],
@@ -81,5 +82,17 @@ test('the logs help names its sources, flags and limits', async () => {
     'Redaction cannot catch every secret'
   ]) {
     assert.ok(text.includes(part), `missing ${part}`);
+  }
+});
+
+test('the help says which commands only read and what query accepts', async () => {
+  const root = (await help()).replaceAll('\n', ' ');
+  assert.match(
+    root,
+    /`get`, `logs` and `query` only read\. `call` is the only command that can change/
+  );
+  const text = (await help('query')).replaceAll('\n', ' ');
+  for (const part of ['hactl get services', '"required"', "integration's own claim", 'private']) {
+    assert.ok(text.includes(part), part);
   }
 });

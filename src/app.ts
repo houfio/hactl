@@ -11,6 +11,7 @@ import { callCommand } from './commands/call.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { logsCommand } from './commands/logs.ts';
+import { queryCommand } from './commands/query.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
@@ -45,6 +46,7 @@ const root = buildRouteMap({
   routes: {
     ctx: ctxRoutes,
     get: getRoutes,
+    query: queryCommand,
     call: callCommand,
     logs: logsCommand,
     upgrade: upgradeCommand
@@ -60,7 +62,11 @@ Set one up first (details in \`hactl ctx --help\`):
   hactl ctx token-set home
   hactl ctx use home
 
-Then read with \`hactl get\`, act with \`hactl call\` and see what happened with \`hactl logs\`.
+Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
+\`hactl logs\`.
+
+\`get\`, \`logs\` and \`query\` only read. \`call\` is the only command that can change the instance.
+\`ctx\` and \`upgrade\` change only this machine.
 Every command and group has its own \`--help\` with its behavior, output and examples.
 
 Output is JSON on standard output, except that \`hactl logs\` prints plain text. Fields without

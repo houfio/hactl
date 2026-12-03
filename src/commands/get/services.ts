@@ -36,7 +36,8 @@ The id is <domain>.<service>, as \`hactl call\` takes it. A list has "id", "name
 
 An id adds:
   "target"    true when the service takes --entity, --area or --device
-  "response"  optional or required, when it returns data (see \`hactl call --response\`)
+  "response"  when it returns data: required (use \`hactl query\`) or optional
+              (\`hactl call --response\`)
   "fields"    the keys --data takes: "id", "name", "description", "required", "example"
               and "selector" (the type and limits of the value)
 

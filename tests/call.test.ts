@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { buildServiceData } from '../src/commands/call.ts';
+import { buildServiceData } from '../src/commands/service.ts';
 import { FakeHa, FakeKeychain, FakeSsh, hactl, tempDir } from './helpers.ts';
 
 const change = (entity: string, state: string | null, context = 'other') => ({
@@ -27,6 +27,11 @@ async function setup() {
   keychain.tokens.set('home', ha.token);
   ha.results = {
     call_service: { context: { id: 'call' }, response: null },
+    get_services: {
+      light: { turn_on: {}, turn_off: {} },
+      script: { report: { response: { optional: true } } },
+      weather: { get_forecasts: { response: { optional: false } } }
+    },
     extract_from_target: { referenced_entities: [] },
     get_states: [],
     'config/entity_registry/list': ['cover.named', 'light.a'].map((id) => ({ entity_id: id })),
@@ -73,7 +78,7 @@ test('without targets nothing is looked up, and no change prints []', async () =
   const { call, types, sent } = await setup();
   const result = await call('light.turn_on', '--data', '{"brightness":1}', '--wait', '0.01');
   assert.deepEqual(result.json(), []);
-  assert.deepEqual(types(), ['subscribe_events', 'call_service']);
+  assert.deepEqual(types(), ['get_services', 'subscribe_events', 'call_service']);
   assert.deepEqual(sent('call_service')?.['service_data'], { brightness: 1 });
 });
 
@@ -131,6 +136,7 @@ test('--wait 0 looks nothing up and does not wait', async () => {
   const result = await call('light.turn_on', '--entity', 'light.a', '--wait', '0');
   assert.deepEqual(result.json(), []);
   assert.deepEqual(types(), [
+    'get_services',
     'get_states',
     'config/entity_registry/list',
     'subscribe_events',
@@ -200,9 +206,9 @@ test('--response prints the response data from the one request', async () => {
   const { call, ha, types, sent } = await setup();
   const response = { 'weather.home': { forecast: [] } };
   ha.results['call_service'] = { context: { id: 'call' }, response };
-  const result = await call('weather.get_forecasts', '--response');
+  const result = await call('script.report', '--response');
   assert.deepEqual(result.json(), response);
-  assert.deepEqual(types(), ['call_service']);
+  assert.deepEqual(types(), ['get_services', 'call_service']);
   assert.equal(sent('call_service')?.['return_response'], true);
 });
 
@@ -211,14 +217,6 @@ test("HA's errors map to codes and hints without further requests", async () => 
     [
       { code: 'not_found', message: 'gone', translation_key: 'service_not_found' },
       'not_found: service "light.turn_on" does not exist\n'
-    ],
-    [
-      {
-        code: 'service_validation_error',
-        message: 'requires responses',
-        translation_key: 'service_lacks_response_request'
-      },
-      'ha_error: call_service failed: requires responses\nhint: Add `--response`.\n'
     ],
     [
       { code: 'invalid_format', message: "not a valid option at 'bogus'" },
@@ -233,7 +231,7 @@ test("HA's errors map to codes and hints without further requests", async () => 
       const result = await call('light.turn_on');
       assert.equal(result.stderr, expected);
       assert.equal(result.stdout, '');
-      assert.deepEqual(types(), ['subscribe_events', 'call_service']);
+      assert.deepEqual(types(), ['get_services', 'subscribe_events', 'call_service']);
     })
   );
 });
@@ -299,7 +297,7 @@ test('states, responses and HA errors are redacted', async () => {
     context: { id: 'call' },
     response: { secrets: { a: 1 }, url: 'https://u:p@host/', 'todo.password_resets': { n: 1 } }
   };
-  const response = await call('weather.get_forecasts', '--response');
+  const response = await call('script.report', '--response');
   assert.deepEqual(response.json(), {
     secrets: 'REDACTED',
     url: 'https://REDACTED@host/',
@@ -334,4 +332,19 @@ test('--floor and --label are sent as targets, and unknown ones call nothing', a
     floor_id: ['ground'],
     label_id: ['night']
   });
+});
+
+test('a service that requires a response is refused with a pointer to query', async () => {
+  const { call, sent } = await setup();
+  const results = await Promise.all([
+    call('weather.get_forecasts'),
+    call('weather.get_forecasts', '--response')
+  ]);
+  for (const result of results) {
+    assert.equal(
+      result.stderr,
+      'usage_error: "weather.get_forecasts" only returns data\nhint: Run it with `hactl query weather.get_forecasts`.\n'
+    );
+  }
+  assert.equal(sent('call_service'), undefined);
 });

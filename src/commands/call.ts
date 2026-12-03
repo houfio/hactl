@@ -3,27 +3,33 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
-import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import type { Schema } from '../json-file.ts';
+import { UsageError } from '../errors.ts';
 import { redactData, redactState } from '../redact.ts';
-import {
-  areaRegistry,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  states as stateList
-} from '../resources.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
+import {
+  buildServiceData,
+  callForResponse,
+  checkTargets,
+  explain,
+  responseSupport,
+  serviceFlags,
+  serviceParameter,
+  type ServiceFlags,
+  type ServiceId
+} from './service.ts';
 
 const defaultWaitSeconds = 2;
 // A longer delay would overflow the timer and fire at once.
 const maxDelayMs = 2 ** 31 - 1;
 const targetKeys = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id'] as const;
 
+interface CallFlags extends ServiceFlags {
+  readonly response?: boolean;
+  readonly wait?: number;
+}
+
 const callResult = type({ context: { id: 'string' } });
-const responseResult = type({ response: 'unknown' });
 const extractResult = type({ referenced_entities: 'string[]' });
 const memberStates = type({ entity_id: 'string', attributes: 'Record<string, unknown>' }).array();
 const entityState = type({ state: 'string', 'attributes?': 'Record<string, unknown>' });
@@ -45,32 +51,6 @@ interface Change {
   readonly attributes?: unknown;
 }
 
-export interface ServiceId {
-  readonly domain: string;
-  readonly service: string;
-}
-
-export function parseServiceId(input: string): ServiceId {
-  const [, domain, service] = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(input) ?? [];
-  if (domain === undefined || service === undefined) {
-    throw new UsageError(`"${input}" is not a service id like \`light.turn_on\``);
-  }
-  return { domain, service };
-}
-
-export function parseData(input: string): Record<string, unknown> {
-  let data: unknown;
-  try {
-    data = JSON.parse(input);
-  } catch {
-    data = undefined;
-  }
-  if (typeof data !== 'object' || data === null || Array.isArray(data)) {
-    throw new UsageError('--data must be a JSON object');
-  }
-  return data as Record<string, unknown>;
-}
-
 export function parseWait(input: string): number {
   const seconds = Number(input);
   if (input.trim() === '' || !Number.isFinite(seconds) || seconds < 0) {
@@ -79,89 +59,8 @@ export function parseWait(input: string): number {
   return seconds;
 }
 
-interface CallFlags {
-  readonly entity?: readonly string[];
-  readonly area?: readonly string[];
-  readonly device?: readonly string[];
-  readonly floor?: readonly string[];
-  readonly label?: readonly string[];
-  readonly data?: Record<string, unknown>;
-  readonly response?: boolean;
-  readonly wait?: number;
-}
-
-export function buildServiceData(flags: CallFlags): Record<string, unknown> {
-  // HA takes `all` only as a plain string, never in a list.
-  const entity = flags.entity?.length === 1 && flags.entity[0] === 'all' ? 'all' : flags.entity;
-  const targets = {
-    entity_id: entity,
-    area_id: flags.area,
-    device_id: flags.device,
-    floor_id: flags.floor,
-    label_id: flags.label
-  };
-  return {
-    ...flags.data,
-    ...Object.fromEntries(Object.entries(targets).filter(([, ids]) => ids !== undefined))
-  };
-}
-
 const strings = (value: unknown): string[] =>
   [value].flat().filter((item): item is string => typeof item === 'string');
-
-/** Fails on a target flag HA would silently ignore. Ids in --data are not checked. */
-async function checkTargets(session: HaSession, flags: CallFlags): Promise<void> {
-  const check = (kind: string, wanted: readonly string[], known: readonly string[]) => {
-    const missing = wanted.find((id) => !known.includes(id));
-    if (missing !== undefined) {
-      throw new NotFoundError(`${kind} "${missing}" does not exist`);
-    }
-  };
-  const list = async <T>(schema: Schema<T>, command: string) =>
-    parseResult(schema, await session.send(command), command);
-
-  const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
-  if (entities.length > 0) {
-    const current = (await list(stateList, 'get_states')).map((state) => state.entity_id);
-    if (!entities.every((id) => current.includes(id))) {
-      // Disabled entities have a registry entry but no state.
-      const registry = await list(entityRegistry, 'config/entity_registry/list');
-      check('entity', entities, [...current, ...registry.map((entry) => entry.entity_id)]);
-    }
-  }
-  if (flags.area !== undefined) {
-    const areas = await list(areaRegistry, 'config/area_registry/list');
-    check(
-      'area',
-      flags.area,
-      areas.map((area) => area.area_id)
-    );
-  }
-  if (flags.device !== undefined) {
-    const devices = await list(deviceRegistry, 'config/device_registry/list');
-    check(
-      'device',
-      flags.device,
-      devices.map((device) => device.id)
-    );
-  }
-  if (flags.floor !== undefined) {
-    const floors = await list(floorRegistry, 'config/floor_registry/list');
-    check(
-      'floor',
-      flags.floor,
-      floors.map((floor) => floor.floor_id)
-    );
-  }
-  if (flags.label !== undefined) {
-    const labels = await list(labelRegistry, 'config/label_registry/list');
-    check(
-      'label',
-      flags.label,
-      labels.map((label) => label.label_id)
-    );
-  }
-}
 
 /** Attributes that differ; one that was removed is `null`. */
 function changedAttributes(before: Attributes, after: Attributes): Attributes {
@@ -258,47 +157,6 @@ async function callAndWatch(
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-async function callForResponse(
-  session: HaSession,
-  { domain, service }: ServiceId,
-  data: Readonly<Record<string, unknown>>
-): Promise<unknown> {
-  const reply = await session.send('call_service', {
-    domain,
-    service,
-    service_data: data,
-    return_response: true
-  });
-  return parseResult(responseResult, reply, 'call_service').response;
-}
-
-function explain({ domain, service }: ServiceId, error: unknown): unknown {
-  if (!(error instanceof HaCommandError)) {
-    return error;
-  }
-  const id = `${domain}.${service}`;
-  if (error.translationKey === 'service_not_found') {
-    return new NotFoundError(`service "${id}" does not exist`);
-  }
-  if (error.translationKey === 'service_lacks_response_request') {
-    return new HaError(error.message, 'Add `--response`.');
-  }
-  if (error.haCode === 'invalid_format') {
-    return new HaError(error.message, `See \`hactl get services ${id}\` for its fields.`);
-  }
-  return error;
-}
-
-const targetFlag = (kind: string) =>
-  ({
-    kind: 'parsed',
-    parse: String,
-    variadic: true,
-    optional: true,
-    brief: `Target ${kind} id, as \`hactl get\` prints it; repeatable`,
-    placeholder: 'id'
-  }) as const;
-
 export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
   docs: {
     brief: 'Call a service and print the states it changed',
@@ -306,7 +164,8 @@ export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
 
 Calls <domain>.<service> on the active context. It never asks for confirmation.
 List services with \`hactl get services\`, and a service's fields with
-\`hactl get services <id>\`.
+\`hactl get services <id>\`. A service whose "response" is "required" only returns data: run
+it with \`hactl query\`, as call refuses it.
 
 Targets: --entity, --area, --device, --floor and --label are repeatable and replace the same
 key in --data. A target flag naming something that does not exist fails with not_found and
@@ -322,8 +181,8 @@ A change counts when Home Assistant attributes it to this call or it is on a tar
 entity, including members of targeted groups and scenes. Home Assistant attributes for
 5 seconds after commanding a device, so slower changes of untargeted devices are missed.
 
-With --response, the service's response data is printed instead, without waiting.
-It cannot be combined with --wait. Credentials in either output and in error messages are
+With --response, the response data of a service whose "response" is "optional", such as a
+script, is printed instead, without waiting. It cannot be combined with --wait. Credentials in either output and in error messages are
 printed as REDACTED; a secret without a recognizable name or shape cannot be caught.
 
 Home Assistant answers a call when the service is done. After 10 seconds without an answer
@@ -333,22 +192,11 @@ returns at once.
 
   hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
   hactl call cover.open_cover --entity cover.garage --wait 30
-  hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
+  hactl call script.report --response`
   },
   parameters: {
     flags: {
-      entity: targetFlag('entity'),
-      area: targetFlag('area'),
-      device: targetFlag('device'),
-      floor: targetFlag('floor'),
-      label: targetFlag('label'),
-      data: {
-        kind: 'parsed',
-        parse: parseData,
-        optional: true,
-        brief: "The service's other fields, as a JSON object",
-        placeholder: 'json'
-      },
+      ...serviceFlags,
       response: {
         kind: 'boolean',
         optional: true,
@@ -364,9 +212,7 @@ returns at once.
     },
     positional: {
       kind: 'tuple',
-      parameters: [
-        { brief: 'Service id, e.g. light.turn_on', placeholder: 'service', parse: parseServiceId }
-      ]
+      parameters: [serviceParameter]
     }
   },
   async func(flags, service) {
@@ -377,6 +223,10 @@ returns at once.
     const data = buildServiceData(flags);
     const session = await openHa(this.connect, context, token);
     try {
+      if ((await responseSupport(session, service)) === 'required') {
+        const id = `${service.domain}.${service.service}`;
+        throw new UsageError(`"${id}" only returns data`, `Run it with \`hactl query ${id}\`.`);
+      }
       await checkTargets(session, flags);
       const output =
         flags.response === true
@@ -384,7 +234,7 @@ returns at once.
           : await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds);
       printJson(this, redactData(output, token));
     } catch (error) {
-      throw explain(service, error);
+      throw explain(service, error as Error);
     } finally {
       session.close();
     }
