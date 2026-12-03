@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0](https://github.com/houfio/hactl/compare/v0.7.0...v0.8.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* `hactl call` refuses services that require a response; run them with `hactl query`.
+
+### Features
+
+* add floors and labels ([7499658](https://github.com/houfio/hactl/commit/749965844317b4c363d00ca80397da16685f9ef6))
+* add query and keep call for changes ([9625fe5](https://github.com/houfio/hactl/commit/9625fe54ffa97dfd0421a49e93280d4fbc0deeb7))
+* add template ([50957af](https://github.com/houfio/hactl/commit/50957af56f56abed5b657a9f76875a715f8b65ac))
+
 ## [0.7.0](https://github.com/houfio/hactl/compare/v0.6.0...v0.7.0) (2026-12-03)
 
 
