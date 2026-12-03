@@ -36,6 +36,7 @@ export class FakeKeychain implements Keychain {
 
 export interface RunOptions {
   readonly home: string;
+  readonly stdin?: string;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly keychain?: Keychain;
@@ -107,6 +108,8 @@ export class FakeHa {
   /** Drops the connection. */
   drop: () => void = () => undefined;
   mode: 'normal' | 'refuse' | 'silent' | 'garbage' = 'normal';
+  /** The events of `render_template`, sent after its result. */
+  events: unknown[] = [];
   /** The first event of `system_log/subscribe_raw`. */
   logs: string[] = [];
   pong = true;
@@ -155,6 +158,11 @@ export class FakeHa {
           reply({ id, type: 'result', success: true, result: null });
           reply({ id, type: 'event', event: this.logs });
           later(() => later(() => this.onLogs()));
+        } else if (command === 'render_template') {
+          reply({ id, type: 'result', success: true, result: null });
+          for (const event of this.events) {
+            reply({ id, type: 'event', event });
+          }
         } else if (command === 'subscribe_events') {
           this.emit = (event) => events.received(JSON.stringify({ id, type: 'event', event }));
           reply({ id, type: 'result', success: true, result: null });
@@ -195,6 +203,7 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     homedir: options.home,
     keychain: options.keychain ?? new FakeKeychain(),
     readToken: async () => options.tokenInput ?? '',
+    readStdin: async () => options.stdin ?? '',
     fetch: (options.fetch ?? new FakeFetch()).fetch,
     ssh: (options.ssh ?? new FakeSsh()).run,
     connect: (options.ha ?? new FakeHa()).connect,

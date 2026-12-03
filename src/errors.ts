@@ -27,7 +27,7 @@ export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
   token_missing: 'The active context has no stored token',
   keychain_unavailable: 'The keychain tool is missing or failed',
   unreachable: 'The URL does not answer, or redirects',
-  timeout: 'A service call was sent, but Home Assistant did not answer in time',
+  timeout: 'A service call or template took too long or got no answer',
   unauthorized: 'Home Assistant rejected the token',
   ha_error: 'Home Assistant returned an error or an unexpected response',
   ssh_not_configured: 'The command needs SSH, but the context has no SSH target',

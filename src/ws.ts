@@ -106,14 +106,20 @@ export function openHa(
         const timer = timeout(() => {
           const reason = `no answer to ${command} within ${timeoutMs / 1000} seconds`;
           // HA answers a call only when the service is done, so silence is not a lost connection.
-          fail(
-            command === 'call_service'
-              ? new TimeoutError(
-                  `the call was sent, but there was ${reason}`,
-                  'It may still be running or have succeeded. Check with `hactl get`.'
-                )
-              : unreachable(reason)
-          );
+          if (command === 'call_service') {
+            fail(
+              new TimeoutError(
+                `the call was sent, but there was ${reason}`,
+                'It may still be running or have succeeded. Check with `hactl get`.'
+              )
+            );
+          } else {
+            fail(
+              command === 'render_template'
+                ? new TimeoutError(`there was ${reason}`)
+                : unreachable(reason)
+            );
+          }
         });
         pending.set(id, {
           command,

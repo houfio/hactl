@@ -21,7 +21,7 @@
 
 **The `render_template` WebSocket command over `POST /api/template`.** It reports warnings, limits render time and needs no admin. The REST endpoint is simpler but drops warnings.
 
-**The first event after the command's result decides.** A result event is success; an `ERROR` event is failure, with the first `ERROR` message received. `WARNING` messages are collected from the start, deduplicated and written to standard error. The session is closed afterwards, so no later renders arrive.
+**The first result or `ERROR` event decides.** A result event is success; an `ERROR` event, even one arriving before the command's result, is failure with its message. `WARNING` messages are collected from the start, deduplicated and written to standard error. The session is closed afterwards, so no later renders arrive.
 
 **Warnings do not fail the command.** HA renders such a template in an automation too. A strict flag can follow if needed.
 
@@ -42,4 +42,4 @@
 - [A common word used as a password is hidden everywhere, ids included] → Accepted: hiding too much is the safer error.
 - [An expensive template can still slow Home Assistant for a while] → Say so in `--help`.
 - [Every run reads all states] → One request; accepted.
-- [That no admin is needed rests on Home Assistant's source alone] → Tasks verify it with a non-admin token.
+- [A future Home Assistant could require an admin] → It would fail as `ha_error` with HA's message.

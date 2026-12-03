@@ -33,29 +33,48 @@ const keyBlock = new RegExp(`-----BEGIN ${keyLabel}[\\s\\S]*?(?:-----END ${keyLa
 
 const parameter = /([?&#;])([^=&#?;\s"'<>/]+)=([^&#\s"'<>]+)/g;
 
-/** The rules that hold for any string: URLs, and credentials recognizable by their shape. */
-function redactString(input: string, token: Secret | undefined): string {
+/**
+ * The rules that hold for any string: URLs, and credentials recognizable by their shape.
+ * `found` receives each part that gets hidden.
+ */
+function redactString(
+  input: string,
+  token: Secret | undefined,
+  found?: (secret: string) => void
+): string {
   const literal = token?.reveal();
   const text = literal ? input.replaceAll(literal, hidden) : input;
+  const hide = (secret: string) => {
+    found?.(secret);
+    return hidden;
+  };
+  const hideAfter = (_: string, start: string, secret: string) => `${start}${hide(secret)}`;
   return text
-    .replace(keyBlock, hidden)
-    .replace(/\b(Bearer)([ \t]+)[A-Za-z0-9._~+/=-]+/gi, `$1$2${hidden}`)
-    .replace(/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, hidden)
-    .replace(/\bMT:[0-9A-Z.*-]{5,}/g, hidden)
+    .replace(keyBlock, hide)
+    .replace(/\b(Bearer[ \t]+)([A-Za-z0-9._~+/=-]+)/gi, hideAfter)
+    .replace(/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, hide)
+    .replace(/\bMT:[0-9A-Z.*-]{5,}/g, hide)
+    .replace(/(WIFI:(?:(?:\\.|[^\\;\n])*;)*?P:)((?:\\.|[^\\;\n"'])+)/g, hideAfter)
     .replace(
-      /(WIFI:(?:(?:\\.|[^\\;\n])*;)*?P:)(?:\\.|[^\\;\n"'])+/g,
-      (_, start: string) => `${start}${hidden}`
+      /\b([a-z][a-z0-9+.-]*:\/\/)([^/\s?#"'<>]+)@/gi,
+      (_, scheme: string, userinfo: string) => {
+        // The password on its own too, as it is the part that grants access.
+        const password = userinfo.slice(userinfo.indexOf(':') + 1);
+        if (password !== userinfo) {
+          found?.(password);
+        }
+        return `${scheme}${hide(userinfo)}@`;
+      }
     )
-    .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^/\s?#"'<>]+@/gi, `$1${hidden}@`)
-    .replace(/(\/api\/(?:webhook|tts_proxy)\/)[A-Za-z0-9_.~%-]+/g, `$1${hidden}`)
-    .replace(/(\/bot)\d+:[A-Za-z0-9_-]+/g, `$1${hidden}`)
+    .replace(/(\/api\/(?:webhook|tts_proxy)\/)([A-Za-z0-9_.~%-]+)/g, hideAfter)
+    .replace(/(\/bot)(\d+:[A-Za-z0-9_-]+)/g, hideAfter)
     .replace(parameter, (match, separator: string, name: string, value: string) => {
       const kind = credential(name);
       const secret =
         kind === 'one' ||
         (kind === 'many' && !isCount(value)) ||
         parameterNames.test(normalize(name));
-      return secret ? `${separator}${name}=${hidden}` : match;
+      return secret ? `${separator}${name}=${hide(value)}` : match;
     });
 }
 
@@ -130,6 +149,20 @@ export function redactText(input: string, token?: Secret): string {
   return result + text.slice(done);
 }
 
+/** Whether the whole value under `key` is a credential. */
+function secretUnder(key: string, item: unknown): boolean {
+  const kind = entityId.test(key) ? undefined : credential(key);
+  // Booleans and empty values say whether something is set, not what it is.
+  return (
+    kind !== undefined &&
+    item !== null &&
+    item !== undefined &&
+    item !== '' &&
+    typeof item !== 'boolean' &&
+    !(kind === 'many' && typeof item === 'number')
+  );
+}
+
 /** Redacts structured data from HA: whole values under credential keys, and every string. */
 export function redactData(value: unknown, token?: Secret): unknown {
   if (typeof value === 'string') {
@@ -142,18 +175,10 @@ export function redactData(value: unknown, token?: Secret): unknown {
     return value;
   }
   return Object.fromEntries(
-    Object.entries(value).map(([key, item]: [string, unknown]) => {
-      const kind = entityId.test(key) ? undefined : credential(key);
-      // Booleans and empty values say whether something is set, not what it is.
-      const secret =
-        kind !== undefined &&
-        item !== null &&
-        item !== undefined &&
-        item !== '' &&
-        typeof item !== 'boolean' &&
-        !(kind === 'many' && typeof item === 'number');
-      return [redactString(key, token), secret ? hidden : redactData(item, token)];
-    })
+    Object.entries(value).map(([key, item]: [string, unknown]) => [
+      redactString(key, token),
+      secretUnder(key, item) ? hidden : redactData(item, token)
+    ])
   );
 }
 
@@ -182,6 +207,99 @@ export function redactState(
   }
   const plural = tails.some((tail) => tail.endsWith('s') && endsInName(tail.slice(0, -1)));
   return plural && !isCount(state) ? hidden : state;
+}
+
+const noValue = new Set(['', 'unknown', 'unavailable']);
+
+/** Adds what `redactData` would hide in `value`; `whole` when all of it is hidden. */
+function collect(value: unknown, whole: boolean, found: (secret: string) => void): void {
+  if (typeof value === 'string' || typeof value === 'number') {
+    if (whole) {
+      found(String(value));
+    }
+    if (typeof value === 'string') {
+      redactString(value, undefined, found);
+    }
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [key, item] of Object.entries(value)) {
+      collect(item, whole || (!Array.isArray(value) && secretUnder(key, item)), found);
+    }
+  }
+}
+
+/** The values that are hidden in these states and attributes, to hide in text made from them. */
+export function collectSecrets(
+  states: readonly {
+    readonly entity_id: string;
+    readonly state: string;
+    readonly attributes: Readonly<Record<string, unknown>>;
+  }[]
+): ReadonlySet<string> {
+  const secrets = new Set<string>();
+  const found = (secret: string) => {
+    if (!noValue.has(secret)) {
+      secrets.add(secret);
+    }
+  };
+  for (const { entity_id: id, state, attributes } of states) {
+    if (redactState(id, state, attributes) !== state) {
+      found(state);
+    }
+    collect(state, false, found);
+    collect(attributes, false, found);
+  }
+  return secrets;
+}
+
+// Shorter values would also match inside unrelated text.
+const minInside = 4;
+
+function hideIn(text: string, secrets: ReadonlySet<string>): string {
+  if (secrets.has(text)) {
+    return hidden;
+  }
+  // All matches are found first, so overlapping values leave no part behind.
+  const ranges: [number, number][] = [];
+  for (const secret of secrets) {
+    if (secret.length >= minInside) {
+      for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
+        ranges.push([at, at + secret.length]);
+      }
+    }
+  }
+  ranges.sort(([a], [b]) => a - b);
+  let result = '';
+  let end = 0;
+  for (const [from, to] of ranges) {
+    if (from >= end) {
+      result += `${text.slice(end, from)}${hidden}`;
+    }
+    end = Math.max(end, to);
+  }
+  return result + text.slice(end);
+}
+
+/** Hides known secrets in every string, number and key of `value`. */
+export function hideSecrets(value: unknown, secrets: ReadonlySet<string>): unknown {
+  if (typeof value === 'string') {
+    return hideIn(value, secrets);
+  }
+  if (typeof value === 'number') {
+    const shown = hideIn(String(value), secrets);
+    return shown === String(value) ? value : shown;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => hideSecrets(item, secrets));
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]: [string, unknown]) => [
+      hideIn(key, secrets),
+      hideSecrets(item, secrets)
+    ])
+  );
 }
 
 const keyBody = /^\s*[A-Za-z0-9+/=]+\s*$/;

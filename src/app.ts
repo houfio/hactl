@@ -12,6 +12,7 @@ import { ctxRoutes } from './commands/ctx/index.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { logsCommand } from './commands/logs.ts';
 import { queryCommand } from './commands/query.ts';
+import { templateCommand } from './commands/template.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
@@ -48,6 +49,7 @@ const root = buildRouteMap({
     get: getRoutes,
     query: queryCommand,
     call: callCommand,
+    template: templateCommand,
     logs: logsCommand,
     upgrade: upgradeCommand
   },
@@ -63,14 +65,14 @@ Set one up first (details in \`hactl ctx --help\`):
   hactl ctx use home
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`.
+\`hactl logs\`. Try Jinja with \`hactl template\`.
 
-\`get\`, \`logs\` and \`query\` only read. \`call\` is the only command that can change the instance.
+\`get\`, \`logs\`, \`query\` and \`template\` only read. \`call\` is the only command that can change the instance.
 \`ctx\` and \`upgrade\` change only this machine.
 Every command and group has its own \`--help\` with its behavior, output and examples.
 
-Output is JSON on standard output, except that \`hactl logs\` prints plain text. Fields without
-a value are left out.
+Output is JSON on standard output, except that \`hactl logs\` prints plain text and \`hactl
+template\` prints a text result as it is. Fields without a value are left out.
 
 A failure prints nothing on standard output, except that a lost \`hactl logs --follow\` fails
 after the lines it already printed. Standard error starts with a stable code and

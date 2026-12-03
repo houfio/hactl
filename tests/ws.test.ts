@@ -81,6 +81,19 @@ test('a service call without an answer fails with timeout', async () => {
   await assert.rejects(session.send('call_service'), TimeoutError);
 });
 
+test('a template without an answer fails with timeout', async () => {
+  const ha = new FakeHa();
+  const connect: typeof ha.connect = (url, events) => {
+    const socket = ha.connect(url, events);
+    return {
+      ...socket,
+      send: (data) => void (data.includes('render_template') || socket.send(data))
+    };
+  };
+  const session = await openHa(connect, context(), token, 20);
+  await assert.rejects(session.send('render_template'), TimeoutError);
+});
+
 test('a rejected token fails with unauthorized and a token-set hint', async () => {
   const ha = new FakeHa();
   ha.token = 'other';

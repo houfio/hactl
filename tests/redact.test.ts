@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createLineRedactor, redactData, redactState, redactText } from '../src/redact.ts';
+import {
+  createLineRedactor,
+  redactData,
+  redactState,
+  redactText,
+  collectSecrets,
+  hideSecrets
+} from '../src/redact.ts';
 import { Secret } from '../src/secret.ts';
 
 const data = (value: unknown) => redactData(value);
@@ -120,4 +127,44 @@ test('a tail starting inside a private key hides its material', () => {
     redact([line])
   );
   assert.deepEqual(streamed.slice(0, 2), [hidden, hidden]);
+});
+
+const stateOf = (entity_id: string, state: string, attributes: Record<string, unknown> = {}) => ({
+  entity_id,
+  state,
+  attributes
+});
+
+test('collects every value that states and attributes hide', () => {
+  const secrets = collectSecrets([
+    stateOf('input_text.alarm', 'hunter2', { mode: 'password' }),
+    stateOf('sensor.door_pin', 'unavailable'),
+    stateOf('camera.door', 'idle', {
+      access_token: 'abc123',
+      entity_picture: '/api/camera_proxy/camera.door?token=pic456',
+      stream: 'rtsp://admin:s3cret@192.0.2.1/x',
+      secrets: { code: 98_765, set: true },
+      friendly_name: 'Door'
+    })
+  ]);
+  assert.deepEqual([...secrets].sort(), [
+    '98765',
+    'abc123',
+    'admin:s3cret',
+    'hunter2',
+    'pic456',
+    's3cret'
+  ]);
+});
+
+test('hides known secrets inside text, numbers, keys and structures', () => {
+  const secrets = new Set(['hunter2', 'ter2abc', 'hunter2long', '12', '98765']);
+  assert.equal(hideSecrets('code is hunter2', secrets), 'code is REDACTED');
+  assert.equal(hideSecrets('hunter2abc!', secrets), 'REDACTED!');
+  assert.equal(hideSecrets('hunter2long', secrets), 'REDACTED');
+  assert.equal(hideSecrets('12', secrets), 'REDACTED');
+  assert.equal(hideSecrets('at 12:00', secrets), 'at 12:00');
+  assert.deepEqual(hideSecrets({ hunter2: [98_765, 5, true, null] }, secrets), {
+    REDACTED: ['REDACTED', 5, true, null]
+  });
 });
