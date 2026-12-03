@@ -45,7 +45,7 @@ Lets a person or script read data that Home Assistant offers only through servic
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it says that `get`, `logs` and `query` only read, and that `call` can change the instance
+- **THEN** it says that `get`, `logs`, `query` and `template` only read, and that `call` can change the instance
 
 ### Requirement: Query help
 `hactl query --help` SHALL describe which services it accepts and how to find them with `hactl get services`, every flag, the output, that it relies on the integration's own claim that the service only returns data, and that the data can be private.
