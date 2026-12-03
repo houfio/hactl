@@ -4,6 +4,7 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import type { Schema } from '../json-file.ts';
 import { redact } from '../redact.ts';
 import { areaRegistry, deviceRegistry, entityRegistry, states as stateList } from '../resources.ts';
 import { openHa, type HaSession } from '../ws.ts';
@@ -19,11 +20,12 @@ const responseResult = type({ response: 'unknown' });
 const extractResult = type({ referenced_entities: 'string[]' });
 const memberStates = type({ entity_id: 'string', attributes: 'Record<string, unknown>' }).array();
 const entityState = type({ state: 'string', 'attributes?': 'Record<string, unknown>' });
+const nullableState = entityState.or('null');
 const stateChange = type({
   data: {
     entity_id: 'string',
-    'old_state?': entityState.or('null'),
-    new_state: entityState.or('null')
+    'old_state?': nullableState,
+    new_state: nullableState
   },
   context: { id: 'string' }
 });
@@ -100,7 +102,7 @@ async function checkTargets(session: HaSession, flags: CallFlags): Promise<void>
       throw new NotFoundError(`${kind} "${missing}" does not exist`);
     }
   };
-  const list = async <T>(schema: (data: unknown) => T | type.errors, command: string) =>
+  const list = async <T>(schema: Schema<T>, command: string) =>
     parseResult(schema, await session.send(command), command);
 
   const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');

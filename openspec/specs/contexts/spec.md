@@ -20,11 +20,15 @@ Contexts SHALL be read only from `contexts.json` in the hactl config folder. Not
 - **THEN** it fails with `config_error` naming the file and the field, and the file is unchanged
 
 ### Requirement: Context shape
-A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `url`, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. It MAY have `ssh`, the SSH target as a string. A context without `ssh` has no SSH access. There are no defaults.
+A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an `http` or `https` `url`, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. It MAY have `ssh`, the SSH target as a string. A context without `ssh` has no SSH access. There are no defaults.
 
 #### Scenario: haos
 - **GIVEN** a context `{ "name": "home-a", "url": "https://a.example", "install": { "type": "haos" } }`
 - **THEN** it is valid and has no SSH access
+
+#### Scenario: url without a scheme
+- **WHEN** the user runs `hactl ctx set home-a --url a.example:8123 --install haos`
+- **THEN** it fails naming `url`, and nothing is written
 
 #### Scenario: docker without a container
 - **GIVEN** a context in `contexts.json` with `install` `{ "type": "docker" }`

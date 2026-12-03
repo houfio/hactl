@@ -1,7 +1,7 @@
 import { type } from 'arktype';
 import { redact } from './redact.ts';
 
-const optionalText = 'string | null';
+const nullableText = 'string | null';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 export const states = type({
@@ -13,56 +13,54 @@ export const states = type({
 
 export const entityRegistry = type({
   entity_id: 'string',
-  'name?': optionalText,
-  'original_name?': optionalText,
+  'name?': nullableText,
+  'original_name?': nullableText,
   'platform?': 'string',
   'has_entity_name?': 'boolean',
-  'device_id?': optionalText,
-  'area_id?': optionalText,
+  'device_id?': nullableText,
+  'area_id?': nullableText,
   'labels?': 'string[]',
-  'disabled_by?': optionalText,
-  'hidden_by?': optionalText
+  'disabled_by?': nullableText,
+  'hidden_by?': nullableText
 }).array();
 
 export const deviceRegistry = type({
   id: 'string',
-  'name?': optionalText,
-  'name_by_user?': optionalText,
-  'manufacturer?': optionalText,
-  'model?': optionalText,
-  'area_id?': optionalText,
-  'disabled_by?': optionalText,
+  'name?': nullableText,
+  'name_by_user?': nullableText,
+  'manufacturer?': nullableText,
+  'model?': nullableText,
+  'area_id?': nullableText,
+  'disabled_by?': nullableText,
   'identifiers?': type(['string', 'string']).array()
 }).array();
 
 export const areaRegistry = type({
   area_id: 'string',
   name: 'string',
-  'floor_id?': optionalText
+  'floor_id?': nullableText
 }).array();
 
 const serviceField = type({
-  'name?': optionalText,
-  'description?': optionalText,
+  'name?': nullableText,
+  'description?': nullableText,
   'required?': 'boolean | null',
   'example?': 'unknown',
   'selector?': 'unknown'
 });
 
-export const services = type({
-  '[string]': type({
-    '[string]': {
-      'name?': optionalText,
-      'description?': optionalText,
-      'target?': 'unknown',
-      'response?': { optional: 'boolean' },
-      // A section is a field that has `fields` of its own.
-      'fields?': type({
-        '[string]': serviceField.and({ 'fields?': type({ '[string]': serviceField }) })
-      })
-    }
-  })
+const section = serviceField.and({ 'fields?': { '[string]': serviceField } });
+
+const serviceDefinition = type({
+  'name?': nullableText,
+  'description?': nullableText,
+  'target?': 'unknown',
+  'response?': { optional: 'boolean' },
+  // A section is a field that has `fields` of its own.
+  'fields?': { '[string]': section }
 });
+
+export const services = type({ '[string]': { '[string]': serviceDefinition } });
 
 export const translations = type({ resources: 'Record<string, string>' });
 

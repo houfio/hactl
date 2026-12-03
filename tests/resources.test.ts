@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type } from 'arktype';
+import type { Schema } from '../src/json-file.ts';
 import {
   areaRegistry,
   deviceRegistry,
@@ -15,7 +16,7 @@ import {
 import { haFixtures } from './helpers.ts';
 
 const fixtures = await haFixtures();
-const parse = <T>(schema: (data: unknown) => T | type.errors, data: unknown): T => {
+const parse = <T>(schema: Schema<T>, data: unknown): T => {
   const result = schema(data);
   assert.ok(!(result instanceof type.errors), String(result));
   return result as T;

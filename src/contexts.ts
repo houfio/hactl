@@ -5,7 +5,6 @@ import { contextsPath } from './paths.ts';
 
 export const contextNamePattern = /^[a-z0-9][a-z0-9-]*$/;
 
-const name = type(contextNamePattern);
 const nonEmpty = type('string > 0');
 
 const install = type({ '+': 'reject', type: "'haos'" }).or({
@@ -17,8 +16,8 @@ const install = type({ '+': 'reject', type: "'haos'" }).or({
 /** A context as stored in `contexts.json`; there are no defaults, so this is also what commands use. */
 export const contextDefinition = type({
   '+': 'reject',
-  name,
-  url: 'string.url',
+  name: contextNamePattern,
+  url: 'string.url.http',
   install,
   'ssh?': nonEmpty
 });

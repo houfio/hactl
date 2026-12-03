@@ -4,11 +4,10 @@ import { basename, dirname, join } from 'node:path';
 import { type } from 'arktype';
 import { ConfigError } from './errors.ts';
 
+export type Schema<T> = (data: unknown) => T | type.errors;
+
 /** `undefined` when the file does not exist. */
-export async function readJsonFile<T>(
-  path: string,
-  schema: (data: unknown) => T | type.errors
-): Promise<T | undefined> {
+export async function readJsonFile<T>(path: string, schema: Schema<T>): Promise<T | undefined> {
   let raw: string;
   try {
     raw = await readFile(path, 'utf8');

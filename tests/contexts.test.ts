@@ -44,6 +44,8 @@ const invalid: readonly (readonly [string, unknown])[] = [
   ['name with capitals', { name: 'Home_B', url: 'https://x', install: haos }],
   ['name starting with a dash', { name: '-a', url: 'https://x', install: haos }],
   ['bad url', { name: 'a', url: 'nope', install: haos }],
+  ['url without a scheme', { name: 'a', url: 'localhost:8123', install: haos }],
+  ['url that is not http', { name: 'a', url: 'ftp://x', install: haos }],
   ['unknown install type', { name: 'a', url: 'https://x', install: { type: 'k8s' } }],
   ['docker without a container', { name: 'a', url: 'https://x', install: { type: 'docker' } }],
   ['container on haos', { name: 'a', url: 'https://x', install: { type: 'haos', container: 'c' } }],
