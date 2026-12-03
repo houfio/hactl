@@ -35,7 +35,7 @@ test('get alone prints help listing the resources', async () => {
   assert.equal(result.exitCode, 0, result.stderr);
   const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
   const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
-  assert.deepEqual(listed, ['entities', 'devices', 'areas', 'services']);
+  assert.deepEqual(listed, ['entities', 'devices', 'areas', 'floors', 'labels', 'services']);
 });
 
 test('get areas lists areas sorted by id, without any SSH call', async () => {
@@ -71,7 +71,11 @@ test('get services <id> shows one service with its fields', async () => {
 
 test('get areas <id> prints one area', async () => {
   const { get } = await setup();
-  assert.deepEqual((await get('areas', 'kitchen')).json(), { id: 'kitchen', name: 'Kitchen' });
+  assert.deepEqual((await get('areas', 'kitchen')).json(), {
+    id: 'kitchen',
+    name: 'Kitchen',
+    labels: []
+  });
 });
 
 test('an unknown id fails with not_found and prints nothing', async () => {
@@ -99,7 +103,8 @@ test('get devices lists summaries, filters by area, and shows one in full', asyn
   assert.deepEqual((await get('devices', 'dev-plug')).json(), {
     id: 'dev-plug',
     name: 'Desk plug',
-    integrations: ['matter']
+    integrations: ['matter'],
+    labels: []
   });
 });
 
@@ -293,4 +298,54 @@ test('names, labels, states and descriptions are redacted, ids are not', async (
 
   ha.results['config/area_registry/list'] = [{ area_id: 'a', name: 'Bearer abc.def' }];
   assert.equal(((await get('areas', 'a')).json() as { name: string }).name, 'Bearer REDACTED');
+});
+
+test('get floors and labels list summaries and show one in full', async () => {
+  const { get } = await setup();
+  assert.deepEqual((await get('floors')).json(), [
+    { id: 'attic', name: 'Attic' },
+    { id: 'ground', name: 'Ground', level: 0 }
+  ]);
+  assert.deepEqual((await get('floors', 'attic')).json(), {
+    id: 'attic',
+    name: 'Attic',
+    aliases: ['loft'],
+    icon: 'mdi:home-roof'
+  });
+  assert.deepEqual((await get('labels')).json(), [
+    { id: 'energy', name: 'Energy' },
+    { id: 'night', name: 'Night', description: 'Used at night' }
+  ]);
+  assert.deepEqual((await get('labels', 'night')).json(), {
+    id: 'night',
+    name: 'Night',
+    description: 'Used at night',
+    color: 'blue'
+  });
+  assert.equal((await get('floors', 'nope')).stderr, 'not_found: floor "nope" does not exist\n');
+  assert.equal((await get('labels', 'nope')).stderr, 'not_found: label "nope" does not exist\n');
+});
+
+test('get entities filters by floor through the area, and by own labels only', async () => {
+  const { get, ha } = await setup();
+  ha.results['config/entity_registry/list'] = [
+    { entity_id: 'light.kitchen', device_id: 'dev-kitchen' },
+    { entity_id: 'sensor.hall_temp', area_id: 'hall', labels: ['night'] }
+  ];
+  ha.results['config/device_registry/list'] = [
+    { id: 'dev-kitchen', area_id: 'kitchen', labels: ['night'] }
+  ];
+  assert.deepEqual(ids(await get('entities', '--floor', 'ground')), ['sensor.hall_temp']);
+  assert.deepEqual(ids(await get('entities', '--label', 'night')), ['sensor.hall_temp']);
+  assert.deepEqual(ids(await get('entities', '--floor', 'attic')), []);
+  ha.results['config/area_registry/list'] = [
+    { area_id: 'kitchen', name: 'Kitchen', floor_id: 'ground' },
+    { area_id: 'hall', name: 'Hall' }
+  ];
+  assert.deepEqual(ids(await get('entities', '--floor', 'ground')), ['light.kitchen']);
+  const floor = await get('entities', '--floor', 'nope');
+  assert.equal(floor.stdout, '');
+  assert.equal(floor.stderr, 'not_found: floor "nope" does not exist\n');
+  const label = await get('entities', '--label', 'nope');
+  assert.equal(label.stderr, 'not_found: label "nope" does not exist\n');
 });

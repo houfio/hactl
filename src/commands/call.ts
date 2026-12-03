@@ -6,7 +6,14 @@ import { printJson, type HactlContext } from '../context.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import type { Schema } from '../json-file.ts';
 import { redactData, redactState } from '../redact.ts';
-import { areaRegistry, deviceRegistry, entityRegistry, states as stateList } from '../resources.ts';
+import {
+  areaRegistry,
+  deviceRegistry,
+  entityRegistry,
+  floorRegistry,
+  labelRegistry,
+  states as stateList
+} from '../resources.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 
@@ -76,6 +83,8 @@ interface CallFlags {
   readonly entity?: readonly string[];
   readonly area?: readonly string[];
   readonly device?: readonly string[];
+  readonly floor?: readonly string[];
+  readonly label?: readonly string[];
   readonly data?: Record<string, unknown>;
   readonly response?: boolean;
   readonly wait?: number;
@@ -84,7 +93,13 @@ interface CallFlags {
 export function buildServiceData(flags: CallFlags): Record<string, unknown> {
   // HA takes `all` only as a plain string, never in a list.
   const entity = flags.entity?.length === 1 && flags.entity[0] === 'all' ? 'all' : flags.entity;
-  const targets = { entity_id: entity, area_id: flags.area, device_id: flags.device };
+  const targets = {
+    entity_id: entity,
+    area_id: flags.area,
+    device_id: flags.device,
+    floor_id: flags.floor,
+    label_id: flags.label
+  };
   return {
     ...flags.data,
     ...Object.fromEntries(Object.entries(targets).filter(([, ids]) => ids !== undefined))
@@ -128,6 +143,22 @@ async function checkTargets(session: HaSession, flags: CallFlags): Promise<void>
       'device',
       flags.device,
       devices.map((device) => device.id)
+    );
+  }
+  if (flags.floor !== undefined) {
+    const floors = await list(floorRegistry, 'config/floor_registry/list');
+    check(
+      'floor',
+      flags.floor,
+      floors.map((floor) => floor.floor_id)
+    );
+  }
+  if (flags.label !== undefined) {
+    const labels = await list(labelRegistry, 'config/label_registry/list');
+    check(
+      'label',
+      flags.label,
+      labels.map((label) => label.label_id)
     );
   }
 }
@@ -277,10 +308,9 @@ Calls <domain>.<service> on the active context. It never asks for confirmation.
 List services with \`hactl get services\`, and a service's fields with
 \`hactl get services <id>\`.
 
-Targets: --entity, --area and --device are repeatable and replace the same key in --data.
-Floors and labels go in --data as floor_id and label_id. An --entity, --area or --device
-that does not exist fails with not_found and nothing is called. Ids in --data are not
-checked: Home Assistant ignores unknown ones. A lone --entity all targets every entity of
+Targets: --entity, --area, --device, --floor and --label are repeatable and replace the same
+key in --data. A target flag naming something that does not exist fails with not_found and
+nothing is called. Ids in --data are not checked: Home Assistant ignores unknown ones. A lone --entity all targets every entity of
 the service's domain: \`light.turn_off --entity all\` turns off every light. The
 homeassistant.turn_on, turn_off and toggle services reject all.
 
@@ -310,6 +340,8 @@ returns at once.
       entity: targetFlag('entity'),
       area: targetFlag('area'),
       device: targetFlag('device'),
+      floor: targetFlag('floor'),
+      label: targetFlag('label'),
       data: {
         kind: 'parsed',
         parse: parseData,

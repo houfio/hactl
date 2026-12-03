@@ -31,6 +31,7 @@ export const deviceRegistry = type({
   'manufacturer?': nullableText,
   'model?': nullableText,
   'area_id?': nullableText,
+  'labels?': 'string[]',
   'disabled_by?': nullableText,
   'identifiers?': type(['string', 'string']).array()
 }).array();
@@ -38,7 +39,24 @@ export const deviceRegistry = type({
 export const areaRegistry = type({
   area_id: 'string',
   name: 'string',
-  'floor_id?': nullableText
+  'floor_id?': nullableText,
+  'labels?': 'string[]'
+}).array();
+
+export const floorRegistry = type({
+  floor_id: 'string',
+  name: 'string',
+  'level?': 'number | null',
+  'aliases?': 'string[]',
+  'icon?': nullableText
+}).array();
+
+export const labelRegistry = type({
+  label_id: 'string',
+  name: 'string',
+  'description?': nullableText,
+  'color?': nullableText,
+  'icon?': nullableText
 }).array();
 
 const serviceField = type({
@@ -86,6 +104,23 @@ export interface Area {
   readonly id: string;
   readonly name: string;
   readonly floor?: string;
+  readonly labels?: readonly string[];
+}
+
+export interface Floor {
+  readonly id: string;
+  readonly name: string;
+  readonly level?: number;
+  readonly aliases?: readonly string[];
+  readonly icon?: string;
+}
+
+export interface Label {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly color?: string;
+  readonly icon?: string;
 }
 
 export interface Device {
@@ -95,6 +130,7 @@ export interface Device {
   readonly manufacturer?: string;
   readonly model?: string;
   readonly integrations: readonly string[];
+  readonly labels?: readonly string[];
   readonly disabled?: true;
 }
 
@@ -132,7 +168,42 @@ const flag = (value: string | null | undefined): true | undefined =>
 
 export function toAreas(registry: typeof areaRegistry.infer): Area[] {
   return registry
-    .map((area) => compact({ id: area.area_id, name: area.name, floor: text(area.floor_id) }))
+    .map((area) =>
+      compact({
+        id: area.area_id,
+        name: area.name,
+        floor: text(area.floor_id),
+        labels: area.labels
+      })
+    )
+    .sort(byId);
+}
+
+export function toFloors(registry: typeof floorRegistry.infer): Floor[] {
+  return registry
+    .map((floor) =>
+      compact({
+        id: floor.floor_id,
+        name: floor.name,
+        level: floor.level ?? undefined,
+        aliases: floor.aliases,
+        icon: text(floor.icon)
+      })
+    )
+    .sort(byId);
+}
+
+export function toLabels(registry: typeof labelRegistry.infer): Label[] {
+  return registry
+    .map((label) =>
+      compact({
+        id: label.label_id,
+        name: label.name,
+        description: text(label.description),
+        color: text(label.color),
+        icon: text(label.icon)
+      })
+    )
     .sort(byId);
 }
 
@@ -146,6 +217,7 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
         manufacturer: text(device.manufacturer),
         model: text(device.model),
         integrations: [...new Set((device.identifiers ?? []).map(([domain]) => domain))].sort(),
+        labels: device.labels,
         disabled: flag(device.disabled_by)
       })
     )

@@ -39,7 +39,7 @@ The service SHALL be given as `<domain>.<service>`. Anything else fails with `us
 - **THEN** it fails with `not_found` naming `light.nope`, and standard output is empty
 
 ### Requirement: Targets and data
-`--entity`, `--area` and `--device` SHALL be repeatable and take ids as printed by `hactl get`; they become the call's `entity_id`, `area_id` and `device_id`. `--data` SHALL be a JSON object holding the service's other fields. A target flag SHALL replace the same key in `--data`. `--data` that is not a JSON object fails with `usage_error`. `--entity all` on its own SHALL be sent as `all`, which HA reads as every entity of the service's domain.
+`--entity`, `--area`, `--device`, `--floor` and `--label` SHALL be repeatable and take ids as printed by `hactl get`; they become the call's `entity_id`, `area_id`, `device_id`, `floor_id` and `label_id`. `--data` SHALL be a JSON object holding the service's other fields. A target flag SHALL replace the same key in `--data`. `--data` that is not a JSON object fails with `usage_error`. `--entity all` on its own SHALL be sent as `all`, which HA reads as every entity of the service's domain.
 
 #### Scenario: Targets and data
 - **WHEN** the user runs `hactl call light.turn_on --area kitchen --area hall --data '{"brightness": 128}'`
@@ -57,12 +57,20 @@ The service SHALL be given as `<domain>.<service>`. Anything else fails with `us
 - **WHEN** the user runs `hactl call light.turn_on --entity light.a --data '{"entity_id": "light.b"}'`
 - **THEN** HA receives `entity_id` `["light.a"]`
 
+#### Scenario: Floor and label
+- **WHEN** the user runs `hactl call light.turn_off --floor ground --label night`
+- **THEN** HA receives `floor_id` `["ground"]` and `label_id` `["night"]`
+
 ### Requirement: Unknown targets
-A target flag naming an entity, area or device that does not exist SHALL fail with `not_found` naming it, without calling the service; a disabled entity exists. Ids in `--data` are not checked.
+A target flag naming an entity, area, device, floor or label that does not exist SHALL fail with `not_found` naming it, without calling the service; a disabled entity exists. Ids in `--data` are not checked.
 
 #### Scenario: Unknown target
 - **WHEN** the user runs `hactl call homeassistant.update_entity --entity sensor.nope`
 - **THEN** it fails with `not_found` naming `sensor.nope`, and no service is called
+
+#### Scenario: Unknown floor
+- **WHEN** the user runs `hactl call light.turn_off --floor nope`
+- **THEN** it fails with `not_found` naming `nope`, and no service is called
 
 ### Requirement: Which changes are printed
 A change SHALL count when HA attributes it to this call, or it is on a targeted entity: one given as `entity_id`, or one in the service's domain (any domain for `homeassistant.*`) that HA says an area, device, floor or label target covers. Members that a targeted entity lists, as a group or scene does, SHALL be targeted too, whatever their domain.

@@ -1,0 +1,10 @@
+[
+  { "floor_id": "ground", "name": "Ground", "level": 0, "aliases": [], "icon": null },
+  {
+    "floor_id": "attic",
+    "name": "Attic",
+    "level": null,
+    "aliases": ["loft"],
+    "icon": "mdi:home-roof"
+  }
+]

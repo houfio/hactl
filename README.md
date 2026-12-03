@@ -26,7 +26,7 @@ npm install -g hactl@latest
 
 ## Usage
 
-`hactl` reads entities, devices, areas and services from Home Assistant, calls services, with JSON output, and reads logs as plain text. It works on contexts, one per instance, with tokens kept in the OS keychain.
+`hactl` reads entities, devices, areas, floors, labels and services from Home Assistant, calls services, with JSON output, and reads logs as plain text. It works on contexts, one per instance, with tokens kept in the OS keychain.
 
 ```bash
 hactl ctx set home --url https://ha.example.ts.net --install haos

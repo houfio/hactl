@@ -1,0 +1,10 @@
+[
+  {
+    "label_id": "night",
+    "name": "Night",
+    "color": "blue",
+    "description": "Used at night",
+    "icon": null
+  },
+  { "label_id": "energy", "name": "Energy", "color": null, "description": null, "icon": null }
+]

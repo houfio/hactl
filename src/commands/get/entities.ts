@@ -4,10 +4,14 @@ import {
   areaRegistry,
   deviceRegistry,
   entityRegistry,
+  floorRegistry,
+  labelRegistry,
   states,
   toAreas,
   toDevices,
-  toEntities
+  toEntities,
+  toFloors,
+  toLabels
 } from '../../resources.ts';
 import {
   filterFlag,
@@ -23,6 +27,8 @@ interface EntityFlags {
   readonly domain?: string;
   readonly area?: string;
   readonly device?: string;
+  readonly floor?: string;
+  readonly label?: string;
   readonly all?: boolean;
 }
 
@@ -30,7 +36,9 @@ const commands = [
   'get_states',
   'config/entity_registry/list',
   'config/device_registry/list',
-  'config/area_registry/list'
+  'config/area_registry/list',
+  'config/floor_registry/list',
+  'config/label_registry/list'
 ] as const;
 
 export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], HactlContext>({
@@ -39,8 +47,12 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
     fullDescription: `List entities with a state, or show one
 
 Lists entities that have a state, hidden ones included. --all adds disabled entities, which
-have "disabled": true and no "state". Filters combine. An unknown --area or --device is
-not_found; a domain without entities gives [].
+have "disabled": true and no "state". Filters combine. An unknown --area, --device, --floor
+or --label is not_found; a domain without entities gives [].
+
+--floor keeps entities whose "area" is on that floor. --label keeps entities that carry the
+label themselves, not through their device or area. A \`hactl call\` targeting a floor or
+label can therefore reach other entities than these filters list.
 
 Fields: "id", "name", "state", "area", "areaFrom", "device", "integration", "disabled".
 An id adds "labels", "attributes", "lastChanged" and "hidden". Credentials anywhere in the
@@ -56,6 +68,8 @@ without a recognizable name or shape cannot be caught.
       domain: filterFlag('Only entities in this domain, e.g. light', 'domain'),
       area: filterFlag('Only entities in this area', 'id'),
       device: filterFlag('Only entities of this device', 'id'),
+      floor: filterFlag('Only entities in an area on this floor', 'id'),
+      label: filterFlag('Only entities with this label', 'id'),
       all: { kind: 'boolean', optional: true, brief: 'Also list disabled entities' }
     },
     positional: { kind: 'tuple', parameters: [idParameter('Entity id')] }
@@ -65,13 +79,21 @@ without a recognizable name or shape cannot be caught.
     const current = parseResult(states, results[0], commands[0]);
     const registry = parseResult(entityRegistry, results[1], commands[1]);
     const devices = parseResult(deviceRegistry, results[2], commands[2]);
-    const { area, device } = flags;
+    const areas = toAreas(parseResult(areaRegistry, results[3], commands[3]));
+    const { area, device, floor, label } = flags;
     if (area !== undefined) {
-      findById(toAreas(parseResult(areaRegistry, results[3], commands[3])), area, 'area');
+      findById(areas, area, 'area');
     }
     if (device !== undefined) {
       findById(toDevices(devices), device, 'device');
     }
+    if (floor !== undefined) {
+      findById(toFloors(parseResult(floorRegistry, results[4], commands[4])), floor, 'floor');
+    }
+    if (label !== undefined) {
+      findById(toLabels(parseResult(labelRegistry, results[5], commands[5])), label, 'label');
+    }
+    const onFloor = new Set(areas.filter((item) => item.floor === floor).map((item) => item.id));
     const entities = toEntities(
       current,
       registry,
@@ -81,8 +103,10 @@ without a recognizable name or shape cannot be caught.
     ).filter(
       (entity) =>
         (flags.domain === undefined || entity.id.startsWith(`${flags.domain}.`)) &&
-        (flags.area === undefined || entity.area === flags.area) &&
-        (flags.device === undefined || entity.device === flags.device)
+        (area === undefined || entity.area === area) &&
+        (device === undefined || entity.device === device) &&
+        (floor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
+        (label === undefined || entity.labels?.includes(label) === true)
     );
     printItems(
       this,

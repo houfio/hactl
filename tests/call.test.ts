@@ -310,3 +310,28 @@ test('states, responses and HA errors are redacted', async () => {
   const failed = await call('light.turn_on');
   assert.match(failed.stderr, /^ha_error: .*https:\/\/REDACTED@host\//);
 });
+
+test('--floor and --label are sent as targets, and unknown ones call nothing', async () => {
+  const { call, ha, sent, types } = await setup();
+  ha.results['config/floor_registry/list'] = [{ floor_id: 'ground', name: 'Ground' }];
+  ha.results['config/label_registry/list'] = [{ label_id: 'night', name: 'Night' }];
+  const missing = await call('light.turn_off', '--floor', 'nope');
+  assert.equal(missing.stderr, 'not_found: floor "nope" does not exist\n');
+  const label = await call('light.turn_off', '--label', 'nope');
+  assert.equal(label.stderr, 'not_found: label "nope" does not exist\n');
+  assert.equal(types().includes('call_service'), false);
+  const result = await call(
+    'light.turn_off',
+    '--floor',
+    'ground',
+    '--label',
+    'night',
+    '--wait',
+    '0'
+  );
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(sent('call_service')?.['service_data'], {
+    floor_id: ['ground'],
+    label_id: ['night']
+  });
+});

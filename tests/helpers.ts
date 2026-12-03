@@ -224,14 +224,24 @@ export async function fakeTool(name: string, script: string): Promise<string> {
 export async function haFixtures(): Promise<Record<string, unknown>> {
   const read = async (file: string): Promise<unknown> =>
     JSON.parse(await readFile(new URL(`fixtures/ha/${file}.json`, import.meta.url), 'utf8'));
-  const [states, entities, devices, areas, services] = await Promise.all(
-    ['states', 'entity_registry', 'device_registry', 'area_registry', 'services'].map(read)
+  const [states, entities, devices, areas, floors, labels, services] = await Promise.all(
+    [
+      'states',
+      'entity_registry',
+      'device_registry',
+      'area_registry',
+      'floor_registry',
+      'label_registry',
+      'services'
+    ].map(read)
   );
   return {
     get_states: states,
     'config/entity_registry/list': entities,
     'config/device_registry/list': devices,
     'config/area_registry/list': areas,
+    'config/floor_registry/list': floors,
+    'config/label_registry/list': labels,
     get_services: services
   };
 }

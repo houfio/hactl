@@ -47,15 +47,21 @@ test("the ctx help's example .hactl.json passes the settings schema", async () =
 
 test('help says what is redacted and where redaction stops', async () => {
   await Promise.all(
-    [['call'], ['get', 'entities'], ['get', 'devices'], ['get', 'areas'], ['get', 'services']].map(
-      async (path) => {
-        assert.match(
-          (await help(...path)).replaceAll('\n', ' '),
-          /REDACTED.*cannot be\s+caught/,
-          path.join(' ')
-        );
-      }
-    )
+    [
+      ['call'],
+      ['get', 'entities'],
+      ['get', 'devices'],
+      ['get', 'areas'],
+      ['get', 'floors'],
+      ['get', 'labels'],
+      ['get', 'services']
+    ].map(async (path) => {
+      assert.match(
+        (await help(...path)).replaceAll('\n', ' '),
+        /REDACTED.*cannot be\s+caught/,
+        path.join(' ')
+      );
+    })
   );
 });
 

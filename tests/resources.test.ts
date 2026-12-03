@@ -35,9 +35,9 @@ test('the schemas reject a registry entry without its id', () => {
 
 test('areas: id, name and floor when set, sorted by id', () => {
   assert.deepEqual(toAreas(areas), [
-    { id: 'hall', name: 'Hall', floor: 'ground' },
-    { id: 'kitchen', name: 'Kitchen' },
-    { id: 'living', name: 'Living room', floor: 'ground' }
+    { id: 'hall', name: 'Hall', floor: 'ground', labels: [] },
+    { id: 'kitchen', name: 'Kitchen', labels: [] },
+    { id: 'living', name: 'Living room', floor: 'ground', labels: [] }
   ]);
 });
 
@@ -49,9 +49,10 @@ test("devices: the user's name wins, integrations are unique and sorted, empty f
       area: 'kitchen',
       manufacturer: 'Signify',
       model: 'LCA001',
-      integrations: ['hue']
+      integrations: ['hue'],
+      labels: []
     },
-    { id: 'dev-plug', name: 'Desk plug', integrations: ['matter'] }
+    { id: 'dev-plug', name: 'Desk plug', integrations: ['matter'], labels: [] }
   ]);
 });
 

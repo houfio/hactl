@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or script read what a Home Assistant instance contains (its entities, devices and areas) as JSON that refers to related resources by id.
+Lets a person or script read what a Home Assistant instance contains (its entities, devices, areas, floors and labels) as JSON that refers to related resources by id.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ Lets a person or script read what a Home Assistant instance contains (its entiti
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `entities`, `devices`, `areas` and `services`, and exits with code 0
+- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels` and `services`, and exits with code 0
 
 ### Requirement: Read from the active context
 `hactl get` commands SHALL read from the active context, failing with the context and connection errors before printing anything. They SHALL NOT use SSH, so they work on contexts without `ssh`.
@@ -39,7 +39,7 @@ Without an id, a `get` command SHALL print a JSON array of the resource's summar
 - **THEN** it fails with `not_found` naming the entity, and standard output is empty
 
 ### Requirement: References by id
-Resources SHALL refer to related resources by their ids: an entity's `area` and `device`, and a device's `area`.
+Resources SHALL refer to related resources by their ids: an entity's `area`, `device` and `labels`, a device's `area` and `labels`, and an area's `floor` and `labels`.
 
 #### Scenario: Entity on a device
 - **GIVEN** entity `light.kitchen` belongs to device `8f3c` in area `kitchen`
@@ -96,7 +96,7 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **THEN** it prints `sensor.unused` with `disabled: true`
 
 ### Requirement: Entity filters
-`hactl get entities` SHALL accept `--domain`, `--area` and `--device`, each keeping only entities that match; combined filters SHALL all apply. An `--area` or `--device` id that is not registered SHALL fail with `not_found`. Filters that match nothing, including any domain no entity has, SHALL print an empty array.
+`hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor` and `--label`, each keeping only entities that match; combined filters SHALL all apply. An `--area`, `--device`, `--floor` or `--label` id that is not registered SHALL fail with `not_found`. Filters that match nothing, including any domain no entity has, SHALL print an empty array.
 
 #### Scenario: Lights in the kitchen
 - **WHEN** the user runs `hactl get entities --domain light --area kitchen`
@@ -111,19 +111,54 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **WHEN** the user runs `hactl get entities --domain light --area hall`
 - **THEN** it prints an empty array
 
+#### Scenario: Floor through the area
+- **GIVEN** `light.kitchen` gets area `kitchen` from its device, and `kitchen` is on floor `ground`
+- **WHEN** the user runs `hactl get entities --floor ground`
+- **THEN** `light.kitchen` is listed
+
+#### Scenario: Own labels only
+- **GIVEN** the device of `light.hall` has label `night`, and `light.hall` itself does not
+- **WHEN** the user runs `hactl get entities --label night`
+- **THEN** `light.hall` is not listed
+
 ### Requirement: Device fields
-A device summary SHALL have `id`, `name`, `integrations`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
+A device summary SHALL have `id`, `name`, `integrations`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `labels`, and `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
 
 #### Scenario: Devices in an area
 - **WHEN** the user runs `hactl get devices --area kitchen`
 - **THEN** it prints only devices whose area is `kitchen`
 
 ### Requirement: Area fields
-An area SHALL have `id`, `name`, and `floor` when set; a single area SHALL be the same object.
+An area SHALL have `id`, `name`, and `floor` when set. A single area SHALL add `labels`.
 
 #### Scenario: Single area
 - **WHEN** the user runs `hactl get areas kitchen`
-- **THEN** it prints `{ "id": "kitchen", "name": "Kitchen" }` plus `floor` when set
+- **THEN** it prints `{ "id": "kitchen", "name": "Kitchen" }` plus `labels`, and `floor` when set
+
+### Requirement: Floor fields
+`hactl get floors` SHALL list floors with `id`, `name`, and `level` when set. A single floor SHALL add `aliases` and `icon` when set.
+
+#### Scenario: List
+- **GIVEN** floor `ground` with level 0
+- **WHEN** the user runs `hactl get floors`
+- **THEN** it prints `{ "id": "ground", "name": "Ground", "level": 0 }` in an array
+
+#### Scenario: Unknown floor
+- **WHEN** the user runs `hactl get floors nope`
+- **THEN** it fails with `not_found` naming `nope`
+
+### Requirement: Label fields
+`hactl get labels` SHALL list labels with `id`, `name`, and `description` when set. A single label SHALL add `color` and `icon` when set.
+
+#### Scenario: Single label
+- **GIVEN** label `night` with color `blue`
+- **WHEN** the user runs `hactl get labels night`
+- **THEN** it prints `night` with `name` and `color`
+
+#### Scenario: No labels
+- **GIVEN** the instance has no labels
+- **WHEN** the user runs `hactl get labels`
+- **THEN** it prints an empty array
 
 ### Requirement: Errors
 Failures SHALL follow the shared error shape, with codes from the context and connection errors plus `not_found` for an id or filter value that does not exist.
