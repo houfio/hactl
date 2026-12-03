@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.7.0](https://github.com/houfio/hactl/compare/v0.6.0...v0.7.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* some values printed before are now REDACTED, and a context url holding a user name or password is rejected.
+
+### Features
+
+* add logs and redact everything from the instance ([9fc8a53](https://github.com/houfio/hactl/commit/9fc8a539c1b8681a0cd12b6da14b104314e54e13))
+
+
+### Bug Fixes
+
+* **ctx:** require an http or https context URL ([4db57ba](https://github.com/houfio/hactl/commit/4db57ba7ea902c7f8a9f088af5983c5a7e9927a3))
+
+
+### Performance Improvements
+
+* upgrade to arktype 3 and precompile schemas ([6c2fc46](https://github.com/houfio/hactl/commit/6c2fc4643b17ddc5f6883358cf23797b479e76cd))
+
 ## [0.6.0](https://github.com/houfio/hactl/compare/v0.5.0...v0.6.0) (2026-12-02)
 
 
