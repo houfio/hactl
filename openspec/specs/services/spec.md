@@ -7,22 +7,25 @@ Lets a person or script call Home Assistant services, and discover which service
 ## Requirements
 
 ### Requirement: Call a service
-`hactl call <domain>.<service>` SHALL call that service on the active context and print the states it changed as a JSON array of `{ id, state, attributes }`, sorted by `id`, each with its latest state seen. `attributes` SHALL hold only those that differ between the first and last state seen, a removed one being `null`, and SHALL be left out when none differ. When no change is seen in time it SHALL print `[]`, which does not prove nothing changed. With `--response`, the output is the response data instead. It SHALL NOT use SSH or ask for confirmation.
+`hactl call <domain>.<service>` SHALL call that service on the active context and print the states it changed as a JSON array of `{ id, state, attributes }`, sorted by `id`, each with its latest state seen. When no change is seen in time it SHALL print `[]`, which does not prove nothing changed. With `--response`, the output is the response data instead. It SHALL NOT use SSH or ask for confirmation.
 
 #### Scenario: Turn on a light
 - **GIVEN** `light.kitchen` is off
 - **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen`
 - **THEN** it prints `[{ "id": "light.kitchen", "state": "on" }]`
 
-#### Scenario: Attribute change
-- **GIVEN** `light.kitchen` is on with `brightness` 200
-- **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen --data '{"brightness": 50}'`
-- **THEN** it prints the light with `attributes` holding `brightness` 50
-
 #### Scenario: Missing token
 - **GIVEN** the active context has no token
 - **WHEN** the user runs `hactl call light.turn_on`
 - **THEN** it fails with `token_missing` and opens no connection
+
+### Requirement: Changed attributes
+In the printed changes, `attributes` SHALL hold only those that differ between the first and last state seen, a removed one being `null`, and SHALL be left out when none differ.
+
+#### Scenario: Attribute change
+- **GIVEN** `light.kitchen` is on with `brightness` 200
+- **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen --data '{"brightness": 50}'`
+- **THEN** it prints the light with `attributes` holding `brightness` 50
 
 ### Requirement: Service id
 The service SHALL be given as `<domain>.<service>`. Anything else fails with `usage_error`. A service that does not exist fails with `not_found` naming it.
@@ -36,15 +39,11 @@ The service SHALL be given as `<domain>.<service>`. Anything else fails with `us
 - **THEN** it fails with `not_found` naming `light.nope`, and standard output is empty
 
 ### Requirement: Targets and data
-`--entity`, `--area` and `--device` SHALL be repeatable and take ids as printed by `hactl get`; they become the call's `entity_id`, `area_id` and `device_id`. `--data` SHALL be a JSON object holding the service's other fields. A target flag SHALL replace the same key in `--data`. `--data` that is not a JSON object fails with `usage_error`. A target flag naming an entity, area or device that does not exist SHALL fail with `not_found` naming it, without calling the service; a disabled entity exists. Ids in `--data` are not checked. `--entity all` on its own SHALL be sent as `all`, which HA reads as every entity of the service's domain.
+`--entity`, `--area` and `--device` SHALL be repeatable and take ids as printed by `hactl get`; they become the call's `entity_id`, `area_id` and `device_id`. `--data` SHALL be a JSON object holding the service's other fields. A target flag SHALL replace the same key in `--data`. `--data` that is not a JSON object fails with `usage_error`. `--entity all` on its own SHALL be sent as `all`, which HA reads as every entity of the service's domain.
 
 #### Scenario: Targets and data
 - **WHEN** the user runs `hactl call light.turn_on --area kitchen --area hall --data '{"brightness": 128}'`
 - **THEN** HA receives `area_id` `["kitchen", "hall"]` and `brightness` `128`
-
-#### Scenario: Unknown target
-- **WHEN** the user runs `hactl call homeassistant.update_entity --entity sensor.nope`
-- **THEN** it fails with `not_found` naming `sensor.nope`, and no service is called
 
 #### Scenario: Every entity
 - **WHEN** the user runs `hactl call light.turn_off --entity all`
@@ -57,6 +56,13 @@ The service SHALL be given as `<domain>.<service>`. Anything else fails with `us
 #### Scenario: Flag wins over data
 - **WHEN** the user runs `hactl call light.turn_on --entity light.a --data '{"entity_id": "light.b"}'`
 - **THEN** HA receives `entity_id` `["light.a"]`
+
+### Requirement: Unknown targets
+A target flag naming an entity, area or device that does not exist SHALL fail with `not_found` naming it, without calling the service; a disabled entity exists. Ids in `--data` are not checked.
+
+#### Scenario: Unknown target
+- **WHEN** the user runs `hactl call homeassistant.update_entity --entity sensor.nope`
+- **THEN** it fails with `not_found` naming `sensor.nope`, and no service is called
 
 ### Requirement: Which changes are printed
 A change SHALL count when HA attributes it to this call, or it is on a targeted entity: one given as `entity_id`, or one in the service's domain (any domain for `homeassistant.*`) that HA says an area, device, floor or label target covers. Members that a targeted entity lists, as a group or scene does, SHALL be targeted too, whatever their domain.
@@ -125,13 +131,6 @@ When HA does not answer a sent call within 10 seconds, the command SHALL fail wi
 - **WHEN** the user runs `hactl call homeassistant.restart`
 - **THEN** it fails with `timeout`
 
-### Requirement: Credentials are redacted
-Changed attributes and response data SHALL have credentials replaced by `REDACTED`: values under keys naming a token, password, secret, passcode, pairing or discriminator, and `token` or `authSig` parameters in URLs.
-
-#### Scenario: Picture URL
-- **WHEN** a call changes `entity_picture` to a URL with `?token=abc`
-- **THEN** it is printed with `?token=REDACTED`
-
 ### Requirement: Response data
 With `--response`, `hactl call` SHALL ask HA for the service's response data and print it as JSON, unchanged apart from redacted credentials, instead of the changed states. Calling a service that requires a response without `--response` SHALL fail with `ha_error` and a hint to add it. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
 
@@ -160,17 +159,12 @@ With `--response`, `hactl call` SHALL ask HA for the service's response data and
 - **THEN** it succeeds without any SSH call
 
 ### Requirement: One service in full
-`hactl get services <id>` SHALL print one object that adds `target: true` when the service accepts targets, `response` (`"optional"` or `"required"`) when it returns response data, and `fields`: an array of `{ id, name, description, required, example, selector }`, sorted by `id`, with absent fields left out. Fields that HA groups in a section SHALL be listed like any other, and the section itself SHALL NOT appear. An unknown id fails with `not_found`; when the id is a domain, a hint SHALL name `--domain`.
+`hactl get services <id>` SHALL print one object that adds `target: true` when the service accepts targets, `response` (`"optional"` or `"required"`) when it returns response data, and `fields`. An unknown id fails with `not_found`; when the id is a domain, a hint SHALL name `--domain`.
 
 #### Scenario: Fields of a service
 - **GIVEN** `light.turn_on` has a field `brightness`
 - **WHEN** the user runs `hactl get services light.turn_on`
 - **THEN** it prints `light.turn_on` with `target: true` and a `fields` entry whose `id` is `brightness`
-
-#### Scenario: Field in a section
-- **GIVEN** HA lists `flash` of `light.turn_on` inside the section `advanced_fields`
-- **WHEN** the user runs `hactl get services light.turn_on`
-- **THEN** `fields` has an entry `flash` and none called `advanced_fields`
 
 #### Scenario: Service that requires a response
 - **WHEN** the user runs `hactl get services weather.get_forecasts`
@@ -183,3 +177,11 @@ With `--response`, `hactl call` SHALL ask HA for the service's response data and
 #### Scenario: Unknown service
 - **WHEN** the user runs `hactl get services light.nope`
 - **THEN** it fails with `not_found` naming `light.nope`
+
+### Requirement: Service fields
+`fields` SHALL be an array of `{ id, name, description, required, example, selector }`, sorted by `id`, with absent fields left out. Fields that HA groups in a section SHALL be listed like any other, and the section itself SHALL NOT appear.
+
+#### Scenario: Field in a section
+- **GIVEN** HA lists `flash` of `light.turn_on` inside the section `advanced_fields`
+- **WHEN** the user runs `hactl get services light.turn_on`
+- **THEN** `fields` has an entry `flash` and none called `advanced_fields`

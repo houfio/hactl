@@ -23,7 +23,7 @@ A request that cannot complete because of DNS, connection, TLS or a 10-second ti
 - **THEN** it fails with `unreachable`, naming the URL and the timeout
 
 ### Requirement: Rejected token
-An HTTP 401 response SHALL fail with `unauthorized`, naming the context, with a hint naming `hactl ctx token-set <name>`.
+An HTTP 401 response SHALL fail with `unauthorized`, naming the context, with a hint naming `hactl ctx token-set <name>`. A log refused to a token HA otherwise accepts is not a rejected token; see the `logs` capability.
 
 #### Scenario: Revoked token
 - **GIVEN** `home-b`'s token was revoked in HA
@@ -72,7 +72,7 @@ An SSH connection or login failure SHALL fail with `ssh_failed`, naming the targ
 - **THEN** it fails with `ssh_failed`, saying `ssh` was not found
 
 ### Requirement: Connection errors
-Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) on standard error, with a hint only when the next step is not clear from the message.
+Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) on standard error, with a hint only when the next step is not clear from the message. A followed log that is lost keeps the lines already printed on standard output.
 
 #### Scenario: Error shape
 - **WHEN** a command fails to reach HA
