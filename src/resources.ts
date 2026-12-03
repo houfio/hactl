@@ -1,5 +1,5 @@
 import { type } from 'arktype';
-import { redact } from './redact.ts';
+import { redactState } from './redact.ts';
 
 const nullableText = 'string | null';
 
@@ -184,13 +184,13 @@ export function toEntities(
             ? (text(owner.name_by_user) ?? text(owner.name))
             : undefined) ??
           (typeof friendlyName === 'string' ? friendlyName : undefined),
-        state: state?.state,
+        state: state === undefined ? undefined : redactState(id, state.state, state.attributes),
         area,
         areaFrom,
         device,
         integration: entry?.platform,
         labels: entry?.labels,
-        attributes: redact(state?.attributes) as Entity['attributes'],
+        attributes: state?.attributes,
         lastChanged: state?.last_changed,
         hidden: flag(entry?.hidden_by),
         disabled: flag(entry?.disabled_by)

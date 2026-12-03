@@ -4,47 +4,47 @@ import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import { HaError, NotFoundError } from '../../errors.ts';
 import type { Schema } from '../../json-file.ts';
+import { redactData, redactText } from '../../redact.ts';
+import type { Secret } from '../../secret.ts';
 import { openHa, type HaSession } from '../../ws.ts';
 
-/** Runs `use` with one WebSocket session to the active context. */
+/** Runs `use` with one WebSocket session to the active context; `token` is for redaction. */
 export async function withHa<T>(
   context: HactlContext,
   use: (session: HaSession) => Promise<T>
-): Promise<T> {
+): Promise<{ readonly value: T; readonly token: Secret }> {
   const { context: target, token } = await resolveActiveContext(context);
   const session = await openHa(context.connect, target, token);
   try {
-    return await use(session);
+    return { value: await use(session), token };
   } finally {
     session.close();
   }
 }
 
 /** Sends `commands` over one session and returns their results. */
-export const readHa = (context: HactlContext, commands: readonly string[]): Promise<unknown[]> =>
+export const readHa = (context: HactlContext, commands: readonly string[]) =>
   withHa(context, (session) => Promise.all(commands.map((command) => session.send(command))));
 
 export function parseResult<T>(schema: Schema<T>, data: unknown, command: string): T {
   const result = schema(data);
   if (result instanceof type.errors) {
-    throw new HaError(`${command} returned an unexpected result: ${result.summary}`);
+    throw new HaError(redactText(`${command} returned an unexpected result: ${result.summary}`));
   }
   return result;
 }
 
-/** Prints the item with `id`, or the summaries of all items when no id is given. */
+/** Prints the item with `id`, or the summaries of all items when no id is given, redacted. */
 export function printItems<T extends { readonly id: string }>(
   context: HactlContext,
   items: readonly T[],
   id: string | undefined,
   kind: string,
-  summary: (item: T) => Partial<T>
+  summary: (item: T) => Partial<T>,
+  token: Secret
 ): void {
-  if (id === undefined) {
-    printJson(context, items.map(summary));
-    return;
-  }
-  printJson(context, findById(items, id, kind));
+  const found = id === undefined ? items.map(summary) : findById(items, id, kind);
+  printJson(context, redactData(found, token));
 }
 
 export function findById<T extends { readonly id: string }>(

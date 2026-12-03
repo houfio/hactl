@@ -9,6 +9,7 @@ import type { ToolResult } from '../src/run.ts';
 import { Secret } from '../src/secret.ts';
 import type { Connect } from '../src/socket.ts';
 import type { SshRunner } from '../src/ssh.ts';
+import type { HttpStream } from '../src/stream.ts';
 
 export function tempDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'hactl-test-'));
@@ -42,6 +43,8 @@ export interface RunOptions {
   readonly fetch?: FakeFetch;
   readonly ssh?: FakeSsh;
   readonly ha?: FakeHa;
+  readonly httpStream?: HttpStream;
+  readonly stdoutClosed?: () => Promise<void>;
   readonly binary?: string;
   readonly platform?: string;
 }
@@ -104,6 +107,11 @@ export class FakeHa {
   /** Drops the connection. */
   drop: () => void = () => undefined;
   mode: 'normal' | 'refuse' | 'silent' | 'garbage' = 'normal';
+  /** The first event of `system_log/subscribe_raw`. */
+  logs: string[] = [];
+  pong = true;
+  /** Runs once the first log event is delivered. */
+  onLogs: () => void = () => undefined;
   closes = 0;
 
   connect: Connect = (url, events) => {
@@ -138,6 +146,15 @@ export class FakeHa {
             success: false,
             error: typeof failure === 'string' ? { code: 'x', message: failure } : failure
           });
+        } else if (command === 'ping') {
+          if (this.pong) {
+            reply({ id, type: 'pong' });
+          }
+        } else if (command === 'system_log/subscribe_raw') {
+          this.emit = (event) => events.received(JSON.stringify({ id, type: 'event', event }));
+          reply({ id, type: 'result', success: true, result: null });
+          reply({ id, type: 'event', event: this.logs });
+          later(() => later(() => this.onLogs()));
         } else if (command === 'subscribe_events') {
           this.emit = (event) => events.received(JSON.stringify({ id, type: 'event', event }));
           reply({ id, type: 'result', success: true, result: null });
@@ -181,6 +198,12 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     fetch: (options.fetch ?? new FakeFetch()).fetch,
     ssh: (options.ssh ?? new FakeSsh()).run,
     connect: (options.ha ?? new FakeHa()).connect,
+    httpStream:
+      options.httpStream ??
+      (async () => {
+        throw new Error('no log stream expected');
+      }),
+    stdoutClosed: options.stdoutClosed ?? (() => new Promise(() => undefined)),
     binary: options.binary,
     platform: options.platform ?? 'linux-x64'
   };

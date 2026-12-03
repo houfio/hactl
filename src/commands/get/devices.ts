@@ -24,6 +24,8 @@ export const devicesCommand = buildCommand<
 
 Fields: "id", "name", "area", "manufacturer", "model", "integrations". An id adds
 "disabled". An unknown --area is not_found.
+Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
+caught.
 
   hactl get devices --area kitchen`
   },
@@ -32,15 +34,23 @@ Fields: "id", "name", "area", "manufacturer", "model", "integrations". An id add
     positional: { kind: 'tuple', parameters: [idParameter('Device id')] }
   },
   async func(flags, id) {
-    const [registry, areas] = await readHa(this, commands);
+    const {
+      value: [registry, areas],
+      token
+    } = await readHa(this, commands);
     if (flags.area !== undefined) {
       findById(toAreas(parseResult(areaRegistry, areas, commands[1])), flags.area, 'area');
     }
     const devices = toDevices(parseResult(deviceRegistry, registry, commands[0])).filter(
       (device) => flags.area === undefined || device.area === flags.area
     );
-    printItems(this, devices, id, 'device', (device) =>
-      pick(device, ['id', 'name', 'area', 'manufacturer', 'model', 'integrations'])
+    printItems(
+      this,
+      devices,
+      id,
+      'device',
+      (device) => pick(device, ['id', 'name', 'area', 'manufacturer', 'model', 'integrations']),
+      token
     );
   }
 });

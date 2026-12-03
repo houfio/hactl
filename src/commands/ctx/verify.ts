@@ -9,6 +9,7 @@ import {
   InstallMismatchError
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
+import { redactText } from '../../redact.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
@@ -38,7 +39,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
       `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`
     );
     if (inspect.code !== 0 || inspect.stdout.trim() !== 'true') {
-      const detail = inspect.stderr.trim();
+      const detail = redactText(inspect.stderr.trim());
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
         `Start it, or fix the name with \`hactl ctx set ${context.name} --container <name>\`.`

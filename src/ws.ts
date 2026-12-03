@@ -7,6 +7,7 @@ import {
   UnauthorizedError,
   UnreachableError
 } from './errors.ts';
+import { redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
 import type { Connect, Socket } from './socket.ts';
 
@@ -27,6 +28,16 @@ export interface HaSession {
   ) => Promise<unknown>;
   /** Passes each event of `eventType` to `listener` until the session closes. */
   readonly subscribe: (eventType: string, listener: (event: unknown) => void) => Promise<void>;
+  /** Sends a command that answers with events, each passed to `listener` until the session closes. */
+  readonly stream: (
+    command: string,
+    parameters: Readonly<Record<string, unknown>>,
+    listener: (event: unknown) => void
+  ) => Promise<void>;
+  /** Rejects when the connection is lost; never resolves. */
+  readonly lost: () => Promise<never>;
+  /** Pings every `intervalMs`, so a connection that stops answering counts as lost. */
+  readonly keepAlive: (intervalMs?: number) => void;
   /** Resolves after `ms`, or rejects as soon as the connection is lost. */
   readonly wait: (ms: number) => Promise<void>;
   readonly close: () => void;
@@ -124,6 +135,28 @@ export function openHa(
       subscribe: async (eventType, listener) => {
         await send('subscribe_events', { event_type: eventType }, listener);
       },
+      stream: async (command, parameters, listener) => {
+        await send(command, parameters, listener);
+      },
+      lost: () =>
+        new Promise((_, reject) => {
+          if (finished) {
+            reject(lost ?? unreachable('the connection is closed'));
+            return;
+          }
+          waiting.add(reject);
+        }),
+      keepAlive: (intervalMs = 30_000) => {
+        const ping = () => {
+          const timer = setTimeout(() => {
+            timers.delete(timer);
+            // A missing pong fails the session, which `lost` reports.
+            send('ping').then(ping, () => undefined);
+          }, intervalMs);
+          timers.add(timer);
+        };
+        ping();
+      },
       wait: (ms) =>
         new Promise((resolve, reject) => {
           if (finished) {
@@ -150,7 +183,7 @@ export function openHa(
     );
     socket = connect(url, {
       opened: () => undefined,
-      closed: (reason) => fail(unreachable(reason)),
+      closed: (reason) => fail(unreachable(redactText(reason, token))),
       received: (data) => {
         let parsed: unknown;
         try {
@@ -181,6 +214,14 @@ export function openHa(
               )
             );
             return;
+          case 'pong': {
+            const request = msg.id === undefined ? undefined : pending.get(msg.id);
+            if (request !== undefined && msg.id !== undefined) {
+              pending.delete(msg.id);
+              request.resolve(undefined);
+            }
+            return;
+          }
           case 'result': {
             const request = msg.id === undefined ? undefined : pending.get(msg.id);
             if (request === undefined || msg.id === undefined) {
@@ -190,8 +231,9 @@ export function openHa(
             if (msg.success === true) {
               request.resolve(msg.result);
             } else {
+              const reason = redactText(msg.error?.message ?? 'unknown error', token);
               const error = new HaCommandError(
-                `${request.command} failed: ${msg.error?.message ?? 'unknown error'}`,
+                `${request.command} failed: ${reason}`,
                 msg.error?.code,
                 msg.error?.translation_key ?? undefined
               );

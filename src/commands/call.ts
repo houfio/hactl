@@ -5,7 +5,7 @@ import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import type { Schema } from '../json-file.ts';
-import { redact } from '../redact.ts';
+import { redactData, redactState } from '../redact.ts';
 import { areaRegistry, deviceRegistry, entityRegistry, states as stateList } from '../resources.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
@@ -219,10 +219,10 @@ async function callAndWatch(
   return [...changed]
     .map(([id, { before, after }]): Change => {
       const attributes = changedAttributes(before, after.attributes ?? {});
-      const summary = { id, state: after.state };
+      const summary = { id, state: redactState(id, after.state, after.attributes) };
       return Object.keys(attributes).length === 0
         ? summary
-        : Object.assign(summary, { attributes: redact(attributes) });
+        : Object.assign(summary, { attributes });
     })
     .sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -238,7 +238,7 @@ async function callForResponse(
     service_data: data,
     return_response: true
   });
-  return redact(parseResult(responseResult, reply, 'call_service').response);
+  return parseResult(responseResult, reply, 'call_service').response;
 }
 
 function explain({ domain, service }: ServiceId, error: unknown): unknown {
@@ -293,7 +293,8 @@ entity, including members of targeted groups and scenes. Home Assistant attribut
 5 seconds after commanding a device, so slower changes of untargeted devices are missed.
 
 With --response, the service's response data is printed instead, without waiting.
-It cannot be combined with --wait. Credentials in either output are printed as REDACTED.
+It cannot be combined with --wait. Credentials in either output and in error messages are
+printed as REDACTED; a secret without a recognizable name or shape cannot be caught.
 
 Home Assistant answers a call when the service is done. After 10 seconds without an answer
 the command fails with timeout: the call was sent and may still succeed. This happens with
@@ -345,12 +346,11 @@ returns at once.
     const session = await openHa(this.connect, context, token);
     try {
       await checkTargets(session, flags);
-      printJson(
-        this,
+      const output =
         flags.response === true
           ? await callForResponse(session, service, data)
-          : await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds)
-      );
+          : await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds);
+      printJson(this, redactData(output, token));
     } catch (error) {
       throw explain(service, error);
     } finally {

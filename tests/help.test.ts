@@ -44,3 +44,36 @@ test("the ctx help's example .hactl.json passes the settings schema", async () =
   assert.ok(example !== undefined, 'no .hactl.json example');
   assert.equal(settingsSchema(JSON.parse(example)) instanceof type.errors, false);
 });
+
+test('help says what is redacted and where redaction stops', async () => {
+  await Promise.all(
+    [['call'], ['get', 'entities'], ['get', 'devices'], ['get', 'areas'], ['get', 'services']].map(
+      async (path) => {
+        assert.match(
+          (await help(...path)).replaceAll('\n', ' '),
+          /REDACTED.*cannot be\s+caught/,
+          path.join(' ')
+        );
+      }
+    )
+  );
+});
+
+test('the logs help names its sources, flags and limits', async () => {
+  const text = (await help('logs')).replaceAll('\n', ' ');
+  for (const part of [
+    'supervisor',
+    'app slug',
+    '--follow',
+    '--lines',
+    '--integration',
+    'last start',
+    'admin',
+    'Supervisor',
+    'never ends by itself',
+    'logger',
+    'Redaction cannot catch every secret'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+});

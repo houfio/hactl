@@ -10,17 +10,22 @@ export const areasCommand = buildCommand<{}, [string | undefined], HactlContext>
     brief: 'List areas, or show one',
     fullDescription: `List areas, or show one
 
-Fields: "id", "name", "floor".`
+Fields: "id", "name", "floor". Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
+caught.`
   },
   parameters: { positional: { kind: 'tuple', parameters: [idParameter('Area id')] } },
   async func(_flags, id) {
-    const [registry] = await readHa(this, [command]);
+    const {
+      value: [registry],
+      token
+    } = await readHa(this, [command]);
     printItems(
       this,
       toAreas(parseResult(areaRegistry, registry, command)),
       id,
       'area',
-      (area) => area
+      (area) => area,
+      token
     );
   }
 });

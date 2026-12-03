@@ -35,7 +35,7 @@ export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
   install_mismatch: "The context's install type does not match what Home Assistant reports",
   container_not_running: 'The Docker container is not running, or the SSH user cannot run docker',
   config_dir_missing: 'The config folder has no readable .HA_VERSION',
-  not_found: 'The named entity, device, area, service or release does not exist',
+  not_found: 'The named entity, device, area, service, integration, app or release does not exist',
   not_a_binary: '`hactl upgrade` was run from source, not from a release binary',
   upgrade_not_writable: '`hactl upgrade` cannot write to the folder the binary is in',
   download_failed: 'The downloaded binary failed its digest or version check'

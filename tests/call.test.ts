@@ -288,3 +288,25 @@ test('changes carry only the attributes that differ, with credentials redacted',
     }
   ]);
 });
+
+test('states, responses and HA errors are redacted', async () => {
+  const { call, ha, after } = await setup();
+  after(5, change('sensor.guest_wifi_password', 'hunter2', 'call'));
+  const changed = await call('light.turn_on', '--wait', '0.05');
+  assert.deepEqual(changed.json(), [{ id: 'sensor.guest_wifi_password', state: 'REDACTED' }]);
+
+  ha.results['call_service'] = {
+    context: { id: 'call' },
+    response: { secrets: { a: 1 }, url: 'https://u:p@host/', 'todo.password_resets': { n: 1 } }
+  };
+  const response = await call('weather.get_forecasts', '--response');
+  assert.deepEqual(response.json(), {
+    secrets: 'REDACTED',
+    url: 'https://REDACTED@host/',
+    'todo.password_resets': { n: 1 }
+  });
+
+  ha.failures['call_service'] = 'cannot reach https://u:p@host/';
+  const failed = await call('light.turn_on');
+  assert.match(failed.stderr, /^ha_error: .*https:\/\/REDACTED@host\//);
+});

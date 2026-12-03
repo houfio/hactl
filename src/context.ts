@@ -4,6 +4,7 @@ import type { CommandContext } from '@stricli/core';
 import { createKeychain, type Keychain } from './keychain/index.ts';
 import { connectWebSocket, type Connect } from './socket.ts';
 import { createSshRunner, type SshRunner } from './ssh.ts';
+import { openHttpStream, type HttpStream } from './stream.ts';
 import { readTokenInput } from './token-input.ts';
 
 export interface Output {
@@ -21,6 +22,9 @@ export interface HactlContext extends CommandContext {
   readonly fetch: typeof fetch;
   readonly ssh: SshRunner;
   readonly connect: Connect;
+  readonly httpStream: HttpStream;
+  /** Resolves when the reader of standard output closes it. */
+  readonly stdoutClosed: () => Promise<void>;
   /** Path of the running release binary, or undefined when running from source. */
   readonly binary: string | undefined;
   /** `<os>-<arch>`, as in the release asset names. */
@@ -38,6 +42,17 @@ export function buildProcessContext(): HactlContext {
     fetch: globalThis.fetch,
     ssh: createSshRunner(process.env),
     connect: connectWebSocket,
+    httpStream: openHttpStream,
+    stdoutClosed: () =>
+      new Promise((resolve) => {
+        // Without a listener, writing to a closed pipe would crash.
+        process.stdout.on('error', (error: NodeJS.ErrnoException) => {
+          if (error.code !== 'EPIPE') {
+            throw error;
+          }
+          resolve();
+        });
+      }),
     binary: isSea() ? process.execPath : undefined,
     platform: `${process.platform}-${process.arch}`
   };

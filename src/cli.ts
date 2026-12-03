@@ -17,3 +17,5 @@ const stricliProcess: StricliProcess = {
 };
 
 await run(app, process.argv.slice(2), { ...buildProcessContext(), process: stricliProcess });
+// A WebSocket whose peer stopped answering stays open after close() and would keep the process alive.
+process.stdout.write('', () => setTimeout(() => process.exit(), 1000).unref());

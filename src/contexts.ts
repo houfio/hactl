@@ -7,6 +7,21 @@ export const contextNamePattern = /^[a-z0-9][a-z0-9-]*$/;
 
 const nonEmpty = type('string > 0');
 
+/** Whether the URL's authority names a user, with or without a scheme. */
+export function hasCredentials(url: string): boolean {
+  const authority = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] ?? '';
+  return authority.includes('@');
+}
+
+const httpUrl = type('string.url.http');
+// Rejected before the URL is validated, whose message would repeat it.
+const url = type('string').narrow((value, context) => {
+  if (hasCredentials(value)) {
+    return context.reject({ expected: 'a URL without a user name or password', actual: '' });
+  }
+  return httpUrl.allows(value) || context.reject({ expected: 'an http or https URL' });
+});
+
 const install = type({ '+': 'reject', type: "'haos'" }).or({
   '+': 'reject',
   type: "'docker'",
@@ -17,7 +32,7 @@ const install = type({ '+': 'reject', type: "'haos'" }).or({
 export const contextDefinition = type({
   '+': 'reject',
   name: contextNamePattern,
-  url: 'string.url.http',
+  url,
   install,
   'ssh?': nonEmpty
 });

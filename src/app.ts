@@ -10,6 +10,7 @@ import pkg from '../package.json' with { type: 'json' };
 import { callCommand } from './commands/call.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { getRoutes } from './commands/get/index.ts';
+import { logsCommand } from './commands/logs.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
@@ -41,7 +42,13 @@ const text: ApplicationText = {
 };
 
 const root = buildRouteMap({
-  routes: { ctx: ctxRoutes, get: getRoutes, call: callCommand, upgrade: upgradeCommand },
+  routes: {
+    ctx: ctxRoutes,
+    get: getRoutes,
+    call: callCommand,
+    logs: logsCommand,
+    upgrade: upgradeCommand
+  },
   docs: {
     brief: 'Manage Home Assistant instances',
     fullDescription: `Manage Home Assistant instances
@@ -53,12 +60,14 @@ Set one up first (details in \`hactl ctx --help\`):
   hactl ctx token-set home
   hactl ctx use home
 
-Then read with \`hactl get\` and act with \`hactl call\`. Every command and group has its own
-\`--help\` with its behavior, output and examples.
+Then read with \`hactl get\`, act with \`hactl call\` and see what happened with \`hactl logs\`.
+Every command and group has its own \`--help\` with its behavior, output and examples.
 
-Output is JSON on standard output. Fields without a value are left out.
+Output is JSON on standard output, except that \`hactl logs\` prints plain text. Fields without
+a value are left out.
 
-A failure prints nothing on standard output. Standard error starts with a stable code and
+A failure prints nothing on standard output, except that a lost \`hactl logs --follow\` fails
+after the lines it already printed. Standard error starts with a stable code and
 a message, sometimes followed by a \`hint:\` line. The exit code is 252 for bad flags or
 arguments, 251 for an unknown command, and 1 otherwise.
 

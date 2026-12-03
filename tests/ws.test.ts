@@ -141,3 +141,33 @@ test("a rejected command keeps HA's code and translation key", async () => {
     translationKey: 'service_not_found'
   });
 });
+
+test('a streaming command gets its events, and a normal close is unreachable', async () => {
+  const ha = new FakeHa();
+  ha.logs = ['a'];
+  const session = await openHa(ha.connect, context(), token);
+  const events: unknown[] = [];
+  await session.stream('system_log/subscribe_raw', {}, (event) => events.push(event));
+  const lost = session.lost();
+  ha.emit(['b']);
+  ha.drop();
+  await assert.rejects(lost, UnreachableError);
+  assert.deepEqual(events, [['a'], ['b']]);
+});
+
+test('keep-alive fails the session when a pong is missing', async () => {
+  const ha = new FakeHa();
+  const session = await openHa(ha.connect, context(), token, 20);
+  session.keepAlive(5);
+  await session.wait(40);
+  assert.ok(ha.sent.filter((message) => message['type'] === 'ping').length > 1);
+  ha.pong = false;
+  await assert.rejects(session.lost(), /no answer to ping/);
+});
+
+test("HA's error message is redacted", async () => {
+  const ha = new FakeHa();
+  ha.failures['x'] = `bad https://u:p@host/ and ${token.reveal()}`;
+  const session = await openHa(ha.connect, context(), token);
+  await assert.rejects(session.send('x'), /x failed: bad https:\/\/REDACTED@host\/ and REDACTED$/);
+});

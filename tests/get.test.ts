@@ -263,3 +263,34 @@ test('get services <domain> points to --domain', async () => {
     'not_found: service "light" does not exist\nhint: "light" is a domain: use `--domain light`.\n'
   );
 });
+
+test('names, labels, states and descriptions are redacted, ids are not', async () => {
+  const { get, ha } = await setup();
+  ha.results['get_states'] = [
+    {
+      entity_id: 'lock.secret_door',
+      state: 'https://x/p?token=abc',
+      attributes: { friendly_name: 'rtsp://u:p@cam' },
+      last_changed: '2026-01-01T00:00:00Z'
+    },
+    {
+      entity_id: 'input_text.alarm',
+      state: '1234',
+      attributes: { mode: 'password' },
+      last_changed: '2026-01-01T00:00:00Z'
+    }
+  ];
+  ha.results['config/entity_registry/list'] = [
+    { entity_id: 'lock.secret_door', labels: [`label ${ha.token}`] }
+  ];
+  const door = (await get('entities', 'lock.secret_door')).json() as Record<string, unknown>;
+  assert.equal(door['id'], 'lock.secret_door');
+  assert.equal(door['name'], 'rtsp://REDACTED@cam');
+  assert.equal(door['state'], 'https://x/p?token=REDACTED');
+  assert.deepEqual(door['labels'], ['label REDACTED']);
+  const alarm = (await get('entities', 'input_text.alarm')).json() as { state: string };
+  assert.equal(alarm.state, 'REDACTED');
+
+  ha.results['config/area_registry/list'] = [{ area_id: 'a', name: 'Bearer abc.def' }];
+  assert.equal(((await get('areas', 'a')).json() as { name: string }).name, 'Bearer REDACTED');
+});

@@ -40,6 +40,9 @@ An id adds:
   "fields"    the keys --data takes: "id", "name", "description", "required", "example"
               and "selector" (the type and limits of the value)
 
+Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
+caught.
+
   hactl get services --domain light
   hactl get services light.turn_on`
   },
@@ -48,7 +51,10 @@ An id adds:
     positional: { kind: 'tuple', parameters: [idParameter('Service id, e.g. light.turn_on')] }
   },
   async func(flags, id) {
-    const [result, texts] = await withHa(
+    const {
+      value: [result, texts],
+      token
+    } = await withHa(
       this,
       async (session) => [await session.send(command), await serviceTexts(session)] as const
     );
@@ -62,8 +68,13 @@ An id adds:
     const found = all.filter(
       (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
     );
-    printItems(this, found, id, 'service', (service) =>
-      pick(service, ['id', 'name', 'description'])
+    printItems(
+      this,
+      found,
+      id,
+      'service',
+      (service) => pick(service, ['id', 'name', 'description']),
+      token
     );
   }
 });

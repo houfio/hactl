@@ -7,7 +7,7 @@ import { contextDefinition, loadContexts } from '../src/contexts.ts';
 import { ConfigError } from '../src/errors.ts';
 import { writeJsonFile } from '../src/json-file.ts';
 import { configFolder } from '../src/paths.ts';
-import { tempDir } from './helpers.ts';
+import { hactl, tempDir } from './helpers.ts';
 
 test('config folder honors XDG_CONFIG_HOME', () => {
   assert.equal(configFolder({ XDG_CONFIG_HOME: '/tmp/x' }, '/home/me'), '/tmp/x/hactl');
@@ -116,4 +116,27 @@ test('duplicate context names fail with config_error', async () => {
   const context = { name: 'a', url: 'https://x', install: { type: 'haos' } };
   await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts: [context, context] }));
   await assert.rejects(loadContexts(folder), /more than once/);
+});
+
+test('a URL with credentials is rejected without repeating them', async () => {
+  const home = await tempDir();
+  const env = { XDG_CONFIG_HOME: home };
+  await Promise.all(
+    ['https://u:hunter2@b.example', 'u:hunter2@b.example'].map(async (url) => {
+      const set = await hactl(['ctx', 'set', 'home-b', '--url', url, '--install', 'haos'], {
+        home,
+        env
+      });
+      assert.match(set.stderr, /^usage_error: .*url/, url);
+      assert.doesNotMatch(set.stderr, /hunter2/);
+    })
+  );
+  assert.deepEqual(await loadContexts(join(home, 'hactl')), []);
+
+  await writeJsonFile(join(home, 'hactl', 'contexts.json'), {
+    contexts: [{ name: 'home-b', url: 'https://u:hunter2@b.example', install: haos }]
+  });
+  const list = await hactl(['ctx', 'list'], { home, env });
+  assert.match(list.stderr, /^config_error: .*contexts\.json.*url/);
+  assert.doesNotMatch(list.stderr, /hunter2/);
 });

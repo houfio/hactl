@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createLineRedactor, redactData, redactState, redactText } from '../src/redact.ts';
+import { Secret } from '../src/secret.ts';
+
+const data = (value: unknown) => redactData(value);
+const hidden = 'REDACTED';
+
+test('credential names in any spelling, and plurals but not counts', () => {
+  assert.deepEqual(data({ accessToken: 'a', 'API-Key': 'b', client_secret: 'c' }), {
+    accessToken: hidden,
+    'API-Key': hidden,
+    client_secret: hidden
+  });
+  assert.deepEqual(data({ access_tokens: ['abc'], api_keys: ['def'], max_tokens: 4096 }), {
+    access_tokens: hidden,
+    api_keys: hidden,
+    max_tokens: 4096
+  });
+  const plain = { token_type: 'x', code_format: 'number', spinning: 'yes' };
+  assert.deepEqual(data(plain), plain);
+});
+
+test('whole values are hidden, flags and entity id keys are not', () => {
+  assert.deepEqual(data({ secrets: { a: 1 }, password_set: true, pin: '', token: null }), {
+    secrets: hidden,
+    password_set: true,
+    pin: '',
+    token: null
+  });
+  assert.deepEqual(data({ 'todo.password_resets': { items: [], password: 'x' } }), {
+    'todo.password_resets': { items: [], password: hidden }
+  });
+});
+
+test('credentials in URLs', () => {
+  assert.equal(data('rtsp://admin:hunter2@192.0.2.1/stream'), 'rtsp://REDACTED@192.0.2.1/stream');
+  assert.equal(
+    data('/api/camera_proxy/camera.door?token=abc&width=10'),
+    '/api/camera_proxy/camera.door?token=REDACTED&width=10'
+  );
+  assert.equal(data('see /api/webhook/f3a9c1, now'), 'see /api/webhook/REDACTED, now');
+  assert.equal(data('/api/tts_proxy/ab12.mp3'), '/api/tts_proxy/REDACTED');
+  assert.equal(data('https://x/bot12:AbC-d/send'), 'https://x/botREDACTED/send');
+  assert.equal(
+    data('https://x/cb#access_token=abc&sig=d'),
+    'https://x/cb#access_token=REDACTED&sig=REDACTED'
+  );
+});
+
+test('credentials recognizable by shape, and the context token', () => {
+  assert.equal(data('Bearer abc.def'), 'Bearer REDACTED');
+  assert.equal(data('jwt eyJhbGci.eyJzdWIi.sig_1 end'), 'jwt REDACTED end');
+  assert.equal(data('code MT:Y.K9042C00KA0648G00 ok'), 'code REDACTED ok');
+  assert.equal(data('WIFI:T:WPA;S:home;P:hunter2;;'), 'WIFI:T:WPA;S:home;P:REDACTED;;');
+  assert.equal(data('-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----'), hidden);
+  assert.equal(
+    redactData('got zz-own-token here', new Secret('zz-own-token')),
+    'got REDACTED here'
+  );
+});
+
+test('values named in text', () => {
+  const cases: readonly (readonly [string, string])[] = [
+    ['password=hunter2, user=anna', 'password=REDACTED, user=anna'],
+    ["{'access_token': 'two words'}", "{'access_token': 'REDACTED'}"],
+    ['{"password": "a\\"b"}', '{"password": "REDACTED"}'],
+    ['{\\"password\\": \\"x y\\"}', '{\\"password\\": \\"REDACTED\\"}'],
+    ["tokens: ['abc', 'def'] done", 'tokens: REDACTED done'],
+    ['Authorization: Basic dXNlcjpwYXNz', 'Authorization: REDACTED'],
+    ['error: password: hunter2', 'error: password: REDACTED'],
+    ['max_tokens=4096', 'max_tokens=4096'],
+    ['Invalid password for user anna', 'Invalid password for user anna']
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(redactText(input), expected, input);
+  }
+});
+
+test('secret entity states', () => {
+  assert.equal(redactState('input_text.alarm', '1234', { mode: 'password' }), hidden);
+  assert.equal(redactState('sensor.guest_wifi_password', 'hunter2', {}), hidden);
+  assert.equal(redactState('text.front_door_pin', '1234', {}), hidden);
+  assert.equal(redactState('sensor.guest_wifi_password', 'unavailable', {}), 'unavailable');
+  assert.equal(redactState('sensor.used_tokens', '12', {}), '12');
+  assert.equal(redactState('sensor.spin', '3', {}), '3');
+  assert.equal(redactState('sensor.password_age', '3', {}), '3');
+  assert.equal(redactState('lock.secret_door', 'locked', {}), 'locked');
+});
+
+const body = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7VJTUt9Us8cKj';
+
+test('records are split into lines without color codes', () => {
+  assert.deepEqual(createLineRedactor()(['\x1b[33mfirst\nsecond\x1b[0m', 'third\n']), [
+    'first',
+    'second',
+    'third'
+  ]);
+});
+
+test('a private key arriving one line at a time stays hidden', () => {
+  const redact = createLineRedactor();
+  const out = [
+    'key: -----BEGIN PRIVATE KEY-----',
+    body,
+    'c2hvcnQ=',
+    '-----END PRIVATE KEY-----',
+    'after'
+  ].flatMap((line) => redact([line]));
+  assert.deepEqual(out, ['key: REDACTED', hidden, hidden, hidden, 'after']);
+});
+
+test('a tail starting inside a private key hides its material', () => {
+  assert.deepEqual(
+    createLineRedactor()(['c2hvcnQ=', '-----END PRIVATE KEY-----', 'after'])[0],
+    hidden
+  );
+  const redact = createLineRedactor();
+  const streamed = [body, 'c2hvcnQ=', '-----END PRIVATE KEY-----'].flatMap((line) =>
+    redact([line])
+  );
+  assert.deepEqual(streamed.slice(0, 2), [hidden, hidden]);
+});

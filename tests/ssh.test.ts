@@ -97,3 +97,8 @@ test('the real runner passes the expected arguments to ssh', async () => {
     ...sshArgs('lex@server', "cat '/config/.HA_VERSION'")
   ]);
 });
+
+test("ssh's own error text is redacted", async () => {
+  const ssh = async () => ({ code: 255, stdout: '', stderr: 'denied password=hunter2\n' });
+  await assert.rejects(runRemote(ssh, 'host', 'true'), /denied password=REDACTED/);
+});
