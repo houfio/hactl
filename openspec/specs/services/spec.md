@@ -121,7 +121,7 @@ After HA answers, `hactl call` SHALL wait `--wait` seconds for changes, 2 by def
 - **THEN** it returns as soon as HA answers, printing only the changes seen by then
 
 #### Scenario: Nothing to wait with a response
-- **WHEN** the user runs `hactl call calendar.get_events --response --wait 5`
+- **WHEN** the user runs `hactl call script.report --response --wait 5`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Rejected calls
@@ -139,20 +139,24 @@ When HA does not answer a sent call within 10 seconds, the command SHALL fail wi
 - **WHEN** the user runs `hactl call homeassistant.restart`
 - **THEN** it fails with `timeout`
 
-### Requirement: Response data
-With `--response`, `hactl call` SHALL ask HA for the service's response data and print it as JSON, unchanged apart from redacted credentials, instead of the changed states. Calling a service that requires a response without `--response` SHALL fail with `ha_error` and a hint to add it. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
+### Requirement: Optional response data
+With `--response`, `hactl call` SHALL ask HA for the response data of a service whose response is optional and print it as JSON, unchanged apart from redacted credentials, instead of the changed states. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
 
-#### Scenario: Forecast
-- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
-- **THEN** it prints an object keyed by `weather.home` holding its `forecast`
-
-#### Scenario: Response required
-- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}'`
-- **THEN** it fails with `ha_error` and a hint naming `--response`, and standard output is empty
+#### Scenario: Script
+- **GIVEN** `script.report` returns data
+- **WHEN** the user runs `hactl call script.report --response`
+- **THEN** it prints that data
 
 #### Scenario: Response not supported
 - **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen --response`
 - **THEN** it fails with `ha_error` carrying HA's message
+
+### Requirement: Services that require a response
+`hactl call` SHALL NOT run a service that requires a response, with or without `--response`. It SHALL fail with `usage_error` and a hint naming `hactl query <id>`.
+
+#### Scenario: Forecast
+- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
+- **THEN** it fails with `usage_error` and a hint naming `hactl query weather.get_forecasts`, and the service is not called
 
 ### Requirement: List services
 `hactl get services` SHALL print a JSON array of `{ id, name, description }` for every service, `id` being `<domain>.<service>`, sorted by `id`. `--domain` SHALL keep only that domain. Names and descriptions HA lists no text for SHALL be taken from its English translations, for services and fields alike, when HA offers them. Absent fields SHALL be left out, never `null`.
