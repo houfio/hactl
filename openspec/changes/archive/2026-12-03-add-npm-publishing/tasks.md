@@ -11,6 +11,6 @@
 
 ## 3. First publish (maintainer)
 
-- [ ] 3.1 Publish the first version by hand from its release tag. Verify `npm view hactl version` shows it.
-- [ ] 3.2 Register `release.yml` as a trusted publisher with `npm publish` allowed. Verify with `npm trust list hactl`.
-- [ ] 3.3 On the next release, verify the workflow publishes and the version shows provenance.
+- [x] 3.1 Publish the first version by hand from its release tag. Verify `npm view hactl version` shows it.
+- [x] 3.2 Register `release.yml` as a trusted publisher with `npm publish` allowed. Verify with `npm trust list hactl`.
+- [x] 3.3 On the next release, verify the workflow publishes and the version shows provenance.

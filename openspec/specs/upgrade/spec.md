@@ -60,6 +60,11 @@ Before replacing the binary, `upgrade` SHALL check that the download's SHA-256 m
 - **WHEN** the user runs `hactl upgrade`
 - **THEN** it fails with `upgrade_not_writable` naming `/usr/local/bin`, with a hint to rerun with the needed permissions
 
+#### Scenario: npm install
+- **GIVEN** `hactl` was installed from npm
+- **WHEN** the user runs `hactl upgrade`
+- **THEN** it fails with `not_a_binary`, with a hint to run `npm install -g hactl@latest`
+
 ### Requirement: Upgrade errors
 `upgrade` SHALL report failure to reach GitHub as `unreachable`, a missing release or asset as `not_found`, and a failed download or verification as `download_failed`. `not_a_binary`, `upgrade_not_writable` and `download_failed` are new stable error codes.
 
