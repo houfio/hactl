@@ -2,14 +2,16 @@
 
 ## Why
 
-Much of what Home Assistant knows has no `hactl` command: floors, labels, zones, which entities an integration owns, or any filtered or searched list. HA's templates can read all of it without changing anything, so one command closes many gaps at once.
+Automations, scripts, template sensors and dashboards are full of Jinja, and `hactl` cannot show what an expression returns on the instance. Writing or debugging one needs another tool.
 
 ## What Changes
 
-- New `hactl template <template>`: renders a Jinja template on the instance and prints the result.
-- Rendering is read-only, so it can be allowed for an agent without allowing service calls.
-- Rendered output is free text, so redaction also hides the secret values the instance holds, wherever they appear in it.
-- The `timeout` error code also covers a template that HA does not answer in time.
+- New `hactl template <template>`: renders a Jinja template on the instance and prints the result, to try it before putting it in the configuration.
+- `hactl template -` reads the template from standard input, for multi-line templates and files.
+- HA's warnings, such as an undefined variable, are shown, so a mistake does not pass as an empty result.
+- Rendering only reads, so it can be allowed for an agent without allowing `call`.
+- Rendered output can be free text, so redaction also hides the secret values the instance holds, wherever they appear in it.
+- The `timeout` error code also covers a template that takes too long.
 
 ## Capabilities
 
@@ -17,11 +19,12 @@ Much of what Home Assistant knows has no `hactl` command: floors, labels, zones,
 - `templates`: rendering a template on an instance.
 
 ### Modified Capabilities
-- `redaction`: covers rendered templates and their errors, and hides known secret values in them.
-- `connections`: a slow template is a `timeout`, and a non-admin refusal is not a rejected token.
+- `queries`: the top-level help names `template` among the commands that only read.
+- `redaction`: covers rendered templates, their warnings and errors, and hides known secret values in them.
+- `connections`: a template that takes too long is a `timeout`.
 
 ## Impact
 
-- New `src/commands/template.ts`; `src/app.ts`, `src/errors.ts`, `src/ha.ts` (POST), `src/redact.ts`, README.
-- Home Assistant: `POST /api/template` and `GET /api/states`. The token must belong to an admin.
+- New `src/commands/template.ts`; `src/app.ts`, `src/context.ts` (standard input), `src/errors.ts`, `src/redact.ts`, `src/ws.ts`, README.
+- Home Assistant: the `render_template` and `get_states` WebSocket commands. No admin token needed.
 - No new dependencies.

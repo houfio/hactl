@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Secret values in rendered text
-In a rendered template and its error messages, every value that these rules hide in the instance's states and attributes SHALL be hidden wherever it appears. A value shorter than 4 characters SHALL be hidden only when it is the whole output. When those values cannot be read, nothing SHALL be rendered.
+In a rendered template, its warnings and its error messages, every value that these rules hide in the instance's states and attributes SHALL be hidden wherever it appears. A value shorter than 4 characters SHALL be hidden only when it is a whole value of the result. When those values cannot be read, nothing SHALL be rendered.
 
 #### Scenario: Password helper
 - **GIVEN** `input_text.alarm` has `mode` `password` and state `hunter2`
@@ -24,17 +24,17 @@ In a rendered template and its error messages, every value that these rules hide
 - **WHEN** reading the states fails
 - **THEN** the command fails and HA is not asked to render
 
-### Requirement: Rendered JSON
-When a rendered template is a JSON object or array, it SHALL also be redacted as structured data, and printed as JSON.
+### Requirement: Rendered structures
+When a rendered template is a list or object, it SHALL also be redacted as structured data.
 
 #### Scenario: Credential key
-- **WHEN** the template renders `{"password": "x1"}`
+- **WHEN** the template is `{{ {"password": "x1"} }}`
 - **THEN** the printed `password` is `REDACTED`
 
 ## MODIFIED Requirements
 
 ### Requirement: Everything from the instance is redacted
-Every value hactl prints that comes from the instance or its host SHALL be redacted: `get` and `call` output including names, labels, states and response data, log lines, rendered templates, and error messages and hints carrying their text. A hidden part is replaced by `REDACTED`. There SHALL be no way to turn this off. Entity, device, area and service ids are never redacted, except where rendered text holds a secret value within one.
+Every value hactl prints that comes from the instance or its host SHALL be redacted: `get` and `call` output including names, labels, states and response data, log lines, rendered templates and their warnings, and error messages and hints carrying their text. A hidden part is replaced by `REDACTED`. There SHALL be no way to turn this off. Entity, device, area and service ids are never redacted, except where rendered text holds a secret value within one.
 
 #### Scenario: Error message
 - **WHEN** HA rejects a call with a message containing `https://u:p@host/`
@@ -49,7 +49,7 @@ Every value hactl prints that comes from the instance or its host SHALL be redac
 - **THEN** its `id` is printed unchanged
 
 ### Requirement: Credentials named in text
-In log lines, rendered templates and error messages, the value following a credential name SHALL also be hidden when written as `name=value`, `name: value` or with the name and value quoted, as in JSON or a Python dictionary. A quoted or bracketed value is hidden whole; an `Authorization` value includes its scheme; otherwise it ends at whitespace, a comma, `&` or a closing bracket.
+In log lines, rendered templates, their warnings and error messages, the value following a credential name SHALL also be hidden when written as `name=value`, `name: value` or with the name and value quoted, as in JSON or a Python dictionary. A quoted or bracketed value is hidden whole; an `Authorization` value includes its scheme; otherwise it ends at whitespace, a comma, `&` or a closing bracket.
 
 #### Scenario: Assignment
 - **WHEN** a log line holds `password=hunter2, user=anna`

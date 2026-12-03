@@ -2,26 +2,18 @@
 
 ## MODIFIED Requirements
 
-### Requirement: Unreachable instance
-A request that cannot complete because of DNS, connection, TLS or a 10-second timeout SHALL fail with `unreachable`, naming the URL and the cause. A template that HA does not answer within 10 seconds SHALL instead fail with `timeout`.
+### Requirement: WebSocket commands may carry parameters and subscribe to events
+A command MAY send parameters with a WebSocket command and subscribe to HA's events. Both SHALL follow the same rules as any WebSocket use: only the context's `url`, the token only in the auth message, the 10-second timeout for each reply, and the same `unreachable`, `unauthorized` and `ha_error` mapping, except that a service call or template without a reply SHALL fail with `timeout`. A connection lost while waiting for events SHALL fail with `unreachable`.
 
-#### Scenario: Timeout
-- **GIVEN** the context's URL does not answer within 10 seconds
-- **WHEN** a command sends a request
-- **THEN** it fails with `unreachable`, naming the URL and the timeout
+#### Scenario: Subscribe, then call
+- **GIVEN** `home-b` has a stored token
+- **WHEN** a command subscribes to `state_changed` and sends `call_service` with parameters
+- **THEN** both go over one connection to `home-b`'s `url`, and the command receives the events HA sends
 
-#### Scenario: Slow template
-- **GIVEN** HA accepted the token but does not finish rendering within 10 seconds
+#### Scenario: Silent render
+- **GIVEN** HA accepted the token but does not answer a template
 - **WHEN** the user runs `hactl template`
 - **THEN** it fails with `timeout`
-
-### Requirement: Rejected token
-An HTTP 401 response SHALL fail with `unauthorized`, naming the context, with a hint naming `hactl ctx token-set <name>`. A log refused to a token HA otherwise accepts is not a rejected token; see the `logs` capability. The same holds for a refused template; see `templates`.
-
-#### Scenario: Revoked token
-- **GIVEN** `home-b`'s token was revoked in HA
-- **WHEN** a command sends a request to `home-b`
-- **THEN** it fails with `unauthorized`, and the hint says to store a new token with `hactl ctx token-set home-b`
 
 ### Requirement: Connection errors
 Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) on standard error, with a hint only when the next step is not clear from the message. A followed log that is lost keeps the lines already printed on standard output.
