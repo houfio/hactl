@@ -3,7 +3,6 @@ import { causeMessage } from './cause.ts';
 
 /** Events of one socket; `closed` may fire more than once and only the first counts. */
 export interface SocketEvents {
-  readonly opened: () => void;
   readonly received: (data: string) => void;
   readonly closed: (reason: string) => void;
 }
@@ -47,10 +46,7 @@ export const connectWebSocket: Connect = (url, events) => {
   let cause: string | undefined;
   const unwatch = watchHandshake(url, (message) => (cause = message));
   const socket = new WebSocket(url);
-  socket.onopen = () => {
-    unwatch();
-    events.opened();
-  };
+  socket.onopen = unwatch;
   socket.onmessage = (event) => events.received(String(event.data));
   socket.onerror = () => events.closed(cause ?? 'connection failed');
   socket.onclose = (event) => {

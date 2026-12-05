@@ -188,7 +188,6 @@ export function openHa(
       fail(unreachable(`no answer within ${timeoutMs / 1000} seconds`))
     );
     socket = connect(url, {
-      opened: () => undefined,
       closed: (reason) => fail(unreachable(redactText(reason, token))),
       received: (data) => {
         let parsed: unknown;

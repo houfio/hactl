@@ -127,7 +127,6 @@ export class FakeHa {
     } else if (this.mode === 'garbage') {
       later(() => events.received('<html>'));
     } else if (this.mode === 'normal') {
-      later(() => events.opened());
       reply({ type: 'auth_required', ha_version: '2026.11.3' });
     }
     return {
