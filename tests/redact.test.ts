@@ -105,12 +105,32 @@ test('escaped parentheses inside Markdown credential IDs do not end the segment'
   assert.equal(redactText(markdown), '[x](https://ha.example/api/webhook/REDACTED)');
 });
 
-test('escaped quotes inside JSON credential IDs do not end the segment', () => {
-  const log = JSON.stringify({ event: JSON.stringify({ url: '/api/webhook/ab"secret' }) });
+test('JSON-escaped quotes terminate a path even without an opening quote', () => {
+  assert.equal(
+    redactText(String.raw`/api/webhook/ab\" following text`),
+    String.raw`/api/webhook/REDACTED\" following text`
+  );
+});
+
+test('a credential path at the end of a nested JSON message preserves later fields', () => {
+  const log = JSON.stringify({
+    event: JSON.stringify({ message: 'calling /api/webhook/ab!c:d', status: 'ready' })
+  });
   assert.equal(
     redactText(log),
-    JSON.stringify({ event: JSON.stringify({ url: '/api/webhook/REDACTED' }) })
+    JSON.stringify({
+      event: JSON.stringify({ message: 'calling /api/webhook/REDACTED', status: 'ready' })
+    })
   );
+});
+
+test('JSON-escaped whitespace terminates a credential path', () => {
+  for (const separator of ['\n', '\r', '\t']) {
+    assert.equal(
+      redactText(JSON.stringify({ message: '/api/tts_proxy/ab!c:d.mp3' + separator + 'next' })),
+      JSON.stringify({ message: '/api/tts_proxy/REDACTED' + separator + 'next' })
+    );
+  }
 });
 
 test('query syntax in a Markdown label does not split the credential ID', () => {

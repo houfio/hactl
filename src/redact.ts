@@ -48,12 +48,6 @@ function pathCredentialEnd(text: string, path: number, start: number): number {
   for (const [char] of destination.matchAll(/\\.|[()]/g)) {
     depth += char === '(' ? 1 : char === ')' ? -1 : 0;
   }
-  const quote = text.charAt(word - 1);
-  let openingEscape = word - 1;
-  while (text.charAt(openingEscape - 1) === '\\') {
-    openingEscape--;
-  }
-  const quoteEscapes = word - 1 - openingEscape;
   for (let i = start; i < text.length; i++) {
     const char = text.charAt(i);
     if (char === '\\') {
@@ -62,8 +56,7 @@ function pathCredentialEnd(text: string, path: number, start: number): number {
         next++;
       }
       const escaped = text.charAt(next);
-      // A nested JSON string closes at the same escape depth at which it opened.
-      if ((quote === '"' || quote === "'") && escaped === quote && next - i === quoteEscapes) {
+      if (/["nrt]/.test(escaped)) {
         return i;
       }
       if (/\s/.test(escaped)) {
