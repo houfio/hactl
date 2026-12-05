@@ -23,7 +23,7 @@ interface LogFlags {
   readonly integration?: string;
 }
 
-export function parseLines(input: string): number {
+function parseLines(input: string): number {
   const lines = Number(input);
   if (!/^\d+$/.test(input) || !Number.isSafeInteger(lines) || lines < 1) {
     throw new UsageError('--lines must be a whole number, 1 or more');

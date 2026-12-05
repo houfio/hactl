@@ -3,12 +3,12 @@ import { ConfigError, ContextNotFoundError, definedNamesHint, UsageError } from 
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { contextsPath } from './paths.ts';
 
-export const contextNamePattern = /^[a-z0-9][a-z0-9-]*$/;
+const contextNamePattern = /^[a-z0-9][a-z0-9-]*$/;
 
 const nonEmpty = type('string > 0');
 
 /** Whether the URL's authority names a user, with or without a scheme. */
-export function hasCredentials(url: string): boolean {
+function hasCredentials(url: string): boolean {
   const authority = url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] ?? '';
   return authority.includes('@');
 }

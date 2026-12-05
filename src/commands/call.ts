@@ -51,7 +51,7 @@ interface Change {
   readonly attributes?: unknown;
 }
 
-export function parseWait(input: string): number {
+function parseWait(input: string): number {
   const seconds = Number(input);
   if (input.trim() === '' || !Number.isFinite(seconds) || seconds < 0) {
     throw new UsageError('--wait must be a number of seconds, 0 or more');
