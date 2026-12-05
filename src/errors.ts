@@ -21,7 +21,7 @@ type ErrorCode =
 
 export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
   usage_error: 'Wrong command, flag or argument',
-  config_error: 'A config file is invalid; the message names the file and the key',
+  config_error: 'A config file is invalid or unreadable; the message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
   token_missing: 'The active context has no stored token',

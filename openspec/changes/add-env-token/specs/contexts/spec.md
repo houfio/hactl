@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Token from the environment
-A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONTEXT`, with one trailing newline removed. For that context the keychain SHALL NOT be used, so it works on a machine without one. `HACTL_TOKEN` SHALL NOT apply to any other context, nor when the context is selected by a file. An empty `HACTL_TOKEN` SHALL count as unset. `ctx token-set` and `ctx delete` SHALL keep acting on the keychain only.
+A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONTEXT`, with one trailing newline removed. For that context, HA authentication and token status lookups SHALL NOT use the keychain. `HACTL_TOKEN` SHALL NOT apply to any other context, nor when the context is selected by a file. An empty `HACTL_TOKEN` SHALL count as unset. Explicit credential changes in `ctx token-set` and `ctx delete` SHALL still operate on the keychain and leave the environment unchanged.
 
 #### Scenario: Headless use
 - **GIVEN** a machine without `security` or `secret-tool`, a context `home-b`, `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
@@ -29,6 +29,11 @@ A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONT
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
 - **WHEN** the user runs `printf %s "$T" | hactl ctx token-set home-b`
 - **THEN** `$T` is stored in the keychain for `home-b`, and the printed entry has `token` `env`
+
+#### Scenario: Deleting a context with an environment token
+- **GIVEN** `HACTL_CONTEXT=home-b`, `HACTL_TOKEN` is set, and `home-b` has a stored token
+- **WHEN** the user runs `hactl ctx delete home-b`
+- **THEN** the stored token and context are removed, the pre-deletion entry has `token` `env` and `active` with source `env`, and the unchanged environment selection now names an undefined context
 
 ### Requirement: Child processes do not inherit the token
 Processes that `hactl` starts, such as `ssh`, `security`, `secret-tool` and a downloaded binary, SHALL NOT receive `HACTL_TOKEN` in their environment.
@@ -59,7 +64,12 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 - **THEN** the value of `HACTL_TOKEN` appears in none of the output
 
 ### Requirement: Commands resolve the active context
-Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies to that context, otherwise the keychain's. If the selected context is undefined, they fail with `context_not_found` naming the selection's source: the file, or `HACTL_CONTEXT`. If it has no token, they fail with `token_missing`, with a hint naming `hactl ctx token-set <name>` and `HACTL_TOKEN`.
+Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies to that context, otherwise the keychain's. Selection follows the config specification. If nothing is selected, they SHALL fail with `no_context`. If a name is selected but not defined, they SHALL fail with `context_not_found` naming the file or `HACTL_CONTEXT`. If the selected context has no token, they SHALL fail with `token_missing`, with a hint naming `hactl ctx token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
+
+#### Scenario: No context selected
+- **GIVEN** neither the environment, the nearest project file nor global settings selects a context
+- **WHEN** a command that talks to HA runs
+- **THEN** it fails with `no_context` and makes no network or SSH call
 
 #### Scenario: Unknown context from a project file
 - **GIVEN** `/proj/.hactl.json` selects `nope`

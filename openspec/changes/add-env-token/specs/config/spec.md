@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Settings layers
-Each setting SHALL take its value from the nearest `.hactl.json` that sets it, then the global `config.json`, then the built-in default. No flag sets a setting, and no environment variable does, except that `HACTL_CONTEXT` selects the context (see "The context setting"). A missing `config.json` counts as empty.
+Each setting SHALL take its value from the nearest project file only, then from the global `config.json` if that project file is absent or omits it, then from the built-in default. No flag sets a setting, and no environment variable does, except that `HACTL_CONTEXT` selects the context (see "The context setting"). A missing `config.json` counts as empty.
 
 #### Scenario: Environment selects the context
 - **GIVEN** `config.json` selects `home-a`, `.hactl.json` selects `home-b`, and `HACTL_CONTEXT=home-c`
@@ -18,7 +18,7 @@ Each setting SHALL take its value from the nearest `.hactl.json` that sets it, t
 - **THEN** `home-b` is used
 
 ### Requirement: The context setting
-The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use`, or per folder with a `.hactl.json`, written by hand or with `hactl ctx use --project`. A non-empty `HACTL_CONTEXT` SHALL select the context ahead of both files, and the files SHALL then not be read for the selection. An empty `HACTL_CONTEXT` SHALL count as unset. No command takes a `--context` flag.
+The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use`, or per folder with a `.hactl.json`, written by hand or with `hactl ctx use --project`. A non-empty `HACTL_CONTEXT` SHALL select the context without reading or validating either file for selection. Explicit reads for other purposes still follow the strict settings schema, including validation of an existing `ctx use --project` destination. An empty `HACTL_CONTEXT` SHALL count as unset. No flag selects a hactl connection profile.
 
 #### Scenario: No flag
 - **WHEN** the user runs `hactl ctx list --context home-b`

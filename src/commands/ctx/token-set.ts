@@ -2,10 +2,11 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import { loadContexts, requireContext } from '../../contexts.ts';
-import { loadEntry } from '../../entry.ts';
+import { contextEntry, tokenState } from '../../entry.ts';
 import { UsageError } from '../../errors.ts';
 import { configFolder } from '../../paths.ts';
 import { Secret } from '../../secret.ts';
+import { loadSelection } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
 export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string], HactlContext>({
@@ -50,7 +51,11 @@ Prints the context.`
         'Paste it at the prompt or pipe it on standard input.'
       );
     }
+    const selection = await loadSelection(this);
     await this.keychain.set(name, new Secret(token));
-    printJson(this, await loadEntry(this, definition));
+    printJson(
+      this,
+      contextEntry(definition, { selection, token: await tokenState(this.keychain, name) })
+    );
   }
 });
