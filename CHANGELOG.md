@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.10.0](https://github.com/houfio/hactl/compare/v0.9.0...v0.10.0) (2026-12-05)
+
+
+### Features
+
+* **contexts:** select context and token through HACTL_CONTEXT and HACTL_TOKEN ([5f2057a](https://github.com/houfio/hactl/commit/5f2057adf47e2638620f4395f09ada815b7f34c0))
+* **diagnostics:** add get integrations, get repairs, check and diagnose ([94ec33b](https://github.com/houfio/hactl/commit/94ec33b2c4f2072cd99b0444a3d4c99111f19e86))
+
+
+### Bug Fixes
+
+* align diagnostics code and main specs after archive ([#26](https://github.com/houfio/hactl/issues/26)) ([9bdf88b](https://github.com/houfio/hactl/commit/9bdf88b9538e42a92576ea0c40755d79a9a4d831))
+
 ## [0.9.0](https://github.com/houfio/hactl/compare/v0.8.0...v0.9.0) (2026-12-05)
 
 
