@@ -190,7 +190,7 @@ Context commands SHALL follow the [shared CLI error contract](../cli-errors/spec
 - **THEN** standard error starts with the code, and standard output is empty
 
 ### Requirement: Verify a context
-`hactl ctx verify` SHALL check the active context, and take no context name, by running the HTTP checks and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check.
+`hactl ctx verify` SHALL check the active context, and take no context name, by running the HTTP checks, then the WebSocket check, and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check.
 
 #### Scenario: Active context
 - **GIVEN** `home-b` is active
@@ -209,7 +209,7 @@ Context commands SHALL follow the [shared CLI error contract](../cli-errors/spec
 #### Scenario: Stops at the first failure
 - **GIVEN** `home-b`'s token is rejected, and `home-b` is active
 - **WHEN** the user runs `hactl ctx verify`
-- **THEN** it fails with `unauthorized` and makes no SSH call
+- **THEN** it fails with `unauthorized` and makes no WebSocket or SSH call
 
 ### Requirement: Verify the HTTP side
 Verify SHALL request `/api/config` with the context's token, failing with the connection errors. It SHALL then fail with `install_mismatch` when HA reports the `hassio` component on a `docker` context, or does not report it on a `haos` context.
@@ -220,12 +220,12 @@ Verify SHALL request `/api/config` with the context's token, failing with the co
 - **THEN** it fails with `install_mismatch`, and the hint suggests `hactl ctx set home-b --install haos`
 
 ### Requirement: Verify the SSH side
-After the HTTP checks pass, and only when the context has `ssh`, verify SHALL log in over SSH, and fail with `ssh_failed` if it cannot. On `docker` it SHALL then fail with `container_not_running` when the container is not running or the SSH user cannot query it. It SHALL then fail with `config_dir_missing` when `/config/.HA_VERSION` cannot be read: on the host for `haos`, inside the container for `docker`.
+After the HTTP and WebSocket checks pass, and only when the context has `ssh`, verify SHALL log in over SSH, and fail with `ssh_failed` if it cannot. On `docker` it SHALL then fail with `container_not_running` when the container is not running or the SSH user cannot query it. It SHALL then fail with `config_dir_missing` when `/config/.HA_VERSION` cannot be read: on the host for `haos`, inside the container for `docker`.
 
 #### Scenario: No SSH target
 - **GIVEN** `home-b` has no `ssh`, and `home-b` is active
 - **WHEN** the user runs `hactl ctx verify`
-- **THEN** it makes no SSH call and succeeds once the HTTP checks pass
+- **THEN** it makes no SSH call and succeeds once the HTTP and WebSocket checks pass
 
 #### Scenario: Container stopped
 - **GIVEN** a `docker` context whose container `ha` is stopped
@@ -243,17 +243,17 @@ After the HTTP checks pass, and only when the context has `ssh`, verify SHALL lo
 - **THEN** it fails with `config_dir_missing`, and the hint suggests checking `--container`
 
 ### Requirement: Verify output
-When every check passes, verify SHALL print only what HA reported: a JSON object with `version` and `state`. It SHALL NOT print the context's entry or the token.
+When every check passes, verify SHALL print a JSON object of boolean check results: `{ "http": true, "websocket": true }` when the context has no `ssh`, or `{ "http": true, "websocket": true, "ssh": true }` when it has `ssh`. It SHALL NOT print the context's entry, the token, or HA state.
 
 #### Scenario: All checks pass
-- **GIVEN** a working `haos` context `home-a` with SSH, and `home-a` is active
+- **GIVEN** a working `haos` context `home-a` with `ssh`, and `home-a` is active
 - **WHEN** the user runs `hactl ctx verify`
-- **THEN** it exits with code 0 and prints `{ "version": "2026.11.3", "state": "RUNNING" }` as reported by HA
+- **THEN** it exits with code 0 and prints `{ "http": true, "websocket": true, "ssh": true }`
 
 #### Scenario: HTTP only
 - **GIVEN** a working context `home-c` without `ssh`, and `home-c` is active
 - **WHEN** the user runs `hactl ctx verify`
-- **THEN** it exits with code 0 and prints the same two fields, and nothing about SSH
+- **THEN** it exits with code 0 and prints `{ "http": true, "websocket": true }`, omitting `ssh`
 
 ### Requirement: Context entry
 A context entry SHALL be a JSON object with `name`, `url` without a trailing slash, `install`, `ssh` when set, `token`, and `active` on the active context. Absent values SHALL be left out, never `null`. Commands that print one entry SHALL print it as an object; `ctx list` SHALL use the same shape for each entry in its array.
@@ -371,3 +371,11 @@ Processes that `hactl` starts, such as `ssh`, `security`, `secret-tool` and a do
 - **GIVEN** `HACTL_TOKEN` is set and the active context has `ssh`
 - **WHEN** the user runs `hactl ctx verify`
 - **THEN** the environment of `ssh` has no `HACTL_TOKEN`
+
+### Requirement: Verify the WebSocket side
+After the HTTP checks pass, verify SHALL open a WebSocket connection to the context's URL and authenticate with its token, failing with the connection errors if it cannot, and close the connection before continuing.
+
+#### Scenario: WebSocket failure stops before SSH
+- **GIVEN** `home-b` has `ssh`, its HTTP check passes, and the WebSocket endpoint is unreachable
+- **WHEN** the user runs `hactl ctx verify`
+- **THEN** it fails with `unreachable` and makes no SSH call
