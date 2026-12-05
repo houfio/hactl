@@ -33,6 +33,14 @@ const keyBlock = new RegExp(`-----BEGIN ${keyLabel}[\\s\\S]*?(?:-----END ${keyLa
 
 const parameter = /([?&#;])([^=&#?;\s"'<>/]+)=([^&#\s"'<>]+)/g;
 
+function decodeParameterName(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
+
 /**
  * The rules that hold for any string: URLs, and credentials recognizable by their shape.
  * `found` receives each part that gets hidden.
@@ -66,14 +74,15 @@ function redactString(
         return `${scheme}${hide(userinfo)}@`;
       }
     )
-    .replace(/(\/api\/(?:webhook|tts_proxy)\/)([A-Za-z0-9_.~%-]+)/g, hideAfter)
+    .replace(/(\/api\/(?:webhook|tts_proxy)\/)([^/?#\s"'<>]+?)(?=,\s|[/?#\s"'<>]|$)/g, hideAfter)
     .replace(/(\/bot)(\d+:[A-Za-z0-9_-]+)/g, hideAfter)
     .replace(parameter, (match, separator: string, name: string, value: string) => {
-      const kind = credential(name);
+      const decoded = decodeParameterName(name);
+      const kind = credential(decoded);
       const secret =
         kind === 'one' ||
         (kind === 'many' && !isCount(value)) ||
-        parameterNames.test(normalize(name));
+        parameterNames.test(normalize(decoded));
       return secret ? `${separator}${name}=${hide(value)}` : match;
     });
 }

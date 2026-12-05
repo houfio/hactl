@@ -67,6 +67,16 @@ test('credentials recognizable by shape, and the context token', () => {
   );
 });
 
+test('encoded URL parameter names and complete credential path segments are redacted', () => {
+  assert.equal(
+    data('https://x/cb?access%5Ftoken=abc&width=10#%73%69%67=def'),
+    'https://x/cb?access%5Ftoken=REDACTED&width=10#%73%69%67=REDACTED'
+  );
+  assert.equal(data('https://x/cb?bad%ZZ=ok&token=abc'), 'https://x/cb?bad%ZZ=ok&token=REDACTED');
+  assert.equal(data('see /api/webhook/ab!c:d,ef, now'), 'see /api/webhook/REDACTED, now');
+  assert.equal(data('/api/tts_proxy/a+b@c.mp3?lang=en'), '/api/tts_proxy/REDACTED?lang=en');
+});
+
 test('values named in text', () => {
   const cases: readonly (readonly [string, string])[] = [
     ['password=hunter2, user=anna', 'password=REDACTED, user=anna'],
