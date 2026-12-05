@@ -16,7 +16,7 @@ An HTTP 401 response SHALL fail with `unauthorized`, naming the context. The hin
 - **THEN** it fails with `unauthorized`, and the hint names `HACTL_TOKEN` and not `hactl ctx token-set`
 
 ### Requirement: WebSocket failures
-A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`, naming the URL and the cause: the network or TLS error, the HTTP status of a refused upgrade, or the timeout. A rejected auth message SHALL fail with `unauthorized`, with the same hint as a rejected HTTP token. A command answered with `success: false`, or a message that does not match the expected shape, SHALL fail with `ha_error`, naming the command and HA's error message.
+A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`, naming the URL and the cause: the network or TLS error, the HTTP status of a refused upgrade, or the timeout. A rejected auth message SHALL fail with `unauthorized`, with the same hint as a rejected HTTP token. A valid command failure with `success: false` SHALL report `ha_error` naming the command and HA's error message. A malformed envelope, including a result, event or pong missing its numeric ID or required fields, SHALL fail the connection with `ha_error` naming the URL and, if its ID identifies a command or subscription, the command.
 
 #### Scenario: Token rejected
 - **GIVEN** `home-b`'s token was revoked in HA
