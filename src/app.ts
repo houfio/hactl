@@ -67,7 +67,9 @@ Set one up first (details in \`hactl ctx --help\`):
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
 \`hactl logs\`. Try Jinja with \`hactl template\`.
 
-\`get\`, \`logs\`, \`query\` and \`template\` only read. \`call\` is the only command that can change the instance.
+\`get\`, \`logs\` and \`template\` only read. Use \`call\` for actions that change the instance.
+\`query\` only calls services Home Assistant marks as requiring a response; it relies on the
+integration not to change the instance.
 \`ctx\` and \`upgrade\` change only this machine.
 Every command and group has its own \`--help\` with its behavior, output and examples.
 

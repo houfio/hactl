@@ -60,7 +60,7 @@ An entity's `area` SHALL be its own area when set, otherwise its device's area. 
 - **THEN** its `area` is `hall`, and `areaFrom` is `entity`
 
 ### Requirement: Entity fields
-An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `area`, `areaFrom`, `device` and `integration` when set. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` or `disabled: true` when set. The name SHALL be the entity's own short name, without its device or area: the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the `friendly_name` attribute.
+An entity summary SHALL have `id` and, when available, `name`, `state`, `area`, `areaFrom`, `device`, and `integration`. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` when set. Both forms SHALL include `disabled: true` only when the registry marks the entity disabled. The name SHALL be the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the string `friendly_name` attribute. When none is available, omit `name`.
 
 #### Scenario: Short name
 - **GIVEN** `binary_sensor.dimmer_battery` has original name `Battery` and `friendly_name` `Hue dimmer switch 1 Battery`
@@ -78,17 +78,22 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **THEN** it has `id`, `name` from `friendly_name`, `state`, `attributes` and `lastChanged`, and no `area`, `device` or `integration`
 
 ### Requirement: Which entities are listed
-`hactl get entities` SHALL list every entity that has a state, including hidden ones. With `--all`, it SHALL also list disabled entities, which have `disabled: true` and no `state`.
+`hactl get entities` SHALL list every entity that has a state, including hidden ones. With `--all`, it SHALL also list every entity found only in the registry. Registry-only entries have no `state`, and are not necessarily disabled.
 
-#### Scenario: Disabled entity hidden by default
-- **GIVEN** `sensor.unused` is disabled
+#### Scenario: Registry-only entity hidden by default
+- **GIVEN** `sensor.unused` is registered but has no state
 - **WHEN** the user runs `hactl get entities`
 - **THEN** `sensor.unused` is not listed
 
 #### Scenario: All entities
-- **GIVEN** `sensor.unused` is disabled
+- **GIVEN** `sensor.unused` is disabled and has no state
 - **WHEN** the user runs `hactl get entities --all`
 - **THEN** `sensor.unused` is listed with `disabled: true` and no `state`
+
+#### Scenario: Enabled entity with no state
+- **GIVEN** `sensor.pending` is registered and has no state or disabled marker
+- **WHEN** the user runs `hactl get entities --all`
+- **THEN** `sensor.pending` is listed without `disabled` or `state`
 
 #### Scenario: Single disabled entity
 - **GIVEN** `sensor.unused` is disabled
@@ -122,7 +127,7 @@ An entity summary SHALL have `id`, `name`, and `state` when it has one, plus `ar
 - **THEN** `light.hall` is not listed
 
 ### Requirement: Device fields
-A device summary SHALL have `id`, `name`, `integrations`, and `area`, `manufacturer` and `model` when set. A single device SHALL add `labels`, and `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
+A device summary SHALL have `id` and `integrations`, plus `name`, `area`, `manufacturer`, and `model` when available. A single device SHALL add `labels`, and `disabled: true` when set. The name SHALL be the user's name for it, otherwise its own name, or omitted if neither is available. `hactl get devices` SHALL accept `--area`, failing with `not_found` for an area that does not exist.
 
 #### Scenario: Devices in an area
 - **WHEN** the user runs `hactl get devices --area kitchen`

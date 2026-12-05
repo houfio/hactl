@@ -46,15 +46,16 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
     brief: 'List entities with a state, or show one',
     fullDescription: `List entities with a state, or show one
 
-Lists entities that have a state, hidden ones included. --all adds disabled entities, which
-have "disabled": true and no "state". Filters combine. An unknown --area, --device, --floor
+Lists entities that have a state, hidden ones included. --all adds registry-only entities,
+which have no "state". Only entities marked disabled have "disabled": true.
+Filters combine. An unknown --area, --device, --floor
 or --label is not_found; a domain without entities gives [].
 
 --floor keeps entities whose "area" is on that floor. --label keeps entities that carry the
 label themselves, not through their device or area. A \`hactl call\` targeting a floor or
 label can therefore reach other entities than these filters list.
 
-Fields: "id", "name", "state", "area", "areaFrom", "device", "integration", "disabled".
+Fields: "id", "name" when available, "state", "area", "areaFrom", "device", "integration", "disabled".
 An id adds "labels", "attributes", "lastChanged" and "hidden". Credentials anywhere in the
 output, such as camera access tokens and password states, are printed as REDACTED; a secret
 without a recognizable name or shape cannot be caught.
@@ -70,7 +71,7 @@ without a recognizable name or shape cannot be caught.
       device: filterFlag('Only entities of this device', 'id'),
       floor: filterFlag('Only entities in an area on this floor', 'id'),
       label: filterFlag('Only entities with this label', 'id'),
-      all: { kind: 'boolean', optional: true, brief: 'Also list disabled entities' }
+      all: { kind: 'boolean', optional: true, brief: 'Also list registry-only entities' }
     },
     positional: { kind: 'tuple', parameters: [idParameter('Entity id')] }
   },

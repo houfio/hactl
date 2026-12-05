@@ -87,10 +87,8 @@ test('the logs help names its sources, flags and limits', async () => {
 
 test('the help says which commands only read and what query accepts', async () => {
   const root = (await help()).replaceAll('\n', ' ');
-  assert.match(
-    root,
-    /`get`, `logs`, `query` and `template` only read\. `call` is the only command that can change/
-  );
+  assert.match(root, /`get`, `logs` and `template` only read\. Use `call` for actions that change/);
+  assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   const text = (await help('query')).replaceAll('\n', ' ');
   for (const part of ['hactl get services', '"required"', "integration's own claim", 'private']) {
     assert.ok(text.includes(part), part);

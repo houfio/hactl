@@ -22,7 +22,7 @@ export const devicesCommand = buildCommand<
     brief: 'List devices, or show one',
     fullDescription: `List devices, or show one
 
-Fields: "id", "name", "area", "manufacturer", "model", "integrations". An id adds
+Fields: "id", "name" when available, "area", "manufacturer", "model", "integrations". An id adds
 "labels" and "disabled". An unknown --area is not_found.
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.

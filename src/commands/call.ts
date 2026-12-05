@@ -206,12 +206,15 @@ Assistant replies. The whole time is always waited; there is no maximum.
 A change counts when Home Assistant attributes it to this call or it is on a targeted
 entity, including members of targeted groups and scenes. Home Assistant attributes for
 5 seconds after commanding a device, so slower changes of untargeted devices are missed.
+Removed states are ignored. With --wait 0, only explicitly named entities and changes Home
+Assistant attributes to the call count, even before the reply.
 
 With --response, the response data of a service whose "response" is "optional", such as a
 script, is printed instead, without waiting. It cannot be combined with --wait.
 
-With --dry-run, nothing is called. The service and targets are checked as for a real call,
-and {"service", "data", "entities"} is printed: the service data that would be sent and the
+With --dry-run, nothing is called. The targets and response requirement are checked as for a
+real call, but a service not listed by Home Assistant is rejected without calling it.
+It prints {"service", "data", "entities"}: the service data that would be sent and the
 entities it targets, including members of targeted groups and scenes, sorted. "data" is left
 out when empty; [] means no entity is targeted. It cannot be combined with --wait or
 --response.

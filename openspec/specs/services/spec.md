@@ -28,14 +28,14 @@ In the printed changes, `attributes` SHALL hold only those that differ between t
 - **THEN** it prints the light with `attributes` holding `brightness` 50
 
 ### Requirement: Service id
-The service SHALL be given as `<domain>.<service>`. Anything else fails with `usage_error`. A service that does not exist fails with `not_found` naming it.
+The service SHALL be given as `<domain>.<service>`. Anything else fails with `usage_error`. A live call SHALL let HA reject services absent from the service list. A rejection with translation key `service_not_found` SHALL fail with `not_found` naming the service.
 
 #### Scenario: Malformed id
 - **WHEN** the user runs `hactl call turn_on`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: Unknown service
-- **WHEN** the user runs `hactl call light.nope`
+- **WHEN** the user runs `hactl call light.nope` and HA rejects it with translation key `service_not_found`
 - **THEN** it fails with `not_found` naming `light.nope`, and standard output is empty
 
 ### Requirement: Targets and data
@@ -73,7 +73,7 @@ A target flag naming an entity, area, device, floor or label that does not exist
 - **THEN** it fails with `not_found` naming `nope`, and no service is called
 
 ### Requirement: Which changes are printed
-A change SHALL count when HA attributes it to this call, or it is on a targeted entity: one given as `entity_id`, or one in the service's domain (any domain for `homeassistant.*`) that HA says an area, device, floor or label target covers. Members that a targeted entity lists, as a group or scene does, SHALL be targeted too, whatever their domain.
+A change SHALL count when HA attributes it to this call or it is on a targeted entity. Removed states (events whose new state is null) SHALL be ignored. With a positive wait, targeted entities include explicit entity IDs, members of targeted groups and scenes regardless of domain, and entities covered by `all` or an area, device, floor or label target within the service's domain (any domain for `homeassistant.*`). With `--wait 0`, the live call SHALL match only explicitly named entity IDs and events HA attributes to the call, even for events received before the reply. Target expansion remains available in a dry run.
 
 #### Scenario: Device reports after HA replies
 - **GIVEN** the light reports `on` 200 ms after HA answers the call
@@ -125,10 +125,10 @@ After HA answers, `hactl call` SHALL wait `--wait` seconds for changes, 2 by def
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Rejected calls
-When HA rejects a call, the command SHALL fail with `ha_error` carrying HA's message. When HA rejects the service's data as invalid, a hint SHALL name `hactl get services <id>`.
+Unless the rejection maps to `not_found` under "Service id", a call rejected by HA SHALL fail with `ha_error` carrying HA's message. A rejection with HA code `invalid_format` SHALL include a hint naming `hactl get services <id>`.
 
 #### Scenario: Invalid field
-- **WHEN** HA rejects `hactl call light.turn_on --data '{"bogus": 1}'` as invalid with message `not a valid option at 'bogus'`
+- **WHEN** HA rejects `hactl call light.turn_on --data '{"bogus": 1}'` with code `invalid_format` and message `not a valid option at 'bogus'`
 - **THEN** it fails with `ha_error` containing that message and a hint naming `hactl get services light.turn_on`, and standard output is empty
 
 ### Requirement: Calls without an answer
@@ -159,7 +159,7 @@ With `--response`, `hactl call` SHALL ask HA for the response data of a service 
 - **THEN** it fails with `usage_error` and a hint naming `hactl query weather.get_forecasts`, and the service is not called
 
 ### Requirement: Dry run
-With `--dry-run`, `hactl call` SHALL NOT call the service or subscribe to events. It SHALL check the service id, the targets and whether the service requires a response as a real call does, failing the same way; an unknown service SHALL fail with `not_found` naming it. Combined with `--wait` or `--response`, it fails with `usage_error` and opens no connection.
+With `--dry-run`, `hactl call` SHALL NOT call the service or subscribe to events. It SHALL apply the same target and response-requirement checks as a live call. Unlike a live call, it SHALL fail with `not_found` when HA's list does not include the service. Combined with `--wait` or `--response`, it fails with `usage_error` and opens no connection.
 
 #### Scenario: Unknown service in a dry run
 - **WHEN** the user runs `hactl call light.nope --dry-run`
