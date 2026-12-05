@@ -1,5 +1,4 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { UsageError } from '../errors.ts';
@@ -20,8 +19,8 @@ import {
   toServices
 } from '../resources.ts';
 import type { Secret } from '../secret.ts';
-import { openHa, type HaSession } from '../ws.ts';
-import { listFlags, parseResult } from './get/read.ts';
+import type { HaSession } from '../ws.ts';
+import { listFlags, parseResult, withHa } from './get/read.ts';
 import { serviceTexts } from './get/services.ts';
 
 const defaultLimit = 20;
@@ -227,10 +226,7 @@ caught.
     const tokens = trimmed.toLowerCase().split(/\s+/);
     const wanted = new Set<Kind>(flags.type ?? kinds);
     const limit = flags.limit ?? defaultLimit;
-    const active = await resolveActiveContext(this);
-    const { token } = active;
-    const session = await openHa(this.connect, active);
-    try {
+    await withHa(this, async (session, token) => {
       const items = await collect(session, token, wanted, flags.all === true);
       const hits = items
         .filter((item) => tokens.every((word) => item.fields.some((f) => f.includes(word))))
@@ -245,8 +241,6 @@ caught.
         .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
         .slice(0, limit);
       printJson(this, redactData(hits, token));
-    } finally {
-      session.close();
-    }
+    });
   }
 });
