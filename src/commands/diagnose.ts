@@ -2,13 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
-import {
-  AdminRequiredError,
-  HaCommandError,
-  NotFoundError,
-  UnauthorizedError,
-  UsageError
-} from '../errors.ts';
+import { NotFoundError, UsageError } from '../errors.ts';
 import { redactData } from '../redact.ts';
 import {
   configEntries,
@@ -30,7 +24,14 @@ import {
 } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import { openHa, type HaSession } from '../ws.ts';
-import { filterFlag, findById, idParameter, listFlags, parseResult } from './get/read.ts';
+import {
+  filterFlag,
+  findById,
+  idParameter,
+  listFlags,
+  optionalRead,
+  parseResult
+} from './get/read.ts';
 import { coreLogTail } from './logs.ts';
 
 const defaultLimit = 25;
@@ -56,18 +57,6 @@ interface InstanceBundle {
   readonly unavailableEntities: readonly string[];
   readonly repairs?: readonly Repair[];
   readonly recentErrors?: readonly string[];
-}
-
-/** A sub-read HA refused or does not support: the section is omitted, not fatal. */
-function refused(error: unknown): boolean {
-  return (
-    error instanceof UnauthorizedError ||
-    error instanceof AdminRequiredError ||
-    (error instanceof HaCommandError &&
-      (error.haCode === 'unauthorized' ||
-        error.haCode === 'not_found' ||
-        error.haCode === 'unknown_command'))
-  );
 }
 
 type Optional = <T>(name: string, read: () => Promise<T>) => Promise<T | undefined>;
@@ -318,17 +307,7 @@ caught.
     const active = await resolveActiveContext(this);
     const { token } = active;
     const unavailable = new Set<string>();
-    const optional: Optional = async (name, read) => {
-      try {
-        return await read();
-      } catch (error) {
-        if (!refused(error)) {
-          throw error;
-        }
-        unavailable.add(name);
-        return undefined;
-      }
-    };
+    const optional: Optional = (name, read) => optionalRead(unavailable, name, read);
     const session = await openHa(this.connect, active);
     try {
       const bundle =

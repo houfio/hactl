@@ -13,7 +13,10 @@ import { ctxRoutes } from './commands/ctx/index.ts';
 import { diagnoseCommand } from './commands/diagnose.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { logsCommand } from './commands/logs.ts';
+import { overviewCommand } from './commands/overview.ts';
 import { queryCommand } from './commands/query.ts';
+import { relatedCommand } from './commands/related.ts';
+import { searchCommand } from './commands/search.ts';
 import { templateCommand } from './commands/template.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
@@ -51,6 +54,9 @@ const root = buildRouteMap({
     get: getRoutes,
     query: queryCommand,
     call: callCommand,
+    overview: overviewCommand,
+    search: searchCommand,
+    related: relatedCommand,
     template: templateCommand,
     logs: logsCommand,
     check: checkCommand,
@@ -70,11 +76,13 @@ token in your Home Assistant profile, then set up a context (see \`hactl ctx --h
   hactl ctx verify
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl check\` validates YAML without applying
-it, and \`hactl diagnose\` summarizes instance health or collects details about one target.
+\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl overview\` snapshots the instance,
+\`hactl search\` finds resources by text and \`hactl related\` shows what refers to one.
+\`hactl check\` validates YAML without applying it, and \`hactl diagnose\` summarizes instance
+health or collects details about one target.
 
-\`get\`, \`logs\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\` for actions that
-change the instance.
+\`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`template\`, \`check\` and \`diagnose\`
+only read. Use \`call\` for actions that change the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration not to change the instance.
 \`ctx\` and \`upgrade\` change only this machine.

@@ -40,7 +40,8 @@ export const areaRegistry = type({
   area_id: 'string',
   name: 'string',
   'floor_id?': nullableText,
-  'labels?': 'string[]'
+  'labels?': 'string[]',
+  'aliases?': 'string[]'
 }).array();
 
 export const floorRegistry = type({
@@ -109,6 +110,8 @@ const repairIssue = type({
 export const repairIssues = type({ issues: repairIssue.array() });
 
 export const relatedResult = type({ '[string]': 'string[]' });
+
+export const coreConfig = type({ version: 'string', state: 'string' });
 
 interface ServiceField {
   readonly id: string;

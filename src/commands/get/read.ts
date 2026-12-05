@@ -2,7 +2,14 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
-import { HaError, NotFoundError, UsageError } from '../../errors.ts';
+import {
+  AdminRequiredError,
+  HaCommandError,
+  HaError,
+  NotFoundError,
+  UnauthorizedError,
+  UsageError
+} from '../../errors.ts';
 import type { Schema } from '../../json-file.ts';
 import { redactData, redactText } from '../../redact.ts';
 import type { Secret } from '../../secret.ts';
@@ -115,4 +122,32 @@ export function checkListFlags(flags: ListFlags, id: string | undefined): void {
 
 export function applyLimit<T>(items: readonly T[], limit: number | undefined): T[] {
   return limit === undefined ? [...items] : items.slice(0, limit);
+}
+
+/** A sub-read HA refused or does not support: the section is omitted, not fatal. */
+export function refused(error: unknown): boolean {
+  return (
+    error instanceof UnauthorizedError ||
+    error instanceof AdminRequiredError ||
+    (error instanceof HaCommandError &&
+      (error.haCode === 'unauthorized' ||
+        error.haCode === 'not_found' ||
+        error.haCode === 'unknown_command'))
+  );
+}
+
+export async function optionalRead<T>(
+  names: Set<string>,
+  name: string,
+  read: () => Promise<T>
+): Promise<T | undefined> {
+  try {
+    return await read();
+  } catch (error) {
+    if (!refused(error)) {
+      throw error;
+    }
+    names.add(name);
+    return undefined;
+  }
 }

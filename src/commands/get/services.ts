@@ -1,17 +1,32 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
+import { printJson } from '../../context.ts';
 import { HaCommandError, NotFoundError } from '../../errors.ts';
 import { services, toServices, translations } from '../../resources.ts';
 import type { Secret } from '../../secret.ts';
 import type { HaSession } from '../../ws.ts';
-import { filterFlag, idParameter, parseResult, pick, printItems, withHa } from './read.ts';
+import {
+  applyLimit,
+  checkListFlags,
+  filterFlag,
+  idParameter,
+  listFlags,
+  parseResult,
+  pick,
+  printItems,
+  withHa,
+  type ListFlags
+} from './read.ts';
 
 const command = 'get_services';
 
 const translationCommand = 'frontend/get_translations';
 
 /** Empty when HA runs without the frontend. */
-async function serviceTexts(session: HaSession, token: Secret): Promise<Record<string, string>> {
+export async function serviceTexts(
+  session: HaSession,
+  token: Secret
+): Promise<Record<string, string>> {
   try {
     const result = await session.send(translationCommand, { language: 'en', category: 'services' });
     return parseResult(translations, result, translationCommand, token).resources;
@@ -23,7 +38,7 @@ async function serviceTexts(session: HaSession, token: Secret): Promise<Record<s
   }
 }
 
-interface ServiceFlags {
+interface ServiceFlags extends ListFlags {
   readonly domain?: string;
 }
 
@@ -43,6 +58,9 @@ An id adds:
   "fields"    the keys --data takes: "id", "name", "description", "required", "example"
               and "selector" (the type and limits of the value)
 
+--limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
+used with an id, and they cannot be combined.
+
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
 
@@ -50,10 +68,14 @@ caught.
   hactl get services light.turn_on`
   },
   parameters: {
-    flags: { domain: filterFlag('Only services in this domain, e.g. light', 'domain') },
+    flags: {
+      domain: filterFlag('Only services in this domain, e.g. light', 'domain'),
+      ...listFlags
+    },
     positional: { kind: 'tuple', parameters: [idParameter('Service id, e.g. light.turn_on')] }
   },
   async func(flags, id) {
+    checkListFlags(flags, id);
     const {
       value: [result, texts],
       token
@@ -70,9 +92,13 @@ caught.
     const found = all.filter(
       (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
     );
+    if (flags.count === true) {
+      printJson(this, { count: found.length });
+      return;
+    }
     printItems(
       this,
-      found,
+      applyLimit(found, flags.limit),
       id,
       'service',
       (service) => pick(service, ['id', 'name', 'description']),

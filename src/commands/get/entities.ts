@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
+import { printJson } from '../../context.ts';
 import {
   areaRegistry,
   deviceRegistry,
@@ -11,24 +12,31 @@ import {
   toDevices,
   toEntities,
   toFloors,
-  toLabels
+  toLabels,
+  type Entity
 } from '../../resources.ts';
 import {
+  applyLimit,
+  checkListFlags,
   filterFlag,
   findById,
   idParameter,
+  listFlags,
   parseResult,
   pick,
   printItems,
-  readHa
+  readHa,
+  type ListFlags
 } from './read.ts';
 
-interface EntityFlags {
+interface EntityFlags extends ListFlags {
   readonly domain?: string;
   readonly area?: string;
   readonly device?: string;
   readonly floor?: string;
   readonly label?: string;
+  readonly state?: string;
+  readonly search?: string;
   readonly all?: boolean;
 }
 
@@ -40,6 +48,13 @@ const commands = [
   'config/floor_registry/list',
   'config/label_registry/list'
 ] as const;
+
+function matchesSearch(entity: Entity, search: string): boolean {
+  const needle = search.toLowerCase();
+  return [entity.id, entity.name, entity.area, entity.integration].some(
+    (field) => field?.toLowerCase().includes(needle) === true
+  );
+}
 
 export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], HactlContext>({
   docs: {
@@ -56,6 +71,11 @@ entities gives [] when listing.
 label themselves, not through their device or area. A \`hactl call\` targeting a floor or
 label can therefore reach other entities than these filters list.
 
+--state keeps entities whose state is exactly the given value, e.g. unavailable. --search
+keeps entities whose id, name, area or integration contains the text, ignoring case.
+--limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
+used with an id, and they cannot be combined.
+
 Fields: "id", "name" when available, "state", "area", "areaFrom", "device", "integration", "disabled".
 An id adds "labels", "attributes", "lastChanged" and "hidden". Credentials anywhere in the
 output, such as camera access tokens and password states, are printed as REDACTED; a secret
@@ -63,6 +83,7 @@ without a recognizable name or shape cannot be caught.
 "area" is the entity's own area, else its device's; "areaFrom" says which (entity, device).
 
   hactl get entities --domain light --area kitchen
+  hactl get entities --state unavailable
   hactl get entities light.kitchen`
   },
   parameters: {
@@ -72,11 +93,15 @@ without a recognizable name or shape cannot be caught.
       device: filterFlag('Only entities of this device', 'id'),
       floor: filterFlag('Only entities in an area on this floor', 'id'),
       label: filterFlag('Only entities with this label', 'id'),
-      all: { kind: 'boolean', optional: true, brief: 'Also list registry-only entities' }
+      state: filterFlag('Only entities in this exact state, e.g. unavailable', 'state'),
+      search: filterFlag('Only entities whose id, name, area or integration contains this', 'text'),
+      all: { kind: 'boolean', optional: true, brief: 'Also list registry-only entities' },
+      ...listFlags
     },
     positional: { kind: 'tuple', parameters: [idParameter('Entity id')] }
   },
   async func(flags, id) {
+    checkListFlags(flags, id);
     const { value: results, token } = await readHa(this, commands);
     const current = parseResult(states, results[0], commands[0], token);
     const registry = parseResult(entityRegistry, results[1], commands[1], token);
@@ -116,11 +141,17 @@ without a recognizable name or shape cannot be caught.
         (area === undefined || entity.area === area) &&
         (device === undefined || entity.device === device) &&
         (floor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
-        (label === undefined || entity.labels?.includes(label) === true)
+        (label === undefined || entity.labels?.includes(label) === true) &&
+        (flags.state === undefined || entity.state === flags.state) &&
+        (flags.search === undefined || matchesSearch(entity, flags.search))
     );
+    if (flags.count === true) {
+      printJson(this, { count: entities.length });
+      return;
+    }
     printItems(
       this,
-      entities,
+      applyLimit(entities, flags.limit),
       id,
       'entity',
       (entity) =>

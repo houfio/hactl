@@ -9,9 +9,10 @@ import {
   InstallMismatchError
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
-import { redactData, redactText } from '../../redact.ts';
+import { redactText } from '../../redact.ts';
 import type { Secret } from '../../secret.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
+import { openHa } from '../../ws.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
 function checkInstall(context: ContextDefinition, config: HaConfig): void {
@@ -77,14 +78,17 @@ async function checkSsh(
 
 export const verifyCommand = buildCommand<{}, [], HactlContext>({
   docs: {
-    brief: 'Check that the active context works: URL, token, install type and SSH access',
-    fullDescription: `Check that the active context works: URL, token, install type and SSH access
+    brief:
+      'Check that the active context works: URL, token, install type, WebSocket and SSH access',
+    fullDescription: `Check that the active context works: URL, token, install type, WebSocket and SSH access
 
 Checks that /api/config answers and accepts the token. Expects the hassio component for
-haos and its absence for docker; a mismatch fails with install_mismatch.
+haos and its absence for docker; a mismatch fails with install_mismatch. Then opens a
+WebSocket connection and authenticates with the token, and closes it.
 With an SSH target, also checks noninteractive SSH login and a readable /config/.HA_VERSION
 (inside the running container for docker). If no SSH target is set, those checks are skipped.
-Prints Home Assistant's {"version", "state"} as JSON.`
+Checks stop at the first failure. Prints {"http": true, "websocket": true} as JSON,
+plus "ssh": true when SSH is configured. Use \`hactl overview\` for the instance's state.`
   },
   parameters: {},
   async func() {
@@ -93,10 +97,15 @@ Prints Home Assistant's {"version", "state"} as JSON.`
 
     const config = await getConfig(this.fetch, active);
     checkInstall(context, config);
+    (await openHa(this.connect, active)).close();
     if (context.ssh !== undefined) {
       await checkSsh(this.ssh, context, context.ssh, token);
     }
 
-    printJson(this, redactData({ version: config.version, state: config.state }, token));
+    printJson(this, {
+      http: true,
+      websocket: true,
+      ...(context.ssh === undefined ? {} : { ssh: true })
+    });
   }
 });

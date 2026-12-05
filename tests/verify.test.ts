@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeFetch, FakeKeychain, FakeSsh, hactl, jsonResponse, tempDir } from './helpers.ts';
+import {
+  FakeFetch,
+  FakeHa,
+  FakeKeychain,
+  FakeSsh,
+  hactl,
+  jsonResponse,
+  tempDir
+} from './helpers.ts';
 
 const token = 'synthetic-verify-credential';
 const apiConfig = JSON.parse(
@@ -41,14 +49,16 @@ async function setup(options: { active?: string; config?: unknown } = {}) {
     jsonResponse(options.config ?? (url.startsWith('https://b.') ? withoutHassio : apiConfig));
   const ssh = new FakeSsh();
   ssh.respond = (command) => (command.startsWith('docker inspect') ? { stdout: 'true\n' } : {});
+  const ha = new FakeHa();
+  ha.token = token;
   /** Runs verify, first selecting `name` when given. */
   const run = async (name?: string, args: string[] = []) => {
     if (name !== undefined) {
       await writeFile(join(folder, 'config.json'), JSON.stringify({ context: name }));
     }
-    return hactl(['ctx', 'verify', ...args], { home, keychain, fetch, ssh });
+    return hactl(['ctx', 'verify', ...args], { home, keychain, fetch, ssh, ha });
   };
-  return { home, run, keychain, fetch, ssh };
+  return { home, run, keychain, fetch, ssh, ha };
 }
 
 function assertFails(result: { exitCode: number; stdout: string; stderr: string }, code: string) {
@@ -65,13 +75,14 @@ test('verify checks the active context', async () => {
   assert.equal(fetch.requests[0]?.url, 'https://c.example/api/config');
 });
 
-test('verify redacts the active token echoed in HA config fields', async () => {
+test('verify prints the check results, never HA state or the token', async () => {
   const { run } = await setup({
     config: { ...apiConfig, version: `version ${token}`, state: token }
   });
   const result = await run('home-c');
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { version: 'version REDACTED', state: 'REDACTED' });
+  assert.deepEqual(result.json(), { http: true, websocket: true });
+  assert.equal(result.stdout.includes(token), false);
 });
 
 test('verify redacts the active token in an HTTP connection failure', async () => {
@@ -119,12 +130,14 @@ test('a rejected token fails with unauthorized and makes no SSH call', async () 
 });
 
 test('verify uses HACTL_TOKEN for the context HACTL_CONTEXT names and never prints it', async () => {
-  const { home, keychain, fetch, ssh } = await setup();
+  const { home, keychain, fetch, ssh, ha } = await setup();
+  ha.token = 'env-secret-token';
   const result = await hactl(['ctx', 'verify'], {
     home,
     keychain,
     fetch,
     ssh,
+    ha,
     env: { HACTL_CONTEXT: 'home-c', HACTL_TOKEN: 'env-secret-token' }
   });
   assert.equal(result.exitCode, 0, result.stderr);
@@ -218,12 +231,42 @@ test('docker checks the container, then /config inside it, with quoted arguments
   ]);
 });
 
+test('verify checks WebSocket auth after HTTP and before SSH, and closes it', async () => {
+  const { run, ha, ssh } = await setup();
+  const result = await run('home-a');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { http: true, websocket: true, ssh: true });
+  assert.deepEqual(ha.urls, ['wss://a.example/api/websocket']);
+  assert.equal(ha.closes, 1);
+  assert.equal(ssh.calls.length, 1);
+});
+
+test('an unreachable WebSocket fails before any SSH call', async () => {
+  const { run, ha, ssh } = await setup();
+  ha.mode = 'refuse';
+  const result = await run('home-a');
+  assertFails(result, 'unreachable');
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('a token refused over WebSocket fails with unauthorized before SSH', async () => {
+  const { run, ha, ssh } = await setup();
+  ha.token = 'some-other-token';
+  const result = await run('home-a');
+  assertFails(result, 'unauthorized');
+  assert.equal(ssh.calls.length, 0);
+});
+
 for (const name of ['home-a', 'home-c']) {
-  test(`${name}: output is only what HA reported, without the token`, async () => {
+  test(`${name}: output is the check results, without the token`, async () => {
     const { run } = await setup();
     const result = await run(name);
     assert.equal(result.exitCode, 0, result.stderr);
-    assert.deepEqual(result.json(), { version: '2026.11.3', state: 'RUNNING' });
+    assert.deepEqual(result.json(), {
+      http: true,
+      websocket: true,
+      ...(name === 'home-a' ? { ssh: true } : {})
+    });
     assert.equal(result.stdout.includes(token), false);
   });
 }

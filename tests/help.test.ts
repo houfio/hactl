@@ -114,7 +114,10 @@ test('help says what is redacted and where redaction stops', async () => {
       ['get', 'integrations'],
       ['get', 'repairs'],
       ['check'],
-      ['diagnose']
+      ['diagnose'],
+      ['overview'],
+      ['search'],
+      ['related']
     ].map(async (path) => {
       assert.match(
         (await help(...path)).replaceAll('\n', ' '),
@@ -179,6 +182,43 @@ test('the diagnose help names its targets, output and neighbors', async () => {
   assert.doesNotMatch(text, /hactl traces/);
 });
 
+test('the overview, search and related help name their behavior and output', async () => {
+  const overview = (await help('overview')).replaceAll('\n', ' ');
+  for (const part of [
+    'counts',
+    '"unhealthyIntegrations"',
+    '"unavailable"',
+    'no SSH',
+    'Only reads',
+    'REDACTED'
+  ]) {
+    assert.ok(overview.includes(part), `missing ${part}`);
+  }
+  const search = (await help('search')).replaceAll('\n', ' ');
+  for (const part of [
+    '<query>',
+    '--type',
+    '--limit',
+    '--all',
+    'default 20',
+    '"score"',
+    'Only reads'
+  ]) {
+    assert.ok(search.includes(part), `missing ${part}`);
+  }
+  const related = (await help('related')).replaceAll('\n', ' ');
+  for (const part of [
+    '<kind>',
+    '<id>',
+    'automation.evening_lights',
+    'usage_error',
+    'not_found',
+    'Only reads'
+  ]) {
+    assert.ok(related.includes(part), `missing ${part}`);
+  }
+});
+
 test('integration and repair help explains when to use counts, limits and ids', async () => {
   const outputs = await Promise.all([help('get', 'integrations'), help('get', 'repairs')]);
   for (const output of outputs) {
@@ -192,7 +232,7 @@ test('the help says which commands only read and what query accepts', async () =
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(
     root,
-    /`get`, `logs`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
+    /`get`, `overview`, `search`, `related`, `logs`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
   );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   const text = (await help('query')).replaceAll('\n', ' ');

@@ -33,8 +33,8 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
 
 Reads from the active context over the WebSocket API; SSH is not needed.
 Without an id, a command prints a JSON array of summaries sorted by "id". With an id, it
-prints one JSON object, or fails with not_found if no item matches. Use --count on
-integrations or repairs to get a count instead of an array.
+prints one JSON object, or fails with not_found if no item matches. --limit caps a list;
+--count prints {"count": n} instead. Neither combines with an id or each other.
 Items refer to each other by id, so an "area", "device", "floor" or an entry in "labels"
 can be passed to another command. Zones are entities: \`hactl get entities --domain zone\`.`
   }

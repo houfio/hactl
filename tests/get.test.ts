@@ -386,3 +386,53 @@ test('get entities filters by floor through the area, and by own labels only', a
   const label = await get('entities', '--label', 'nope');
   assert.equal(label.stderr, 'not_found: label "nope" does not exist\n');
 });
+
+test('get entities filters by --state and --search, combined with other filters', async () => {
+  const { get } = await setup();
+  assert.deepEqual(ids(await get('entities', '--state', 'off')), ['switch.hidden_plug']);
+  assert.deepEqual(ids(await get('entities', '--state', 'nope')), []);
+  assert.deepEqual(ids(await get('entities', '--search', 'hall')), ['sensor.hall_temp']);
+  assert.deepEqual(ids(await get('entities', '--search', 'HUE')), [
+    'light.kitchen',
+    'sensor.hall_temp'
+  ]);
+  assert.deepEqual(
+    ids(await get('entities', '--domain', 'sensor', '--search', 'temp', '--state', '19.5')),
+    ['sensor.hall_temp']
+  );
+});
+
+test('--limit truncates and --count counts the filtered list', async () => {
+  const { get } = await setup();
+  assert.deepEqual(ids(await get('entities', '--limit', '2')), [
+    'light.kitchen',
+    'sensor.hall_temp'
+  ]);
+  assert.deepEqual(ids(await get('areas', '--limit', '1')), ['hall']);
+  assert.deepEqual((await get('entities', '--domain', 'sensor', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('areas', '--count')).json(), { count: 3 });
+  assert.deepEqual((await get('devices', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('floors', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('labels', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('services', '--domain', 'light', '--count')).json(), { count: 2 });
+});
+
+test('--limit and --count misuse is a usage_error without connecting', async () => {
+  const { get, ha } = await setup();
+  await Promise.all(
+    [
+      ['entities', '--limit', '2', '--count'],
+      ['entities', 'light.kitchen', '--limit', '2'],
+      ['entities', 'light.kitchen', '--count'],
+      ['areas', '--limit', '0'],
+      ['devices', '--limit', 'two'],
+      ['services', 'light.turn_on', '--limit', '3']
+    ].map(async (args) => {
+      const result = await get(...args);
+      assert.equal(result.stdout, '', args.join(' '));
+      assert.match(result.stderr, /^usage_error/, args.join(' '));
+      assert.notEqual(result.exitCode, 0, args.join(' '));
+    })
+  );
+  assert.deepEqual(ha.urls, []);
+});
