@@ -38,7 +38,6 @@
 
 ## Risks / Trade-offs
 
-- [The `add-env-token` change modifies the same `connections` requirement, "Rejected token"] → Whichever change is archived second must merge both edits into that requirement.
 - [A secret HA quotes in a check error without a recognizable name or shape is printed] → Documented in `check --help`, as for `logs`.
 - [`diagnose` log snippet size] → Default to at most `--limit` (25) recent log lines (or error/warning lines in instance-wide mode) so the bundle stays compact for LLM context windows.
 - [A valid `check` does not guarantee a working reload] → Say in `check --help` that it covers YAML only, not integration runtime setup; point to `hactl diagnose` for runtime health.

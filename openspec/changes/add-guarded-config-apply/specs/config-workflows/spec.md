@@ -19,12 +19,12 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **THEN** it fails with `not_found` naming `nope`
 
 ### Requirement: Pre-flight reference validation
-`hactl apply <kind> <id> --file <path|->` SHALL validate every literal `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`). On real writes (without `--dry-run`), unknown references SHALL fail with `ha_error` without modifying HA unless `--allow-unknown-refs` is passed.
+`hactl apply <kind> <id> --file <path|->` SHALL validate every literal `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`). On real writes (without `--dry-run`), unknown references SHALL fail with `not_found` naming the reference without modifying HA unless `--allow-unknown-refs` is passed.
 
 #### Scenario: Hallucinated entity id rejected
 - **GIVEN** `light.nonexistent` does not exist on the active instance
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json` referencing `light.nonexistent`
-- **THEN** it fails with `ha_error` naming `light.nonexistent`, and HA is not modified
+- **THEN** it fails with `not_found` naming `light.nonexistent`, and HA is not modified
 
 #### Scenario: Template reference skipped
 - **GIVEN** an automation action uses `entity_id: "{{ trigger.entity_id }}"`

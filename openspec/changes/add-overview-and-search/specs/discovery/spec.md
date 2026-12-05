@@ -7,7 +7,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 ## ADDED Requirements
 
 ### Requirement: Instance overview
-`hactl overview` SHALL read from the active context without SSH and print one compact JSON object with `version`, `state`, `counts` (`entities`, `devices`, `areas`, `floors`, `labels`, `services`), `domains` (sorted `{ domain, total, unavailable, unknown }` omitting zero counts), `unhealthyIntegrations` (non-loaded, non-disabled config entries with `id`, `domain`, `title`, `state`, and `reason`), and `repairs` (`total`, `bySeverity`). Absent fields SHALL be omitted.
+`hactl overview` SHALL read from the active context without SSH and print one compact JSON object with `version`, `state`, `counts` (`entities`, `devices`, `areas`, `floors`, `labels`, `services`), `domains` (sorted `{ domain, total, unavailable, unknown }`, zero counts omitted), `unhealthyIntegrations` (`id`, `domain`, `title`, `state`, `reason`), and `repairs` (`total`, `bySeverity`). Any refused or unsupported section (`integrations`, `repairs`) is omitted and named in `unavailable`.
 
 #### Scenario: Healthy instance
 - **GIVEN** an instance with 3 lights (1 unavailable), 2 areas, all integrations loaded, and no repairs
@@ -18,6 +18,11 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **GIVEN** a config entry for `mqtt` is in state `setup_error` with reason `Cannot connect`
 - **WHEN** the user runs `hactl overview`
 - **THEN** `unhealthyIntegrations` includes that entry with `domain: "mqtt"`, `state: "setup_error"`, and `reason: "Cannot connect"`
+
+#### Scenario: Unsupported repairs section
+- **GIVEN** the instance returns `unknown_command` for `repairs/list_issues`
+- **WHEN** the user runs `hactl overview`
+- **THEN** `repairs` is omitted and `unavailable` includes `"repairs"`
 
 #### Scenario: Context without SSH
 - **GIVEN** the active context has no `ssh`
@@ -37,7 +42,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Search filters and bounds
-`hactl search` SHALL accept repeatable `--type <entity|device|area|floor|label|service>` to narrow searched resource kinds, `--limit <n>` (default 20, whole number >= 1) to cap results, and `--all` to include disabled entities and devices. Invalid `--type` or `--limit` values SHALL fail with `usage_error` without opening a connection.
+`hactl search` SHALL accept repeatable `--type <entity|device|area|floor|label|service>` to narrow searched resource kinds, `--limit <n>` (default 20, whole number >= 1) to cap results, and `--all` to include every registry-only entity (matching `get entities --all`) and disabled devices. Invalid `--type` or `--limit` values SHALL fail with `usage_error` without opening a connection.
 
 #### Scenario: Type filter and limit
 - **WHEN** the user runs `hactl search light --type entity --type service --limit 5`
