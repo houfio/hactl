@@ -3,7 +3,7 @@ import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import { loadContexts, requireContext } from '../../contexts.ts';
 import { contextEntry, tokenState } from '../../entry.ts';
-import { configFolder, globalSettingsPath } from '../../paths.ts';
+import { configFolder } from '../../paths.ts';
 import { loadSelection, setGlobalContext, setProjectContext } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
@@ -42,11 +42,7 @@ Prints the named context as JSON, even if another one stays active.
     if (flags.project === true) {
       selection = await setProjectContext(this, name);
     } else {
-      selection = await loadSelection(this, {
-        name,
-        source: 'global',
-        path: globalSettingsPath(folder)
-      });
+      selection = await loadSelection(this, { name, source: 'global' });
       await setGlobalContext(folder, name);
     }
     if (selection !== undefined && selection.name !== name) {

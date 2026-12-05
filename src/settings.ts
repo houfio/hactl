@@ -70,22 +70,20 @@ export async function loadSelection(
   }
   const projectPath =
     planned?.source === 'project' ? planned.path : await findProjectFile(environment.cwd);
-  const files = [
-    ...(projectPath === undefined ? [] : [{ source: 'project', path: projectPath } as const]),
-    {
-      source: 'global',
-      path: globalSettingsPath(configFolder(environment.env, environment.homedir))
-    } as const
-  ];
-  const names = await Promise.all(
-    files.map(async (file) =>
-      planned?.source === file.source ? planned.name : (await loadSettingsFile(file.path))?.context
-    )
-  );
-  const index = names.findIndex((name) => name !== undefined);
-  const file = files[index];
-  const name = names[index];
-  return file === undefined || name === undefined ? undefined : { name, ...file };
+  const globalPath = globalSettingsPath(configFolder(environment.env, environment.homedir));
+  const load = async (source: 'project' | 'global', path: string | undefined) => {
+    if (path === undefined) {
+      return undefined;
+    }
+    const name =
+      planned?.source === source ? planned.name : (await loadSettingsFile(path))?.context;
+    return name === undefined ? undefined : { name, source, path };
+  };
+  const [project, global] = await Promise.all([
+    load('project', projectPath),
+    load('global', globalPath)
+  ]);
+  return project ?? global;
 }
 
 /** `undefined` removes the global selection. */
