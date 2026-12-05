@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.9.0](https://github.com/houfio/hactl/compare/v0.8.0...v0.9.0) (2026-12-05)
+
+
+### Features
+
+* **call:** add --dry-run to preview what a call targets ([8028288](https://github.com/houfio/hactl/commit/80282888b11bcbc0446936e41c18c499c84d259f))
+
+
+### Bug Fixes
+
+* **config:** validate settings before context mutations ([#18](https://github.com/houfio/hactl/issues/18)) ([5027250](https://github.com/houfio/hactl/commit/5027250c416bc10b0b34ec87f04be9eeef099317))
+* **connections:** classify malformed replies and transport failures ([#19](https://github.com/houfio/hactl/issues/19)) ([4b50b1b](https://github.com/houfio/hactl/commit/4b50b1b6c7dd3e5f4f8333b5b150cb0f818b2a1b))
+* **redaction:** redact encoded and full-segment URL credentials ([#16](https://github.com/houfio/hactl/issues/16)) ([22c22c4](https://github.com/houfio/hactl/commit/22c22c4ed5f8df7ae4bb20df05a7fab1b3dd988f))
+* **redaction:** redact the active token on every output path ([#15](https://github.com/houfio/hactl/issues/15)) ([f293a9d](https://github.com/houfio/hactl/commit/f293a9d46993152e3e95f82221cb50f2e005416a))
+* **upgrade:** report staging failures and handle child stdin closure ([#17](https://github.com/houfio/hactl/issues/17)) ([a44c2e4](https://github.com/houfio/hactl/commit/a44c2e4125ba48166a9a5f446a1296ae3e3ae211))
+* **ws:** fail only the rejected command, not the whole session ([f6bf14a](https://github.com/houfio/hactl/commit/f6bf14aad876256ec1d39e15f52ac3274849d157))
+
+
+### Performance Improvements
+
+* run independent requests side by side in call, query and logs ([2acd3bf](https://github.com/houfio/hactl/commit/2acd3bf22de9521a3a3ee6d19f19cb4ef683f22e))
+
 ## [0.8.0](https://github.com/houfio/hactl/compare/v0.7.0...v0.8.0) (2026-12-03)
 
 
