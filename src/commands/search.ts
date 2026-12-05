@@ -122,6 +122,13 @@ async function collect(
   };
 
   const items: Item[] = [];
+  const add = (
+    type: Kind,
+    { id, name, state, area }: Pick<Item, 'id'> & Partial<Pick<Item, 'name' | 'state' | 'area'>>,
+    extra: readonly (string | undefined)[]
+  ) => {
+    items.push({ type, id, name, state, area, fields: lower([id, name, ...extra]) });
+  };
   if (wanted.has('entity')) {
     for (const entity of toEntities(
       got(states, 'get_states'),
@@ -129,14 +136,7 @@ async function collect(
       got(deviceRegistry, 'config/device_registry/list'),
       { all }
     )) {
-      items.push({
-        type: 'entity',
-        id: entity.id,
-        name: entity.name,
-        state: entity.state,
-        area: entity.area,
-        fields: lower([entity.id, entity.name, ...areaFields(entity.area)])
-      });
+      add('entity', entity, areaFields(entity.area));
     }
   }
   if (wanted.has('device')) {
@@ -144,62 +144,27 @@ async function collect(
       if (device.disabled === true && !all) {
         continue;
       }
-      items.push({
-        type: 'device',
-        id: device.id,
-        name: device.name,
-        state: undefined,
-        area: device.area,
-        fields: lower([device.id, device.name, ...areaFields(device.area)])
-      });
+      add('device', device, areaFields(device.area));
     }
   }
   if (wanted.has('area')) {
     for (const area of areas) {
-      items.push({
-        type: 'area',
-        id: area.id,
-        name: area.name,
-        state: undefined,
-        area: undefined,
-        fields: lower([area.id, area.name, ...area.aliases])
-      });
+      add('area', area, area.aliases);
     }
   }
   if (wanted.has('floor')) {
     for (const floor of toFloors(got(floorRegistry, 'config/floor_registry/list'))) {
-      items.push({
-        type: 'floor',
-        id: floor.id,
-        name: floor.name,
-        state: undefined,
-        area: undefined,
-        fields: lower([floor.id, floor.name, ...(floor.aliases ?? [])])
-      });
+      add('floor', floor, floor.aliases ?? []);
     }
   }
   if (wanted.has('label')) {
     for (const label of toLabels(got(labelRegistry, 'config/label_registry/list'))) {
-      items.push({
-        type: 'label',
-        id: label.id,
-        name: label.name,
-        state: undefined,
-        area: undefined,
-        fields: lower([label.id, label.name, label.description])
-      });
+      add('label', label, [label.description]);
     }
   }
   if (wanted.has('service')) {
     for (const service of toServices(got(services, 'get_services'), texts)) {
-      items.push({
-        type: 'service',
-        id: service.id,
-        name: service.name,
-        state: undefined,
-        area: undefined,
-        fields: lower([service.id, service.name, service.description])
-      });
+      add('service', service, [service.description]);
     }
   }
   return items;
