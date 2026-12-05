@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or script read data that Home Assistant offers only through services, with a command that can be allowed without allowing changes.
+Lets a person or script read data that Home Assistant exposes through services marked as requiring a response.
 
 ## Requirements
 
@@ -41,11 +41,11 @@ Lets a person or script read data that Home Assistant offers only through servic
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: The command tells whether the instance can change
-`hactl call` SHALL be the only command that can change the instance. `ctx` and `upgrade` change only the local machine. A command or flag that changes the instance SHALL NOT be added to a command that reads. The top-level help SHALL say which commands only read.
+`get`, `logs`, and `template` SHALL only read the instance. `call` SHALL be the command for actions that change the instance. `query` SHALL invoke only services that HA marks as requiring a response; it does not independently verify that an integration's service has no side effects. Local changes made by `ctx` and `upgrade` do not change the instance. The top-level help SHALL distinguish these behaviors.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it says that `get`, `logs`, `query` and `template` only read, and that `call` can change the instance
+- **THEN** it identifies the read commands, `call` for actions, and the metadata-based limit on `query`
 
 ### Requirement: Query help
 `hactl query --help` SHALL describe which services it accepts and how to find them with `hactl get services`, every flag, the output, that it relies on the integration's own claim that the service only returns data, and that the data can be private.

@@ -224,7 +224,7 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
     .sort(byId);
 }
 
-/** Entities with a state, plus registry-only (disabled) ones when `all` is set. */
+/** Entities with a state, plus registry-only ones when `all` is set. */
 export function toEntities(
   current: typeof states.infer,
   registry: typeof entityRegistry.infer,
