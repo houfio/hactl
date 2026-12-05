@@ -1,11 +1,9 @@
 import { buildRouteMap } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { areasCommand } from './areas.ts';
 import { devicesCommand } from './devices.ts';
 import { entitiesCommand } from './entities.ts';
-import { floorsCommand } from './floors.ts';
 import { integrationsCommand } from './integrations.ts';
-import { labelsCommand } from './labels.ts';
+import { registryRoutes } from './registries.ts';
 import { repairsCommand } from './repairs.ts';
 import { servicesCommand } from './services.ts';
 
@@ -23,9 +21,7 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
   routes: {
     entities: entitiesCommand,
     devices: devicesCommand,
-    areas: areasCommand,
-    floors: floorsCommand,
-    labels: labelsCommand,
+    ...registryRoutes,
     services: servicesCommand,
     integrations: integrationsCommand,
     repairs: repairsCommand
