@@ -1,6 +1,5 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
 import { redactData } from '../../redact.ts';
 import {
   areaRegistry,
@@ -17,7 +16,6 @@ import {
   type Entity
 } from '../../resources.ts';
 import {
-  applyLimit,
   checkListFlags,
   filterFlag,
   findById,
@@ -147,13 +145,9 @@ without a recognizable name or shape cannot be caught.
         (flags.state === undefined || redactData(entity.state, token) === flags.state) &&
         (flags.search === undefined || matchesSearch(entity, flags.search))
     );
-    if (flags.count === true) {
-      printJson(this, { count: entities.length });
-      return;
-    }
     printItems(
       this,
-      applyLimit(entities, flags.limit),
+      entities,
       id,
       'entity',
       (entity) =>
@@ -167,7 +161,8 @@ without a recognizable name or shape cannot be caught.
           'integration',
           'disabled'
         ]),
-      token
+      token,
+      flags
     );
   }
 });

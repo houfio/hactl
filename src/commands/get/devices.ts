@@ -1,9 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
 import { areaRegistry, deviceRegistry, toAreas, toDevices } from '../../resources.ts';
 import {
-  applyLimit,
   checkListFlags,
   filterFlag,
   findById,
@@ -52,17 +50,14 @@ caught.
     const devices = toDevices(parseResult(deviceRegistry, registry, commands[0], token)).filter(
       (device) => flags.area === undefined || device.area === flags.area
     );
-    if (flags.count === true) {
-      printJson(this, { count: devices.length });
-      return;
-    }
     printItems(
       this,
-      applyLimit(devices, flags.limit),
+      devices,
       id,
       'device',
       (device) => pick(device, ['id', 'name', 'area', 'manufacturer', 'model', 'integrations']),
-      token
+      token,
+      flags
     );
   }
 });
