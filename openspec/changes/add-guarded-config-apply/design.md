@@ -4,7 +4,7 @@
 
 - Home Assistant exposes UI-managed automation, script and scene configs over REST at `/api/config/automation/config/<id>`, `/api/config/script/config/<id>` and `/api/config/scene/config/<id>` (`GET`, `POST`, `DELETE`) using the same bearer token as `/api/config`.
 - `hactl` already reads live entities, devices, areas, floors, labels and services over WebSocket (`src/resources.ts`), writes files atomically with `0700`/`0600` modes (`src/json-file.ts`), and redacts structured JSON (`src/redact.ts`).
-- `queries/spec.md` currently restricts instance mutations to `hactl call`; this proposal intentionally expands the mutating command set to `call`, `apply` and `rollback` while keeping every `get` command strictly read-only.
+- `apply` and `rollback` join `call` as commands that can change the instance. Every `get` command remains read-only; root help preserves other commands and their read/write distinctions.
 
 ## Goals / Non-Goals
 

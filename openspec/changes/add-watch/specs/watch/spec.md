@@ -33,7 +33,15 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **THEN** it prints one redacted JSON line with `event: "automation_triggered"` and `data`, then exits with code 0
 
 ### Requirement: Bounded waiting (`--count`, `--timeout`, `--until`)
-`hactl watch` SHALL accept `--count <n>` (exit 0 after `n` events), `--timeout <duration>` (positive whole number with `s`, `m`, `h` or `d`, matching `logbook`/`history`; exit 0 on expiry, or `timeout` if `--until` was unmet, keeping earlier stdout lines), and `--until <state>` (`state_changed` with a filter only; subscribes first, then reads current states). Invalid durations, or `--until` with `--event` or no filter, fail with `usage_error` without connecting.
+`hactl watch` SHALL stop successfully at `--count <n>` events or `--until <state>`, whichever is reached first when both are set. `--until` requires a state filter: subscribe, then check current states. `--timeout` takes a positive whole number plus `s`, `m`, `h` or `d`; on expiry, fail with `timeout` if `--until` is unmet, otherwise exit 0. Invalid durations or `--until` with `--event` or no filter SHALL fail with `usage_error` before connecting.
+
+#### Scenario: Count is reached first
+- **WHEN** `hactl watch --entity cover.garage --count 1 --until open` sees a transition to `opening` before `open`
+- **THEN** it prints the `opening` event and exits with code 0 without waiting for `open`
+
+#### Scenario: Target state is reached first
+- **WHEN** `hactl watch --entity cover.garage --count 3 --until open` sees a transition to `open` on its first event
+- **THEN** it prints that event and exits with code 0 without waiting for more events
 
 #### Scenario: Wait until state reached
 - **GIVEN** `cover.garage` is `opening` and transitions to `open` after 3 seconds
@@ -58,8 +66,8 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--device`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, how to follow `context` ids across events (linking `hactl logbook --context` and `hactl traces --context` once those commands exist), that without bounds it runs until interrupted, and that it only reads.
+`hactl watch --help` SHALL describe NDJSON, every flag, and read-only behavior. It SHALL explain that `--until` takes a state, not a time, checks current state, and stops at the first of `--count` or `--until` when both are set. It SHALL explain unbounded runs and how to follow event `context` IDs with `hactl logbook --context` and `hactl traces --context` once available.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl watch --help`
-- **THEN** it documents NDJSON output, `--until`, `--timeout`, `--count`, `--event`, and that it only reads
+- **THEN** it documents NDJSON, read-only behavior, `--event`, `--timeout`, and that the first of the count and state conditions reached ends the stream

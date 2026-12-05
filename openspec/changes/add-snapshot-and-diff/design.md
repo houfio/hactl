@@ -17,9 +17,9 @@
 
 **Record `scope` inside the snapshot file.** `hactl diff` reads `scope` (`domain`, `area`, `floor`, `label`, `all`, `attributes`) directly from the snapshot so callers never have to repeat filter flags and cannot accidentally diff an area snapshot against the whole home.
 
-**Redact before writing `--out`.** Running `redactData` before serializing guarantees no secret ever touches disk in a snapshot file, making snapshots safe to attach to agent logs or CI artifacts.
+**Redact before writing `--out`.** Apply the shared redaction rules before serializing. They mask the active token and recognizable secret fields or shapes, but cannot detect arbitrary secrets under unrecognized names or in otherwise ordinary text. Review artifacts before sharing.
 
-**Exit code 2 for `--exit-code` drift.** Keeps exit code 1 for runtime errors and 251/252 for usage errors, matching `diff(1)`-style distinction between "changes found" and "command failed".
+**Exit code 2 for `--exit-code` drift.** Keep exit code 1 for runtime errors, 251 for unknown commands and 252 for bad flags or arguments, distinguishing drift from failures.
 
 ## Risks / Trade-offs
 

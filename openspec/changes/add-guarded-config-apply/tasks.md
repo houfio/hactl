@@ -19,7 +19,7 @@
 
 ## 4. Help and verification
 
-- [ ] 4.1 Update root `--help` in `src/app.ts` to name `call`, `apply` and `rollback` as mutating commands, and update `get --help`; verify in `tests/help.test.ts`
+- [ ] 4.1 Update root `--help` to add `apply` and `rollback` while preserving existing read/write entries, including discovery. Update `get --help` and document the config ID versus entity ID in each config resource's help; verify in `tests/help.test.ts`.
 - [ ] 4.2 Run `npm run check` and verify all tests pass
 
 ## Workflow follow-up

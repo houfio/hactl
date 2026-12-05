@@ -3,8 +3,8 @@
 ## MODIFIED Requirements
 
 ### Requirement: The command tells whether the instance can change
-`get`, `logs`, `template`, `check` and `diagnose` SHALL only read the instance. `call`, `apply`, and `rollback` SHALL be the commands for actions that change the instance. `query` SHALL invoke only services that HA marks as requiring a response; it does not independently verify that an integration's service has no side effects. Local changes made by `ctx` and `upgrade` do not change the instance. The top-level help SHALL distinguish these behaviors.
+`get`, `overview`, `search`, `related`, `logs`, `template`, `check` and `diagnose` SHALL only read HA. Use `call` for service actions; `apply` and `rollback` can also change HA. `query` SHALL invoke only services HA marks as response-required; it does not verify that a service is free of side effects. `ctx` and `upgrade` make only local changes. Root help SHALL distinguish these behaviors without dropping other commands.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it identifies the read commands, `call`, `apply`, and `rollback` for actions, and the metadata-based limit on `query`
+- **THEN** it preserves existing read and write entries, identifies `call`, `apply`, and `rollback` as commands that can change HA, and explains the metadata-based limit on `query`

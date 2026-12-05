@@ -16,6 +16,8 @@
 
 **NDJSON (one JSON object per line) instead of a JSON array.** A streaming command cannot wait until exit to close a JSON array; NDJSON lets callers pipe to `jq` or read line-by-line immediately while remaining valid JSON per line.
 
+**Stop on the first satisfied bound.** With both `--count` and `--until`, reaching the event count or the target state first ends the stream successfully, including when the current-state check finds the target already satisfied.
+
 **Check current state before blocking on `--until`.** Agents frequently run `hactl call ... --wait 0` followed by `hactl watch --entity X --until Y --timeout 30s`. If `X` already transitioned between the two commands, waiting only for future `state_changed` events would hang until timeout. Checking `get_states` after subscribing (to avoid a race window) guarantees `--until` never misses an already-reached state.
 
 **Share attribute-diff and redaction logic with `call`.** Factoring the attribute-diff helper out of `src/commands/call.ts` keeps `call` and `watch` output identical in shape and avoids duplicating `redactState`/`redactData` calls.
