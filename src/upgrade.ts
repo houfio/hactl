@@ -17,6 +17,7 @@ import { runTool } from './run.ts';
 const apiBase = 'https://api.github.com/repos/houfio/hactl/releases';
 const lookupTimeoutMs = 10_000;
 const downloadTimeoutMs = 300_000;
+const writableHint = 'Rerun with permission to write there, or reinstall into a folder you own.';
 
 const release = type({
   tag_name: 'string',
@@ -102,10 +103,7 @@ export async function upgrade(
   }
   const folder = dirname(binary);
   await access(folder, constants.W_OK).catch(() => {
-    throw new UpgradeNotWritableError(
-      `${folder} is not writable`,
-      'Rerun with permission to write there, or reinstall into a folder you own.'
-    );
+    throw new UpgradeNotWritableError(`${folder} is not writable`, writableHint);
   });
 
   const { version, asset } = await lookup(
@@ -138,8 +136,15 @@ export async function upgrade(
       );
     }
     await rename(temp, binary);
-  } finally {
-    await rm(temp, { force: true });
+  } catch (exc) {
+    await rm(temp, { force: true }).catch(() => undefined);
+    if (exc instanceof DownloadFailedError) {
+      throw exc;
+    }
+    throw new UpgradeNotWritableError(
+      `cannot replace ${binary}: ${describeCause(exc)}`,
+      writableHint
+    );
   }
   return { from, to: version };
 }

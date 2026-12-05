@@ -38,10 +38,24 @@ export function runTool(
     const child = spawn(path, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
+    let stdinError = false;
     child.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
     child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
     child.on('error', reject);
-    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr }));
-    child.stdin.end(input ?? '');
+    child.stdin.on('error', () => {
+      stdinError = true;
+    });
+    child.on('close', (code) => {
+      if (code === 0 && stdinError) {
+        resolve({ code: 1, stdout, stderr: 'could not write to the tool stdin' });
+      } else {
+        resolve({ code: code ?? 1, stdout, stderr });
+      }
+    });
+    if (input === undefined) {
+      child.stdin.destroy();
+    } else {
+      child.stdin.end(input);
+    }
   });
 }

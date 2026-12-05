@@ -114,3 +114,12 @@ test('a failing tool surfaces as keychain_unavailable', async () => {
   const { keychain } = await setup('darwin', 'security', `echo "keychain is locked" >&2; exit 51`);
   await assert.rejects(keychain.get('home'), /locked/);
 });
+
+test('a keychain tool that exits before accepting token input reports keychain_unavailable', async () => {
+  const { keychain } = await setup('linux', 'secret-tool', 'exit 0');
+  await assert.rejects(keychain.set('home', new Secret('a'.repeat(4 * 1024 * 1024))), {
+    name: 'Error',
+    code: 'keychain_unavailable',
+    message: /could not write/
+  });
+});

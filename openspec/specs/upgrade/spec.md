@@ -42,7 +42,7 @@ Before replacing the binary, `upgrade` SHALL check that the download's SHA-256 m
 - **THEN** it fails with `download_failed` and the binary is unchanged
 
 ### Requirement: Atomic replacement
-`upgrade` SHALL write the download to a temporary file in the same folder as the running binary and rename it over the binary. It MUST NOT write into the existing file, and MUST leave no temporary file behind on failure.
+`upgrade` SHALL write the download to a temporary file in the same folder as the running binary and rename it over the binary. It MUST NOT write into the existing file. If staging or replacing the binary fails, it SHALL report `upgrade_not_writable` and name the binary path. On failure it SHALL attempt to remove the temporary file without masking the original error if cleanup also fails.
 
 #### Scenario: Failure midway
 - **WHEN** the download is interrupted
