@@ -2,7 +2,7 @@
 
 ## 1. HTTP and error groundwork
 
-- [ ] 1.1 Let `getJson` in `src/ha.ts` take a method and a timeout, keeping the bearer header, `redirect: 'error'`, the error mapping and naming the timeout in the message; verify in `tests/ha.test.ts` that a POST carries the token, refuses a redirect and reports its own timeout, and that existing `/api/config` tests still pass
+- [ ] 1.1 Generalize `getJson` in `src/ha.ts` to take a method, optional JSON body, and timeout, keeping the bearer header, `redirect: 'error'`, the error mapping and naming the timeout in the message; verify in `tests/ha.test.ts` that a POST carries the token, refuses a redirect and reports its own timeout, and that existing `/api/config` tests still pass
 - [ ] 1.2 Add `config_invalid` to `src/errors.ts` with its meaning, and widen the `timeout` meaning to a configuration check; verify the root help test that lists every error code
 
 ## 2. `get integrations` and `get repairs`
@@ -19,7 +19,7 @@
 ## 4. `hactl diagnose`
 
 - [ ] 4.1 Extract reusable Core log fetch/filter helper from `src/commands/logs.ts`
-- [ ] 4.2 Implement `src/commands/diagnose.ts` supporting `<entity-id>`, `--device`, `--integration`, instance-wide mode, `--limit`, graceful `logsUnavailable` fallback, and full redaction; register in `src/app.ts`
+- [ ] 4.2 Implement `src/commands/diagnose.ts` supporting `<entity-id>`, `--device`, `--integration`, instance-wide mode, `--limit`, graceful `unavailable` fallback (omitting refused/unsupported sub-reads and listing their names in `unavailable`), and full redaction; register in `src/app.ts`
 - [ ] 4.3 Add unit tests for entity, device, integration, instance-wide, non-admin fallback, and conflicting flag errors
 
 ## 5. Help, README and verification
@@ -30,5 +30,4 @@
 
 ## Workflow follow-up
 
-- Merge the "Rejected token" edit with `add-env-token`'s edit of the same `connections` requirement, whichever change is archived second.
 - Archive the change after review.

@@ -14,7 +14,7 @@
 
 ## Decisions
 
-**Parallel fetch over one `HaSession` for `overview`.** `overview` runs `get_config`, `get_states`, `config/device_registry/list`, `config/area_registry/list`, `config/floor_registry/list`, `config/label_registry/list`, `get_services`, `config_entries/get`, and `repairs/list_issues` concurrently on one WebSocket session. If `repairs/list_issues` is unsupported on an older HA instance (`unknown_command`), treat repairs as omitted rather than failing the whole overview.
+**Parallel fetch over one `HaSession` for `overview`.** `overview` runs `get_config`, `get_states`, `config/device_registry/list`, `config/area_registry/list`, `config/floor_registry/list`, `config/label_registry/list`, `get_services`, `config_entries/get`, and `repairs/list_issues` concurrently on one WebSocket session. If `config_entries/get` or `repairs/list_issues` is refused or unsupported (`unknown_command`), omit that section and record its name in `unavailable` (omitted when empty) so callers can distinguish missing permissions from a healthy instance.
 
 **Deterministic client-side token scoring for `search`.** Rather than depending on HA's `search/related` or a REST `/api/search` endpoint that varies by version, `search` fetches only the registries needed for the requested `--type` set over one WebSocket session and scores matches deterministically: exact id match > id prefix > exact name match > all-token match across id/name/area/description. Output defaults to `--limit 20` so an agent never accidentally floods its context window.
 
@@ -22,7 +22,7 @@
 
 **Shared `--limit` / `--count` helper in `src/commands/get/read.ts`.** One helper validates positive integer `--limit`, rejects `--limit` with `--count` and rejects either with a positional `<id>`, and formats `{ count }` vs sliced array, keeping every `get` list command consistent.
 
-**Shared health and related-resource helpers.** `overview` and `add-diagnostics`'s `diagnose` share the same unhealthy-integration definition (`state !== "loaded"` and not user-disabled), the same `repairs/list_issues` mapper, and the same `search/related` normalizer in `src/resources.ts`, so both commands classify health and relations identically. If `config_entries/get` or `repairs/list_issues` is refused or unsupported (`unknown_command`), `overview` omits that section rather than failing.
+**Shared health and related-resource helpers.** `overview` and `add-diagnostics`'s `diagnose` share the same unhealthy-integration definition (`state !== "loaded"` and not user-disabled), the same `repairs/list_issues` mapper, and the same `search/related` normalizer in `src/resources.ts`, so both commands classify health and relations identically. If `config_entries/get` or `repairs/list_issues` is refused or unsupported (`unknown_command`), `overview` omits that section and records its name (`"integrations"` or `"repairs"`) in `unavailable`, matching `diagnose`.
 
 ## Risks / Trade-offs
 

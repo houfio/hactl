@@ -33,7 +33,7 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **THEN** it prints one redacted JSON line with `event: "automation_triggered"` and `data`, then exits with code 0
 
 ### Requirement: Bounded waiting (`--count`, `--timeout`, `--until`)
-`hactl watch` SHALL accept `--count <n>` (exit 0 after `n` events), `--timeout <duration>` (exit 0 on expiry, or `timeout` if `--until` was unmet, keeping any earlier lines on stdout), and `--until <state>` (`state_changed` with a filter only; subscribes first and then reads current states so an already-satisfied entity prints and exits 0 without a race window). Combining `--until` with `--event` or without any filter SHALL fail with `usage_error` without connecting.
+`hactl watch` SHALL accept `--count <n>` (exit 0 after `n` events), `--timeout <duration>` (positive whole number with `s`, `m`, `h` or `d`, matching `logbook`/`history`; exit 0 on expiry, or `timeout` if `--until` was unmet, keeping earlier stdout lines), and `--until <state>` (`state_changed` with a filter only; subscribes first, then reads current states). Invalid durations, or `--until` with `--event` or no filter, fail with `usage_error` without connecting.
 
 #### Scenario: Wait until state reached
 - **GIVEN** `cover.garage` is `opening` and transitions to `open` after 3 seconds

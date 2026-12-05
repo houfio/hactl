@@ -18,7 +18,7 @@ Lets a person or AI agent capture a redacted point-in-time baseline of a Home As
 - **THEN** `/tmp/before.json` is written atomically with the redacted snapshot and stdout prints `{ "path": "/tmp/before.json", "counts": { ... } }`
 
 ### Requirement: Scoped snapshots
-`hactl snapshot` SHALL accept `--domain`, `--area`, `--floor`, `--label`, `--all` (include disabled entities) and `--attributes` (include redacted entity attributes; omitted by default to keep snapshots compact), recording the active scope in `scope` so `hactl diff` automatically applies the same scope. Unknown `--area`, `--floor` or `--label` ids SHALL fail with `not_found`.
+`hactl snapshot` SHALL accept `--domain`, `--area`, `--floor`, `--label`, `--all` (include every registry-only entity, matching `get entities --all`) and `--attributes` (include redacted entity attributes; omitted by default to keep snapshots compact), recording the active scope in `scope` so `hactl diff` automatically applies the same scope. Unknown `--area`, `--floor` or `--label` ids SHALL fail with `not_found`.
 
 #### Scenario: Area-scoped snapshot
 - **WHEN** the user runs `hactl snapshot --area kitchen`

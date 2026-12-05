@@ -4,7 +4,7 @@
 
 - `src/ws.ts` already implements `subscribe(eventType, listener)`, `keepAlive()`, `lost()`, and `close()`.
 - `src/commands/call.ts` already computes changed-attribute diffs and resolves entity/area/floor/label targets.
-- `src/commands/logs.ts` already handles `--follow` pipe-close (`EPIPE`) and `SIGINT`/`SIGTERM` cleanly.
+- `src/commands/logs.ts` handles `--follow` pipe-close (`EPIPE`); `watch` should handle `EPIPE` and `SIGINT`/`SIGTERM` cleanly.
 
 ## Goals / Non-Goals
 

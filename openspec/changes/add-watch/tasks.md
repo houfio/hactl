@@ -6,7 +6,7 @@
 
 ## 2. `hactl watch`
 
-- [ ] 2.1 Implement `src/commands/watch.ts` with `state_changed` NDJSON streaming, `--event`, target filters (`--entity`, `--domain`, `--area`, `--floor`, `--label`), `--count`, `--timeout`, `--until` (with subscribe-then-check-current-state ordering), `keepAlive`, `EPIPE` handling, and redaction; register in `src/app.ts`
+- [ ] 2.1 Implement `src/commands/watch.ts` with `state_changed` NDJSON streaming, `--event`, target filters (`--entity`, `--device`, `--domain`, `--area`, `--floor`, `--label`), `--count`, `--timeout` (shared `s|m|h|d` duration grammar), `--until` (with subscribe-then-check-current-state ordering), `keepAlive`, `EPIPE` and `SIGINT`/`SIGTERM` handling, and redaction; register in `src/app.ts`
 - [ ] 2.2 Add unit tests in `tests/watch.test.ts` covering state diffs, target filters, `--event`, `--count`, `--timeout`, `--until` (already satisfied, reached in time, timed out), connection drop, closed pipe, and secret-state redaction
 
 ## 3. Help and verification
