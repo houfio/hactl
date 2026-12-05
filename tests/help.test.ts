@@ -185,6 +185,7 @@ test('the diagnose help names its targets, output and neighbors', async () => {
 test('the overview, search and related help name their behavior and output', async () => {
   const overview = (await help('overview')).replaceAll('\n', ' ');
   for (const part of [
+    'read-only summary',
     'counts',
     '"unhealthyIntegrations"',
     '"unavailable"',
@@ -200,6 +201,8 @@ test('the overview, search and related help name their behavior and output', asy
     '--type',
     '--limit',
     '--all',
+    'aliases are searched for area and floor results',
+    'positive whole number',
     'default 20',
     '"score"',
     'Only reads'
@@ -217,6 +220,12 @@ test('the overview, search and related help name their behavior and output', asy
   ]) {
     assert.ok(related.includes(part), `missing ${part}`);
   }
+});
+
+test('get help describes the limit and redacted state filter', async () => {
+  const entities = (await help('get', 'entities')).replaceAll('\n', ' ');
+  assert.match(entities, /printed \(redacted\) state exactly matches/);
+  assert.match(entities, /positive whole number/);
 });
 
 test('integration and repair help explains when to use counts, limits and ids', async () => {

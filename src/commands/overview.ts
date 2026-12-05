@@ -32,8 +32,8 @@ const commands = [
 
 export const overviewCommand = buildCommand<{}, [], HactlContext>({
   docs: {
-    brief: 'Print a compact, read-only snapshot of the whole instance',
-    fullDescription: `Print a compact, read-only snapshot of the whole instance
+    brief: 'Print a compact, read-only summary of the whole instance',
+    fullDescription: `Print a compact, read-only summary of the whole instance
 
 One JSON object: "version" and "state", "counts" of entities (with a state), devices,
 areas, floors, labels and services, "domains" (each entity domain with its "total" and,

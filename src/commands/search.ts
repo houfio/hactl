@@ -211,7 +211,8 @@ export const searchCommand = buildCommand<SearchFlags, [string], HactlContext>({
     fullDescription: `Search entities, devices, areas, floors, labels and services in one call
 
 Matches <query> ignoring case: split on whitespace, every word must appear in a result's
-id, name, aliases, area or description. Results are ranked: an exact id match first, then
+id, name, area, description or aliases (aliases are searched for area and floor results).
+Results are ranked: an exact id match first, then
 an id prefix match, then an exact name match, then word matches; ties sort by id.
 
 Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with absent fields
@@ -240,7 +241,7 @@ caught.
       },
       limit: {
         ...listFlags.limit,
-        brief: `Print at most this many results (default ${defaultLimit})`
+        brief: `Print at most this many results (positive whole number, default ${defaultLimit})`
       },
       all: {
         kind: 'boolean',

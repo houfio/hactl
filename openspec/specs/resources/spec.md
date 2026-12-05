@@ -27,7 +27,7 @@ Lets a person or script read what a Home Assistant instance contains (its entiti
 - **THEN** it fails with `token_missing` and makes no request
 
 ### Requirement: Lists and single items
-Without an id, a `get` command SHALL print a JSON array of the resource's summary objects, sorted by `id`. With an id, it SHALL print one object with the full detail. Absent fields SHALL be left out, never `null`.
+Without an id, a `get` command SHALL print a JSON array of the resource's summary objects, sorted by `id`, unless `--count` is used. With an id, it SHALL print one object with the full detail, or fail with `not_found` if no item matches the id and filters. Absent fields SHALL be left out, never `null`.
 
 #### Scenario: List
 - **GIVEN** areas `living` and `kitchen`
@@ -101,7 +101,7 @@ An entity summary SHALL have `id` and, when available, `name`, `state`, `area`, 
 - **THEN** it prints `sensor.unused` with `disabled: true`
 
 ### Requirement: Entity filters
-`hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor` and `--label`, each keeping only entities that match; combined filters SHALL all apply. An `--area`, `--device`, `--floor` or `--label` id that is not registered SHALL fail with `not_found`. Filters that match nothing, including any domain no entity has, SHALL print an empty array.
+`hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor` and `--label`, each keeping only entities that match; combined filters SHALL all apply. An `--area`, `--device`, `--floor` or `--label` id that is not registered SHALL fail with `not_found`. Valid filters that match no entities SHALL print an empty list or `{ "count": 0 }` with `--count`, or fail with `not_found` for a positional id.
 
 #### Scenario: Lights in the kitchen
 - **WHEN** the user runs `hactl get entities --domain light --area kitchen`
@@ -173,7 +173,7 @@ Failures SHALL follow the shared error shape, with codes from the context and co
 - **THEN** standard error starts with the code, and standard output is empty
 
 ### Requirement: Entity state and text filters
-`hactl get entities` SHALL accept `--state <state>` (exact match against the entity's current state, e.g. `unavailable` or `on`) and `--search <text>` (case-insensitive substring match against entity `id`, `name`, `area` and `integration`). Both SHALL combine with existing filters.
+`hactl get entities` SHALL accept `--state <state>` (exact match against the entity's current state as printed after redaction, e.g. `unavailable`, `on` or `REDACTED`) and `--search <text>` (case-insensitive substring match against entity `id`, `name`, `area` and `integration`). Both SHALL combine with existing filters.
 
 #### Scenario: Unavailable entities
 - **GIVEN** `sensor.patio_temp` has state `unavailable` and `sensor.kitchen_temp` has state `21`

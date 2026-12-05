@@ -7,7 +7,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 ## Requirements
 
 ### Requirement: Instance overview
-`hactl overview` SHALL read from the active context without SSH and print one compact JSON object with `version`, `state`, `counts` (`entities`, `devices`, `areas`, `floors`, `labels`, `services`), `domains` (sorted `{ domain, total, unavailable, unknown }`, zero counts omitted), `unhealthyIntegrations` (`id`, `domain`, `title`, `state`, `reason`), and `repairs` (`total`, `bySeverity`). Any refused or unsupported section (`integrations`, `repairs`) is omitted and named in `unavailable`.
+`hactl overview` SHALL read the active context without SSH and print compact JSON: `version`, `state`, `counts` (entities with a state, devices, areas, floors, labels, services), sorted `domains` (`domain`, `total`, nonzero `unavailable` and `unknown`), `unhealthyIntegrations` (`id`, `domain`, `title`, `state`, optional `reason`), and `repairs` (non-ignored issue `total`, `bySeverity` when nonempty). Omit refused or unsupported sections and name them in `unavailable` (`integrations`, `repairs`).
 
 #### Scenario: Healthy instance
 - **GIVEN** an instance with 3 lights (1 unavailable), 2 areas, all integrations loaded, and no repairs
@@ -30,7 +30,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **THEN** it succeeds without any SSH call
 
 ### Requirement: Cross-resource search
-`hactl search <query>` SHALL search entities, devices, areas, floors, labels and services on the active context using case-insensitive whitespace-tokenized matching across ids, names, aliases, areas and descriptions, and print a JSON array of `{ type, id, name, state, area, score }` (omitting absent fields) ordered by descending match relevance then ascending `id`. An empty or whitespace-only query SHALL fail with `usage_error` without opening a connection.
+`hactl search <query>` SHALL find entities, devices, areas, floors, labels and services in the active context. All whitespace-separated tokens must match substrings (ignoring case) in ids, names, areas, descriptions, or area/floor aliases. It SHALL print a JSON array of `{ type, id, name, state, area, score }` (absent fields omitted), sorted by descending score then ascending id. A blank query SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Multi-token search
 - **GIVEN** entity `light.kitchen_ceiling` named `Ceiling` in area `kitchen`
@@ -53,7 +53,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Related resources
-`hactl related <kind> <id>` SHALL query HA's `search/related` WebSocket API for `kind` in `entity`, `device`, `area`, `floor`, `label`, `automation`, `script` or `scene` and print a JSON object mapping each non-empty related kind to a sorted array of ids. An unsupported `kind` SHALL fail with `usage_error` without opening a connection; an unknown `id` SHALL fail with `not_found`.
+`hactl related <kind> <id>` SHALL query HA's `search/related` WebSocket API and print a JSON object mapping each non-empty related kind to sorted ids. Kinds are `entity`, `device`, `area`, `floor`, `label`, `automation`, `script` and `scene`. The last three take an entity id of the same domain. An unsupported kind or wrong domain SHALL fail with `usage_error` before connecting; an unknown id SHALL fail with `not_found`.
 
 #### Scenario: Entity relationships
 - **GIVEN** `light.kitchen` belongs to device `8f3c`, area `kitchen`, and is referenced by `automation.evening_lights`

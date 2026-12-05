@@ -27,7 +27,7 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **THEN** it prints `mqtt/broker_deprecated` with `severity: "critical"`
 
 ### Requirement: Bounded diagnostic lists
-`hactl get integrations` and `hactl get repairs` SHALL accept `--limit <n>` (positive integer, keeping the first `n` sorted items) and `--count` (printing `{ "count": <n> }` after filtering). Combining `--limit` with `--count`, using either with `<id>`, or passing a non-positive or non-integer `--limit` SHALL fail with `usage_error` without connecting.
+`hactl get integrations` and `hactl get repairs` SHALL follow the shared [Bounded lists and counts](../resources/spec.md#requirement-bounded-lists-and-counts) requirement for `--limit` and `--count`.
 
 #### Scenario: Count filtered repairs
 - **GIVEN** two `critical` repairs and one `warning` repair exist

@@ -250,7 +250,7 @@ When every check passes, verify SHALL print a JSON object of boolean check resul
 - **WHEN** the user runs `hactl ctx verify`
 - **THEN** it exits with code 0 and prints `{ "http": true, "websocket": true, "ssh": true }`
 
-#### Scenario: HTTP only
+#### Scenario: Without SSH
 - **GIVEN** a working context `home-c` without `ssh`, and `home-c` is active
 - **WHEN** the user runs `hactl ctx verify`
 - **THEN** it exits with code 0 and prints `{ "http": true, "websocket": true }`, omitting `ssh`
