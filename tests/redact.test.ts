@@ -100,6 +100,26 @@ test('credential paths in nested JSON preserve the escaped closing quote', () =>
   );
 });
 
+test('escaped parentheses inside Markdown credential IDs do not end the segment', () => {
+  const markdown = '[x](https://ha.example/api/webhook/ab\\(secret\\)tail)';
+  assert.equal(redactText(markdown), '[x](https://ha.example/api/webhook/REDACTED)');
+});
+
+test('escaped quotes inside JSON credential IDs do not end the segment', () => {
+  const log = JSON.stringify({ event: JSON.stringify({ url: '/api/webhook/ab"secret' }) });
+  assert.equal(
+    redactText(log),
+    JSON.stringify({ event: JSON.stringify({ url: '/api/webhook/REDACTED' }) })
+  );
+});
+
+test('query syntax in a Markdown label does not split the credential ID', () => {
+  assert.equal(
+    redactText('[query?x=y](https://ha.example/api/webhook/ab&mode=tail)'),
+    '[query?x=y](https://ha.example/api/webhook/REDACTED)'
+  );
+});
+
 test('values named in text', () => {
   const cases: readonly (readonly [string, string])[] = [
     ['password=hunter2, user=anna', 'password=REDACTED, user=anna'],
