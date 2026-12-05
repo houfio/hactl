@@ -26,6 +26,18 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **WHEN** the user runs `hactl get repairs --severity critical`
 - **THEN** it prints `mqtt/broker_deprecated` with `severity: "critical"`
 
+### Requirement: Bounded diagnostic lists
+`hactl get integrations` and `hactl get repairs` SHALL accept `--limit <n>` (positive integer, keeping the first `n` sorted items) and `--count` (printing `{ "count": <n> }` after filtering). Combining `--limit` with `--count`, using either with `<id>`, or passing a non-positive or non-integer `--limit` SHALL fail with `usage_error` without connecting.
+
+#### Scenario: Count filtered repairs
+- **GIVEN** two `critical` repairs and one `warning` repair exist
+- **WHEN** the user runs `hactl get repairs --severity critical --count`
+- **THEN** it prints `{ "count": 2 }`
+
+#### Scenario: Conflicting list flags
+- **WHEN** the user runs `hactl get integrations --limit 5 --count`
+- **THEN** it fails with `usage_error` and opens no connection
+
 ### Requirement: Check the configuration
 `hactl check` SHALL have the active context's HA check its YAML configuration as it would load it on restart and print `{ "valid": true }` (adding `warnings` holding HA's warning text when non-empty; warnings SHALL NOT change the exit code). It SHALL NOT change configuration, reload, restart, call a service, use SSH or accept arguments/flags (extra args fail with `usage_error` without connecting).
 
@@ -79,12 +91,17 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with the new
 - **WHEN** the user runs `hactl diagnose sensor.kitchen_temp`
 - **THEN** it succeeds with entity, device, integration, repairs and related data, omits `logs`, and lists `"logs"` in `unavailable`
 
+#### Scenario: Integration target when config entries are refused
+- **GIVEN** HA refuses `config_entries/get`
+- **WHEN** the user runs `hactl diagnose --integration mqtt`
+- **THEN** it succeeds without failing `not_found`, omits `integration`, and lists `"integrations"` in `unavailable`
+
 #### Scenario: Conflicting targets
 - **WHEN** the user runs `hactl diagnose sensor.kitchen_temp --device 8f3c`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Self-describing help
-`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape and read-only guarantee. `check --help` SHALL also name YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED`, and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`); `diagnose --help` SHALL describe `unavailable` sub-reads and point to `hactl check` and `hactl traces`.
+`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape and read-only guarantee. `check --help` SHALL also name YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED`, and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`); `diagnose --help` SHALL describe `unavailable` sub-reads and point to `hactl check`.
 
 #### Scenario: Check help
 - **WHEN** the user runs `hactl check --help`

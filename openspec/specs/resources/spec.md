@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or script read what a Home Assistant instance contains (its entities, devices, areas, floors and labels) as JSON that refers to related resources by id.
+Lets a person or script read what a Home Assistant instance contains (its entities, devices, areas, floors, labels, services, integrations and repairs) as JSON that refers to related resources by id.
 
 ## Requirements
 
@@ -11,7 +11,7 @@ Lets a person or script read what a Home Assistant instance contains (its entiti
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels` and `services`, and exits with code 0
+- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels`, `services`, `integrations` and `repairs`, and exits with code 0
 
 ### Requirement: Read from the active context
 `hactl get` commands SHALL read from the active context, failing with the context and connection errors before printing anything. They SHALL NOT use SSH, so they work on contexts without `ssh`.
@@ -60,7 +60,7 @@ An entity's `area` SHALL be its own area when set, otherwise its device's area. 
 - **THEN** its `area` is `hall`, and `areaFrom` is `entity`
 
 ### Requirement: Entity fields
-An entity summary SHALL have `id` and, when available, `name`, `state`, `area`, `areaFrom`, `device`, and `integration`. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` when set. Both forms SHALL include `disabled: true` only when the registry marks the entity disabled. The name SHALL be the registry name, otherwise the original name, otherwise the device's name for a device's main entity, otherwise the string `friendly_name` attribute. When none is available, omit `name`.
+An entity summary SHALL have `id` and, when available, `name`, `state`, `area`, `areaFrom`, `device`, and `integration`. A single entity SHALL add `labels`, `attributes`, `lastChanged`, and `hidden: true` when set. Both forms SHALL include `disabled: true` only when disabled in the registry. `name` SHALL prefer registry name, then original name, then the device's name for its main entity, then string `friendly_name`, else be omitted.
 
 #### Scenario: Short name
 - **GIVEN** `binary_sensor.dimmer_battery` has original name `Battery` and `friendly_name` `Hue dimmer switch 1 Battery`
@@ -171,10 +171,3 @@ Failures SHALL follow the shared error shape, with codes from the context and co
 #### Scenario: Error shape
 - **WHEN** any `get` command fails
 - **THEN** standard error starts with the code, and standard output is empty
-
-### Requirement: Diagnostic resource types in get help
-`hactl get --help` SHALL list `integrations` and `repairs` alongside the other read-only resource types.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl get --help`
-- **THEN** it lists `integrations` and `repairs`

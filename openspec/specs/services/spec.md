@@ -73,7 +73,7 @@ A target flag naming an entity, area, device, floor or label that does not exist
 - **THEN** it fails with `not_found` naming `nope`, and no service is called
 
 ### Requirement: Which changes are printed
-A change SHALL count when HA attributes it to this call or it is on a targeted entity. Removed states (events whose new state is null) SHALL be ignored. With a positive wait, targeted entities include explicit entity IDs, members of targeted groups and scenes regardless of domain, and entities covered by `all` or an area, device, floor or label target within the service's domain (any domain for `homeassistant.*`). With `--wait 0`, the live call SHALL match only explicitly named entity IDs and events HA attributes to the call, even for events received before the reply. Target expansion remains available in a dry run.
+A change SHALL count if HA attributes it to this call or it affects a targeted entity; removed states (null new state) SHALL be ignored. With a positive wait, targeted entities include explicit IDs, members of targeted groups/scenes (any domain), and entities matched by `all` or an area, device, floor, or label target in the service's domain (any domain for `homeassistant.*`). With `--wait 0`, live calls SHALL match only explicit IDs and attributed events; dry runs still expand targets.
 
 #### Scenario: Device reports after HA replies
 - **GIVEN** the light reports `on` 200 ms after HA answers the call
@@ -104,7 +104,7 @@ A change SHALL count when HA attributes it to this call or it is on a targeted e
 - **THEN** it prints `[]`
 
 ### Requirement: Waiting for changes
-After HA answers, `hactl call` SHALL wait `--wait` seconds for changes, 2 by default, then print; changes SHALL NOT end the wait early. `--wait` has no maximum. `--wait 0` SHALL not wait. A `--wait` that is not a number of at least 0, or is combined with `--response` or `--dry-run`, fails with `usage_error`.
+After HA answers, `hactl call` SHALL wait `--wait` seconds for changes, 2 by default, then print; changes SHALL NOT end the wait early. `--wait` is capped at the runtime timer limit (~24.9 days). `--wait 0` SHALL not wait. A `--wait` that is not a number of at least 0, or is combined with `--response` or `--dry-run`, fails with `usage_error`.
 
 #### Scenario: Slow device
 - **GIVEN** a cover reports its change 4 seconds after HA answers

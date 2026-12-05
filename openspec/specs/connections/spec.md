@@ -92,7 +92,7 @@ WebSocket connections SHALL go only to the normalized context base URL, using `w
 - **THEN** it connects to `wss://ha.example/api/websocket` and sends the token only in the auth message
 
 ### Requirement: WebSocket failures
-A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`, naming the URL and the cause: the network or TLS error, the HTTP status of a refused upgrade, or the timeout. A rejected auth message SHALL fail with `unauthorized`, with the same hint as a rejected HTTP token. A valid command failure with `success: false` SHALL report `ha_error` naming the command and HA's error message. A malformed envelope, including a result, event or pong missing its numeric ID or required fields, SHALL fail the connection with `ha_error` naming the URL and, if its ID identifies a command or subscription, the command.
+A WebSocket that cannot connect or times out after 10 seconds SHALL fail with `unreachable`, naming the URL and cause (network/TLS error, refused upgrade HTTP status, or timeout). Rejected auth SHALL fail with `unauthorized` using the HTTP token hint. A command returning `success: false` SHALL fail with `ha_error` naming the command and HA's message. Malformed envelopes (missing numeric ID or required fields) SHALL fail with `ha_error` naming the URL and any matched command.
 
 #### Scenario: Token rejected
 - **GIVEN** `home-b`'s token was revoked in HA

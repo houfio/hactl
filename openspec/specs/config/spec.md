@@ -42,7 +42,7 @@ The system SHALL stop at the first regular `.hactl.json` file found searching up
 - **THEN** only `/proj/sub/.hactl.json` applies
 
 ### Requirement: One strict settings schema
-`.hactl.json` and `config.json` SHALL share one schema. Commands SHALL validate settings files they read, including the existing destination of `ctx use --project`. Selection-based reads validate both the nearest project file and the global file when present. Invalid JSON SHALL fail with `config_error` naming the file and parse problem; an unknown key or wrong type SHALL name the file and offending key. An I/O failure checking for a project file or reading either settings file, other than a missing file, SHALL fail with `config_error` naming the path.
+`.hactl.json` and `config.json` SHALL share one schema, validated whenever read (including an existing destination of `ctx use --project`; selection reads validate both files when present). Invalid JSON SHALL fail with `config_error` naming the file and parse problem; unknown keys or wrong types SHALL name the file and key. Any other read or lookup I/O error (except a missing file) SHALL fail with `config_error` naming the path.
 
 #### Scenario: Unknown key
 - **GIVEN** `/proj/.hactl.json` is `{"context": "home-b", "url": "https://x"}`
