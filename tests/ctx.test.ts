@@ -61,6 +61,42 @@ test('ctx set creates a context, prints its entry and does not switch to it', as
   await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
 });
 
+test('ctx set saves before waiting for keychain status', async () => {
+  const { home, keychain } = await withContexts('home-a');
+  const started = Promise.withResolvers<void>();
+  const unlocked = Promise.withResolvers<void>();
+  keychain.has = async (name) => {
+    if (name === 'home-b') {
+      started.resolve();
+      await unlocked.promise;
+    }
+    return false;
+  };
+  const first = hactl(dockerB, { home, keychain });
+  await started.promise;
+  try {
+    const second = await hactl(['ctx', 'set', 'home-a', '--url', 'https://new.example'], {
+      home,
+      keychain
+    });
+    assert.equal(second.exitCode, 0, second.stderr);
+  } finally {
+    unlocked.resolve();
+  }
+  assert.equal((await first).exitCode, 0);
+  assert.deepEqual(await readJson(join(folderOf(home), 'contexts.json')), {
+    contexts: [
+      { name: 'home-a', url: 'https://new.example', install: { type: 'haos' } },
+      {
+        name: 'home-b',
+        url: 'https://b.example/',
+        install: { type: 'docker', container: 'ha' },
+        ssh: 'lex@server'
+      }
+    ]
+  });
+});
+
 test('invalid project settings prevent context, keychain and global selection mutations', async () => {
   const { home, keychain } = await withContexts('home-a');
   const cwd = await tempDir();

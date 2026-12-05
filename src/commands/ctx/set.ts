@@ -9,9 +9,10 @@ import {
   saveContexts,
   type ContextDefinition
 } from '../../contexts.ts';
-import { loadEntry } from '../../entry.ts';
+import { contextEntry, tokenState } from '../../entry.ts';
 import { UsageError } from '../../errors.ts';
 import { configFolder } from '../../paths.ts';
+import { loadSelection } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
 interface SetFlags {
@@ -102,7 +103,7 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
       throw new UsageError(`invalid context "${name}": ${definition.summary}`);
     }
 
-    const entry = await loadEntry(this, definition);
+    const selection = await loadSelection(this);
     await saveContexts(
       folder,
       existing === undefined
@@ -110,6 +111,10 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
         : contexts.map((context) => (context.name === name ? definition : context))
     );
 
+    const entry = contextEntry(definition, {
+      selection,
+      token: await tokenState(this.keychain, name)
+    });
     printJson(this, entry);
     if (entry.token === 'missing') {
       this.process.stderr.write(`next: run \`hactl ctx token-set ${name}\`\n`);
