@@ -77,6 +77,29 @@ test('encoded URL parameter names and complete credential path segments are reda
   assert.equal(data('/api/tts_proxy/a+b@c.mp3?lang=en'), '/api/tts_proxy/REDACTED?lang=en');
 });
 
+test('a webhook ID in Markdown is recognized when rendered on its own', () => {
+  const link = '[x](https://ha.example/api/webhook/ab(!c:d)ef).';
+  const secrets = collectSecrets([stateOf('sensor.link', link)]);
+  assert.equal(hideSecrets('ab(!c:d)ef', secrets), hidden);
+  assert.equal(data(link), '[x](https://ha.example/api/webhook/REDACTED).');
+});
+
+test('a credential path nested in a query value preserves the following parameter', () => {
+  assert.equal(
+    data('https://ha.example/view?path=/api/webhook/ab!c:d&mode=preview'),
+    'https://ha.example/view?path=/api/webhook/REDACTED&mode=preview'
+  );
+  assert.equal(data('/api/webhook/ab&mode=preview'), '/api/webhook/REDACTED');
+});
+
+test('credential paths in nested JSON preserve the escaped closing quote', () => {
+  const log = JSON.stringify({ event: JSON.stringify({ url: '/api/tts_proxy/ab!c:d.mp3' }) });
+  assert.equal(
+    redactText(log),
+    JSON.stringify({ event: JSON.stringify({ url: '/api/tts_proxy/REDACTED' }) })
+  );
+});
+
 test('values named in text', () => {
   const cases: readonly (readonly [string, string])[] = [
     ['password=hunter2, user=anna', 'password=REDACTED, user=anna'],

@@ -32,6 +32,42 @@ const keyEnd = new RegExp(`-----END ${keyLabel}`);
 const keyBlock = new RegExp(`-----BEGIN ${keyLabel}[\\s\\S]*?(?:-----END ${keyLabel}|$)`, 'g');
 
 const parameter = /([?&#;])([^=&#?;\s"'<>/]+)=([^&#\s"'<>]+)/g;
+const credentialPath = /(\/api\/(?:webhook|tts_proxy)\/)([^/?#\s"'<>\\]+?)(?=,\s|[/?#\s"'<>\\]|$)/g;
+const wordBoundary = /[\s"'<>\\]/;
+
+// Ampersands and parentheses can be path characters outside their enclosing syntax.
+function pathCredentialEnd(segment: string, offset: number, text: string): number {
+  const ampersand = segment.indexOf('&');
+  if (ampersand === -1 && !segment.includes(')')) {
+    return segment.length;
+  }
+  let start = offset;
+  while (start > 0 && !wordBoundary.test(text.charAt(start - 1))) {
+    start--;
+  }
+  const prefix = text.slice(start, offset);
+  const end = ampersand !== -1 && /[?#].*=/.test(prefix) ? ampersand : segment.length;
+  const markdown = prefix.lastIndexOf('](');
+  if (markdown === -1) {
+    return end;
+  }
+  let depth = 0;
+  for (const char of prefix.slice(markdown + 2)) {
+    depth += char === '(' ? 1 : char === ')' ? -1 : 0;
+  }
+  for (let i = 0; i < end; i++) {
+    const char = segment.charAt(i);
+    if (char === '(') {
+      depth++;
+    } else if (char === ')') {
+      if (depth === 0) {
+        return i;
+      }
+      depth--;
+    }
+  }
+  return end;
+}
 
 function decodeParameterName(name: string): string {
   try {
@@ -74,7 +110,13 @@ function redactString(
         return `${scheme}${hide(userinfo)}@`;
       }
     )
-    .replace(/(\/api\/(?:webhook|tts_proxy)\/)([^/?#\s"'<>]+?)(?=,\s|[/?#\s"'<>]|$)/g, hideAfter)
+    .replace(
+      credentialPath,
+      (match, path: string, segment: string, offset: number, inputText: string) => {
+        const end = pathCredentialEnd(segment, offset, inputText);
+        return end === 0 ? match : path + hide(segment.slice(0, end)) + segment.slice(end);
+      }
+    )
     .replace(/(\/bot)(\d+:[A-Za-z0-9_-]+)/g, hideAfter)
     .replace(parameter, (match, separator: string, name: string, value: string) => {
       const decoded = decodeParameterName(name);
