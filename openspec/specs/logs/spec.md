@@ -14,11 +14,16 @@ Lets a person or script read and follow the logs of a Home Assistant instance, t
 - **THEN** it prints the recent log lines and exits with code 0
 
 #### Scenario: Empty log
-- **WHEN** HA has no log lines to give
+- **WHEN** HA sends an empty initial log event
 - **THEN** it prints nothing and exits with code 0
 
+#### Scenario: No initial log event
+- **GIVEN** HA accepted the Core log subscription
+- **WHEN** no initial log event arrives within 10 seconds of acknowledgement
+- **THEN** it fails with `ha_error` and prints nothing to standard output
+
 ### Requirement: Other log sources
-`hactl logs supervisor` SHALL print the Supervisor's log and `hactl logs <app>` the log of the app with that slug, in the same form. On an instance without Supervisor both SHALL fail with `ha_error`, saying the source needs Supervisor. An unknown slug SHALL fail with `not_found` naming it.
+`hactl logs supervisor` SHALL print the Supervisor's log and `hactl logs <app>` the log of the app with that slug, in the same form. On an instance without Supervisor both SHALL fail with `ha_error`, saying the source needs Supervisor. An unknown slug SHALL fail with `not_found` naming it. For both finite and followed Supervisor or app reads, response headers SHALL have a 10-second deadline; the body has no deadline.
 
 #### Scenario: App log
 - **GIVEN** an installed app with slug `example_app`
@@ -53,7 +58,7 @@ Reading any log needs the token of an admin user. When HA refuses a log to a tok
 - **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
 
 ### Requirement: Limit the lines
-`--lines <n>` SHALL print at most the last `n` existing lines; `n` that is not a whole number of at least 1 fails with `usage_error`. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
+`--lines <n>` SHALL print at most the last `n` existing lines. The input SHALL consist of ASCII digits and represent a safe integer from 1 through 9,007,199,254,740,991; otherwise it fails with `usage_error`. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
 
 #### Scenario: Last lines
 - **WHEN** the user runs `hactl logs --lines 5`
@@ -80,7 +85,7 @@ Reading any log needs the token of an admin user. When HA refuses a log to a tok
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Follow
-With `--follow`, `hactl logs` SHALL print the existing lines and then each new line as HA delivers it, until interrupted, with no time limit and no matter how long the log is silent. `--follow` SHALL have no short form. It SHALL work with `--lines`, `--integration` and every source.
+With `--follow`, `hactl logs` SHALL print the existing lines and then each new line as HA delivers it, until interrupted or the connection is lost, with no deadline after startup and no matter how long the log is silent. `--follow` SHALL have no short form. It SHALL work with `--lines`, `--integration` and every source.
 
 #### Scenario: New line
 - **GIVEN** `hactl logs --follow` is running
@@ -94,6 +99,11 @@ With `--follow`, `hactl logs` SHALL print the existing lines and then each new l
 
 #### Scenario: Closed pipe
 - **WHEN** the reader of standard output closes it
+- **THEN** the command ends with code 0 and prints no error
+
+#### Scenario: User interrupt
+- **GIVEN** `hactl logs --follow` is following a log
+- **WHEN** the user presses Ctrl+C
 - **THEN** the command ends with code 0 and prints no error
 
 ### Requirement: Lost while following

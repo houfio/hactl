@@ -52,8 +52,14 @@ async function getJson(
   if (!response.ok) {
     throw new HaError(`GET ${path} returned HTTP ${response.status}`);
   }
+  let body: string;
   try {
-    return await response.json();
+    body = await response.text();
+  } catch (exc) {
+    throw new UnreachableError(`cannot reach ${url}: ${describeCause(exc)}`);
+  }
+  try {
+    return JSON.parse(body);
   } catch {
     throw notHa(context, path);
   }

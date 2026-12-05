@@ -2,7 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
-import { HaCommandError, HaError, TimeoutError, UsageError } from '../errors.ts';
+import { HaError, TimeoutError, UsageError } from '../errors.ts';
 import { collectSecrets, hideSecrets, redactData, redactText } from '../redact.ts';
 import { states as stateList } from '../resources.ts';
 import type { Secret } from '../secret.ts';
@@ -64,8 +64,10 @@ function explain(error: Error, secrets: ReadonlySet<string>, token: Secret): Err
   const clean = (message: string) =>
     redactText(String(hideSecrets(message, secrets, token)), token);
   if (
-    error instanceof HaCommandError &&
-    error.message.includes('Exceeded maximum execution time')
+    error instanceof HaError &&
+    /^(?:render_template failed: )?Exceeded maximum execution time of \d+(?:\.\d+)?s\.?$/.test(
+      error.message
+    )
   ) {
     return new TimeoutError(`the template did not finish within ${renderSeconds} seconds`);
   }
@@ -91,8 +93,9 @@ not change the exit code. A template that cannot be rendered fails with ha_error
 that an automation or script would supply, such as trigger, are not defined here: stand in
 for them with {% set %}.
 
-Home Assistant stops rendering after ${renderSeconds} seconds, which fails with timeout. An expensive
-template slows Home Assistant down while it runs.
+Home Assistant stops rendering after ${renderSeconds} seconds, which fails with timeout. hactl also
+times out after ${answerMs / 1000} seconds without a reply or ${answerMs / 1000} seconds after acknowledgement without a result.
+An expensive template slows Home Assistant down while it runs.
 
 Values that hactl hides elsewhere, such as password states and camera tokens, are printed as
 REDACTED wherever they appear, even inside other words. This guards against accidents, not

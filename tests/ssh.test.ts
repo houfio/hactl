@@ -13,6 +13,8 @@ test('ssh runs non-interactively with a connect timeout, and -- before the targe
     '-o',
     'BatchMode=yes',
     '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
     'ConnectTimeout=10',
     '--',
     'lex@server',
@@ -48,7 +50,10 @@ test('exit 255 with a host-key failure fails with ssh_failed and a host-key hint
   await assert.rejects(runRemote(ssh.run, 'lex@server', 'true'), (error: unknown) => {
     assert.ok(error instanceof SshFailedError);
     assert.match(error.message, /lex@server.*Host key verification failed/);
-    assert.match(error.hint ?? '', /^Accept the host key with `ssh lex@server` first/);
+    assert.match(
+      error.hint ?? '',
+      /^Verify the host key and accept it with `ssh lex@server` first/
+    );
     return true;
   });
 });
@@ -80,7 +85,7 @@ test('a missing ssh binary fails with ssh_failed', async () => {
   const run = createSshRunner({ PATH: await tempDir() });
   await assert.rejects(run('lex@server', 'true'), (error: unknown) => {
     assert.ok(error instanceof SshFailedError);
-    assert.match(error.message, /`ssh` was not found/);
+    assert.match(error.message, /lex@server.*`ssh` was not found/);
     return true;
   });
 });

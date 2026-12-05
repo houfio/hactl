@@ -1,9 +1,20 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once as onceEvent } from 'node:events';
 import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { openHttpStream, type HttpStream } from '../src/stream.ts';
-import { FakeFetch, FakeHa, FakeKeychain, hactl, jsonResponse, tempDir } from './helpers.ts';
+import {
+  FakeFetch,
+  FakeHa,
+  FakeKeychain,
+  fakeTool,
+  hactl,
+  jsonResponse,
+  tempDir
+} from './helpers.ts';
 
 const token = 'abc.def.ghi';
 
@@ -147,6 +158,45 @@ test('Supervisor log stream errors redact the active token', async () => {
   assert.match(interrupted.stderr, /^unreachable: .*stream reset: REDACTED/);
 });
 
+test(
+  'Ctrl+C during Supervisor log startup ignores late errors and closes the stream',
+  { timeout: 5000 },
+  async () => {
+    const fetch = new FakeFetch();
+    const config = Promise.withResolvers<Response>();
+    fetch.respond = () => config.promise;
+    const opening = Promise.withResolvers<Awaited<ReturnType<HttpStream>>>();
+    const started = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    let interrupt = () => {};
+    const result = hactl(['logs', 'supervisor', '--follow'], {
+      ...(await setup()),
+      fetch,
+      onInterrupt(listener) {
+        interrupt = listener;
+        return () => {};
+      },
+      httpStream() {
+        started.resolve();
+        return opening.promise;
+      }
+    });
+    await started.promise;
+    interrupt();
+    const output = await result;
+    assert.deepEqual([output.stdout, output.stderr, output.exitCode], ['', '', 0]);
+    config.reject(new Error('connection lost'));
+    opening.resolve({
+      status: 200,
+      body: (async function* () {
+        yield 'ignored\n';
+      })(),
+      close: closed.resolve
+    });
+    await closed.promise;
+  }
+);
+
 function fakeStream(chunks: readonly string[], status = 200) {
   const requests: { url: string; headers: Readonly<Record<string, string>> }[] = [];
   let closes = 0;
@@ -275,6 +325,61 @@ async function serve(t: TestContext, listener: RequestListener): Promise<string>
   });
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 }
+
+test('the executable exits 0 on Ctrl+C while following a log', { timeout: 5000 }, async (t) => {
+  const url = await serve(t, (request, response) => {
+    if (request.url === '/api/config') {
+      response.end(JSON.stringify({ version: '1', state: 'RUNNING', components: ['hassio'] }));
+    } else {
+      response.write('first log line\n');
+    }
+  });
+  const home = await tempDir();
+  const env = {
+    XDG_CONFIG_HOME: home,
+    PATH: await fakeTool(
+      process.platform === 'darwin' ? 'security' : 'secret-tool',
+      `read -r ignored || :\nprintf '%s\\n' '${token}'`
+    )
+  };
+  const created = await hactl(['ctx', 'set', 'test', '--url', url, '--install', 'haos'], {
+    home,
+    env
+  });
+  assert.equal(created.exitCode, 0, created.stderr);
+  const selected = await hactl(['ctx', 'use', 'test'], { home, env });
+  assert.equal(selected.exitCode, 0, selected.stderr);
+  const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+  const child = spawn(
+    process.execPath,
+    [
+      '--import',
+      path('../scripts/register-ark.ts'),
+      path('../src/cli.ts'),
+      'logs',
+      'supervisor',
+      '--follow'
+    ],
+    { cwd: home, env, stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  t.after(() => {
+    child.kill('SIGKILL');
+  });
+  let stdout = '';
+  let stderr = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+    stdout += chunk;
+    if (stdout.includes('\n')) {
+      child.kill('SIGINT');
+    }
+  });
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    stderr += chunk;
+  });
+  assert.deepEqual(await onceEvent(child, 'close'), [0, null], stderr);
+  assert.equal(stdout, 'first log line\n');
+  assert.equal(stderr, '');
+});
 
 const read = async (body: AsyncIterable<string>) => {
   let text = '';

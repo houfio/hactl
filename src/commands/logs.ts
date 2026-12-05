@@ -47,7 +47,15 @@ async function coreLog(
   flags: LogFlags,
   closed: Promise<void>
 ): Promise<void> {
-  const session = await openHa(context.connect, target, token);
+  const connecting = openHa(context.connect, target, token);
+  const session = await Promise.race([connecting, closed]);
+  if (session === undefined) {
+    void connecting.then(
+      (connection) => connection.close(),
+      () => undefined
+    );
+    return;
+  }
   const redact = createLineRedactor(token);
   let first = true;
   let received: () => void = () => undefined;
@@ -74,18 +82,20 @@ async function coreLog(
   };
   try {
     const { integration } = flags;
-    await session.stream(
+    const subscribed = session.stream(
       'system_log/subscribe_raw',
       integration === undefined ? {} : { integration },
       listen
     );
-    await Promise.race([
-      tail,
+    await Promise.race([subscribed, closed]);
+    const receivedTail = await Promise.race([
+      closed,
+      tail.then(() => true),
       session.wait(firstEventMs).then(() => {
         throw new HaError('system_log/subscribe_raw sent no log');
       })
     ]);
-    if (flags.follow === true) {
+    if (receivedTail && flags.follow === true) {
       session.keepAlive();
       await Promise.race([closed, session.lost()]);
     }
@@ -187,11 +197,21 @@ async function sourceLog(
   const root = source === 'supervisor' ? 'supervisor' : `addons/${encodeURIComponent(source)}`;
   // Supervisor gives at least 2 lines.
   const path = `/api/hassio/${root}/logs${follow ? '/follow' : ''}?lines=${Math.max(wanted, 2)}`;
-  const [config, app, opened] = await Promise.allSettled([
+  const opening = openLog(context, active, path);
+  const startup = Promise.allSettled([
     checkSupervisor(context, active, source),
     source === 'supervisor' ? Promise.resolve() : checkAppOnSession(context, active, source, flags),
-    openLog(context, active, path)
+    opening
   ]);
+  const settled = await Promise.race([startup, closed]);
+  if (settled === undefined) {
+    void opening.then(
+      (response) => response.close(),
+      () => undefined
+    );
+    return;
+  }
+  const [config, app, opened] = settled;
   for (const check of [config, app]) {
     if (check.status === 'rejected') {
       if (opened.status === 'fulfilled') {
@@ -267,8 +287,11 @@ settings.
 Existing lines: Home Assistant offers the last 100 lines of the Core log, or up to 5000 with
 --integration, going back only to its last start; a larger --lines prints what there is.
 Other sources print 100 lines unless --lines says otherwise.
+--lines accepts only digits, up to 9007199254740991. Core must send its initial tail
+within 10 seconds of accepting the subscription, even if the tail is empty.
+Supervisor and app sources have a 10-second header deadline, but no body deadline.
 
---follow keeps printing new lines and never ends by itself: interrupt it. When the
+--follow keeps printing new lines and never ends by itself: press Ctrl+C to exit successfully. When the
 connection ends, also because Home Assistant restarts, it fails with unreachable after the
 lines already printed; it does not reconnect.
 
@@ -316,9 +339,20 @@ without a recognizable name or shape is printed.
       throw new UsageError('--integration only applies to the Core log, without a source');
     }
     const active = await resolveActiveContext(this);
-    const closed = this.stdoutClosed();
-    await (source === undefined
-      ? coreLog(this, active, flags, closed)
-      : sourceLog(this, active, source, flags, closed));
+    let stopListening: (() => void) | undefined;
+    const closed =
+      flags.follow === true
+        ? Promise.race([
+            this.stdoutClosed(),
+            new Promise<void>((resolve) => (stopListening = this.onInterrupt(resolve)))
+          ])
+        : this.stdoutClosed();
+    try {
+      await (source === undefined
+        ? coreLog(this, active, flags, closed)
+        : sourceLog(this, active, source, flags, closed));
+    } finally {
+      stopListening?.();
+    }
   }
 });

@@ -54,7 +54,8 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
 
 Creating requires --url and --install, and --container for docker. Updating changes only
 the flags given. Context names use lowercase letters, digits and dashes.
---url must start with http:// or https://.
+--url must be an HTTP or HTTPS base URL, optionally with a path, but without credentials,
+a query, or a fragment.
 Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
 
   hactl ctx set home --url https://ha.example.ts.net --install haos --ssh root@ha.local

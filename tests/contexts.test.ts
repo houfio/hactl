@@ -36,6 +36,7 @@ const docker = { type: 'docker', container: 'ha' };
 const valid: readonly unknown[] = [
   { name: 'home-a', url: 'https://ha.local:8123', install: haos },
   { name: 'a1', url: 'https://ha.local', install: haos, ssh: 'root@x' },
+  { name: 'proxy', url: 'HTTPS://proxy.local/ha/', install: haos },
   { name: 'home-b', url: 'https://ha.example.ts.net', install: docker, ssh: 'lex@server' },
   { name: 'home-c', url: 'https://ha.example.ts.net', install: docker }
 ];
@@ -46,6 +47,8 @@ const invalid: readonly (readonly [string, unknown])[] = [
   ['bad url', { name: 'a', url: 'nope', install: haos }],
   ['url without a scheme', { name: 'a', url: 'localhost:8123', install: haos }],
   ['url that is not http', { name: 'a', url: 'ftp://x', install: haos }],
+  ['base URL with a query', { name: 'a', url: 'https://x/ha?x=y', install: haos }],
+  ['base URL with a fragment', { name: 'a', url: 'https://x/ha#section', install: haos }],
   ['unknown install type', { name: 'a', url: 'https://x', install: { type: 'k8s' } }],
   ['docker without a container', { name: 'a', url: 'https://x', install: { type: 'docker' } }],
   ['container on haos', { name: 'a', url: 'https://x', install: { type: 'haos', container: 'c' } }],
