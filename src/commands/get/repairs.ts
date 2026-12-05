@@ -1,24 +1,20 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
 import { repairIssues, toRepairs } from '../../resources.ts';
 import {
-  applyLimit,
   checkListFlags,
   filterFlag,
   idParameter,
+  type ListFlags,
   listFlags,
   parseResult,
-  pick,
   printItems,
   readHa
 } from './read.ts';
 
-interface RepairFlags {
+interface RepairFlags extends ListFlags {
   readonly domain?: string;
   readonly severity?: 'warning' | 'error' | 'critical';
-  readonly limit?: number;
-  readonly count?: boolean;
 }
 
 export const repairsCommand = buildCommand<RepairFlags, [string | undefined], HactlContext>({
@@ -64,28 +60,6 @@ caught.
         (flags.domain === undefined || issue.domain === flags.domain) &&
         (flags.severity === undefined || issue.severity === flags.severity)
     );
-    if (flags.count === true) {
-      printJson(this, { count: issues.length });
-      return;
-    }
-    printItems(
-      this,
-      applyLimit(issues, flags.limit),
-      id,
-      'repairs issue',
-      (issue) =>
-        pick(issue, [
-          'id',
-          'domain',
-          'issueId',
-          'severity',
-          'isFixable',
-          'ignored',
-          'created',
-          'translationKey',
-          'translationPlaceholders'
-        ]),
-      token
-    );
+    printItems(this, issues, id, 'repairs issue', (issue) => issue, token, flags);
   }
 });
