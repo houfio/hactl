@@ -1,0 +1,30 @@
+# Proposal
+
+## Why
+
+People and agents can review Home Assistant configuration in Git, but need a way to tell what a commit would change on a particular instance without overwriting newer edits made there. Guarded single-resource apply gives hactl a foundation for that workflow without making it a Git client or a host deployment tool.
+
+## What Changes
+
+- Add `hactl sync` to adopt an explicitly selected live resource into a local workspace, plan against the workspace and live HA, apply an approved plan, and pull selected HA-only changes back to local files for Git review.
+- Track owned resource IDs and paths in a versioned manifest. Record the last accepted configuration per target outside Git and use it for three-way comparison. Refuse conflicts and implicit deletes; verify persisted changes and record partial outcomes.
+- Support editor-managed automations, scripts, and scenes through the guarded config API and explicitly selected existing storage-mode Lovelace dashboards. Accept YAML 1.2 for local dashboard authoring; save through the Lovelace API, never by writing remote YAML.
+- Detect edits made on HA, including host file changes that HA's editor API returns. Do not claim to detect arbitrary, unexposed files or to prove that a persisted edit is active at runtime.
+- Leave commits, branches, merges, and pushes to Git. Keep SSH/file deployment, file-backed dashboards, and custom integration deployment out of this change; a bespoke integration can still live alongside the workspace in the same repository.
+
+## Capabilities
+
+### New Capabilities
+
+- `git-sync`: Git-friendly configuration workspace, target-bound baselines, three-way drift handling, and explicit guarded deployment for supported resources.
+
+### Modified Capabilities
+
+- `queries`: identify the mutating sync command and distinguish it from sync commands that only read HA.
+- `redaction`: cover sync output and distinguish redacted review artifacts from deployable exports.
+
+## Impact
+
+- Depends on `add-guarded-config-apply` for resource adapters, canonical hashes, reference checks, backups and read-back. `add-snapshot-and-diff` remains an independent runtime observation workflow, not a deployment baseline.
+- Adds routes in `src/app.ts`, a workspace planner and journal using the private state folder, and a Lovelace adapter over `src/ws.ts`. Adds a YAML parser for local dashboard authoring; no Git or SSH integration needed.
+- Adds command help and unit/CLI coverage for scope, drift, redaction, partial failure, and dashboard mode and parsing.
