@@ -12,6 +12,7 @@ import {
 import { contextEntry, tokenState } from '../../entry.ts';
 import { UsageError } from '../../errors.ts';
 import { configFolder } from '../../paths.ts';
+import { redactText } from '../../redact.ts';
 import { loadSelection } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
@@ -108,7 +109,7 @@ Replace the example URL, SSH target and container name with your own.
       ...(ssh === undefined ? {} : { ssh })
     });
     if (definition instanceof type.errors) {
-      throw new UsageError(`invalid context "${name}": ${definition.summary}`);
+      throw new UsageError(`invalid context "${name}": ${redactText(definition.summary)}`);
     }
 
     const selection = await loadSelection(this);

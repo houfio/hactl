@@ -26,6 +26,9 @@ import { redactText } from './redact.ts';
 const usageHint = 'hint: Add `--help` to see the usage.';
 
 function formatFailure(exc: unknown): string {
+  if (exc instanceof UsageError) {
+    return exc.format();
+  }
   if (exc instanceof HactlError) {
     return redactText(exc.format());
   }
@@ -38,7 +41,7 @@ const text: ApplicationText = {
   ...text_en,
   exceptionWhileParsingArguments(exc, ansiColor) {
     if (exc instanceof ArgumentParseError && exc.exception instanceof HactlError) {
-      return formatFailure(exc.exception);
+      return redactText(exc.exception.format());
     }
     return `usage_error: ${redactText(text_en.exceptionWhileParsingArguments.call(this, exc, ansiColor))}\n${usageHint}`;
   },

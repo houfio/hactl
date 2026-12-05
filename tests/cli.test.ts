@@ -71,6 +71,17 @@ test('a parsing error redacts recognizable credentials in invalid input', async 
   assert.doesNotMatch(result.stderr, /eyJmock/);
 });
 
+test('a credential-like context name does not hide the field that failed validation', async () => {
+  const result = await hactl(
+    ['ctx', 'set', 'secret-lab', '--url', 'invalid', '--install', 'haos'],
+    {
+      home: await tempDir()
+    }
+  );
+  assert.equal(result.exitCode, -4);
+  assert.match(result.stderr, /^usage_error: invalid context "secret-lab": url must be /);
+});
+
 // The test process keeps stricli's negative codes; a shell sees -4 as 252 and -5 as 251.
 test('usage_error exits with a stricli code, and other failures with 1', async () => {
   const home = await tempDir();
