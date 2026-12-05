@@ -63,7 +63,12 @@ async function render(session: HaSession, template: string): Promise<Rendering> 
 function explain(error: Error, secrets: ReadonlySet<string>, token: Secret): Error {
   const clean = (message: string) =>
     redactText(String(hideSecrets(message, secrets, token)), token);
-  if (error instanceof HaError && error.message.includes('Exceeded maximum execution time')) {
+  if (
+    error instanceof HaError &&
+    /^(?:render_template failed: )?Exceeded maximum execution time of \d+(?:\.\d+)?s\.?$/.test(
+      error.message
+    )
+  ) {
     return new TimeoutError(`the template did not finish within ${renderSeconds} seconds`);
   }
   return error instanceof HaError

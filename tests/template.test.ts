@@ -168,6 +168,13 @@ test('a slow template reported as a render event is a timeout', async () => {
   assert.equal(output.exitCode, 1);
 });
 
+test('a render error quoting the timeout message remains ha_error', async () => {
+  const message = "int got invalid input 'Exceeded maximum execution time of 5.0s'";
+  const output = await (await setup()).renders(failure(message));
+  assert.equal(output.stderr, `ha_error: ${message}\n`);
+  assert.equal(output.exitCode, 1);
+});
+
 test('- reads the template from standard input', async () => {
   const { run, ha, sent } = await setup();
   ha.events = [result('a')];
