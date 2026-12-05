@@ -65,6 +65,17 @@ async function existing(session: HaSession, kind: Kind, token: Secret): Promise<
   return new Set(ids);
 }
 
+export async function relatedOf(
+  session: HaSession,
+  token: Secret,
+  itemType: Kind | 'config_entry',
+  itemId: string
+): Promise<Record<string, readonly string[]>> {
+  const command = 'search/related';
+  const result = await session.send(command, { item_type: itemType, item_id: itemId });
+  return toRelated(parseResult(relatedResult, result, command, token));
+}
+
 export const relatedCommand = buildCommand<{}, [Kind, string], HactlContext>({
   docs: {
     brief:
@@ -110,8 +121,7 @@ caught.
       if (!(await existing(session, kind, token)).has(id)) {
         throw new NotFoundError(`${kind} "${id}" does not exist`);
       }
-      const result = await session.send('search/related', { item_type: kind, item_id: id });
-      const related = toRelated(parseResult(relatedResult, result, 'search/related', token));
+      const related = await relatedOf(session, token, kind, id);
       printJson(
         this,
         redactData(

@@ -9,13 +9,11 @@ import {
   deviceRegistry,
   entityRegistry,
   isUnhealthyEntry,
-  relatedResult,
   repairIssues,
   states,
   toDevices,
   toEntities,
   toIntegrations,
-  toRelated,
   toRepairs,
   type Device,
   type Entity,
@@ -33,6 +31,7 @@ import {
   parseResult
 } from './get/read.ts';
 import { coreLogTail } from './logs.ts';
+import { relatedOf } from './related.ts';
 
 const defaultLimit = 25;
 const errorLines = /\b(?:ERROR|WARNING)\b/;
@@ -60,19 +59,6 @@ interface InstanceBundle {
 }
 
 type Optional = <T>(name: string, read: () => Promise<T>) => Promise<T | undefined>;
-
-async function relatedOf(
-  session: HaSession,
-  token: Secret,
-  itemType: string,
-  itemId: string
-): Promise<Record<string, readonly string[]>> {
-  const result = await session.send('search/related', {
-    item_type: itemType,
-    item_id: itemId
-  });
-  return toRelated(parseResult(relatedResult, result, 'search/related', token));
-}
 
 interface Target {
   readonly kind: 'entity' | 'device' | 'integration';
