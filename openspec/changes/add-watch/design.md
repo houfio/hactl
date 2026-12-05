@@ -18,6 +18,8 @@
 
 **Stop on the first satisfied bound.** With both `--count` and `--until`, reaching the event count or the target state first ends the stream successfully, including when the current-state check finds the target already satisfied.
 
+**Match the state as printed.** Apply the same state redaction for the initial check and streamed events before comparing with `--until`, as `get entities --state` does.
+
 **Check current state before blocking on `--until`.** Agents frequently run `hactl call ... --wait 0` followed by `hactl watch --entity X --until Y --timeout 30s`. If `X` already transitioned between the two commands, waiting only for future `state_changed` events would hang until timeout. Checking `get_states` after subscribing (to avoid a race window) guarantees `--until` never misses an already-reached state.
 
 **Share attribute-diff and redaction logic with `call`.** Factoring the attribute-diff helper out of `src/commands/call.ts` keeps `call` and `watch` output identical in shape and avoids duplicating `redactState`/`redactData` calls.

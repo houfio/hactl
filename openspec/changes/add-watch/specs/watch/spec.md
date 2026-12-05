@@ -33,7 +33,7 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **THEN** it prints one redacted JSON line with `event: "automation_triggered"` and `data`, then exits with code 0
 
 ### Requirement: Bounded waiting (`--count`, `--timeout`, `--until`)
-`hactl watch` SHALL stop successfully at `--count <n>` events or `--until <state>`, whichever is reached first when both are set. `--until` requires a state filter: subscribe, then check current states. `--timeout` takes a positive whole number plus `s`, `m`, `h` or `d`; on expiry, fail with `timeout` if `--until` is unmet, otherwise exit 0. Invalid durations or `--until` with `--event` or no filter SHALL fail with `usage_error` before connecting.
+`hactl watch` SHALL stop successfully after `--count <n>` events or on reaching `--until <state>`, whichever comes first. `--until` requires a state filter: subscribe, then check current states. `--timeout` takes a positive whole number plus `s`, `m`, `h` or `d`; on expiry, fail with `timeout` if `--until` is unmet, otherwise exit 0. Invalid durations or `--until` with `--event` or no filter SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Count is reached first
 - **WHEN** `hactl watch --entity cover.garage --count 1 --until open` sees a transition to `opening` before `open`
@@ -58,6 +58,19 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **WHEN** the user runs `hactl watch --entity cover.garage --until open --timeout 5s`
 - **THEN** it fails with `timeout`
 
+### Requirement: State bounds use redacted values
+Both the initial state check and subsequent state-change events SHALL compare `--until <state>` exactly against the state as printed after redaction, matching `get entities --state`.
+
+#### Scenario: Initial redacted state matches
+- **GIVEN** `input_text.alarm` is a password helper with a nonempty state that prints as `REDACTED`
+- **WHEN** the user runs `hactl watch --entity input_text.alarm --until REDACTED --timeout 10s`
+- **THEN** the initial check prints `state: "REDACTED"` and exits with code 0 without waiting for an event
+
+#### Scenario: Streamed state matches after redaction
+- **GIVEN** `input_text.alarm` is an empty password helper
+- **WHEN** it acquires a nonempty state during `hactl watch --entity input_text.alarm --until REDACTED --timeout 10s`
+- **THEN** the command prints the event with `state: "REDACTED"` and exits with code 0
+
 ### Requirement: Connection loss and closed pipe
 While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent drop within 60 seconds), exit 0 cleanly if the reader closes standard output, and fail with `unreachable` if HA drops the connection (keeping any lines already printed on standard output). It SHALL NOT reconnect.
 
@@ -66,7 +79,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON, every flag, and read-only behavior. It SHALL explain that `--until` takes a state, not a time, checks current state, and stops at the first of `--count` or `--until` when both are set. It SHALL explain unbounded runs and how to follow event `context` IDs with `hactl logbook --context` and `hactl traces --context` once available.
+`hactl watch --help` SHALL describe NDJSON, every flag, and read-only behavior. It SHALL explain that `--until` takes a state, not a time, compares the printed (redacted) state both initially and for events, and stops at the first of `--count` or `--until` when both are set. It SHALL explain unbounded runs and how to follow event `context` IDs with `hactl logbook --context` and `hactl traces --context` once available.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl watch --help`

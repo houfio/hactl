@@ -32,7 +32,7 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **THEN** the entry has `cause` with `service` `light.turn_on` and that user's `user` id
 
 ### Requirement: Time window
-`--since` and `--until` SHALL each take a duration before now, as a whole number with `s`, `m`, `h` or `d`, or an ISO 8601 date, or date and time. A date and time without an offset is this machine's local time, and a date alone is its local midnight. Without them the window is the last hour, ending now. A value that cannot be read, a start in the future, or a start not before the end SHALL fail with `usage_error` without opening a connection.
+`--since` and `--until` SHALL each take a duration before now, as a whole number with `s`, `m`, `h` or `d`, or an ISO 8601 date, or date and time. A date and time without an offset is this machine's local time, and a date alone is its local midnight. Without them the window is the last hour, ending now. A value that cannot be read, a start in the future, or a start not before the end SHALL fail with `usage_error` without opening a connection. The end MAY be in the future.
 
 #### Scenario: Duration
 - **WHEN** the user runs `hactl logbook --since 2h`
@@ -49,6 +49,11 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 #### Scenario: Reversed window
 - **WHEN** the user runs `hactl logbook --since 1h --until 2h`
 - **THEN** it fails with `usage_error` and opens no connection
+
+#### Scenario: Past start and future end
+- **GIVEN** the current time is `2026-01-01T09:00:00Z`
+- **WHEN** the user runs `hactl logbook` or `hactl history sensor.kitchen_temp` with `--since 2026-01-01T08:00:00Z --until 2026-01-01T10:00:00Z`
+- **THEN** the command accepts the window and queries HA with those endpoints
 
 ### Requirement: Filters
 `--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. `--context <id>` SHALL limit them to entries of that context, such as what one automation run caused. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.

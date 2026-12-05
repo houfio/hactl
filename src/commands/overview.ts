@@ -39,7 +39,7 @@ One JSON object: "version" and "state", "counts" of entities (with a state), dev
 areas, floors, labels and services, "domains" (each entity domain with its "total" and,
 when nonzero, "unavailable" and "unknown" state counts, sorted by domain),
 "unhealthyIntegrations" (config entries not loaded and not manually disabled, sorted by
-id, with "id", "domain", "title", "state" and "reason") and "repairs" ("total" non-ignored
+id, with "id", "domain", "title", "state" and optional "reason") and "repairs" ("total" non-ignored
 issues plus "bySeverity" when any exist).
 
 Only reads: it changes nothing and needs no SSH. If reading config entries or repairs is

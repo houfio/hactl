@@ -206,7 +206,7 @@ caught.
       },
       limit: {
         ...listFlags.limit,
-        brief: `Print at most this many results (positive whole number, default ${defaultLimit})`
+        brief: `${listFlags.limit.brief}; default ${defaultLimit}`
       },
       all: {
         kind: 'boolean',
