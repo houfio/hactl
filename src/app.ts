@@ -8,7 +8,9 @@ import {
 } from '@stricli/core';
 import pkg from '../package.json' with { type: 'json' };
 import { callCommand } from './commands/call.ts';
+import { checkCommand } from './commands/check.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
+import { diagnoseCommand } from './commands/diagnose.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { logsCommand } from './commands/logs.ts';
 import { queryCommand } from './commands/query.ts';
@@ -51,6 +53,8 @@ const root = buildRouteMap({
     call: callCommand,
     template: templateCommand,
     logs: logsCommand,
+    check: checkCommand,
+    diagnose: diagnoseCommand,
     upgrade: upgradeCommand
   },
   docs: {
@@ -65,9 +69,11 @@ Set one up first (details in \`hactl ctx --help\`):
   hactl ctx use home
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`. Try Jinja with \`hactl template\`.
+\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl check\` validates the YAML configuration
+before an apply, and \`hactl diagnose\` bundles what a failing entity, device or integration touches.
 
-\`get\`, \`logs\` and \`template\` only read. Use \`call\` for actions that change the instance.
+\`get\`, \`logs\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\` for actions that
+change the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration not to change the instance.
 \`ctx\` and \`upgrade\` change only this machine.

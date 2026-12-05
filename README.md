@@ -26,7 +26,7 @@ npm install -g hactl@latest
 
 ## Usage
 
-`hactl` reads entities, devices, areas, floors, labels and services from Home Assistant, queries and calls services, with JSON output, renders Jinja templates, and reads logs as plain text. It works on contexts, one per instance, with tokens kept in the OS keychain or passed through `HACTL_TOKEN`.
+`hactl` reads entities, devices, areas, floors, labels, services, integrations and repairs from Home Assistant, queries and calls services, with JSON output, renders Jinja templates, and reads logs as plain text. `hactl check` validates the YAML configuration the way a restart would load it, and `hactl diagnose` bundles what a failing entity, device, integration or the instance touches. It works on contexts, one per instance, with tokens kept in the OS keychain or passed through `HACTL_TOKEN`.
 
 ```bash
 hactl ctx set home --url https://ha.example.ts.net --install haos
@@ -34,10 +34,14 @@ hactl ctx token-set home
 hactl ctx use home
 
 hactl get entities --domain light
+hactl get integrations --status setup_error
 hactl query todo.get_items --entity todo.shopping
 hactl template "{{ states('light.kitchen') }}"
 hactl call light.turn_on --entity light.kitchen
 hactl logs --follow
+
+hactl check && hactl call homeassistant.reload_all --wait 0
+hactl diagnose sensor.kitchen_temp
 ```
 
 On a machine without a keychain — a container or CI runner — select the context and provide its token through the environment. `HACTL_TOKEN` applies only to the context `HACTL_CONTEXT` names; keep the token in the CI's secret store, since it is visible to anything that can read the process environment.

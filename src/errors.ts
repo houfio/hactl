@@ -8,6 +8,7 @@ type ErrorCode =
   | 'unreachable'
   | 'timeout'
   | 'unauthorized'
+  | 'config_invalid'
   | 'ha_error'
   | 'ssh_not_configured'
   | 'ssh_failed'
@@ -27,8 +28,9 @@ export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
   token_missing: 'The active context has no token in the keychain or HACTL_TOKEN',
   keychain_unavailable: 'The keychain tool is missing or failed; HACTL_TOKEN needs no keychain',
   unreachable: 'The URL does not answer, or redirects',
-  timeout: 'A service call or template took too long or got no answer',
+  timeout: 'A service call, template or configuration check took too long or got no answer',
   unauthorized: 'Home Assistant rejected the token',
+  config_invalid: 'Home Assistant reported the YAML configuration invalid',
   ha_error: 'Home Assistant returned an error or an unexpected response',
   ssh_not_configured: 'The command needs SSH, but the context has no SSH target',
   ssh_failed: 'SSH could not connect or log in without a prompt',
@@ -94,9 +96,15 @@ export class UnauthorizedError extends HactlError {
   readonly code = 'unauthorized';
 }
 
+export class ConfigInvalidError extends HactlError {
+  readonly code = 'config_invalid';
+}
+
 export class HaError extends HactlError {
   readonly code = 'ha_error';
 }
+
+export class AdminRequiredError extends HaError {}
 
 /** A WebSocket command HA answered with `success: false`. */
 export class HaCommandError extends HaError {

@@ -88,7 +88,11 @@ test('help says what is redacted and where redaction stops', async () => {
       ['get', 'areas'],
       ['get', 'floors'],
       ['get', 'labels'],
-      ['get', 'services']
+      ['get', 'services'],
+      ['get', 'integrations'],
+      ['get', 'repairs'],
+      ['check'],
+      ['diagnose']
     ].map(async (path) => {
       assert.match(
         (await help(...path)).replaceAll('\n', ' '),
@@ -118,9 +122,45 @@ test('the logs help names its sources, flags and limits', async () => {
   }
 });
 
+test('the check help names its behavior and the apply commands it precedes', async () => {
+  const text = (await help('check')).replaceAll('\n', ' ');
+  for (const part of [
+    'YAML configuration',
+    'admin',
+    '60 seconds',
+    '"warnings"',
+    'config_invalid',
+    'hactl check && hactl call homeassistant.reload_all --wait 0',
+    'homeassistant.restart',
+    'REDACTED'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+});
+
+test('the diagnose help names its targets, output and neighbors', async () => {
+  const text = (await help('diagnose')).replaceAll('\n', ' ');
+  for (const part of [
+    '--device',
+    '--integration',
+    '"unavailable"',
+    'mutually exclusive',
+    'Only reads',
+    'hactl check',
+    'hactl traces',
+    'admin',
+    'REDACTED'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+});
+
 test('the help says which commands only read and what query accepts', async () => {
   const root = (await help()).replaceAll('\n', ' ');
-  assert.match(root, /`get`, `logs` and `template` only read\. Use `call` for actions that change/);
+  assert.match(
+    root,
+    /`get`, `logs`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
+  );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   const text = (await help('query')).replaceAll('\n', ' ');
   for (const part of ['hactl get services', '"required"', "integration's own claim", 'private']) {

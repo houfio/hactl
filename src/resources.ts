@@ -82,6 +82,34 @@ export const services = type({ '[string]': { '[string]': serviceDefinition } });
 
 export const translations = type({ resources: 'Record<string, string>' });
 
+/** HA adds fields over time; extra ones are ignored. */
+export const configEntries = type({
+  entry_id: 'string',
+  domain: 'string',
+  'title?': 'string',
+  'state?': 'string',
+  'reason?': nullableText,
+  'source?': 'string',
+  'supports_unload?': 'boolean | null',
+  'supports_reconfigure?': 'boolean | null',
+  'disabled_by?': nullableText
+}).array();
+
+const repairIssue = type({
+  domain: 'string',
+  issue_id: 'string',
+  'severity?': 'string',
+  'is_fixable?': 'boolean | null',
+  'ignored?': 'boolean',
+  'created?': 'string',
+  'translation_key?': nullableText,
+  'translation_placeholders?': 'Record<string, unknown> | null'
+});
+
+export const repairIssues = type({ issues: repairIssue.array() });
+
+export const relatedResult = type({ '[string]': 'string[]' });
+
 interface ServiceField {
   readonly id: string;
   readonly name?: string;
@@ -132,6 +160,30 @@ export interface Device {
   readonly integrations: readonly string[];
   readonly labels?: readonly string[];
   readonly disabled?: true;
+}
+
+export interface Integration {
+  readonly id: string;
+  readonly domain: string;
+  readonly title?: string;
+  readonly state?: string;
+  readonly reason?: string;
+  readonly disabled?: true;
+  readonly source?: string;
+  readonly supportsUnload?: boolean;
+  readonly supportsReconfigure?: boolean;
+}
+
+export interface Repair {
+  readonly id: string;
+  readonly domain: string;
+  readonly issueId: string;
+  readonly severity?: string;
+  readonly isFixable?: boolean;
+  readonly ignored?: boolean;
+  readonly created?: string;
+  readonly translationKey?: string;
+  readonly translationPlaceholders?: Readonly<Record<string, unknown>>;
 }
 
 export interface Entity {
@@ -269,6 +321,55 @@ export function toEntities(
       });
     })
     .sort(byId);
+}
+
+export function toIntegrations(entries: typeof configEntries.infer): Integration[] {
+  return entries
+    .map((entry) =>
+      compact({
+        id: entry.entry_id,
+        domain: entry.domain,
+        title: entry.title,
+        state: entry.state,
+        reason: text(entry.reason),
+        disabled: flag(entry.disabled_by),
+        source: entry.source,
+        supportsUnload: entry.supports_unload ?? undefined,
+        supportsReconfigure: entry.supports_reconfigure ?? undefined
+      })
+    )
+    .sort(byId);
+}
+
+/** Not loaded and not user-disabled: an entry HA could not set up. */
+export function isUnhealthyEntry(entry: (typeof configEntries.infer)[number]): boolean {
+  return entry.state !== 'loaded' && entry.disabled_by !== 'user';
+}
+
+export function toRepairs(file: typeof repairIssues.infer): Repair[] {
+  return file.issues
+    .map((issue) =>
+      compact({
+        id: `${issue.domain}/${issue.issue_id}`,
+        domain: issue.domain,
+        issueId: issue.issue_id,
+        severity: issue.severity,
+        isFixable: issue.is_fixable ?? undefined,
+        ignored: issue.ignored,
+        created: issue.created,
+        translationKey: text(issue.translation_key),
+        translationPlaceholders: issue.translation_placeholders ?? undefined
+      })
+    )
+    .sort(byId);
+}
+
+export function toRelated(result: typeof relatedResult.infer): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    Object.entries(result)
+      .map(([kind, ids]) => [kind, [...ids].sort()] as const)
+      .sort(([a], [b]) => a.localeCompare(b))
+  );
 }
 
 /** `texts` holds HA's translations, which carry the names the registry mostly lacks. */

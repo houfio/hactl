@@ -4,7 +4,14 @@ import { resolveActiveContext, type ActiveContext } from '../active.ts';
 import { causeMessage } from '../cause.ts';
 import type { HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
-import { HaCommandError, HaError, NotFoundError, UnreachableError, UsageError } from '../errors.ts';
+import {
+  AdminRequiredError,
+  HaCommandError,
+  HaError,
+  NotFoundError,
+  UnreachableError,
+  UsageError
+} from '../errors.ts';
 import { getConfig } from '../ha.ts';
 import { createLineRedactor, redactText } from '../redact.ts';
 import type { Secret } from '../secret.ts';
@@ -33,12 +40,55 @@ function parseLines(input: string): number {
 }
 
 const adminNeeded = () =>
-  new HaError('Home Assistant refused the log: logs need the token of an admin user');
+  new AdminRequiredError('Home Assistant refused the log: logs need the token of an admin user');
 
 function print(context: HactlContext, lines: readonly string[]): void {
   if (lines.length > 0) {
     context.process.stdout.write(`${lines.join('\n')}\n`);
   }
+}
+
+export function subscribeCoreLog(
+  session: HaSession,
+  integration: string | undefined,
+  token: Secret,
+  listen: (lines: string[]) => void,
+  onError: (error: Error) => void
+): Promise<unknown> {
+  return session.stream(
+    'system_log/subscribe_raw',
+    integration === undefined ? {} : { integration },
+    (event) => {
+      try {
+        listen(parseResult(logRecords, event, 'system_log/subscribe_raw', token));
+      } catch (error) {
+        onError(error as Error);
+      }
+    }
+  );
+}
+
+/** The redacted tail, filtered to `integration`; fails after `firstEventMs` without an event. */
+export async function coreLogTail(
+  session: HaSession,
+  integration: string | undefined,
+  token: Secret
+): Promise<string[]> {
+  const redact = createLineRedactor(token);
+  const first = Promise.withResolvers<string[]>();
+  void subscribeCoreLog(
+    session,
+    integration,
+    token,
+    (lines) => first.resolve(redact(lines)),
+    first.reject
+  ).then(undefined, first.reject);
+  return await Promise.race([
+    first.promise,
+    session.wait(firstEventMs).then(() => {
+      throw new HaError('system_log/subscribe_raw sent no log');
+    })
+  ]);
 }
 
 async function coreLog(
@@ -67,27 +117,19 @@ async function coreLog(
   });
   // Only awaited once the subscription is accepted.
   tail.catch(() => undefined);
-  const listen = (event: unknown) => {
-    try {
-      const lines = redact(parseResult(logRecords, event, 'system_log/subscribe_raw', token));
-      if (first) {
-        first = false;
-        print(context, flags.lines === undefined ? lines : lines.slice(-flags.lines));
-        received();
-      } else if (flags.follow === true) {
-        print(context, lines);
-      }
-    } catch (error) {
-      failed(error as Error);
+  const listen = (lines: string[]) => {
+    const text = redact(lines);
+    if (first) {
+      first = false;
+      print(context, flags.lines === undefined ? text : text.slice(-flags.lines));
+      received();
+    } else if (flags.follow === true) {
+      print(context, text);
     }
   };
   try {
     const { integration } = flags;
-    const subscribed = session.stream(
-      'system_log/subscribe_raw',
-      integration === undefined ? {} : { integration },
-      listen
-    );
+    const subscribed = subscribeCoreLog(session, integration, token, listen, failed);
     await Promise.race([subscribed, closed]);
     const receivedTail = await Promise.race([
       closed,

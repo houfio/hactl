@@ -35,7 +35,16 @@ test('get alone prints help listing the resources', async () => {
   assert.equal(result.exitCode, 0, result.stderr);
   const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
   const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
-  assert.deepEqual(listed, ['entities', 'devices', 'areas', 'floors', 'labels', 'services']);
+  assert.deepEqual(listed, [
+    'entities',
+    'devices',
+    'areas',
+    'floors',
+    'labels',
+    'services',
+    'integrations',
+    'repairs'
+  ]);
 });
 
 test('get areas lists areas sorted by id, without any SSH call', async () => {
