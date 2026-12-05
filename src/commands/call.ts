@@ -3,7 +3,7 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
-import { UsageError } from '../errors.ts';
+import { NotFoundError, UsageError } from '../errors.ts';
 import { redactData, redactState } from '../redact.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
@@ -25,6 +25,7 @@ const maxDelayMs = 2 ** 31 - 1;
 const targetKeys = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id'] as const;
 
 interface CallFlags extends ServiceFlags {
+  readonly dryRun?: boolean;
   readonly response?: boolean;
   readonly wait?: number;
 }
@@ -182,8 +183,16 @@ entity, including members of targeted groups and scenes. Home Assistant attribut
 5 seconds after commanding a device, so slower changes of untargeted devices are missed.
 
 With --response, the response data of a service whose "response" is "optional", such as a
-script, is printed instead, without waiting. It cannot be combined with --wait. Credentials in either output and in error messages are
-printed as REDACTED; a secret without a recognizable name or shape cannot be caught.
+script, is printed instead, without waiting. It cannot be combined with --wait.
+
+With --dry-run, nothing is called. The service and targets are checked as for a real call,
+and {"service", "data", "entities"} is printed: the service data that would be sent and the
+entities it targets, including members of targeted groups and scenes, sorted. "data" is left
+out when empty; [] means no entity is targeted. It cannot be combined with --wait or
+--response.
+
+Credentials in any output and in error messages are printed as REDACTED; a secret without a
+recognizable name or shape cannot be caught.
 
 Home Assistant answers a call when the service is done. After 10 seconds without an answer
 the command fails with timeout: the call was sent and may still succeed. This happens with
@@ -192,11 +201,17 @@ returns at once.
 
   hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
   hactl call cover.open_cover --entity cover.garage --wait 30
+  hactl call light.turn_off --entity all --dry-run
   hactl call script.report --response`
   },
   parameters: {
     flags: {
       ...serviceFlags,
+      dryRun: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Print what the call would target without calling it'
+      },
       response: {
         kind: 'boolean',
         optional: true,
@@ -219,19 +234,35 @@ returns at once.
     if (flags.response === true && flags.wait !== undefined) {
       throw new UsageError('--wait cannot be combined with --response');
     }
+    if (flags.dryRun === true && flags.wait !== undefined) {
+      throw new UsageError('--dry-run cannot be combined with --wait');
+    }
+    if (flags.dryRun === true && flags.response === true) {
+      throw new UsageError('--dry-run cannot be combined with --response');
+    }
     const { context, token } = await resolveActiveContext(this);
     const data = buildServiceData(flags);
     const session = await openHa(this.connect, context, token);
+    const id = `${service.domain}.${service.service}`;
     try {
-      if ((await responseSupport(session, service)) === 'required') {
-        const id = `${service.domain}.${service.service}`;
+      const support = await responseSupport(session, service);
+      if (support === 'required') {
         throw new UsageError(`"${id}" only returns data`, `Run it with \`hactl query ${id}\`.`);
       }
+      if (support === undefined && flags.dryRun === true) {
+        // HA would say this itself, but a dry run sends nothing.
+        throw new NotFoundError(`service "${id}" does not exist`);
+      }
       await checkTargets(session, flags);
-      const output =
-        flags.response === true
-          ? await callForResponse(session, service, data)
-          : await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds);
+      let output: unknown;
+      if (flags.dryRun === true) {
+        const entities = [...(await targetedEntities(session, service.domain, data))].sort();
+        output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
+      } else if (flags.response === true) {
+        output = await callForResponse(session, service, data);
+      } else {
+        output = await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds);
+      }
       printJson(this, redactData(output, token));
     } catch (error) {
       throw explain(service, error as Error);

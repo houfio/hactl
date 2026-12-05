@@ -190,7 +190,9 @@ test('bad arguments fail with usage_error before connecting', async () => {
     ['light.turn_on', '--data', '{'],
     ['light.turn_on', '--wait', 'soon'],
     ['light.turn_on', '--wait=-1'],
-    ['light.turn_on', '--response', '--wait', '1']
+    ['light.turn_on', '--response', '--wait', '1'],
+    ['light.turn_on', '--dry-run', '--wait', '1'],
+    ['light.turn_on', '--dry-run', '--response']
   ];
   await Promise.all(
     cases.map(async (args) => {
@@ -331,6 +333,86 @@ test('--floor and --label are sent as targets, and unknown ones call nothing', a
   assert.deepEqual(sent('call_service')?.['service_data'], {
     floor_id: ['ground'],
     label_id: ['night']
+  });
+});
+
+test('a dry run prints the service, data and sorted targets without calling', async () => {
+  const { call, ha, sent } = await setup();
+  const state = (entity_id: string, entity?: string[]) => ({
+    entity_id,
+    state: 'on',
+    attributes: entity === undefined ? {} : { entity_id: entity },
+    last_changed: 'x'
+  });
+  ha.results['get_states'] = [
+    state('light.group', ['light.member', 'light.nested']),
+    state('light.nested', ['light.deep']),
+    state('light.member'),
+    state('light.deep')
+  ];
+  const result = await call(
+    'light.turn_on',
+    '--entity',
+    'light.group',
+    '--data',
+    '{"brightness":50}',
+    '--dry-run'
+  );
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    service: 'light.turn_on',
+    data: { brightness: 50, entity_id: ['light.group'] },
+    entities: ['light.deep', 'light.group', 'light.member', 'light.nested']
+  });
+  assert.equal(sent('call_service'), undefined);
+  assert.equal(sent('subscribe_events'), undefined);
+});
+
+test("--entity all --dry-run lists every entity of the service's domain", async () => {
+  const { call, ha, sent } = await setup();
+  ha.results['get_states'] = ['light.a', 'light.b', 'switch.b'].map((entity_id) => ({
+    entity_id,
+    state: 'on',
+    attributes: {},
+    last_changed: 'x'
+  }));
+  const result = await call('light.turn_off', '--entity', 'all', '--dry-run');
+  assert.deepEqual(result.json(), {
+    service: 'light.turn_off',
+    data: { entity_id: 'all' },
+    entities: ['light.a', 'light.b']
+  });
+  assert.equal(sent('call_service'), undefined);
+});
+
+test('a dry run without targets or data leaves out data and prints no entities', async () => {
+  const { call } = await setup();
+  const result = await call('light.turn_off', '--dry-run');
+  assert.deepEqual(result.json(), { service: 'light.turn_off', entities: [] });
+});
+
+test('a dry run fails like a call on unknown targets and services', async () => {
+  const { call, sent } = await setup();
+  const entity = await call('light.turn_on', '--entity', 'light.nope', '--dry-run');
+  assert.equal(entity.stderr, 'not_found: entity "light.nope" does not exist\n');
+  const service = await call('bogus.poke', '--dry-run');
+  assert.equal(service.stderr, 'not_found: service "bogus.poke" does not exist\n');
+  const required = await call('weather.get_forecasts', '--dry-run');
+  assert.equal(
+    required.stderr,
+    'usage_error: "weather.get_forecasts" only returns data\nhint: Run it with `hactl query weather.get_forecasts`.\n'
+  );
+  assert.equal(sent('call_service'), undefined);
+  assert.equal(sent('subscribe_events'), undefined);
+});
+
+test('a dry run redacts credentials in the data it prints', async () => {
+  const { call } = await setup();
+  const result = await call('light.turn_on', '--data', '{"password":"hunter2"}', '--dry-run');
+  assert.deepEqual(result.json(), {
+    service: 'light.turn_on',
+    data: { password: 'REDACTED' },
+    entities: []
   });
 });
 

@@ -7,7 +7,7 @@ Lets a person or script call Home Assistant services, and discover which service
 ## Requirements
 
 ### Requirement: Call a service
-`hactl call <domain>.<service>` SHALL call that service on the active context and print the states it changed as a JSON array of `{ id, state, attributes }`, sorted by `id`, each with its latest state seen. When no change is seen in time it SHALL print `[]`, which does not prove nothing changed. With `--response`, the output is the response data instead. It SHALL NOT use SSH or ask for confirmation.
+`hactl call <domain>.<service>` SHALL call that service on the active context and print the states it changed as a JSON array of `{ id, state, attributes }`, sorted by `id`, each with its latest state seen. When no change is seen in time it SHALL print `[]`, which does not prove nothing changed. With `--response`, the output is the response data instead, and with `--dry-run` what the call would target. It SHALL NOT use SSH or ask for confirmation.
 
 #### Scenario: Turn on a light
 - **GIVEN** `light.kitchen` is off
@@ -104,7 +104,7 @@ A change SHALL count when HA attributes it to this call, or it is on a targeted 
 - **THEN** it prints `[]`
 
 ### Requirement: Waiting for changes
-After HA answers, `hactl call` SHALL wait `--wait` seconds for changes, 2 by default, then print; changes SHALL NOT end the wait early. `--wait` has no maximum. `--wait 0` SHALL not wait. A `--wait` that is not a number of at least 0, or is combined with `--response`, fails with `usage_error`.
+After HA answers, `hactl call` SHALL wait `--wait` seconds for changes, 2 by default, then print; changes SHALL NOT end the wait early. `--wait` has no maximum. `--wait 0` SHALL not wait. A `--wait` that is not a number of at least 0, or is combined with `--response` or `--dry-run`, fails with `usage_error`.
 
 #### Scenario: Slow device
 - **GIVEN** a cover reports its change 4 seconds after HA answers
@@ -157,6 +157,38 @@ With `--response`, `hactl call` SHALL ask HA for the response data of a service 
 #### Scenario: Forecast
 - **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
 - **THEN** it fails with `usage_error` and a hint naming `hactl query weather.get_forecasts`, and the service is not called
+
+### Requirement: Dry run
+With `--dry-run`, `hactl call` SHALL NOT call the service or subscribe to events. It SHALL check the service id, the targets and whether the service requires a response as a real call does, failing the same way; an unknown service SHALL fail with `not_found` naming it. Combined with `--wait` or `--response`, it fails with `usage_error` and opens no connection.
+
+#### Scenario: Unknown service in a dry run
+- **WHEN** the user runs `hactl call light.nope --dry-run`
+- **THEN** it fails with `not_found` naming `light.nope`
+
+#### Scenario: Dry run with a wait
+- **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen --dry-run --wait 5`
+- **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Dry run output
+A dry run SHALL print `{ service, data, entities }`: the service id, the service data that would be sent, and the sorted ids of the entities targeted as under "Which changes are printed", members of groups and scenes included. `data` SHALL be left out when empty, and `entities` SHALL be `[]` when no entity is targeted.
+
+#### Scenario: Preview an area
+- **GIVEN** the area `kitchen` holds `light.ceiling` and `light.counter`
+- **WHEN** the user runs `hactl call light.turn_off --area kitchen --dry-run`
+- **THEN** it prints `{ "service": "light.turn_off", "data": { "area_id": ["kitchen"] }, "entities": ["light.ceiling", "light.counter"] }` and no service is called
+
+#### Scenario: Preview every entity
+- **WHEN** the user runs `hactl call light.turn_off --entity all --dry-run`
+- **THEN** `data` holds `entity_id` `"all"` and `entities` lists every `light.*` entity
+
+#### Scenario: Group members
+- **GIVEN** `light.downstairs` is a group of `light.hall` and `light.porch`
+- **WHEN** the user runs `hactl call light.turn_on --entity light.downstairs --dry-run`
+- **THEN** `entities` is `["light.downstairs", "light.hall", "light.porch"]`
+
+#### Scenario: Nothing targeted
+- **WHEN** the user runs `hactl call homeassistant.restart --dry-run`
+- **THEN** it prints `{ "service": "homeassistant.restart", "entities": [] }` and HA does not restart
 
 ### Requirement: List services
 `hactl get services` SHALL print a JSON array of `{ id, name, description }` for every service, `id` being `<domain>.<service>`, sorted by `id`. `--domain` SHALL keep only that domain. Names and descriptions HA lists no text for SHALL be taken from its English translations, for services and fields alike, when HA offers them. Absent fields SHALL be left out, never `null`.
