@@ -76,7 +76,7 @@ token in your Home Assistant profile, then set up a context (see \`hactl ctx --h
   hactl ctx verify
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl overview\` snapshots the instance,
+\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl overview\` summarizes the instance,
 \`hactl search\` finds resources by text and \`hactl related\` shows what refers to one.
 \`hactl check\` validates YAML without applying it, and \`hactl diagnose\` summarizes instance
 health or collects details about one target.

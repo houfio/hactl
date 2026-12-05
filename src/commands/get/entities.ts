@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
+import { redactData } from '../../redact.ts';
 import {
   areaRegistry,
   deviceRegistry,
@@ -69,8 +70,9 @@ entities gives [] when listing.
 label themselves, not through their device or area. A \`hactl call\` targeting a floor or
 label can therefore reach other entities than these filters list.
 
---state keeps entities whose state is exactly the given value, e.g. unavailable. --search
-keeps entities whose id, name, area or integration contains the text, ignoring case.
+--state keeps entities whose printed (redacted) state exactly matches the given value,
+e.g. unavailable. --search keeps entities whose id, name, area or integration contains
+the text, ignoring case.
 --limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
 used with an id, and they cannot be combined.
 
@@ -140,7 +142,7 @@ without a recognizable name or shape cannot be caught.
         (device === undefined || entity.device === device) &&
         (floor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
         (label === undefined || entity.labels?.includes(label) === true) &&
-        (flags.state === undefined || entity.state === flags.state) &&
+        (flags.state === undefined || redactData(entity.state, token) === flags.state) &&
         (flags.search === undefined || matchesSearch(entity, flags.search))
     );
     printItems(

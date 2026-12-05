@@ -52,8 +52,15 @@ Replace the example URL with your own. For a Home Assistant Container installati
 A non-empty `HACTL_CONTEXT` takes precedence over the nearest `.hactl.json`, which can override
 the global choice. Use `hactl ctx list` to see the active context and how it was selected.
 
+`ctx verify` checks the HTTP connection and install type, WebSocket authentication, and SSH
+if configured. Use `overview` for the instance's version, state, and resource counts.
+Use `search` to find resource IDs and pass an ID to `related` to see its relationships.
+
 ```bash
-hactl get entities --domain light
+hactl overview
+hactl search kitchen --type entity
+hactl related entity light.kitchen
+hactl get entities --domain light --limit 5
 hactl query todo.get_items --entity todo.shopping
 hactl template "{{ states('light.kitchen') }}"
 hactl call light.turn_on --entity light.kitchen --dry-run

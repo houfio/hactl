@@ -402,6 +402,34 @@ test('get entities filters by --state and --search, combined with other filters'
   );
 });
 
+test('--state matches the printed state without matching raw credential values', async () => {
+  const { get, ha } = await setup();
+  const state = 'https://example.test/feed?token=fixture';
+  ha.results['get_states'] = [
+    {
+      entity_id: 'camera.feed',
+      state,
+      attributes: {},
+      last_changed: '2026-01-01T00:00:00Z'
+    },
+    {
+      entity_id: 'input_text.demo',
+      state: 'synthetic-example',
+      attributes: { mode: 'password' },
+      last_changed: '2026-01-01T00:00:00Z'
+    }
+  ];
+  assert.deepEqual((await get('entities', '--state', state, '--count')).json(), { count: 0 });
+  assert.deepEqual(
+    ids(await get('entities', '--state', 'https://example.test/feed?token=REDACTED')),
+    ['camera.feed']
+  );
+  assert.deepEqual((await get('entities', '--state', 'synthetic-example', '--count')).json(), {
+    count: 0
+  });
+  assert.deepEqual(ids(await get('entities', '--state', 'REDACTED')), ['input_text.demo']);
+});
+
 test('--limit truncates and --count counts the filtered list', async () => {
   const { get } = await setup();
   assert.deepEqual(ids(await get('entities', '--limit', '2')), [
