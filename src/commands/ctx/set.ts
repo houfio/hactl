@@ -102,6 +102,7 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
       throw new UsageError(`invalid context "${name}": ${definition.summary}`);
     }
 
+    const entry = await loadEntry(this, definition);
     await saveContexts(
       folder,
       existing === undefined
@@ -109,7 +110,6 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
         : contexts.map((context) => (context.name === name ? definition : context))
     );
 
-    const entry = await loadEntry(this, definition);
     printJson(this, entry);
     if (entry.token === 'missing') {
       this.process.stderr.write(`next: run \`hactl ctx token-set ${name}\`\n`);

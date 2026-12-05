@@ -61,6 +61,34 @@ test('ctx set creates a context, prints its entry and does not switch to it', as
   await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
 });
 
+test('invalid project settings prevent context, keychain and global selection mutations', async () => {
+  const { home, keychain } = await withContexts('home-a');
+  const cwd = await tempDir();
+  const settings = join(folderOf(home), 'config.json');
+  await writeFile(settings, '{"context":"home-a"}');
+  await writeFile(join(cwd, '.hactl.json'), '{"unknown":true}');
+  const results = await Promise.all(
+    [dockerB, ['ctx', 'token-set', 'home-a'], ['ctx', 'use', 'home-a']].map((args) =>
+      hactl(args, { home, cwd, keychain, tokenInput: 'new-token' })
+    )
+  );
+  for (const result of results) {
+    assert.match(result.stderr, /^config_error:/);
+  }
+  assert.equal((await storedContexts(home)).length, 1);
+  assert.equal(keychain.tokens.size, 0);
+  assert.equal(await readFile(settings, 'utf8'), '{"context":"home-a"}');
+});
+
+test('ctx use --project does not write when global settings are invalid', async () => {
+  const { home, keychain } = await withContexts('home-a');
+  const cwd = await tempDir();
+  await writeFile(join(folderOf(home), 'config.json'), '{"unknown":true}');
+  const result = await hactl(['ctx', 'use', 'home-a', '--project'], { home, cwd, keychain });
+  assert.match(result.stderr, /^config_error:/);
+  await assert.rejects(readFile(join(cwd, '.hactl.json')), { code: 'ENOENT' });
+});
+
 test('ctx set saves a context without ssh', async () => {
   const home = await tempDir();
   const result = await hactl(

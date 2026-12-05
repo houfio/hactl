@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type } from 'arktype';
@@ -85,6 +85,32 @@ test('only the nearest .hactl.json applies, with no stacking', async () => {
 test('no .hactl.json anywhere up the tree', async () => {
   // The temp folder's parents are assumed not to contain a .hactl.json.
   assert.equal(await findProjectFile(await tempDir()), undefined);
+});
+
+test('project lookup stops before an ancestor with a broken path', async () => {
+  const root = await tempDir();
+  const sub = join(root, 'sub');
+  const broken = join(root, '.hactl.json');
+  await symlink('.hactl.json', broken);
+  await mkdir(sub);
+  await writeFile(join(sub, '.hactl.json'), '{}');
+  assert.equal(await findProjectFile(sub), join(sub, '.hactl.json'));
+  await assert.rejects(findProjectFile(root), (error: unknown) => {
+    assert.ok(error instanceof ConfigError);
+    assert.ok(error.message.includes(broken));
+    return true;
+  });
+});
+
+test('a settings read failure is a config_error naming the path', async () => {
+  const { environment, folder } = await layout(undefined, {});
+  const path = join(folder, 'config.json');
+  await mkdir(path, { recursive: true });
+  await assert.rejects(loadSelection(environment), (error: unknown) => {
+    assert.ok(error instanceof ConfigError);
+    assert.ok(error.message.includes(path));
+    return true;
+  });
 });
 
 test('an unknown key in .hactl.json fails with config_error naming file and key', async () => {

@@ -1,6 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { type } from 'arktype';
+import { ConfigError } from './errors.ts';
 import { isNotFound, readJsonFile, writeJsonFile } from './json-file.ts';
 import { configFolder, globalSettingsPath } from './paths.ts';
 
@@ -18,28 +19,34 @@ export interface Selection {
 }
 
 export async function findProjectFile(cwd: string): Promise<string | undefined> {
-  const candidates = [join(cwd, projectFileName)];
-  for (let folder = cwd; dirname(folder) !== folder; folder = dirname(folder)) {
-    candidates.push(join(dirname(folder), projectFileName));
+  for (let folder = cwd; ; folder = dirname(folder)) {
+    const path = join(folder, projectFileName);
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Stop at the nearest file without probing ancestors.
+      if ((await stat(path)).isFile()) {
+        return path;
+      }
+    } catch (exc) {
+      if (!isNotFound(exc)) {
+        throw settingsIoError(path, exc);
+      }
+    }
+    if (dirname(folder) === folder) {
+      return undefined;
+    }
   }
-  const isFile = await Promise.all(
-    candidates.map((candidate) =>
-      stat(candidate).then(
-        (stats) => stats.isFile(),
-        (exc: unknown) => {
-          if (isNotFound(exc)) {
-            return false;
-          }
-          throw exc;
-        }
-      )
-    )
-  );
-  return candidates[isFile.indexOf(true)];
+}
+
+function settingsIoError(path: string, exc: unknown): ConfigError {
+  return new ConfigError(`${path}: ${exc instanceof Error ? exc.message : String(exc)}`);
 }
 
 async function loadSettingsFile(path: string): Promise<Settings | undefined> {
-  return readJsonFile(path, settingsSchema);
+  try {
+    return await readJsonFile(path, settingsSchema);
+  } catch (exc) {
+    throw exc instanceof ConfigError ? exc : settingsIoError(path, exc);
+  }
 }
 
 export interface SettingsEnvironment {
@@ -48,11 +55,12 @@ export interface SettingsEnvironment {
   readonly homedir: string;
 }
 
-/** The nearest `.hactl.json` that selects a context wins over the global `config.json`. */
 export async function loadSelection(
-  environment: SettingsEnvironment
+  environment: SettingsEnvironment,
+  planned?: Selection
 ): Promise<Selection | undefined> {
-  const projectPath = await findProjectFile(environment.cwd);
+  const projectPath =
+    planned?.source === 'project' ? planned.path : await findProjectFile(environment.cwd);
   const files = [
     ...(projectPath === undefined ? [] : [{ source: 'project', path: projectPath } as const]),
     {
@@ -61,7 +69,9 @@ export async function loadSelection(
     } as const
   ];
   const names = await Promise.all(
-    files.map(async (file) => (await loadSettingsFile(file.path))?.context)
+    files.map(async (file) =>
+      planned?.source === file.source ? planned.name : (await loadSettingsFile(file.path))?.context
+    )
   );
   const index = names.findIndex((name) => name !== undefined);
   const file = files[index];
@@ -75,12 +85,17 @@ export async function setGlobalContext(folder: string, name: string | undefined)
 }
 
 /** Selects `name` for `cwd` and everything below it. */
-export async function setProjectContext(cwd: string, name: string): Promise<void> {
-  const path = join(cwd, projectFileName);
+export async function setProjectContext(
+  environment: SettingsEnvironment,
+  name: string
+): Promise<Selection | undefined> {
+  const path = join(environment.cwd, projectFileName);
   // An invalid file is reported, not overwritten.
   await loadSettingsFile(path);
+  const selection = await loadSelection(environment, { name, source: 'project', path });
   // Not secret, and often committed, so it gets the same mode as any other project file.
   await writeJsonFile(path, { context: name }, 0o666);
+  return selection;
 }
 
 export async function clearGlobalContext(folder: string, name: string): Promise<void> {

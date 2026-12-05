@@ -7,14 +7,14 @@ Resolves `hactl`'s settings from the nearest project file and the global setting
 ## Requirements
 
 ### Requirement: Config folder
-The hactl config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when that variable is unset. It holds `contexts.json` and `config.json`.
+The hactl config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when that variable is unset or empty. It holds `contexts.json` and `config.json`.
 
 #### Scenario: XDG set
 - **GIVEN** `XDG_CONFIG_HOME=/tmp/x`
 - **THEN** the config folder is `/tmp/x/hactl`
 
 ### Requirement: Settings layers
-Each setting SHALL take its value from the nearest `.hactl.json` that sets it, then the global `config.json`, then the built-in default. No flag or environment variable sets a setting. A missing `config.json` counts as empty.
+Each setting SHALL take its value from the nearest project file only, then from the global `config.json` if that project file is absent or omits it, then from the built-in default. No flag or environment variable sets a setting. A missing `config.json` counts as empty.
 
 #### Scenario: Environment ignored
 - **GIVEN** `config.json` selects `home-a` and `HACTL_CONTEXT=home-c`
@@ -25,7 +25,7 @@ Each setting SHALL take its value from the nearest `.hactl.json` that sets it, t
 - **THEN** `home-b` is used
 
 ### Requirement: Nearest project file only
-The system SHALL use the first `.hactl.json` found searching upward from the current folder to the filesystem root, and ignore any further up.
+The system SHALL stop at the first regular `.hactl.json` file found searching upward from the current folder to the filesystem root, without checking any farther ancestors.
 
 #### Scenario: Parent folder
 - **GIVEN** `/proj/.hactl.json` exists
@@ -38,12 +38,17 @@ The system SHALL use the first `.hactl.json` found searching upward from the cur
 - **THEN** only `/proj/sub/.hactl.json` applies
 
 ### Requirement: One strict settings schema
-`.hactl.json` and `config.json` SHALL share one schema. Invalid JSON, an unknown key or a wrong type fails with `config_error` naming the file and key.
+`.hactl.json` and `config.json` SHALL share one schema. Commands SHALL validate settings files they read, including the existing destination of `ctx use --project`. Selection-based reads validate both the nearest project file and the global file when present. Invalid JSON SHALL fail with `config_error` naming the file and parse problem; an unknown key or wrong type SHALL name the file and offending key. An I/O failure checking for a project file or reading either settings file, other than a missing file, SHALL fail with `config_error` naming the path.
 
 #### Scenario: Unknown key
 - **GIVEN** `/proj/.hactl.json` is `{"context": "home-b", "url": "https://x"}`
-- **WHEN** any command runs in `/proj`
+- **WHEN** a command reads settings in `/proj`
 - **THEN** it fails with `config_error` naming `/proj/.hactl.json` and `url`
+
+#### Scenario: Invalid settings needed for a context mutation
+- **GIVEN** settings the command needs to read are invalid
+- **WHEN** the user runs `ctx set`, `ctx token-set` or `ctx use`
+- **THEN** the command fails with `config_error` without changing contexts, tokens, or settings
 
 ### Requirement: Only safe settings are layered
 A setting SHALL be in the shared schema only if any folder may set it safely: it MUST NOT affect where a token is sent, how a host is reached, or what is executed. Such values belong in contexts, which no layer overrides.
@@ -54,16 +59,16 @@ A setting SHALL be in the shared schema only if any folder may set it safely: it
 - **THEN** the token for `home-b` goes only to the URL in `home-b`'s definition
 
 ### Requirement: The context setting
-The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use`, or per folder with a `.hactl.json`, written by hand or with `hactl ctx use --project`; no command takes a `--context` flag.
+The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use`, or per folder with a `.hactl.json`, written by hand or with `hactl ctx use --project`; no flag selects a hactl connection profile.
 
 #### Scenario: No flag
 - **WHEN** the user runs `hactl ctx list --context home-b`
 - **THEN** it fails with `usage_error`
 
 ### Requirement: Safe file writes
-`hactl` SHALL write `contexts.json` and `config.json` atomically, creating the config folder with mode 0700 and the files with mode 0600. It SHALL write `.hactl.json` only for `hactl ctx use --project`, atomically and with the user's default file mode.
+`hactl` SHALL write `contexts.json` and `config.json` atomically, requesting mode 0700 when creating the config folder and 0600 when creating the files. The umask may further restrict these modes, and an existing config folder's permissions are unchanged. It SHALL write `.hactl.json` only for `hactl ctx use --project`, atomically and with the user's default file mode.
 
 #### Scenario: First write
 - **GIVEN** the config folder does not exist
 - **WHEN** the user runs `hactl ctx set home-b ...`
-- **THEN** the folder has mode 0700 and `contexts.json` has mode 0600
+- **THEN** the folder's permissions are no broader than 0700 and `contexts.json`'s are no broader than 0600

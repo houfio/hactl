@@ -72,7 +72,7 @@ An SSH connection or login failure SHALL fail with `ssh_failed`, naming the targ
 - **THEN** it fails with `ssh_failed`, saying `ssh` was not found
 
 ### Requirement: Connection errors
-Connection failures SHALL follow the same error shape as every other failure: non-zero exit, nothing on standard output, and a stable code (`unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`) on standard error, with a hint only when the next step is not clear from the message. A followed log that is lost keeps the lines already printed on standard output.
+Connection failures SHALL follow the [shared CLI error contract](../cli-errors/spec.md) and use the applicable code: `unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured` or `ssh_failed`.
 
 #### Scenario: Error shape
 - **WHEN** a command fails to reach HA

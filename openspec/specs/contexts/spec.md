@@ -122,7 +122,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an `http` or `htt
 - **THEN** it fails with `context_not_found` and lists the defined names
 
 ### Requirement: Store a token
-`hactl ctx token-set <name>` SHALL read the token from a hidden prompt on a terminal, otherwise from standard input, store it in the OS keychain (service `hactl`, account = context name), and print the context's entry. macOS and Linux only.
+`hactl ctx token-set <name>` SHALL read the token from a hidden prompt on a terminal, otherwise from standard input, store it in the OS keychain, and print the context's entry. On macOS, the service is `hactl` and the account is the context name; tokens containing characters other than ASCII letters, digits, `.`, `_` and `-` SHALL fail with `usage_error`. On Linux, the lookup attributes are `service=hactl` and `context=<name>`. Token storage is supported only on macOS and Linux.
 
 #### Scenario: From standard input
 - **WHEN** the user runs `printf %s "$T" | hactl ctx token-set home-b`
@@ -150,7 +150,12 @@ A token SHALL NOT be written to any file, printed by any command, or passed in a
 - **THEN** the token appears in none of the output
 
 ### Requirement: Commands resolve the active context
-Commands that talk to HA SHALL use the active context and its token. If the selected context is undefined, they fail with `context_not_found` naming the selection's source. If it has no token, they fail with `token_missing`, with a hint naming `hactl ctx token-set <name>`.
+Commands that talk to HA SHALL use the active context and its token. Selection follows the [config specification](../config/spec.md#requirement-settings-layers). If nothing is selected, they SHALL fail with `no_context`. If a name is selected but not defined, they SHALL fail with `context_not_found` naming the selection's source. If the selected context has no token, they SHALL fail with `token_missing`, with a hint naming `hactl ctx token-set <name>`. These failures SHALL occur before any network or SSH call.
+
+#### Scenario: No context selected
+- **GIVEN** neither the nearest project file nor global settings selects a context
+- **WHEN** a command that talks to HA runs
+- **THEN** it fails with `no_context` and makes no network or SSH call
 
 #### Scenario: Unknown context from a project file
 - **GIVEN** `/proj/.hactl.json` selects `nope`
@@ -163,7 +168,7 @@ Commands that talk to HA SHALL use the active context and its token. If the sele
 - **THEN** it fails with `token_missing`, naming `hactl ctx token-set home-b`
 
 ### Requirement: Errors
-Every failure SHALL exit with code 251 or 252 for `usage_error` (an unknown command, or bad flags or arguments) and 1 otherwise, print nothing on standard output (except the lines a followed log already printed), and print to standard error a stable code and a message, followed by a short `hint:` line only when the next step is not clear from the message.
+Context commands SHALL follow the [shared CLI error contract](../cli-errors/spec.md).
 
 #### Scenario: Error shape
 - **WHEN** any command in this spec fails
@@ -236,7 +241,7 @@ When every check passes, verify SHALL print only what HA reported: a JSON object
 - **THEN** it exits with code 0 and prints the same two fields, and nothing about SSH
 
 ### Requirement: Context entry
-Commands that print a context SHALL print one JSON object: `name`, `url` without a trailing slash, `install`, `ssh` when set, `token`, and `active` on the active context. Absent values SHALL be left out, never `null`.
+A context entry SHALL be a JSON object with `name`, `url` without a trailing slash, `install`, `ssh` when set, `token`, and `active` on the active context. Absent values SHALL be left out, never `null`. Commands that print one entry SHALL print it as an object; `ctx list` SHALL use the same shape for each entry in its array.
 
 #### Scenario: docker with SSH
 - **GIVEN** `home-b` has url `https://b.example/`, install `{ "type": "docker", "container": "ha" }` and ssh `lex@server`
@@ -289,7 +294,7 @@ A context `url` SHALL NOT contain a user name or password. `ctx set` SHALL rejec
 - **THEN** it fails with `config_error` naming the file and `url`, without the password
 
 ### Requirement: Error codes
-The stable code of a failure SHALL be one of `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, the connection codes, `install_mismatch`, `container_not_running` or `config_dir_missing`. Context errors SHALL occur before any network or SSH call.
+Expected failures from context commands SHALL use `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, the connection codes, `install_mismatch`, `container_not_running` or `config_dir_missing`, as applicable. Unexpected failures follow the [shared CLI error contract](../cli-errors/spec.md).
 
 #### Scenario: Undefined context
 - **GIVEN** the selected context is not defined

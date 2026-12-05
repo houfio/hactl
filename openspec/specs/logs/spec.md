@@ -97,7 +97,7 @@ With `--follow`, `hactl logs` SHALL print the existing lines and then each new l
 - **THEN** the command ends with code 0 and prints no error
 
 ### Requirement: Lost while following
-When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally; lines already printed stay on standard output. It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
+When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally, following the [shared CLI error contract](../cli-errors/spec.md). It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
 
 #### Scenario: Restart
 - **GIVEN** `hactl logs --follow` is running
