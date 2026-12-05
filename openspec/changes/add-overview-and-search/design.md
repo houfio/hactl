@@ -20,7 +20,7 @@
 
 **Direct wrapper around HA's `search/related` for `related`.** HA already computes exact cross-references (including automations, scripts, scenes, config entries, devices, areas, floors, labels) server-side via `search/related`. `hactl related <kind> <id>` validates `id` exists (or checks empty/unknown response) and normalizes the returned map with sorted id arrays and omitted empty keys.
 
-**Shared `--limit` / `--count` helper in `src/commands/get/read.ts`.** Reuse the existing `listFlags`, `checkListFlags`, and `applyLimit` helpers (already used by `get integrations` and `get repairs`) across the remaining six `get` commands so positive integer `--limit`, `--limit`/`--count` mutual exclusion, rejection with positional `<id>`, and `{ count }` formatting stay identical everywhere.
+**Shared `--limit` / `--count` helper in `src/commands/get/read.ts`.** Reuse the existing `listFlags` and `checkListFlags` helpers and pass the flags to `printItems` (as `get integrations` and `get repairs` do) across the remaining six `get` commands so positive integer `--limit`, `--limit`/`--count` mutual exclusion, rejection with positional `<id>`, and `{ count }` formatting stay identical everywhere.
 
 **Shared health and related-resource helpers.** Reuse the existing `configEntries`, `repairIssues`, `relatedResult`, `isUnhealthyEntry`, `toRepairs`, and `toRelated` helpers in `src/resources.ts` (already shipped with `hactl diagnose`), so `overview`, `related`, and `diagnose` classify health and relations identically. If `config_entries/get` or `repairs/list_issues` is refused or unsupported (`unknown_command`), `overview` omits that section and records its name (`"integrations"` or `"repairs"`) in `unavailable`, matching `diagnose`.
 
