@@ -1,6 +1,5 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
 import type { Schema } from '../../json-file.ts';
 import {
   areaRegistry,
@@ -11,7 +10,6 @@ import {
   toLabels
 } from '../../resources.ts';
 import {
-  applyLimit,
   checkListFlags,
   idParameter,
   listFlags,
@@ -54,18 +52,7 @@ caught.`
         token
       } = await readHa(this, [command]);
       const items = convert(parseResult(schema, registry, command, token));
-      if (flags.count === true) {
-        printJson(this, { count: items.length });
-        return;
-      }
-      printItems(
-        this,
-        applyLimit(items, flags.limit),
-        id,
-        kind,
-        (item) => pick(item, fields),
-        token
-      );
+      printItems(this, items, id, kind, (item) => pick(item, fields), token, flags);
     }
   });
 }
