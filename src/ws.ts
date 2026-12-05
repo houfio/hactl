@@ -128,7 +128,11 @@ export function openHa(
             timers.delete(timer);
             resolve(result);
           },
-          reject
+          reject: (error) => {
+            clearTimeout(timer);
+            timers.delete(timer);
+            reject(error);
+          }
         });
         if (listener !== undefined) {
           listeners.set(id, listener);
@@ -244,7 +248,6 @@ export function openHa(
                 msg.error?.translation_key ?? undefined
               );
               request.reject(error);
-              fail(error);
             }
             return;
           }

@@ -9,7 +9,7 @@ const command = 'get_services';
 
 const translationCommand = 'frontend/get_translations';
 
-/** Empty when HA runs without the frontend. Send last: a failed command ends the session. */
+/** Empty when HA runs without the frontend. */
 async function serviceTexts(session: HaSession): Promise<Record<string, string>> {
   try {
     const result = await session.send(translationCommand, { language: 'en', category: 'services' });
@@ -55,9 +55,8 @@ caught.
     const {
       value: [result, texts],
       token
-    } = await withHa(
-      this,
-      async (session) => [await session.send(command), await serviceTexts(session)] as const
+    } = await withHa(this, async (session) =>
+      Promise.all([session.send(command), serviceTexts(session)])
     );
     const all = toServices(parseResult(services, result, command), texts);
     if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
