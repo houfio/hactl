@@ -2,7 +2,7 @@
 
 ## 1. Shared list helpers and `get` flags
 
-- [ ] 1.1 Reuse the existing `--limit` and `--count` helpers (`listFlags`, `checkListFlags`, `applyLimit`) in `src/commands/get/read.ts` and wire them into `entities.ts`, `devices.ts`, `areas.ts`, `floors.ts`, `labels.ts` and `services.ts` (`integrations.ts` and `repairs.ts` already use them); reject `--limit`/`--count` with positional `<id>`
+- [ ] 1.1 Reuse the existing `--limit` and `--count` helpers (`listFlags`, `checkListFlags`, `applyLimit`) in `src/commands/get/read.ts` and wire them into `entities.ts`, `devices.ts`, `registries.ts` (areas, floors and labels) and `services.ts` (`integrations.ts` and `repairs.ts` already use them); reject `--limit`/`--count` with positional `<id>`
 - [ ] 1.2 Add `--state` and `--search` filters to `src/commands/get/entities.ts`; verify combined filtering, `--limit`, and `--count` in `tests/get.test.ts`
 
 ## 2. `hactl overview`
