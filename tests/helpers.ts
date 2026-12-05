@@ -46,6 +46,7 @@ interface RunOptions {
   readonly ha?: FakeHa;
   readonly httpStream?: HttpStream;
   readonly stdoutClosed?: () => Promise<void>;
+  readonly onInterrupt?: HactlContext['onInterrupt'];
   readonly binary?: string;
   readonly platform?: string;
 }
@@ -212,7 +213,7 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
         throw new Error('no log stream expected');
       }),
     stdoutClosed: options.stdoutClosed ?? (() => new Promise(() => undefined)),
-    onInterrupt: () => () => undefined,
+    onInterrupt: options.onInterrupt ?? (() => () => undefined),
     binary: options.binary,
     platform: options.platform ?? 'linux-x64'
   };

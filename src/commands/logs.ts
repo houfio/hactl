@@ -197,11 +197,21 @@ async function sourceLog(
   const root = source === 'supervisor' ? 'supervisor' : `addons/${encodeURIComponent(source)}`;
   // Supervisor gives at least 2 lines.
   const path = `/api/hassio/${root}/logs${follow ? '/follow' : ''}?lines=${Math.max(wanted, 2)}`;
-  const [config, app, opened] = await Promise.allSettled([
+  const opening = openLog(context, active, path);
+  const startup = Promise.allSettled([
     checkSupervisor(context, active, source),
     source === 'supervisor' ? Promise.resolve() : checkAppOnSession(context, active, source, flags),
-    openLog(context, active, path)
+    opening
   ]);
+  const settled = await Promise.race([startup, closed]);
+  if (settled === undefined) {
+    void opening.then(
+      (response) => response.close(),
+      () => undefined
+    );
+    return;
+  }
+  const [config, app, opened] = settled;
   for (const check of [config, app]) {
     if (check.status === 'rejected') {
       if (opened.status === 'fulfilled') {

@@ -158,6 +158,45 @@ test('Supervisor log stream errors redact the active token', async () => {
   assert.match(interrupted.stderr, /^unreachable: .*stream reset: REDACTED/);
 });
 
+test(
+  'Ctrl+C during Supervisor log startup ignores late errors and closes the stream',
+  { timeout: 5000 },
+  async () => {
+    const fetch = new FakeFetch();
+    const config = Promise.withResolvers<Response>();
+    fetch.respond = () => config.promise;
+    const opening = Promise.withResolvers<Awaited<ReturnType<HttpStream>>>();
+    const started = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    let interrupt = () => {};
+    const result = hactl(['logs', 'supervisor', '--follow'], {
+      ...(await setup()),
+      fetch,
+      onInterrupt(listener) {
+        interrupt = listener;
+        return () => {};
+      },
+      httpStream() {
+        started.resolve();
+        return opening.promise;
+      }
+    });
+    await started.promise;
+    interrupt();
+    const output = await result;
+    assert.deepEqual([output.stdout, output.stderr, output.exitCode], ['', '', 0]);
+    config.reject(new Error('connection lost'));
+    opening.resolve({
+      status: 200,
+      body: (async function* () {
+        yield 'ignored\n';
+      })(),
+      close: closed.resolve
+    });
+    await closed.promise;
+  }
+);
+
 function fakeStream(chunks: readonly string[], status = 200) {
   const requests: { url: string; headers: Readonly<Record<string, string>> }[] = [];
   let closes = 0;
