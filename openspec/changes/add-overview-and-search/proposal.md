@@ -11,6 +11,7 @@ An AI agent entering an unfamiliar Home Assistant instance today must dump every
 - New `hactl related <kind> <id>`: queries HA's `search/related` WebSocket API for an `entity`, `device`, `area`, `floor`, `label`, `automation`, `script` or `scene` and returns its related resource ids grouped by kind, so agents can inspect blast radius before acting.
 - New list-bounding flags on `hactl get`: `--limit <n>` and `--count` on `entities`, `devices`, `areas`, `floors`, `labels` and `services`, plus `--state <state>` (e.g. `unavailable`, `on`) and `--search <text>` on `get entities`.
 - Root `--help` lists `overview`, `search` and `related` among the read-only commands.
+- **BREAKING** (for `ctx verify`): `hactl ctx verify` checks HTTP (and install type), WebSocket auth, and SSH (when configured) in fail-fast order, and prints `{ "http": true, "websocket": true }` (adding `"ssh": true` when configured) instead of `{ "version", "state" }`, leaving HA instance state reporting to `hactl overview`.
 
 ## Capabilities
 
@@ -18,6 +19,7 @@ An AI agent entering an unfamiliar Home Assistant instance today must dump every
 - `discovery`: instance overview, cross-resource search, and relationship traversal (`overview`, `search`, `related`).
 
 ### Modified Capabilities
+- `contexts`: extend `ctx verify` to check HTTP (and install type), WebSocket auth, and SSH in fail-fast order, printing `{ "http": true, "websocket": true, "ssh"?: true }` instead of HA version/state.
 - `resources`: add `--state`, `--search`, `--limit` and `--count` to `hactl get` list commands.
 - `services`: add `--limit` and `--count` to `hactl get services`.
 - `queries`: list `overview`, `search` and `related` as read-only commands in the top-level help.
@@ -26,6 +28,7 @@ An AI agent entering an unfamiliar Home Assistant instance today must dump every
 ## Impact
 
 - New commands: `src/commands/overview.ts`, `src/commands/search.ts`, `src/commands/related.ts`, wired in `src/app.ts`.
+- Updated `hactl ctx verify` command to run the WebSocket auth check after HTTP and return `{ http, websocket, ssh? }`.
 - Shared list helpers in `src/commands/get/read.ts` and flags in `src/commands/get/*.ts`.
 - New WebSocket calls: `config_entries/get`, `repairs/list_issues`, `search/related` (all read-only, parallelized over one `HaSession`).
 - Root `--help`, `get --help`, and new command `--help` texts; unit tests in `tests/`.

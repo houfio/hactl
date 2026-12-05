@@ -17,10 +17,15 @@
 - [ ] 3.2 Implement `src/commands/related.ts` wrapping WebSocket `search/related` with kind validation, sorted output arrays, and `not_found` handling; register in `src/app.ts`
 - [ ] 3.3 Add unit tests in `tests/search.test.ts` and `tests/related.test.ts`
 
-## 4. Help and verification
+## 4. Update `hactl ctx verify`
 
-- [ ] 4.1 Update root `--help` in `src/app.ts` to list `overview`, `search` and `related` as read-only commands, and update `get` subcommand `--help` texts; verify in `tests/help.test.ts`
-- [ ] 4.2 Run `npm run check` and verify all tests pass
+- [ ] 4.1 Extend `ctx verify` to open and authenticate a WebSocket connection (and close it) after the HTTP/install checks and before SSH checks, failing fast with existing connection error codes
+- [ ] 4.2 Update `ctx verify` stdout to print `{ "http": true, "websocket": true }` (plus `"ssh": true` when `ssh` is configured) instead of `{ "version", "state" }`, and update `ctx verify --help` and tests
+
+## 5. Help and verification
+
+- [ ] 5.1 Update root `--help` in `src/app.ts` to list `overview`, `search` and `related` as read-only commands, and update `get` subcommand `--help` texts; verify in `tests/help.test.ts`
+- [ ] 5.2 Run `npm run check` and verify all tests pass
 
 ## Workflow follow-up
 

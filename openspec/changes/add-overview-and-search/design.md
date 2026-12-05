@@ -24,6 +24,8 @@
 
 **Shared health and related-resource helpers.** `overview` and `add-diagnostics`'s `diagnose` share the same unhealthy-integration definition (`state !== "loaded"` and not user-disabled), the same `repairs/list_issues` mapper, and the same `search/related` normalizer in `src/resources.ts`, so both commands classify health and relations identically. If `config_entries/get` or `repairs/list_issues` is refused or unsupported (`unknown_command`), `overview` omits that section and records its name (`"integrations"` or `"repairs"`) in `unavailable`, matching `diagnose`.
 
+**Clean separation between `ctx verify` and `overview`.** With `hactl overview` owning instance metadata (`version`, `state`, counts, health), `hactl ctx verify` focuses strictly on transport readiness: HTTP (including install type via `/api/config`), WebSocket auth (`openHa`), and SSH (when configured), fail-fast in that order with existing error codes. On success it prints `{ "http": true, "websocket": true }` (plus `"ssh": true` when configured, with no redundant `ok` wrapper).
+
 ## Risks / Trade-offs
 
 - [`overview` issues 9 WebSocket commands in parallel] → All are lightweight in-memory HA reads over one persistent socket; latency is bounded by the slowest single call (~50–200 ms).
