@@ -61,16 +61,17 @@ const root = buildRouteMap({
     brief: 'Manage Home Assistant instances',
     fullDescription: `Manage Home Assistant instances
 
-hactl works on one context at a time: a Home Assistant instance and how to reach it.
-Set one up first (details in \`hactl ctx --help\`):
+hactl uses one active connection profile (context) at a time. Create a long-lived access
+token in your Home Assistant profile, then set up a context (see \`hactl ctx --help\`):
 
   hactl ctx set home --url https://ha.example.ts.net --install haos
   hactl ctx token-set home
   hactl ctx use home
+  hactl ctx verify
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl check\` validates the YAML configuration
-before an apply, and \`hactl diagnose\` bundles what a failing entity, device or integration touches.
+\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl check\` validates YAML without applying
+it, and \`hactl diagnose\` summarizes instance health or collects details about one target.
 
 \`get\`, \`logs\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\` for actions that
 change the instance.
@@ -79,16 +80,16 @@ integration not to change the instance.
 \`ctx\` and \`upgrade\` change only this machine.
 Every command and group has its own \`--help\` with its behavior, output and examples.
 
-Output is JSON on standard output, except that \`hactl logs\` prints plain text and \`hactl
-template\` prints a text result as it is. Fields without a value are left out.
+Command results go to standard output as JSON, except that \`hactl logs\` prints plain text
+and \`hactl template\` prints string results as text. Help and version information are text.
 
 A failure prints nothing on standard output, except that a lost \`hactl logs --follow\` fails
 after the lines it already printed. Standard error starts with a stable code and
 a message, sometimes followed by a \`hint:\` line. The exit code is 252 for bad flags or
 arguments, 251 for an unknown command, and 1 otherwise.
 
-For headless runs, HACTL_CONTEXT selects the context for this process and HACTL_TOKEN is
-that context's token, used instead of the OS keychain. \`hactl ctx --help\` explains both.
+For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
+replaces the keychain token for that context only. See \`hactl ctx --help\`.
 
 Error codes:
 ${Object.entries(errorMeanings)

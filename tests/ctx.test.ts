@@ -57,7 +57,7 @@ test('ctx set creates a context, prints its entry and does not switch to it', as
     ssh: 'lex@server',
     token: 'missing'
   });
-  assert.match(result.stderr, /^next: .*hactl ctx token-set home-b/);
+  assert.match(result.stderr, /^hint: .*hactl ctx token-set home-b/);
   await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
 });
 

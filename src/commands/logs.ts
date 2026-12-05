@@ -336,9 +336,10 @@ Other sources print 100 lines unless --lines says otherwise.
 within 10 seconds of accepting the subscription, even if the tail is empty.
 Supervisor and app sources have a 10-second header deadline, but no body deadline.
 
---follow keeps printing new lines and never ends by itself: press Ctrl+C to exit successfully. When the
-connection ends, also because Home Assistant restarts, it fails with unreachable after the
-lines already printed; it does not reconnect.
+--follow keeps printing new lines and normally never ends by itself. Press Ctrl+C to exit
+successfully; a write to a closed output pipe also stops the command. If the connection is lost,
+such as when Home Assistant restarts, it fails with unreachable after the lines already
+printed. It does not reconnect.
 
 --integration limits the Core log to one integration and the libraries it uses. It cannot
 be combined with a source. An unknown integration is not_found.

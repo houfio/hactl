@@ -26,10 +26,15 @@ export const repairsCommand = buildCommand<RepairFlags, [string | undefined], Ha
     brief: 'List Repairs issues, or show one',
     fullDescription: `List Repairs issues, or show one
 
-Lists the issues Home Assistant's Repairs system currently reports. The id is
-<domain>/<issue_id>. Fields: "id", "domain", "issueId", "severity", "isFixable",
+Prints a JSON array of Repairs issues, including ignored ones, sorted by "id".
+With an id (<domain>/<issue_id>), prints one object with the same fields.
+Fields: "id", "domain", "issueId", "severity", "isFixable",
 "ignored", "created", "translationKey", "translationPlaceholders" (absent fields omitted).
-Filters combine. An unknown id is not_found.
+
+--domain and --severity can be combined. An id not found after filtering fails with
+not_found. --limit caps the sorted list; --count prints {"count": n} for all matches.
+Neither can be used with an id, and they cannot be combined.
+
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
 

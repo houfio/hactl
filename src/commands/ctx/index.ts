@@ -23,45 +23,49 @@ export const ctxRoutes = buildRouteMap<
     brief: 'Manage contexts: the Home Assistant instances hactl can talk to',
     fullDescription: `Manage contexts: the Home Assistant instances hactl can talk to
 
-A context is one Home Assistant instance: its name, URL, install type (haos or docker), and
-optionally the SSH target of its host. Every command that talks to Home Assistant uses the
-active context.
+A context is a named connection profile for a Home Assistant instance: its URL, install type
+(haos or docker), and optionally an SSH target. Commands that talk to Home Assistant use the
+active context. Use \`hactl ctx verify\` to check its connection.
 
 Install types:
   haos    Home Assistant OS. Over SSH, the add-on must expose the config at /config.
   docker  A container, named with --container. Over SSH, hactl reads /config inside it.
 
-Without an SSH target, commands that need SSH fail with ssh_not_configured.
+SSH is optional. If configured, \`hactl ctx verify\` checks it using noninteractive login
+and a known host key.
 
 Which context is active, from the first that sets it:
-  1. HACTL_CONTEXT in the environment
+  1. a non-empty HACTL_CONTEXT in the environment
   2. the nearest .hactl.json, searching upward from the current folder
   3. the global config.json
 
-A non-empty HACTL_CONTEXT selects the context for this process alone; an empty one counts
-as unset. A .hactl.json looks like this; any other key is a config_error:
+HACTL_CONTEXT selects an existing context for this process. If it is set and non-empty,
+selection files are not read. Otherwise, an empty project settings object ({}) falls
+back to the global selection, not to another ancestor's .hactl.json.
+A .hactl.json can contain this entry; any other key is a config_error:
   {"context": "home"}
 
-It can only select a context, never define one, so a cloned repository cannot redirect
-your token.
+It can only select a name, not define the context or change where its token is sent.
+Use \`hactl ctx list\` to see what selected the active context.
 
 Files, in $XDG_CONFIG_HOME/hactl or else ~/.config/hactl:
   contexts.json  the context definitions
   config.json    the globally selected context
 
-Tokens are read from the OS keychain (macOS Keychain, or the Linux Secret Service through
-secret-tool). They are never written to a file, printed, or passed as an argument.
-HACTL_TOKEN is the token of the context named by HACTL_CONTEXT only: that context is then
-used without any keychain lookup, and its entry's "token" is "env". It never applies to a
-context selected another way, and set without HACTL_CONTEXT it fails commands that need a
-token with usage_error. It is visible to anything that can read the process environment,
-so on CI keep it in the CI's secret store; hactl removes it from the environment of every
-process it starts.
+Tokens are stored in the OS keychain, not in these files. Linux requires both secret-tool
+(libsecret-tools on Debian and Ubuntu) and a working Secret Service. macOS uses Keychain.
+Give the token to \`hactl ctx token-set\` by prompt or standard input, not as an argument.
+
+A non-empty HACTL_TOKEN replaces the keychain token only for the context named by
+HACTL_CONTEXT. Without HACTL_CONTEXT, commands that need a token fail with usage_error.
+Empty values for either variable count as unset. Keep HACTL_TOKEN in your CI secret store:
+anything that can read the process environment can read it. hactl removes HACTL_TOKEN
+from the environment of subprocesses it starts.
 
 A context is printed as:
   {"name", "url", "install": {"type", "container"}, "ssh", "token", "active": {"source", "path"}}
-"token" is set, missing, unknown (no keychain) or env (HACTL_TOKEN applies). "active" is
-only on the active context: "source" is env, project or global, and "path" is the file
-that selects it, absent for env.`
+"token" is "set", "missing", "unknown" (keychain unavailable or failed) or "env"
+(HACTL_TOKEN applies). "active" is only on the active context: "source" is env, project or global,
+and "path" is the file that selects it, omitted for env.`
   }
 });

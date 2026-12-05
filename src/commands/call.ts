@@ -185,27 +185,28 @@ async function callAndWatch(
 
 export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
   docs: {
-    brief: 'Call a service and print the states it changed',
-    fullDescription: `Call a service and print the states it changed
+    brief: 'Call a service and report observed state changes',
+    fullDescription: `Call a service and report observed state changes
 
 Calls <domain>.<service> on the active context. It never asks for confirmation.
 List services with \`hactl get services\`, and a service's fields with
-\`hactl get services <id>\`. A service whose "response" is "required" only returns data: run
-it with \`hactl query\`, as call refuses it.
+\`hactl get services <id>\`. If Home Assistant marks the response as "required", use
+\`hactl query\` instead; call refuses these services.
 
 Targets: --entity, --area, --device, --floor and --label are repeatable and replace the same
 key in --data. A target flag naming something that does not exist fails with not_found and
-nothing is called. Ids in --data are not checked: Home Assistant ignores unknown ones. A lone --entity all targets every entity of
-the service's domain: \`light.turn_off --entity all\` turns off every light. The
-homeassistant.turn_on, turn_off and toggle services reject all.
+nothing is called. Ids in the --data JSON object are passed through without validation.
+Use --entity all on its own to pass Home Assistant's special all selector, e.g.
+\`light.turn_off --entity all\`. Not every service accepts it.
 
 Output: [{"id", "state", "attributes"}] of what changed, "attributes" holding only the
-changed ones (null when removed) and left out when none did. Changes are collected for --wait seconds after Home
-Assistant replies. The whole time is always waited; there is no maximum.
+changed ones (null when removed) and left out when none did. Results are sorted by entity id.
+Changes are collected from the time the call is sent until --wait seconds after Home
+Assistant replies (default ${defaultWaitSeconds}, capped at about 24.9 days).
 [] means no change was seen in time, not that nothing changed.
 A change counts when Home Assistant attributes it to this call or it is on a targeted
-entity, including members of targeted groups and scenes. Home Assistant attributes for
-5 seconds after commanding a device, so slower changes of untargeted devices are missed.
+entity, including members of targeted groups and scenes. Unrelated changes on targeted
+entities can appear; changes on other entities are missed unless attributed to the call.
 Removed states are ignored. With --wait 0, only explicitly named entities and changes Home
 Assistant attributes to the call count, even before the reply.
 
@@ -280,7 +281,10 @@ returns at once.
       const [, , targeted, log] = await inOrder([
         responseSupport(read, service, token).then((support) => {
           if (support === 'required') {
-            throw new UsageError(`"${id}" only returns data`, `Run it with \`hactl query ${id}\`.`);
+            throw new UsageError(
+              `"${id}" requires a response`,
+              `Run it with \`hactl query ${id}\`.`
+            );
           }
           if (support === undefined && flags.dryRun === true) {
             // HA would say this itself, but a dry run sends nothing.

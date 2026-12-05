@@ -47,9 +47,10 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
     fullDescription: `List entities with a state, or show one
 
 Lists entities that have a state, hidden ones included. --all adds registry-only entities,
-which have no "state". Only entities marked disabled have "disabled": true.
-Filters combine. An unknown --area, --device, --floor
-or --label is not_found; a domain without entities gives [].
+which have no "state". An exact entity id can find a registry-only entity without --all.
+Only entities marked disabled have "disabled": true. All filters must match, even with
+an exact id. An unknown --area, --device, --floor or --label is not_found; a domain without
+entities gives [] when listing.
 
 --floor keeps entities whose "area" is on that floor. --label keeps entities that carry the
 label themselves, not through their device or area. A \`hactl call\` targeting a floor or

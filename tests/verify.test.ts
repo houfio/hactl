@@ -191,6 +191,7 @@ test('a container without /config fails with config_dir_missing suggesting --con
     command.startsWith('docker inspect') ? { stdout: 'true\n' } : { code: 1 };
   const result = await run('home-b');
   assertFails(result, 'config_dir_missing');
+  assert.match(result.stderr, /Check that \/config is readable/);
   assert.match(result.stderr, /hactl ctx set home-b --container <name>/);
 });
 

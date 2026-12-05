@@ -13,10 +13,11 @@ export const useCommand = buildCommand<{ readonly project?: boolean }, [string],
       "Select a context globally (a project's .hactl.json or HACTL_CONTEXT still wins where it sets one)",
     fullDescription: `Select a context globally (a project's .hactl.json or HACTL_CONTEXT still wins where it sets one)
 
-With --project it writes ./.hactl.json, which applies to this folder and everything below.
-A non-empty HACTL_CONTEXT overrides both files for this process.
-Warns on standard error when a .hactl.json or HACTL_CONTEXT keeps a different context active.
-Prints the context.
+With --project it writes ./.hactl.json, which applies here and in subfolders unless a
+nearer .hactl.json overrides it. This does not change the global selection.
+A non-empty HACTL_CONTEXT overrides both selection files for this process.
+Warns on standard error if a project file or HACTL_CONTEXT keeps another context active.
+Prints the named context as JSON, even if another one stays active.
 
   hactl ctx use home
   hactl ctx use home --project`

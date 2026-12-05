@@ -27,13 +27,18 @@ export const integrationsCommand = buildCommand<
   HactlContext
 >({
   docs: {
-    brief: 'List integrations and their health, or show one config entry',
-    fullDescription: `List integrations and their health, or show one config entry
+    brief: 'List integration config entries and their states, or show one entry',
+    fullDescription: `List integration config entries and their states, or show one entry
 
-Lists Home Assistant config entries: one integration can have several entries.
-Fields: "id", "domain", "title", "state", "reason" (why setup failed or is retried),
-"disabled". An id adds "source", "supportsUnload" and "supportsReconfigure".
-Filters combine. An unknown id is not_found.
+Prints a JSON array sorted by config entry id. An integration can have multiple entries.
+Fields: "id", "domain", "title", "state", "reason" and "disabled", when available.
+With an entry id, prints one object and adds "source", "supportsUnload" and
+"supportsReconfigure". An id not found after filtering fails with not_found.
+
+--domain and --status match exact values and can be combined. No matches give [] in
+list mode. --limit caps the sorted list; --count prints {"count": n} for all matches.
+Neither can be used with an id, and they cannot be combined.
+
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
 

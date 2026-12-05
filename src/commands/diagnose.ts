@@ -260,34 +260,42 @@ export const diagnoseCommand = buildCommand<DiagnoseFlags, [string | undefined],
       'Print a read-only troubleshooting bundle for an entity, device, integration or the instance',
     fullDescription: `Print a read-only troubleshooting bundle for an entity, device, integration or the instance
 
-One call collects what a failing entity, device or integration touches: the entity's state,
-its device, the matching config entries, Repairs issues for the domain, related resources
-(\`search/related\`) and the most recent Core log lines for the domain (up to --limit,
-default 25). With no target it triages the whole instance: unhealthy integrations,
-unavailable entities, Repairs issues and the most recent ERROR/WARNING log lines, each
-capped by --limit.
+Prints one JSON object. <id> (an entity id), --device and --integration are mutually
+exclusive. Use \`hactl get entities\`, \`hactl get devices\` or \`hactl get integrations\`
+to find entity IDs, device IDs or integration domains.
 
-Only reads: it changes nothing and needs no SSH. \`hactl check\` validates the YAML
-configuration; \`hactl traces\` shows automation runs.
+With a target, the bundle can include "entity", "device", "integration" (domain and
+matching config entries), "repairs" (matching issues, including ignored ones), "related"
+(resource IDs by kind) and "logs" (recent Core lines for the first matching domain).
+--limit caps only "logs" in this mode. An unknown entity or device fails with not_found;
+so does an integration domain with no matching entries, if entries could be read.
 
-A sub-read the instance refuses (a non-admin token cannot read Core logs) or does not
-support is omitted from the output and its name listed in "unavailable". Entity, device
-and state reads always succeed or the command fails. <entity-id>, --device and
---integration are mutually exclusive; an unknown one is not_found.
+Without a target, the bundle includes "unavailableEntities" (IDs in state "unavailable")
+and, when accessible, "unhealthyIntegrations" (not loaded and not manually disabled),
+"repairs" (non-ignored issues) and "recentErrors" (Core lines containing ERROR or WARNING).
+--limit caps each of those arrays. The default in both modes is ${defaultLimit}.
+
+Only reads: it changes nothing and needs no SSH. Use \`hactl check\` to validate YAML.
+If access to an optional read is denied (Core logs need an admin token) or Home Assistant
+reports it missing or unsupported, its output is omitted. "unavailable" lists the skipped
+reads: "integrations", "repairs", "related" or "logs". Other errors fail the command.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
 
   hactl diagnose sensor.kitchen_temp
-  hactl diagnose --device 8f3c
+  hactl diagnose --device <device-id>
   hactl diagnose --integration mqtt
   hactl diagnose`
   },
   parameters: {
     flags: {
-      device: filterFlag('Diagnose this device', 'id'),
-      integration: filterFlag('Diagnose this integration domain', 'domain'),
-      limit: listFlags.limit
+      device: filterFlag('Diagnose this device by id', 'id'),
+      integration: filterFlag('Diagnose this integration by domain, e.g. mqtt', 'domain'),
+      limit: {
+        ...listFlags.limit,
+        brief: `Cap log lines for a target or each list for the instance (default ${defaultLimit})`
+      }
     },
     positional: { kind: 'tuple', parameters: [idParameter('Entity id to diagnose')] }
   },
@@ -304,7 +312,7 @@ caught.
       [entityId, flags.device, flags.integration].filter((chosen) => chosen !== undefined).length >
       1
     ) {
-      throw new UsageError('choose only one of <entity-id>, --device or --integration');
+      throw new UsageError('pass only one of an entity id, --device or --integration');
     }
     const limit = flags.limit ?? defaultLimit;
     const active = await resolveActiveContext(this);

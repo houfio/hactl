@@ -21,20 +21,20 @@ export const checkCommand = buildCommand<{}, [], HactlContext>({
     brief: 'Have Home Assistant check its YAML configuration as it would load it on restart',
     fullDescription: `Have Home Assistant check its YAML configuration as it would load it on restart
 
-Covers the YAML configuration only (includes, packages, \`!secret\`), not config entries or
-integration runtime setup — \`hactl diagnose\` covers runtime health. The token must belong
-to an admin user, and the check itself may take up to 60 seconds (\`timeout\` after that).
+Covers YAML (including includes, packages and \`!secret\`), not config entries or
+integration runtime setup. Use \`hactl diagnose\` for runtime health. This check needs
+the config integration and an admin token. It does not reload or restart Home Assistant.
+If Home Assistant does not respond to the validation request within 60 seconds,
+the command fails with timeout.
 
-On success prints {"valid": true}, adding "warnings" when HA reports them.
-When the configuration is invalid it fails with config_invalid carrying HA's error text,
-prints nothing on standard output, and an \`&&\`-chained apply is skipped:
+On success, prints {"valid": true} as JSON, adding "warnings" as a string if non-empty.
+An invalid configuration fails with config_invalid and no standard output, with any
+error text from Home Assistant on standard error. Use && to run a reload only on success:
 
   hactl check && hactl call homeassistant.reload_all --wait 0
 
-Apply a valid configuration with \`hactl call homeassistant.reload_all --wait 0\`
-(all YAML), \`hactl call automation.reload\` (one domain, without this check) or
-\`hactl call homeassistant.restart\`. reload_all and restart run this check again first;
-an invalid configuration then fails the call with ha_error, so check first.
+Reload an integration's YAML with its reload service, such as \`hactl call automation.reload\`.
+For changes that require a full restart, use \`hactl call homeassistant.restart\`.
 
 Credentials in HA's error and warning text are printed as REDACTED; a secret without a
 recognizable name or shape cannot be caught.
@@ -59,7 +59,12 @@ recognizable name or shape cannot be caught.
     } catch (error) {
       // /api/config accepted the token, so a 401 here means a non-admin token.
       throw error instanceof UnauthorizedError
-        ? new AdminRequiredError('the configuration check needs the token of an admin user')
+        ? new AdminRequiredError(
+            'the configuration check needs the token of an admin user',
+            active.source === 'env'
+              ? 'Set HACTL_TOKEN to a long-lived access token from an admin user.'
+              : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`
+          )
         : error;
     }
     const result = checkResult(body);
@@ -68,7 +73,9 @@ recognizable name or shape cannot be caught.
     }
     if (result.result === 'invalid') {
       throw new ConfigInvalidError(
-        `the configuration is not valid: ${redactText(result.errors ?? '', token)}`,
+        result.errors
+          ? `the configuration is not valid: ${redactText(result.errors, token)}`
+          : 'the configuration is not valid',
         'Fix the YAML configuration and run `hactl check` again.'
       );
     }

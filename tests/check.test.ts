@@ -10,7 +10,7 @@ const apiConfig = JSON.parse(
 const withConfig = { ...apiConfig, components: [...apiConfig.components, 'config'] };
 
 /** A home whose active context `home` has a token; `respond` answers both requests. */
-async function setup() {
+async function setup(env: Readonly<Record<string, string>> = {}) {
   const home = await tempDir();
   const folder = join(home, '.config', 'hactl');
   await mkdir(folder, { recursive: true });
@@ -24,7 +24,7 @@ async function setup() {
   const keychain = new FakeKeychain();
   keychain.tokens.set('home', 'abc.def.ghi');
   const fetch = new FakeFetch();
-  const check = (...args: string[]) => hactl(['check', ...args], { home, keychain, fetch });
+  const check = (...args: string[]) => hactl(['check', ...args], { home, keychain, fetch, env });
   const valid = (body: unknown = { result: 'valid', errors: null, warnings: null }) => {
     fetch.respond = (request) =>
       request.url.endsWith('/api/config') ? jsonResponse(withConfig) : jsonResponse(body);
@@ -96,6 +96,19 @@ test('a non-admin token gets ha_error for a 401 on the check itself', async () =
   const result = await check();
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^ha_error: .*admin/);
+  assert.match(result.stderr, /hint: Store an admin token with `hactl ctx token-set home`/);
+});
+
+test('a non-admin environment token gets a hint to change HACTL_TOKEN', async () => {
+  const { check, fetch } = await setup({ HACTL_CONTEXT: 'home', HACTL_TOKEN: 'non.admin.token' });
+  fetch.respond = (request) =>
+    request.url.endsWith('/api/config')
+      ? jsonResponse(withConfig)
+      : new Response('', { status: 401 });
+  const result = await check();
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: .*admin/);
+  assert.match(result.stderr, /hint: Set HACTL_TOKEN to a long-lived access token/);
 });
 
 test('a token rejected by /api/config is unauthorized', async () => {

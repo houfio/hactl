@@ -49,7 +49,7 @@ async function checkSsh(
       const detail = redactText(inspect.stderr.trim(), token);
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
-        `Start it, or fix the name with \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that it is running and the SSH user can run docker. To correct its name, use \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     const read = await runRemote(
@@ -61,7 +61,7 @@ async function checkSsh(
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
         `container "${install.container}" on ${target} has no readable ${versionFile}`,
-        `Fix the name with \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that /config is readable. If this is not the Home Assistant container, use \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     return;
@@ -80,9 +80,11 @@ export const verifyCommand = buildCommand<{}, [], HactlContext>({
     brief: 'Check that the active context works: URL, token, install type and SSH access',
     fullDescription: `Check that the active context works: URL, token, install type and SSH access
 
-Checks that the URL answers and accepts the token, and that the install type matches.
-With an SSH target, also checks SSH login, the container (docker) and /config.
-Prints {"version", "state"} of Home Assistant.`
+Checks that /api/config answers and accepts the token. Expects the hassio component for
+haos and its absence for docker; a mismatch fails with install_mismatch.
+With an SSH target, also checks noninteractive SSH login and a readable /config/.HA_VERSION
+(inside the running container for docker). If no SSH target is set, those checks are skipped.
+Prints Home Assistant's {"version", "state"} as JSON.`
   },
   parameters: {},
   async func() {
