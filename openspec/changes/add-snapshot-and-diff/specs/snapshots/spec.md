@@ -7,7 +7,7 @@ Lets a person or AI agent capture a redacted point-in-time baseline of a Home As
 ## ADDED Requirements
 
 ### Requirement: Capture an instance snapshot
-`hactl snapshot` SHALL read from the active context over WebSocket without SSH and produce a JSON snapshot `{ schemaVersion: 1, capturedAt, scope, entities, devices, areas, floors, labels }`, sorted by `id` and fully redacted. Without `--out`, it SHALL print the snapshot to standard output; with `--out <path>`, it SHALL write the file atomically and print `{ "path": "<path>", "counts": { ... } }` to standard output.
+`hactl snapshot` SHALL read from the active context over WebSocket without SSH and produce a JSON snapshot `{ schemaVersion: 1, capturedAt, scope, entities, devices, areas, floors, labels }`, sorted by `id` and redacted under the shared rules. Without `--out`, it SHALL print the snapshot to standard output; with `--out <path>`, it SHALL write the file atomically and print `{ "path": "<path>", "counts": { ... } }` to standard output.
 
 #### Scenario: Snapshot to stdout
 - **WHEN** the user runs `hactl snapshot`
@@ -42,7 +42,7 @@ Lets a person or AI agent capture a redacted point-in-time baseline of a Home As
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Diff exit code option
-With `--exit-code`, `hactl diff` SHALL exit with code 0 when `changed` is `false` and exit with code 2 when `changed` is `true`, still printing the diff JSON to standard output. Exit code 2 is a non-error comparison outcome (analogous to `diff(1)`), distinct from CLI failures (exit code 1 with error on stderr).
+With `--exit-code`, `hactl diff` SHALL print diff JSON to stdout and exit 0 for no drift or 2 for drift. Status 2 is not an error. CLI failures SHALL retain their standard statuses: 251 for an unknown command, 252 for bad flags or arguments, and 1 for runtime failures, with the error on stderr.
 
 #### Scenario: Scripted assertion detects drift
 - **GIVEN** an entity changed since the snapshot
@@ -50,7 +50,7 @@ With `--exit-code`, `hactl diff` SHALL exit with code 0 when `changed` is `false
 - **THEN** it prints the diff JSON to stdout, leaves stderr empty, and exits with code 2
 
 ### Requirement: Self-describing help
-`hactl snapshot --help` and `hactl diff --help` SHALL describe all flags, `-` stdin support, the snapshot schema, that attributes are omitted by default, `--exit-code`, redaction, and that neither command changes the Home Assistant instance.
+`hactl snapshot --help` and `hactl diff --help` SHALL describe all flags, `-` stdin support, the snapshot schema, default attribute omission, `--exit-code`, shared redaction and its limits, and that neither command changes HA. Snapshot help SHALL distinguish the scoped comparison baseline from `hactl overview`'s summary.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl diff --help`

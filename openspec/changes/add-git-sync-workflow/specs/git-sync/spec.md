@@ -60,7 +60,7 @@ Sync SHALL store last accepted canonical config hashes or confirmed absence in p
 - **THEN** the local change is available for Git review and the HA instance is unchanged
 
 ### Requirement: Plan-bound guarded apply
-`hactl sync apply <plan>` SHALL require explicit approval bound to the enrolled target, desired input digest and planned live fingerprints. Before any write it SHALL check the plan, destination, input, references and live preconditions; it SHALL recheck each resource immediately before writing. Apply SHALL reuse guarded config validation, private backups for overwrites or deletes, and read-back for verification. Preconditions are client-side, not server locks.
+`hactl sync apply <plan>` SHALL require explicit approval bound to the enrolled target, input digest and planned live state. Before any write it SHALL check the plan, target, input, references and live preconditions, rechecking each resource just before its write. The shared client-side guard SHALL accept either an expected hash or confirmed absence; unavailable is not absent. Apply SHALL reuse guarded config validation, private backups for overwrites or deletes, and read-back verification.
 
 #### Scenario: An approved plan is stale
 - **WHEN** a resource changes on HA after planning or the workspace content differs from the plan

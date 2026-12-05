@@ -79,7 +79,7 @@ When HA does not answer within 10 seconds, the command SHALL fail with `timeout`
 - **THEN** it fails with `timeout`, and the hint suggests a shorter window or a filter
 
 ### Requirement: Logbook help
-`hactl logbook --help` SHALL describe every flag, both time forms and the default window, the output, that sensors with a unit of measurement are not in the logbook (pointing to `hactl history`), that the logbook only goes back as far as HA's recorder keeps history, how to use `--context` with `hactl traces`, and what redaction cannot catch.
+`hactl logbook --help` SHALL describe every flag, time forms, the default window, output, recorder retention and redaction limits. It SHALL send users to `hactl history` for sensors with a unit of measurement. It SHALL explain that `--context` selects an HA event context, not a hactl connection profile, and show how to use it with `hactl traces`.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl logbook --help`

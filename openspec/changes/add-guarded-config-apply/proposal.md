@@ -14,7 +14,7 @@ AI agents using Home Assistant frequently need to read, create and iterate on au
   - Automatic local backup stored under `$XDG_STATE_HOME/hactl/backups/` (mode `0600`) before every update or delete, plus post-write read-back verification.
 - New mutating command `hactl rollback <backup-id>`: restores a previously backed-up automation, script or scene (supports `--dry-run`).
 - New stable error code `conflict` in `src/errors.ts`.
-- **BREAKING** (for the `queries` invariant): `hactl call`, `hactl apply` and `hactl rollback` are now the commands that can change the instance; root `--help` explicitly lists both read-only and mutating commands.
+- `hactl apply` and `hactl rollback` join `hactl call` as commands that can change the instance; root `--help` keeps the existing read/write distinctions and names the new commands.
 
 ## Capabilities
 
@@ -25,7 +25,7 @@ AI agents using Home Assistant frequently need to read, create and iterate on au
 - `config`: define the hactl state folder (`$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when unset or empty) with mode `0700` and `0600` backup files.
 - `connections`: reuse the shared `src/ha.ts` HTTP transport for config `GET`/`POST`/`DELETE` requests.
 - `resources`: add `automations`, `scripts` and `scenes` to `hactl get` help.
-- `queries`: update the top-level read-vs-write command boundary to name `call`, `apply` and `rollback` as the commands that can change the instance.
+- `queries`: identify `apply` and `rollback` as commands that can change the instance.
 - `redaction`: cover `get automations|scripts|scenes`, `apply --dry-run` diffs, and `rollback` outputs under the shared redaction guarantee.
 
 ## Impact

@@ -7,7 +7,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 ## ADDED Requirements
 
 ### Requirement: Read automations, scripts and scenes
-`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read from the active context without SSH. Without `<id>`, each SHALL print a sorted JSON array of summaries (`{ id, entity, name, state, lastTriggered, hash }`, absent fields omitted) and accept the shared `--limit` / `--count` list flags. With `<id>`, each SHALL print `{ id, entity, hash, config }` (redacted); an unknown `<id>` fails with `not_found`.
+`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Without an ID, print a sorted JSON array of summaries (`{ id, entity, name, state, lastTriggered, hash }`, absent fields omitted), following shared `--limit` and `--count` semantics. With an ID, print redacted `{ id, entity, hash, config }` or fail with `not_found`. `id` is the editor config ID; `entity` is the domain-qualified HA entity ID.
 
 #### Scenario: Inspect one automation
 - **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
@@ -72,8 +72,12 @@ Before updating or deleting an existing resource, `hactl apply` SHALL atomically
 - **THEN** it fails with `usage_error` naming the mismatch and makes no network call
 
 ### Requirement: Self-describing help
-`hactl get automations --help`, `hactl get scripts --help`, `hactl get scenes --help`, `hactl apply --help` and `hactl rollback --help` SHALL document all arguments, flags, pre-flight validation, `--if-hash` (client-side check), `conflict`, backup paths, read-back verification, and which commands mutate the instance.
+The three config `get` commands, `apply` and `rollback` SHALL document their arguments, flags, outputs and whether they mutate HA. Where applicable, help SHALL explain pre-flight validation, the client-side `--if-hash` check, `conflict`, backups and read-back. Config `get` help SHALL explain that `related` and, for automations and scripts once available, `traces` take the returned `entity` value, not the config `id`.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl apply --help`
 - **THEN** it documents `--file`, `--delete`, `--dry-run`, `--if-hash`, `--allow-unknown-refs`, `conflict`, backup location, and that it modifies the instance
+
+#### Scenario: Follow an automation's relationships
+- **WHEN** the user runs `hactl get automations --help`
+- **THEN** it distinguishes the config `id` from the `entity` value to pass to `hactl related automation`

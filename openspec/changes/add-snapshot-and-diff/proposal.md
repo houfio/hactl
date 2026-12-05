@@ -8,7 +8,7 @@ When an AI agent runs a sequence of service calls, reloads an integration, or ed
 
 - New `hactl snapshot`: captures a redacted, deterministic JSON snapshot of the active instance's entities, devices, areas, floors and labels (optionally scoped by `--domain`, `--area`, `--floor`, `--label`, `--all`, `--attributes`), printed to standard output or written atomically with `--out <path>`.
 - New `hactl diff <snapshot-path>`: compares the live active context against a saved snapshot (or `-` for standard input) using the snapshot's recorded scope, printing only added, removed and changed resources and fields (`{ "changed": false }` when identical), with optional `--exit-code` for scripted assertions.
-- Both commands are strictly read-only against Home Assistant, require no SSH, and redact every value before printing or writing to disk.
+- Unlike `hactl overview`'s instance summary, a snapshot is a scoped resource baseline for field-level comparison. Both commands only read Home Assistant, require no SSH, and apply shared redaction rules before printing or writing to disk.
 
 ## Capabilities
 

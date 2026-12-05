@@ -101,7 +101,7 @@ When HA refuses traces to a token it otherwise accepts, the command SHALL fail w
 - **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
 
 ### Requirement: Traces help
-`hactl traces --help` SHALL describe listing, single-run reading, `last`, `--summary`, `--context`, that HA keeps only the last few runs, that automations without an `id` have no traces, the admin token requirement, how to follow `child` and `hactl logbook --context`, and what redaction cannot catch.
+`hactl traces --help` SHALL describe listing, single-run reading, `last`, `--summary`, run retention, missing automation `id`, the admin token requirement, how to follow `child` and `hactl logbook --context`, and redaction limits. It SHALL explain that `--context` selects an HA event context, not a hactl connection profile.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl traces --help`

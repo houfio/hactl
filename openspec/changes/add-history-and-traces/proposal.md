@@ -4,8 +4,6 @@
 
 `hactl` can read current state and call services, but it cannot show what happened earlier. Questions like "why did this automation run or fail?", "what changed this light and what caused it?", and "what were this sensor's values over the last 2 hours?" live in Home Assistant's automation traces, logbook, and recorder history. Giving AI agents and users one cohesive, read-only, token-bounded, fully redacted historical toolset (`history`, `logbook`, `traces`) with bidirectional `context` linking eliminates guesswork and web UI detours.
 
-This proposal supersedes and folds in `add-traces-and-logbook`.
-
 ## What Changes
 
 - New `hactl traces <automation.x|script.y>`: lists stored runs oldest first with `run`, `start`, `state`, `finish`, `execution`, `trigger`, `lastStep`, `error` and `notTriggered`.
