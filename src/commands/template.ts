@@ -61,7 +61,8 @@ async function render(session: HaSession, template: string): Promise<Rendering> 
 
 /** HA's messages can quote values from the instance. */
 function explain(error: Error, secrets: ReadonlySet<string>, token: Secret): Error {
-  const clean = (message: string) => redactText(String(hideSecrets(message, secrets)), token);
+  const clean = (message: string) =>
+    redactText(String(hideSecrets(message, secrets, token)), token);
   if (
     error instanceof HaCommandError &&
     error.message.includes('Exceeded maximum execution time')
@@ -126,10 +127,10 @@ recognizable name or shape cannot be caught.
       );
       const { result, warnings } = await render(session, template);
       for (const warning of warnings) {
-        const text = redactText(String(hideSecrets(warning, secrets)), token);
+        const text = redactText(String(hideSecrets(warning, secrets, token)), token);
         this.process.stderr.write(`warning: ${text}\n`);
       }
-      const safe = hideSecrets(result, secrets);
+      const safe = hideSecrets(result, secrets, token);
       if (typeof safe !== 'string') {
         printJson(this, redactData(safe, token));
       } else if (safe !== '') {

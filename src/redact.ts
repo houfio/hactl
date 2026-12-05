@@ -254,17 +254,23 @@ export function collectSecrets(
 // Shorter values would also match inside unrelated text.
 const minInside = 4;
 
-function hideIn(text: string, secrets: ReadonlySet<string>): string {
+function hideIn(text: string, secrets: ReadonlySet<string>, literal: string | undefined): string {
   if (secrets.has(text)) {
     return hidden;
   }
   // All matches are found first, so overlapping values leave no part behind.
   const ranges: [number, number][] = [];
+  const find = (secret: string) => {
+    for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
+      ranges.push([at, at + secret.length]);
+    }
+  };
+  if (literal) {
+    find(literal);
+  }
   for (const secret of secrets) {
-    if (secret.length >= minInside) {
-      for (let at = text.indexOf(secret); at !== -1; at = text.indexOf(secret, at + 1)) {
-        ranges.push([at, at + secret.length]);
-      }
+    if (secret !== literal && secret.length >= minInside) {
+      find(secret);
     }
   }
   ranges.sort(([a], [b]) => a - b);
@@ -280,24 +286,25 @@ function hideIn(text: string, secrets: ReadonlySet<string>): string {
 }
 
 /** Hides known secrets in every string, number and key of `value`. */
-export function hideSecrets(value: unknown, secrets: ReadonlySet<string>): unknown {
+export function hideSecrets(value: unknown, secrets: ReadonlySet<string>, token?: Secret): unknown {
+  const literal = token?.reveal();
   if (typeof value === 'string') {
-    return hideIn(value, secrets);
+    return hideIn(value, secrets, literal);
   }
   if (typeof value === 'number') {
-    const shown = hideIn(String(value), secrets);
+    const shown = hideIn(String(value), secrets, literal);
     return shown === String(value) ? value : shown;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => hideSecrets(item, secrets));
+    return value.map((item) => hideSecrets(item, secrets, token));
   }
   if (typeof value !== 'object' || value === null) {
     return value;
   }
   return Object.fromEntries(
     Object.entries(value).map(([key, item]: [string, unknown]) => [
-      hideIn(key, secrets),
-      hideSecrets(item, secrets)
+      hideIn(key, secrets, literal),
+      hideSecrets(item, secrets, token)
     ])
   );
 }
