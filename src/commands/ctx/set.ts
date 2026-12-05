@@ -26,12 +26,11 @@ const text = (brief: string, placeholder: string) =>
   ({ kind: 'parsed', parse: String, optional: true, brief, placeholder }) as const;
 
 function buildInstall(
-  name: string,
   flags: SetFlags,
   existing: ContextDefinition | undefined
 ): ContextDefinition['install'] {
   const kind = flags.install ?? existing?.install.type;
-  if (kind === 'haos' || kind === undefined) {
+  if (kind === 'haos') {
     if (flags.container !== undefined) {
       throw new UsageError('--container only applies to docker contexts');
     }
@@ -95,7 +94,7 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
     const definition = contextDefinition({
       name,
       url: flags.url ?? existing?.url,
-      install: buildInstall(name, flags, existing),
+      install: buildInstall(flags, existing),
       ...(ssh === undefined ? {} : { ssh })
     });
     if (definition instanceof type.errors) {
