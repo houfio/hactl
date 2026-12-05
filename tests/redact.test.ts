@@ -67,6 +67,79 @@ test('credentials recognizable by shape, and the context token', () => {
   );
 });
 
+test('encoded URL parameter names and complete credential path segments are redacted', () => {
+  assert.equal(
+    data('https://x/cb?access%5Ftoken=abc&width=10#%73%69%67=def'),
+    'https://x/cb?access%5Ftoken=REDACTED&width=10#%73%69%67=REDACTED'
+  );
+  assert.equal(data('https://x/cb?bad%ZZ=ok&token=abc'), 'https://x/cb?bad%ZZ=ok&token=REDACTED');
+  assert.equal(data('see /api/webhook/ab!c:d,ef, now'), 'see /api/webhook/REDACTED, now');
+  assert.equal(data('/api/tts_proxy/a+b@c.mp3?lang=en'), '/api/tts_proxy/REDACTED?lang=en');
+});
+
+test('a webhook ID in Markdown is recognized when rendered on its own', () => {
+  const link = '[x](https://ha.example/api/webhook/ab(!c:d)ef).';
+  const secrets = collectSecrets([stateOf('sensor.link', link)]);
+  assert.equal(hideSecrets('ab(!c:d)ef', secrets), hidden);
+  assert.equal(data(link), '[x](https://ha.example/api/webhook/REDACTED).');
+});
+
+test('a credential path nested in a query value preserves the following parameter', () => {
+  assert.equal(
+    data('https://ha.example/view?path=/api/webhook/ab!c:d&mode=preview'),
+    'https://ha.example/view?path=/api/webhook/REDACTED&mode=preview'
+  );
+  assert.equal(data('/api/webhook/ab&mode=preview'), '/api/webhook/REDACTED');
+});
+
+test('credential paths in nested JSON preserve the escaped closing quote', () => {
+  const log = JSON.stringify({ event: JSON.stringify({ url: '/api/tts_proxy/ab!c:d.mp3' }) });
+  assert.equal(
+    redactText(log),
+    JSON.stringify({ event: JSON.stringify({ url: '/api/tts_proxy/REDACTED' }) })
+  );
+});
+
+test('escaped parentheses inside Markdown credential IDs do not end the segment', () => {
+  const markdown = '[x](https://ha.example/api/webhook/ab\\(secret\\)tail)';
+  assert.equal(redactText(markdown), '[x](https://ha.example/api/webhook/REDACTED)');
+});
+
+test('JSON-escaped quotes terminate a path even without an opening quote', () => {
+  assert.equal(
+    redactText(String.raw`/api/webhook/ab\" following text`),
+    String.raw`/api/webhook/REDACTED\" following text`
+  );
+});
+
+test('a credential path at the end of a nested JSON message preserves later fields', () => {
+  const log = JSON.stringify({
+    event: JSON.stringify({ message: 'calling /api/webhook/ab!c:d', status: 'ready' })
+  });
+  assert.equal(
+    redactText(log),
+    JSON.stringify({
+      event: JSON.stringify({ message: 'calling /api/webhook/REDACTED', status: 'ready' })
+    })
+  );
+});
+
+test('JSON-escaped whitespace terminates a credential path', () => {
+  for (const separator of ['\n', '\r', '\t']) {
+    assert.equal(
+      redactText(JSON.stringify({ message: '/api/tts_proxy/ab!c:d.mp3' + separator + 'next' })),
+      JSON.stringify({ message: '/api/tts_proxy/REDACTED' + separator + 'next' })
+    );
+  }
+});
+
+test('query syntax in a Markdown label does not split the credential ID', () => {
+  assert.equal(
+    redactText('[query?x=y](https://ha.example/api/webhook/ab&mode=tail)'),
+    '[query?x=y](https://ha.example/api/webhook/REDACTED)'
+  );
+});
+
 test('values named in text', () => {
   const cases: readonly (readonly [string, string])[] = [
     ['password=hunter2, user=anna', 'password=REDACTED, user=anna'],

@@ -32,6 +32,78 @@ const keyEnd = new RegExp(`-----END ${keyLabel}`);
 const keyBlock = new RegExp(`-----BEGIN ${keyLabel}[\\s\\S]*?(?:-----END ${keyLabel}|$)`, 'g');
 
 const parameter = /([?&#;])([^=&#?;\s"'<>/]+)=([^&#\s"'<>]+)/g;
+const credentialPath = /\/api\/(?:webhook|tts_proxy)\//g;
+const wordBoundary = /[\s"'<>]/;
+
+function pathCredentialEnd(text: string, path: number, start: number): number {
+  let word = path;
+  while (word > 0 && !wordBoundary.test(text.charAt(word - 1))) {
+    word--;
+  }
+  const prefix = text.slice(word, path);
+  const markdown = prefix.lastIndexOf('](');
+  const destination = markdown === -1 ? prefix : prefix.slice(markdown + 2);
+  const queryValue = /[?#][^?#]*=/.test(destination);
+  let depth = 0;
+  for (const [char] of destination.matchAll(/\\.|[()]/g)) {
+    depth += char === '(' ? 1 : char === ')' ? -1 : 0;
+  }
+  for (let i = start; i < text.length; i++) {
+    const char = text.charAt(i);
+    if (char === '\\') {
+      let next = i + 1;
+      while (text.charAt(next) === '\\') {
+        next++;
+      }
+      const escaped = text.charAt(next);
+      if (/["nrt]/.test(escaped)) {
+        return i;
+      }
+      if (/\s/.test(escaped)) {
+        return next;
+      }
+      i = next;
+    } else if (
+      wordBoundary.test(char) ||
+      '/?#'.includes(char) ||
+      (char === '&' && queryValue) ||
+      (char === ',' && /\s/.test(text.charAt(i + 1)))
+    ) {
+      return i;
+    } else if (markdown !== -1) {
+      if (char === ')' && depth === 0) {
+        return i;
+      }
+      depth += char === '(' ? 1 : char === ')' ? -1 : 0;
+    }
+  }
+  return text.length;
+}
+
+function redactCredentialPaths(text: string, hide: (secret: string) => string): string {
+  let redacted = '';
+  let cursor = 0;
+  for (const match of text.matchAll(credentialPath)) {
+    if (match.index < cursor) {
+      continue;
+    }
+    const start = match.index + match[0].length;
+    const end = pathCredentialEnd(text, match.index, start);
+    if (end > start) {
+      redacted += text.slice(cursor, start) + hide(text.slice(start, end));
+      cursor = end;
+    }
+  }
+  return redacted + text.slice(cursor);
+}
+
+function decodeParameterName(name: string): string {
+  try {
+    return decodeURIComponent(name);
+  } catch {
+    return name;
+  }
+}
 
 /**
  * The rules that hold for any string: URLs, and credentials recognizable by their shape.
@@ -49,7 +121,7 @@ function redactString(
     return hidden;
   };
   const hideAfter = (_: string, start: string, secret: string) => `${start}${hide(secret)}`;
-  return text
+  const shaped = text
     .replace(keyBlock, hide)
     .replace(/\b(Bearer[ \t]+)([A-Za-z0-9._~+/=-]+)/gi, hideAfter)
     .replace(/eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, hide)
@@ -65,15 +137,16 @@ function redactString(
         }
         return `${scheme}${hide(userinfo)}@`;
       }
-    )
-    .replace(/(\/api\/(?:webhook|tts_proxy)\/)([A-Za-z0-9_.~%-]+)/g, hideAfter)
+    );
+  return redactCredentialPaths(shaped, hide)
     .replace(/(\/bot)(\d+:[A-Za-z0-9_-]+)/g, hideAfter)
     .replace(parameter, (match, separator: string, name: string, value: string) => {
-      const kind = credential(name);
+      const decoded = decodeParameterName(name);
+      const kind = credential(decoded);
       const secret =
         kind === 'one' ||
         (kind === 'many' && !isCount(value)) ||
-        parameterNames.test(normalize(name));
+        parameterNames.test(normalize(decoded));
       return secret ? `${separator}${name}=${hide(value)}` : match;
     });
 }
