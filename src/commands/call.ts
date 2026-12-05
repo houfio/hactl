@@ -5,6 +5,7 @@ import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
 import { redactData, redactState } from '../redact.ts';
+import type { Secret } from '../secret.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 import {
@@ -80,7 +81,8 @@ async function targetedEntities(
   session: HaSession,
   read: Read,
   domain: string,
-  data: Readonly<Record<string, unknown>>
+  data: Readonly<Record<string, unknown>>,
+  token: Secret
 ): Promise<Set<string>> {
   const named = strings(data['entity_id']);
   const everything = named.includes('all');
@@ -100,7 +102,7 @@ async function targetedEntities(
     read('get_states')
   ]);
   const members = new Map(
-    parseResult(memberStates, states, 'get_states').map((state) => [
+    parseResult(memberStates, states, 'get_states', token).map((state) => [
       state.entity_id,
       strings(state.attributes['entity_id'])
     ])
@@ -108,9 +110,12 @@ async function targetedEntities(
   const inDomain = (id: string) => domain === 'homeassistant' || id.startsWith(`${domain}.`);
   const targeted = new Set([
     ...ids,
-    ...parseResult(extractResult, extracted, 'extract_from_target').referenced_entities.filter(
-      inDomain
-    ),
+    ...parseResult(
+      extractResult,
+      extracted,
+      'extract_from_target',
+      token
+    ).referenced_entities.filter(inDomain),
     ...(everything ? [...members.keys()].filter(inDomain) : [])
   ]);
   // A set visits what is added while iterating, and adds nothing twice, so nesting and cycles end.
@@ -150,11 +155,12 @@ async function callAndWatch(
   data: Readonly<Record<string, unknown>>,
   seconds: number,
   targeted: ReadonlySet<string>,
-  log: StateLog
+  log: StateLog,
+  token: Secret
 ): Promise<Change[]> {
   log.start();
   const reply = await session.send('call_service', { domain, service, service_data: data });
-  const { context } = parseResult(callResult, reply, 'call_service');
+  const { context } = parseResult(callResult, reply, 'call_service', token);
   if (seconds > 0) {
     await session.wait(Math.min(seconds * 1000, maxDelayMs));
   }
@@ -268,7 +274,7 @@ returns at once.
       const seconds = flags.wait ?? defaultWaitSeconds;
       const watching = flags.response !== true && flags.dryRun !== true;
       const [, , targeted, log] = await inOrder([
-        responseSupport(read, service).then((support) => {
+        responseSupport(read, service, token).then((support) => {
           if (support === 'required') {
             throw new UsageError(`"${id}" only returns data`, `Run it with \`hactl query ${id}\`.`);
           }
@@ -277,9 +283,9 @@ returns at once.
             throw new NotFoundError(`service "${id}" does not exist`);
           }
         }),
-        checkTargets(read, flags),
+        checkTargets(read, flags, token),
         flags.dryRun === true || (watching && seconds > 0)
-          ? targetedEntities(session, read, service.domain, data)
+          ? targetedEntities(session, read, service.domain, data, token)
           : Promise.resolve(new Set(strings(data['entity_id']))),
         watching ? logStateChanges(session) : Promise.resolve(undefined)
       ]);
@@ -288,9 +294,17 @@ returns at once.
         const entities = [...targeted].sort();
         output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
       } else if (flags.response === true) {
-        output = await callForResponse(session, service, data);
+        output = await callForResponse(session, service, data, token);
       } else {
-        output = await callAndWatch(session, service, data, seconds, targeted, log as StateLog);
+        output = await callAndWatch(
+          session,
+          service,
+          data,
+          seconds,
+          targeted,
+          log as StateLog,
+          token
+        );
       }
       printJson(this, redactData(output, token));
     } catch (error) {

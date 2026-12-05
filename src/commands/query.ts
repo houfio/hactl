@@ -55,7 +55,7 @@ After 10 seconds without an answer the command fails with timeout.
     try {
       const read = readOnce(session);
       await inOrder([
-        responseSupport(read, service).then((support) => {
+        responseSupport(read, service, token).then((support) => {
           if (support === undefined) {
             throw new NotFoundError(`service "${id}" does not exist`);
           }
@@ -66,9 +66,9 @@ After 10 seconds without an answer the command fails with timeout.
             );
           }
         }),
-        checkTargets(read, flags)
+        checkTargets(read, flags, token)
       ]);
-      printJson(this, redactData(await callForResponse(session, service, data), token));
+      printJson(this, redactData(await callForResponse(session, service, data, token), token));
     } catch (error) {
       throw explain(service, error as Error);
     } finally {

@@ -218,6 +218,23 @@ test('an unexpected registry shape fails with ha_error', async () => {
   );
 });
 
+test('a schema error redacts the active token quoted in the invalid field path', async () => {
+  const { get, ha } = await setup();
+  ha.results['get_services'] = { test: { [ha.token]: { description: 1 } } };
+  const result = await get('services');
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: .*test\["REDACTED"\]\.description/);
+});
+
+test('the active token is redacted even when HA embeds it in an identifier', async () => {
+  const { get, ha } = await setup();
+  const id = `kitchen_${ha.token}`;
+  ha.results['config/area_registry/list'] = [{ area_id: id, name: 'Kitchen' }];
+  const result = await get('areas', id);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { id: 'kitchen_REDACTED', name: 'Kitchen' });
+});
+
 test('get entities redacts credentials in attributes', async () => {
   const { get, ha } = await setup();
   ha.results['get_states'] = [

@@ -6,7 +6,8 @@ import type { HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
 import { HaCommandError, HaError, NotFoundError, UnreachableError, UsageError } from '../errors.ts';
 import { getConfig } from '../ha.ts';
-import { createLineRedactor } from '../redact.ts';
+import { createLineRedactor, redactText } from '../redact.ts';
+import type { Secret } from '../secret.ts';
 import type { HttpResponse } from '../stream.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
@@ -59,7 +60,7 @@ async function coreLog(
   tail.catch(() => undefined);
   const listen = (event: unknown) => {
     try {
-      const lines = redact(parseResult(logRecords, event, 'system_log/subscribe_raw'));
+      const lines = redact(parseResult(logRecords, event, 'system_log/subscribe_raw', token));
       if (first) {
         first = false;
         print(context, flags.lines === undefined ? lines : lines.slice(-flags.lines));
@@ -108,9 +109,9 @@ function explain(error: unknown, { integration }: LogFlags): unknown {
   return error;
 }
 
-async function checkApp(session: HaSession, slug: string): Promise<void> {
+async function checkApp(session: HaSession, slug: string, token: Secret): Promise<void> {
   const result = await session.send('supervisor/api', { endpoint: '/addons', method: 'get' });
-  const { addons } = parseResult(apps, result, 'supervisor/api /addons');
+  const { addons } = parseResult(apps, result, 'supervisor/api /addons', token);
   if (!addons.some((app) => app.slug === slug)) {
     throw new NotFoundError(`app "${slug}" is not installed`);
   }
@@ -126,7 +127,7 @@ async function openLog(
   try {
     response = await context.httpStream(url, { Authorization: `Bearer ${token.reveal()}` });
   } catch (error) {
-    throw new UnreachableError(`cannot reach ${url}: ${causeMessage(error)}`);
+    throw new UnreachableError(`cannot reach ${url}: ${redactText(causeMessage(error), token)}`);
   }
   const { status } = response;
   if (status >= 200 && status < 300) {
@@ -165,7 +166,7 @@ async function checkAppOnSession(
 ): Promise<void> {
   const session = await openHa(context.connect, target, token);
   try {
-    await checkApp(session, source);
+    await checkApp(session, source, token);
   } catch (error) {
     throw explain(error, flags);
   } finally {
@@ -235,7 +236,7 @@ async function sourceLog(
     }
   } catch (error) {
     if (!stopped) {
-      throw lost(causeMessage(error));
+      throw lost(redactText(causeMessage(error), token));
     }
   } finally {
     response.close();

@@ -2,6 +2,7 @@ import { type } from 'arktype';
 import { causeMessage } from './cause.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { HaError, UnauthorizedError, UnreachableError } from './errors.ts';
+import { redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
 
 const timeoutMs = 10_000;
@@ -36,7 +37,7 @@ async function getJson(
   } catch (exc) {
     const cause = describeCause(exc);
     throw new UnreachableError(
-      `cannot reach ${url}: ${cause}`,
+      `cannot reach ${url}: ${redactText(cause, token)}`,
       /redirect/i.test(cause)
         ? `Set the final URL with \`hactl ctx set ${context.name} --url <url>\`.`
         : undefined

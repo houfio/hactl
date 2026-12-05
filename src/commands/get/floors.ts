@@ -22,7 +22,7 @@ caught.`
     } = await readHa(this, [command]);
     printItems(
       this,
-      toFloors(parseResult(floorRegistry, registry, command)),
+      toFloors(parseResult(floorRegistry, registry, command, token)),
       id,
       'floor',
       (floor) => pick(floor, ['id', 'name', 'level']),

@@ -76,10 +76,10 @@ without a recognizable name or shape cannot be caught.
   },
   async func(flags, id) {
     const { value: results, token } = await readHa(this, commands);
-    const current = parseResult(states, results[0], commands[0]);
-    const registry = parseResult(entityRegistry, results[1], commands[1]);
-    const devices = parseResult(deviceRegistry, results[2], commands[2]);
-    const areas = toAreas(parseResult(areaRegistry, results[3], commands[3]));
+    const current = parseResult(states, results[0], commands[0], token);
+    const registry = parseResult(entityRegistry, results[1], commands[1], token);
+    const devices = parseResult(deviceRegistry, results[2], commands[2], token);
+    const areas = toAreas(parseResult(areaRegistry, results[3], commands[3], token));
     const { area, device, floor, label } = flags;
     if (area !== undefined) {
       findById(areas, area, 'area');
@@ -88,10 +88,18 @@ without a recognizable name or shape cannot be caught.
       findById(toDevices(devices), device, 'device');
     }
     if (floor !== undefined) {
-      findById(toFloors(parseResult(floorRegistry, results[4], commands[4])), floor, 'floor');
+      findById(
+        toFloors(parseResult(floorRegistry, results[4], commands[4], token)),
+        floor,
+        'floor'
+      );
     }
     if (label !== undefined) {
-      findById(toLabels(parseResult(labelRegistry, results[5], commands[5])), label, 'label');
+      findById(
+        toLabels(parseResult(labelRegistry, results[5], commands[5], token)),
+        label,
+        'label'
+      );
     }
     const onFloor = new Set(areas.filter((item) => item.floor === floor).map((item) => item.id));
     const entities = toEntities(
