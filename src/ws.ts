@@ -1,4 +1,5 @@
 import { type } from 'arktype';
+import { unauthorizedHint, type ActiveContext } from './active.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import {
   HaCommandError,
@@ -8,7 +9,6 @@ import {
   UnreachableError
 } from './errors.ts';
 import { redactText } from './redact.ts';
-import type { Secret } from './secret.ts';
 import type { Connect, Socket } from './socket.ts';
 
 const message = type({ type: 'string' });
@@ -52,10 +52,10 @@ function webSocketUrl(context: ContextDefinition): string {
 /** Opens an authenticated session with the context's HA WebSocket API. */
 export function openHa(
   connect: Connect,
-  context: ContextDefinition,
-  token: Secret,
+  active: ActiveContext,
   timeoutMs = 10_000
 ): Promise<HaSession> {
+  const { context, token } = active;
   const url = webSocketUrl(context);
   const pending = new Map<
     number,
@@ -229,7 +229,7 @@ export function openHa(
             fail(
               new UnauthorizedError(
                 `the token for context "${context.name}" was rejected`,
-                `Store a new token with \`hactl ctx token-set ${context.name}\`.`
+                unauthorizedHint(active)
               )
             );
             return;

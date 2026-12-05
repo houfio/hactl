@@ -64,7 +64,7 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 - **THEN** the value of `HACTL_TOKEN` appears in none of the output
 
 ### Requirement: Commands resolve the active context
-Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies to that context, otherwise the keychain's. Selection follows the config specification. If nothing is selected, they SHALL fail with `no_context`. If a name is selected but not defined, they SHALL fail with `context_not_found` naming the file or `HACTL_CONTEXT`. If the selected context has no token, they SHALL fail with `token_missing`, with a hint naming `hactl ctx token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
+Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies, otherwise the keychain's. Selection follows the config specification. No selection fails with `no_context`; an undefined name fails with `context_not_found` naming the file or `HACTL_CONTEXT`; no token fails with `token_missing`, hinting `hactl ctx token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
 
 #### Scenario: No context selected
 - **GIVEN** neither the environment, the nearest project file nor global settings selects a context

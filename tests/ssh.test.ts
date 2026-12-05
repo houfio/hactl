@@ -103,6 +103,13 @@ test('the real runner passes the expected arguments to ssh', async () => {
   ]);
 });
 
+test('a child process does not inherit HACTL_TOKEN', async () => {
+  const log = join(await tempDir(), 'env');
+  const folder = await fakeTool('ssh', `env > '${log}'\nexit 0\n`);
+  await createSshRunner({ PATH: folder, HACTL_TOKEN: 'env-secret' })('lex@server', 'true');
+  assert.equal((await readFile(log, 'utf8')).includes('HACTL_TOKEN'), false);
+});
+
 test("ssh's own error text is redacted", async () => {
   const ssh = async () => ({ code: 255, stdout: '', stderr: 'denied password=hunter2\n' });
   await assert.rejects(runRemote(ssh, 'host', 'true'), /denied password=REDACTED/);

@@ -55,7 +55,10 @@ Prints the context.`
     await this.keychain.set(name, new Secret(token));
     printJson(
       this,
-      contextEntry(definition, { selection, token: await tokenState(this.keychain, name) })
+      contextEntry(definition, {
+        selection,
+        token: await tokenState(this.keychain, this.env, name)
+      })
     );
   }
 });

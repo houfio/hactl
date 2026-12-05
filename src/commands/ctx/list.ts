@@ -4,7 +4,7 @@ import { printJson } from '../../context.ts';
 import { loadContexts, requireContext } from '../../contexts.ts';
 import { contextEntry, tokenState } from '../../entry.ts';
 import { configFolder } from '../../paths.ts';
-import { loadSelection } from '../../settings.ts';
+import { loadSelection, selectionSource } from '../../settings.ts';
 
 export const listCommand = buildCommand<{}, [], HactlContext>({
   docs: {
@@ -18,12 +18,12 @@ Prints an array of contexts, in the shape \`hactl ctx --help\` describes.`
     const contexts = await loadContexts(configFolder(this.env, this.homedir));
     const selection = await loadSelection(this);
     if (selection !== undefined) {
-      requireContext(contexts, selection.name, selection.path);
+      requireContext(contexts, selection.name, selectionSource(selection));
     }
     const entries = await Promise.all(
       contexts.map(async (definition) =>
         contextEntry(definition, {
-          token: await tokenState(this.keychain, definition.name),
+          token: await tokenState(this.keychain, this.env, definition.name),
           selection
         })
       )

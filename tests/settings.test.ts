@@ -50,6 +50,26 @@ test('nothing is selected when no file selects a context', async () => {
   assert.equal(await loadSelection(environment), undefined);
 });
 
+test('the environment selects the context ahead of any file', async () => {
+  const { environment } = await layout('home-a', { context: 'home-b' });
+  const selection = await loadSelection({ ...environment, env: { HACTL_CONTEXT: 'home-c' } });
+  assert.deepEqual(selection, { name: 'home-c', source: 'env' });
+});
+
+test('an empty HACTL_CONTEXT counts as unset', async () => {
+  const { environment } = await layout('home-a', undefined);
+  const selection = await loadSelection({ ...environment, env: { HACTL_CONTEXT: '' } });
+  assert.equal(selection?.name, 'home-a');
+});
+
+test('HACTL_CONTEXT selects without reading or validating either file', async () => {
+  const { environment, proj, folder } = await layout('home-a', undefined);
+  await writeFile(join(proj, '.hactl.json'), '{"url":"x"}');
+  await writeFile(join(folder, 'config.json'), '{"url":"x"}');
+  const selection = await loadSelection({ ...environment, env: { HACTL_CONTEXT: 'home-c' } });
+  assert.deepEqual(selection, { name: 'home-c', source: 'env' });
+});
+
 test('clearing the global selection only removes it for the named context', async () => {
   const { environment, folder } = await layout('home-a', undefined);
   await clearGlobalContext(folder, 'home-b');

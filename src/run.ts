@@ -27,7 +27,7 @@ export interface ToolResult {
   readonly stderr: string;
 }
 
-/** Secrets only ever travel through `input` (stdin), never through `args`. */
+/** Secrets only ever travel through `input` (stdin), never through `args`; HACTL_TOKEN stays out of the child's environment. */
 export function runTool(
   path: string,
   args: readonly string[],
@@ -35,7 +35,8 @@ export function runTool(
   input?: string
 ): Promise<ToolResult> {
   return new Promise((resolve, reject) => {
-    const child = spawn(path, args, { env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const { HACTL_TOKEN: _token, ...childEnv } = env;
+    const child = spawn(path, args, { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     let stdinError = false;

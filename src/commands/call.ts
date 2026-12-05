@@ -268,9 +268,10 @@ returns at once.
     if (flags.dryRun === true && flags.response === true) {
       throw new UsageError('--dry-run cannot be combined with --response');
     }
-    const { context, token } = await resolveActiveContext(this);
+    const active = await resolveActiveContext(this);
+    const { token } = active;
     const data = buildServiceData(flags);
-    const session = await openHa(this.connect, context, token);
+    const session = await openHa(this.connect, active);
     const id = `${service.domain}.${service.service}`;
     try {
       const read = readOnce(session);

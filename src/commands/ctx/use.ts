@@ -9,11 +9,13 @@ import { contextNameParameter } from '../flags.ts';
 
 export const useCommand = buildCommand<{ readonly project?: boolean }, [string], HactlContext>({
   docs: {
-    brief: "Select a context globally (a project's .hactl.json still wins where it sets one)",
-    fullDescription: `Select a context globally (a project's .hactl.json still wins where it sets one)
+    brief:
+      "Select a context globally (a project's .hactl.json or HACTL_CONTEXT still wins where it sets one)",
+    fullDescription: `Select a context globally (a project's .hactl.json or HACTL_CONTEXT still wins where it sets one)
 
 With --project it writes ./.hactl.json, which applies to this folder and everything below.
-Warns on standard error when another file keeps a different context active here.
+A non-empty HACTL_CONTEXT overrides both files for this process.
+Warns on standard error when a .hactl.json or HACTL_CONTEXT keeps a different context active.
 Prints the context.
 
   hactl ctx use home
@@ -48,13 +50,15 @@ Prints the context.
     }
     if (selection !== undefined && selection.name !== name) {
       this.process.stderr.write(
-        `warning: "${selection.name}" stays active here because of ${selection.path}\n`
+        selection.source === 'env'
+          ? `warning: "${selection.name}" stays active because of HACTL_CONTEXT\n`
+          : `warning: "${selection.name}" stays active here because of ${selection.path}\n`
       );
     }
     printJson(
       this,
       contextEntry(definition, {
-        token: await tokenState(this.keychain, name),
+        token: await tokenState(this.keychain, this.env, name),
         selection
       })
     );

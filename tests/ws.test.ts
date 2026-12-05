@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ActiveContext } from '../src/active.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
 import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
 import { Secret } from '../src/secret.ts';
@@ -12,12 +13,17 @@ const context = (url = 'https://ha.example/'): ContextDefinition => ({
   url,
   install: { type: 'haos' }
 });
+const active = (url?: string, source: ActiveContext['source'] = 'keychain'): ActiveContext => ({
+  context: context(url),
+  token,
+  source
+});
 
 test('connects to /api/websocket on ws or wss, keeping a base path', async () => {
   const ha = new FakeHa();
-  (await openHa(ha.connect, context(), token)).close();
-  (await openHa(ha.connect, context('http://proxy.local/ha'), token)).close();
-  (await openHa(ha.connect, context('HTTPS://PROXY.LOCAL/Ha/'), token)).close();
+  (await openHa(ha.connect, active())).close();
+  (await openHa(ha.connect, active('http://proxy.local/ha'))).close();
+  (await openHa(ha.connect, active('HTTPS://PROXY.LOCAL/Ha/'))).close();
   assert.deepEqual(ha.urls, [
     'wss://ha.example/api/websocket',
     'ws://proxy.local/ha/api/websocket',
@@ -28,7 +34,7 @@ test('connects to /api/websocket on ws or wss, keeping a base path', async () =>
 test('the token is sent only in the auth message', async () => {
   const ha = new FakeHa();
   ha.results['get_states'] = [];
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   await session.send('get_states');
   session.close();
   assert.deepEqual(ha.sent[0], { type: 'auth', access_token: 'abc.def.ghi' });
@@ -41,7 +47,7 @@ test('parallel commands get their own results, matched by id', async () => {
   const ha = new FakeHa();
   ha.results['a'] = 1;
   ha.results['b'] = 2;
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   assert.deepEqual(await Promise.all([session.send('a'), session.send('b')]), [1, 2]);
   session.close();
   assert.deepEqual(
@@ -53,7 +59,7 @@ test('parallel commands get their own results, matched by id', async () => {
 test('a refused connection fails with unreachable naming the URL', async () => {
   const ha = new FakeHa();
   ha.mode = 'refuse';
-  await assert.rejects(openHa(ha.connect, context(), token), (error: unknown) => {
+  await assert.rejects(openHa(ha.connect, active()), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
     assert.match(error.message, /wss:\/\/ha\.example\/api\/websocket.*ECONNREFUSED/);
     return true;
@@ -63,7 +69,7 @@ test('a refused connection fails with unreachable naming the URL', async () => {
 test('no answer within the timeout fails with unreachable', async () => {
   const ha = new FakeHa();
   ha.mode = 'silent';
-  await assert.rejects(openHa(ha.connect, context(), token, 20), (error: unknown) => {
+  await assert.rejects(openHa(ha.connect, active(), 20), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
     assert.match(error.message, /no answer within/);
     return true;
@@ -79,7 +85,7 @@ test('a service call without an answer fails with timeout', async () => {
       send: (data) => void (data.includes('call_service') || socket.send(data))
     };
   };
-  const session = await openHa(connect, context(), token, 20);
+  const session = await openHa(connect, active(), 20);
   await assert.rejects(session.send('call_service'), TimeoutError);
 });
 
@@ -92,16 +98,27 @@ test('a template without an answer fails with timeout', async () => {
       send: (data) => void (data.includes('render_template') || socket.send(data))
     };
   };
-  const session = await openHa(connect, context(), token, 20);
+  const session = await openHa(connect, active(), 20);
   await assert.rejects(session.send('render_template'), TimeoutError);
 });
 
 test('a rejected token fails with unauthorized and a token-set hint', async () => {
   const ha = new FakeHa();
   ha.token = 'other';
-  await assert.rejects(openHa(ha.connect, context(), token), (error: unknown) => {
+  await assert.rejects(openHa(ha.connect, active()), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
     assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
+    return true;
+  });
+});
+
+test('a rejected environment token fails with unauthorized and an HACTL_TOKEN hint', async () => {
+  const ha = new FakeHa();
+  ha.token = 'other';
+  await assert.rejects(openHa(ha.connect, active(undefined, 'env')), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedError);
+    assert.match(error.hint ?? '', /HACTL_TOKEN/);
+    assert.equal((error.hint ?? '').includes('token-set'), false);
     return true;
   });
 });
@@ -109,7 +126,7 @@ test('a rejected token fails with unauthorized and a token-set hint', async () =
 test('success false fails with ha_error naming the command and the message', async () => {
   const ha = new FakeHa();
   ha.failures['config/area_registry/list'] = 'Unknown command';
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   await assert.rejects(session.send('config/area_registry/list'), (error: unknown) => {
     assert.ok(error instanceof HaError);
     assert.match(error.message, /config\/area_registry\/list failed: Unknown command/);
@@ -121,7 +138,7 @@ test('a rejected command fails only itself, and the session stays usable', async
   const ha = new FakeHa();
   ha.failures['x'] = 'no';
   ha.results['a'] = 1;
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   await assert.rejects(session.send('x'), HaError);
   assert.equal(await session.send('a'), 1);
   const [failed, parallel] = await Promise.allSettled([session.send('x'), session.send('a')]);
@@ -133,7 +150,7 @@ test('a rejected command fails only itself, and the session stays usable', async
 test('a message that is not HA JSON fails with ha_error', async () => {
   const ha = new FakeHa();
   ha.mode = 'garbage';
-  await assert.rejects(openHa(ha.connect, context(), token), HaError);
+  await assert.rejects(openHa(ha.connect, active()), HaError);
 });
 
 for (const [payload, description] of [
@@ -156,7 +173,7 @@ for (const [payload, description] of [
         }
       };
     };
-    const session = await openHa(connect, context(), token, 100);
+    const session = await openHa(connect, active(), 100);
     await assert.rejects(session.send('get_states'), (error: unknown) => {
       assert.ok(error instanceof HaError);
       assert.match(error.message, description);
@@ -168,7 +185,7 @@ for (const [payload, description] of [
 test('parameters are sent with the command, and events reach the subscriber', async () => {
   const ha = new FakeHa();
   ha.results['call_service'] = null;
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   const events: unknown[] = [];
   await session.subscribe('state_changed', (event) => events.push(event));
   await session.send('call_service', { domain: 'light' });
@@ -183,7 +200,7 @@ test('parameters are sent with the command, and events reach the subscriber', as
 
 test('a connection dropped while waiting fails with unreachable', async () => {
   const ha = new FakeHa();
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   const waiting = session.wait(60_000);
   ha.drop();
   await assert.rejects(waiting, UnreachableError);
@@ -192,7 +209,7 @@ test('a connection dropped while waiting fails with unreachable', async () => {
 test("a rejected command keeps HA's code and translation key", async () => {
   const ha = new FakeHa();
   ha.failures['x'] = { code: 'not_found', message: 'no', translation_key: 'service_not_found' };
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   await assert.rejects(session.send('x'), {
     haCode: 'not_found',
     translationKey: 'service_not_found'
@@ -202,7 +219,7 @@ test("a rejected command keeps HA's code and translation key", async () => {
 test('a streaming command gets its events, and a normal close is unreachable', async () => {
   const ha = new FakeHa();
   ha.logs = ['a'];
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   const events: unknown[] = [];
   await session.stream('system_log/subscribe_raw', {}, (event) => events.push(event));
   const lost = session.lost();
@@ -214,7 +231,7 @@ test('a streaming command gets its events, and a normal close is unreachable', a
 
 test('keep-alive fails the session when a pong is missing', async () => {
   const ha = new FakeHa();
-  const session = await openHa(ha.connect, context(), token, 20);
+  const session = await openHa(ha.connect, active(), 20);
   session.keepAlive(5);
   await session.wait(40);
   assert.ok(ha.sent.filter((message) => message['type'] === 'ping').length > 1);
@@ -225,6 +242,6 @@ test('keep-alive fails the session when a pong is missing', async () => {
 test("HA's error message is redacted", async () => {
   const ha = new FakeHa();
   ha.failures['x'] = `bad https://u:p@host/ and ${token.reveal()}`;
-  const session = await openHa(ha.connect, context(), token);
+  const session = await openHa(ha.connect, active());
   await assert.rejects(session.send('x'), /x failed: bad https:\/\/REDACTED@host\/ and REDACTED$/);
 });

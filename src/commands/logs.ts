@@ -43,11 +43,12 @@ function print(context: HactlContext, lines: readonly string[]): void {
 
 async function coreLog(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   flags: LogFlags,
   closed: Promise<void>
 ): Promise<void> {
-  const connecting = openHa(context.connect, target, token);
+  const { token } = active;
+  const connecting = openHa(context.connect, active);
   const session = await Promise.race([connecting, closed]);
   if (session === undefined) {
     void connecting.then(
@@ -129,9 +130,10 @@ async function checkApp(session: HaSession, slug: string, token: Secret): Promis
 
 async function openLog(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   path: string
 ): Promise<HttpResponse> {
+  const { context: target, token } = active;
   const url = `${baseUrl(target)}${path}`;
   let response: HttpResponse;
   try {
@@ -159,10 +161,10 @@ async function openLog(
 
 async function checkSupervisor(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   source: string
 ): Promise<void> {
-  const config = await getConfig(context.fetch, target, token);
+  const config = await getConfig(context.fetch, active);
   if (!config.components.includes('hassio')) {
     throw new HaError(`the log of "${source}" needs Supervisor, which this instance does not have`);
   }
@@ -170,11 +172,12 @@ async function checkSupervisor(
 
 async function checkAppOnSession(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   source: string,
   flags: LogFlags
 ): Promise<void> {
-  const session = await openHa(context.connect, target, token);
+  const { token } = active;
+  const session = await openHa(context.connect, active);
   try {
     await checkApp(session, source, token);
   } catch (error) {

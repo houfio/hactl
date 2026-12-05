@@ -81,6 +81,9 @@ after the lines it already printed. Standard error starts with a stable code and
 a message, sometimes followed by a \`hint:\` line. The exit code is 252 for bad flags or
 arguments, 251 for an unknown command, and 1 otherwise.
 
+For headless runs, HACTL_CONTEXT selects the context for this process and HACTL_TOKEN is
+that context's token, used instead of the OS keychain. \`hactl ctx --help\` explains both.
+
 Error codes:
 ${Object.entries(errorMeanings)
   .map(([code, meaning]) => `  ${code.padEnd(23)}${meaning}`)

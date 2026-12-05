@@ -305,12 +305,61 @@ test('ctx list with an undefined selection fails with context_not_found naming t
   assert.match(result.stderr, /home-a/);
 });
 
-test('ctx list ignores HACTL_CONTEXT and --context is not accepted', async () => {
+test('ctx list marks the context HACTL_CONTEXT selects, ahead of a project file', async () => {
+  const { home, keychain } = await withContexts('home-a', 'home-b');
+  const proj = await tempDir();
+  await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'home-b' }));
+  const result = await hactl(['ctx', 'list'], {
+    home,
+    keychain,
+    cwd: proj,
+    env: { HACTL_CONTEXT: 'home-a' }
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const active = (result.json() as { name: string; active: unknown }[]).map((e) => [
+    e.name,
+    e.active
+  ]);
+  assert.deepEqual(active, [
+    ['home-a', { source: 'env' }],
+    ['home-b', undefined]
+  ]);
+});
+
+test('ctx list with HACTL_TOKEN but no HACTL_CONTEXT keeps the file selection', async () => {
   const { home, keychain } = await withContexts('home-a');
-  const listed = await hactl(['ctx', 'list'], { home, keychain, env: { HACTL_CONTEXT: 'home-a' } });
-  assert.ok(!('active' in (listed.json() as object[])[0]!));
+  keychain.tokens.set('home-a', 'x.y');
+  await hactl(['ctx', 'use', 'home-a'], { home, keychain });
+  const result = await hactl(['ctx', 'list'], { home, keychain, env: { HACTL_TOKEN: 'e.f' } });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const [entry] = result.json() as { token: string; active: unknown }[];
+  assert.equal(entry?.token, 'set');
+  assert.deepEqual(entry?.active, {
+    source: 'global',
+    path: join(folderOf(home), 'config.json')
+  });
+});
+
+test('--context is not accepted', async () => {
+  const { home, keychain } = await withContexts('home-a');
   const flag = await hactl(['ctx', 'list', '--context', 'home-a'], { home, keychain });
   assert.match(flag.stderr, /^usage_error: /);
+});
+
+test('ctx list with an env token shows env for it, and unknown without a keychain', async () => {
+  const { home } = await withContexts('home-a', 'home-b');
+  const result = await hactl(['ctx', 'list'], {
+    home,
+    keychain: await noKeychain(),
+    env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' }
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const states = (result.json() as { name: string; token: string }[]).map((e) => [e.name, e.token]);
+  assert.deepEqual(states, [
+    ['home-a', 'unknown'],
+    ['home-b', 'env']
+  ]);
+  assert.equal(result.stdout.includes('env-secret'), false);
 });
 
 test('bare `ctx <name>` fails with usage_error and switches nothing', async () => {
@@ -345,6 +394,35 @@ test('ctx use under an overriding project file prints no active and warns', asyn
   assert.ok(!('active' in (result.json() as object)));
   assert.match(result.stderr, /"home-b" stays active here because of .*\.hactl\.json/);
   assert.equal(await readFile(projectPath, 'utf8'), JSON.stringify({ context: 'home-b' }));
+});
+
+test('ctx use under HACTL_CONTEXT prints no active and warns naming the variable', async () => {
+  const { home, keychain } = await withContexts('home-a', 'home-b');
+  const result = await hactl(['ctx', 'use', 'home-a'], {
+    home,
+    keychain,
+    env: { HACTL_CONTEXT: 'home-b' }
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
+  assert.ok(!('active' in (result.json() as object)));
+  assert.match(result.stderr, /"home-b" stays active because of HACTL_CONTEXT/);
+});
+
+test('ctx use --project under HACTL_CONTEXT writes the file and warns naming the variable', async () => {
+  const { home, keychain } = await withContexts('home-a', 'home-b');
+  const proj = await tempDir();
+  const projectPath = join(proj, '.hactl.json');
+  const result = await hactl(['ctx', 'use', 'home-b', '--project'], {
+    home,
+    keychain,
+    cwd: proj,
+    env: { HACTL_CONTEXT: 'home-a' }
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(await readJson(projectPath), { context: 'home-b' });
+  assert.ok(!('active' in (result.json() as object)));
+  assert.match(result.stderr, /HACTL_CONTEXT/);
 });
 
 test('ctx use --project writes .hactl.json in the folder and leaves the global one', async () => {
@@ -414,6 +492,26 @@ test('ctx delete removes the context, token and selection, printing the entry as
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), {});
 });
 
+test('ctx delete with an environment token deletes the stored token and prints the entry as it was', async () => {
+  const { home, keychain } = await withContexts('home-b');
+  keychain.tokens.set('home-b', 'stored');
+  const result = await hactl(['ctx', 'delete', 'home-b'], {
+    home,
+    keychain,
+    env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' }
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    name: 'home-b',
+    url: 'https://home-b.example',
+    install: { type: 'haos' },
+    token: 'env',
+    active: { source: 'env' }
+  });
+  assert.equal(keychain.tokens.has('home-b'), false);
+  assert.deepEqual(await storedContexts(home), []);
+});
+
 test('ctx delete of an unknown context fails with context_not_found listing the names', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   const result = await hactl(['ctx', 'delete', 'nope'], { home, keychain });
@@ -432,6 +530,21 @@ test('ctx token-set stores the token from standard input and prints the entry', 
   assert.equal(keychain.tokens.get('home-b'), 'abc.def');
   assert.equal((result.json() as { token: string }).token, 'set');
   assert.equal(result.stdout.includes('abc.def'), false);
+});
+
+test('ctx token-set stores in the keychain while the entry shows the env token', async () => {
+  const { home, keychain } = await withContexts('home-b');
+  const result = await hactl(['ctx', 'token-set', 'home-b'], {
+    home,
+    keychain,
+    env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' },
+    tokenInput: 'abc.def\n'
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(keychain.tokens.get('home-b'), 'abc.def');
+  assert.equal((result.json() as { token: string }).token, 'env');
+  assert.equal(result.stdout.includes('abc.def'), false);
+  assert.equal(result.stdout.includes('env-secret'), false);
 });
 
 test('ctx token-set rejects --token with a targeted usage_error', async () => {

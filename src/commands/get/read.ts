@@ -13,8 +13,9 @@ export async function withHa<T>(
   context: HactlContext,
   use: (session: HaSession, token: Secret) => Promise<T>
 ): Promise<{ readonly value: T; readonly token: Secret }> {
-  const { context: target, token } = await resolveActiveContext(context);
-  const session = await openHa(context.connect, target, token);
+  const active = await resolveActiveContext(context);
+  const { token } = active;
+  const session = await openHa(context.connect, active);
   try {
     return { value: await use(session, token), token };
   } finally {

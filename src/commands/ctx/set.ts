@@ -113,7 +113,7 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
 
     const entry = contextEntry(definition, {
       selection,
-      token: await tokenState(this.keychain, name)
+      token: await tokenState(this.keychain, this.env, name)
     });
     printJson(this, entry);
     if (entry.token === 'missing') {

@@ -1,9 +1,9 @@
 import { type } from 'arktype';
+import { unauthorizedHint, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { HaError, UnauthorizedError, UnreachableError } from './errors.ts';
 import { redactText } from './redact.ts';
-import type { Secret } from './secret.ts';
 
 const timeoutMs = 10_000;
 
@@ -21,10 +21,10 @@ function describeCause(exc: unknown): string {
 /** GETs `path` from the context's HA and returns the parsed JSON body. */
 async function getJson(
   fetchFn: typeof fetch,
-  context: ContextDefinition,
-  token: Secret,
+  active: ActiveContext,
   path: string
 ): Promise<unknown> {
+  const { context, token } = active;
   const url = `${baseUrl(context)}${path}`;
   let response: Response;
   try {
@@ -46,7 +46,7 @@ async function getJson(
   if (response.status === 401) {
     throw new UnauthorizedError(
       `the token for context "${context.name}" was rejected (HTTP 401)`,
-      `Store a new token with \`hactl ctx token-set ${context.name}\`.`
+      unauthorizedHint(active)
     );
   }
   if (!response.ok) {
@@ -69,14 +69,10 @@ function notHa(context: ContextDefinition, path: string): HaError {
   return new HaError(`${baseUrl(context)}${path} did not answer like Home Assistant`);
 }
 
-export async function getConfig(
-  fetchFn: typeof fetch,
-  context: ContextDefinition,
-  token: Secret
-): Promise<HaConfig> {
-  const body = haConfig(await getJson(fetchFn, context, token, '/api/config'));
+export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): Promise<HaConfig> {
+  const body = haConfig(await getJson(fetchFn, active, '/api/config'));
   if (body instanceof type.errors) {
-    throw notHa(context, '/api/config');
+    throw notHa(active.context, '/api/config');
   }
   return body;
 }

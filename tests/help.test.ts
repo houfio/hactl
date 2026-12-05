@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { type } from 'arktype';
 import { app } from '../src/app.ts';
@@ -43,6 +44,38 @@ test("the ctx help's example .hactl.json passes the settings schema", async () =
   const example = /^ *(\{"context".*\})$/m.exec(await help('ctx'))?.[1];
   assert.ok(example !== undefined, 'no .hactl.json example');
   assert.equal(settingsSchema(JSON.parse(example)) instanceof type.errors, false);
+});
+
+test('the ctx help explains the environment variables and the env entry states', async () => {
+  const text = (await help('ctx')).replaceAll('\n', ' ');
+  for (const part of [
+    'HACTL_CONTEXT',
+    'HACTL_TOKEN',
+    'the nearest .hactl.json',
+    'the global config.json',
+    '"env"',
+    'keychain',
+    'secret store',
+    'usage_error',
+    '"source" is env, project or global'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+});
+
+test('the root help and ctx use help name the environment variables', async () => {
+  const [root, use] = await Promise.all([help(), help('ctx', 'use')]);
+  for (const part of ['HACTL_CONTEXT', 'HACTL_TOKEN']) {
+    assert.ok(root.includes(part), `root missing ${part}`);
+  }
+  assert.ok(use.includes('HACTL_CONTEXT'), 'ctx use missing HACTL_CONTEXT');
+});
+
+test('the README shows headless use through the environment', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /export HACTL_CONTEXT=/);
+  assert.match(readme, /export HACTL_TOKEN=/);
+  assert.match(readme, /only to the context/);
 });
 
 test('help says what is redacted and where redaction stops', async () => {
