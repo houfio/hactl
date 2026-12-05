@@ -1,12 +1,10 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
 import { HaCommandError, NotFoundError } from '../../errors.ts';
 import { services, toServices, translations } from '../../resources.ts';
 import type { Secret } from '../../secret.ts';
 import type { HaSession } from '../../ws.ts';
 import {
-  applyLimit,
   checkListFlags,
   filterFlag,
   idParameter,
@@ -92,17 +90,14 @@ caught.
     const found = all.filter(
       (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
     );
-    if (flags.count === true) {
-      printJson(this, { count: found.length });
-      return;
-    }
     printItems(
       this,
-      applyLimit(found, flags.limit),
+      found,
       id,
       'service',
       (service) => pick(service, ['id', 'name', 'description']),
-      token
+      token,
+      flags
     );
   }
 });

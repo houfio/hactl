@@ -1,12 +1,11 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
 import { configEntries, toIntegrations } from '../../resources.ts';
 import {
-  applyLimit,
   checkListFlags,
   filterFlag,
   idParameter,
+  type ListFlags,
   listFlags,
   parseResult,
   pick,
@@ -14,11 +13,9 @@ import {
   readHa
 } from './read.ts';
 
-interface IntegrationFlags {
+interface IntegrationFlags extends ListFlags {
   readonly domain?: string;
   readonly status?: string;
-  readonly limit?: number;
-  readonly count?: boolean;
 }
 
 export const integrationsCommand = buildCommand<
@@ -63,17 +60,14 @@ caught.
         (flags.domain === undefined || entry.domain === flags.domain) &&
         (flags.status === undefined || entry.state === flags.status)
     );
-    if (flags.count === true) {
-      printJson(this, { count: entries.length });
-      return;
-    }
     printItems(
       this,
-      applyLimit(entries, flags.limit),
+      entries,
       id,
       'integration',
       (entry) => pick(entry, ['id', 'domain', 'title', 'state', 'reason', 'disabled']),
-      token
+      token,
+      flags
     );
   }
 });

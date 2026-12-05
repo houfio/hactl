@@ -49,16 +49,22 @@ export function parseResult<T>(
   return result;
 }
 
-/** Prints the item with `id`, or the summaries of all items when no id is given, redacted. */
+/** Prints one item by id, or the count or redacted summaries of a list. */
 export function printItems<T extends { readonly id: string }>(
   context: HactlContext,
   items: readonly T[],
   id: string | undefined,
   kind: string,
   summary: (item: T) => Partial<T>,
-  token: Secret
+  token: Secret,
+  { count, limit }: ListFlags = {}
 ): void {
-  const found = id === undefined ? items.map(summary) : findById(items, id, kind);
+  if (count === true) {
+    printJson(context, { count: items.length });
+    return;
+  }
+  const list = limit === undefined ? items : items.slice(0, limit);
+  const found = id === undefined ? list.map(summary) : findById(items, id, kind);
   printJson(context, redactData(found, token));
 }
 
@@ -118,10 +124,6 @@ export function checkListFlags(flags: ListFlags, id: string | undefined): void {
   if (id !== undefined && (flags.limit !== undefined || flags.count === true)) {
     throw new UsageError('--limit and --count apply to a list, not to an id');
   }
-}
-
-export function applyLimit<T>(items: readonly T[], limit: number | undefined): T[] {
-  return limit === undefined ? [...items] : items.slice(0, limit);
 }
 
 /** A sub-read HA refused or does not support: the section is omitted, not fatal. */
