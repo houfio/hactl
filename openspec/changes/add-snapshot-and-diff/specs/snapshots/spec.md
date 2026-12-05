@@ -42,12 +42,12 @@ Lets a person or AI agent capture a redacted point-in-time baseline of a Home As
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Diff exit code option
-With `--exit-code`, `hactl diff` SHALL exit with code 0 when `changed` is `false` and exit with code 2 when `changed` is `true`, still printing the diff JSON to standard output.
+With `--exit-code`, `hactl diff` SHALL exit with code 0 when `changed` is `false` and exit with code 2 when `changed` is `true`, still printing the diff JSON to standard output. Exit code 2 is a non-error comparison outcome (analogous to `diff(1)`), distinct from CLI failures (exit code 1 with error on stderr).
 
 #### Scenario: Scripted assertion detects drift
 - **GIVEN** an entity changed since the snapshot
 - **WHEN** the user runs `hactl diff /tmp/before.json --exit-code`
-- **THEN** it prints the diff JSON and exits with code 2
+- **THEN** it prints the diff JSON to stdout, leaves stderr empty, and exits with code 2
 
 ### Requirement: Self-describing help
 `hactl snapshot --help` and `hactl diff --help` SHALL describe all flags, `-` stdin support, the snapshot schema, that attributes are omitted by default, `--exit-code`, redaction, and that neither command changes the Home Assistant instance.

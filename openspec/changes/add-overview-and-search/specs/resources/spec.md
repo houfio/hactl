@@ -15,12 +15,16 @@
 - **THEN** it prints only entities matching `kitchen` in id, name, area or integration
 
 ### Requirement: Bounded lists and counts
-`hactl get entities`, `devices`, `areas`, `floors` and `labels` SHALL accept `--limit <n>` (whole number >= 1, truncating the sorted result array to the first `n` items) and `--count` (printing `{ "count": <n> }` instead of the array). Combining `--limit` or `--count` with a positional `<id>`, or passing a non-positive `--limit`, SHALL fail with `usage_error` without opening a connection.
+Every `hactl get` list command (`entities`, `devices`, `areas`, `floors`, `labels`, and any added list resource) SHALL accept `--limit <n>` (whole number >= 1, truncating the sorted filtered array to the first `n` items) and `--count` (printing `{ "count": <n> }` for the total matching filtered items). Combining `--limit` with `--count`, combining either with a positional `<id>`, or passing a non-positive `--limit` SHALL fail with `usage_error` without connecting.
 
 #### Scenario: Count only
 - **GIVEN** 12 lights exist
 - **WHEN** the user runs `hactl get entities --domain light --count`
 - **THEN** it prints `{ "count": 12 }`
+
+#### Scenario: Limit with count
+- **WHEN** the user runs `hactl get entities --limit 5 --count`
+- **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: Limit with id
 - **WHEN** the user runs `hactl get entities light.kitchen --limit 5`

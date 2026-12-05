@@ -7,7 +7,7 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 ## ADDED Requirements
 
 ### Requirement: List and inspect integrations
-`hactl get integrations [id]` SHALL read config entries via WebSocket (`config_entries/get`) without SSH and print a JSON array of `{ id, domain, title, state, reason, disabled }` (omitting absent fields, sorted by `id`), or one entry in full adding `source`, `supportsUnload` and `supportsReconfigure`. It SHALL accept `--domain <domain>` and `--status <state>` filters; an unknown `<id>` SHALL fail with `not_found`.
+`hactl get integrations [id]` SHALL read config entries via WebSocket (`config_entries/get`) without SSH and print a sorted JSON array of `{ id, domain, title, state, reason, disabled }` (absent fields omitted), or one entry adding `source`, `supportsUnload` and `supportsReconfigure`. It SHALL accept `--domain`, `--status`, and the shared `--limit` / `--count` list flags; unknown `<id>` fails with `not_found`.
 
 #### Scenario: Filter failed integrations
 - **GIVEN** a config entry for `mqtt` has state `setup_error` and `hue` has state `loaded`
@@ -19,7 +19,7 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **THEN** it fails with `not_found` naming `nope`
 
 ### Requirement: List and inspect Repairs issues
-`hactl get repairs [id]` SHALL call `repairs/list_issues` without SSH and print a sorted JSON array of `{ id, domain, issueId, severity, isFixable, ignored, created, translationKey, translationPlaceholders }` (`id` = `<domain>/<issue_id>`, absent fields omitted). It SHALL accept `--domain` and `--severity <warning|error|critical>`; unknown `<id>` fails with `not_found`, invalid `--severity` fails with `usage_error` without connecting.
+`hactl get repairs [id]` SHALL call `repairs/list_issues` without SSH and print a sorted JSON array of `{ id, domain, issueId, severity, isFixable, ignored, created, translationKey, translationPlaceholders }` (`id` = `<domain>/<issue_id>`, absent fields omitted). It SHALL accept `--domain`, `--severity <warning|error|critical>`, and the shared `--limit` / `--count` list flags; unknown `<id>` fails with `not_found`, invalid `--severity` fails with `usage_error` without connecting.
 
 #### Scenario: Critical repairs
 - **GIVEN** a `critical` repair issue `mqtt/broker_deprecated` exists
@@ -67,7 +67,7 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with the new
 - **THEN** it fails with `timeout` naming 60 seconds
 
 ### Requirement: One-shot diagnostic bundle
-`hactl diagnose [entity-id]` SHALL collect a read-only, redacted triage bundle without SSH. Given `<entity-id>`, `--device <id>` or `--integration <domain>` (mutually exclusive), it SHALL print `{ entity, device, integration, repairs, related, logs }`; with no target it SHALL print `{ unhealthyIntegrations, unavailableEntities, repairs, recentErrors }` capped by `--limit` (default 25). If HA refuses Core logs to a non-admin token, it SHALL succeed with `logsUnavailable: true`.
+`hactl diagnose [entity-id]` SHALL collect a read-only, redacted triage bundle without SSH. Given `<entity-id>`, `--device` or `--integration` (mutually exclusive), it prints `{ entity, device, integration, repairs, related, logs }`; with no target it prints `{ unhealthyIntegrations, unavailableEntities, repairs, recentErrors }` capped by `--limit` (default 25). Any refused or unsupported sub-read (`logs`, `repairs`, `integrations`, `related`) is omitted and named in `unavailable`.
 
 #### Scenario: Diagnose one entity
 - **GIVEN** `sensor.kitchen_temp` is `unavailable` on integration `zigbee` with a `setup_retry` config entry
@@ -75,16 +75,16 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with the new
 - **THEN** it prints the entity state, its device, the `zigbee` config entry with `setup_retry`, matching repairs, related resources, and recent `zigbee` log lines
 
 #### Scenario: Non-admin token still gets diagnostics
-- **GIVEN** the active token is not an admin
+- **GIVEN** the active token is not an admin and HA refuses Core logs
 - **WHEN** the user runs `hactl diagnose sensor.kitchen_temp`
-- **THEN** it succeeds with entity, device, integration, repairs and related data, and sets `logsUnavailable: true`
+- **THEN** it succeeds with entity, device, integration, repairs and related data, omits `logs`, and lists `"logs"` in `unavailable`
 
 #### Scenario: Conflicting targets
 - **WHEN** the user runs `hactl diagnose sensor.kitchen_temp --device 8f3c`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Self-describing help
-`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape and read-only guarantee. `check --help` SHALL also name YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED`, and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`); `diagnose --help` SHALL describe `logsUnavailable` and point to `hactl check` and `hactl traces`.
+`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape and read-only guarantee. `check --help` SHALL also name YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED`, and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`); `diagnose --help` SHALL describe `unavailable` sub-reads and point to `hactl check` and `hactl traces`.
 
 #### Scenario: Check help
 - **WHEN** the user runs `hactl check --help`
@@ -92,4 +92,4 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with the new
 
 #### Scenario: Diagnose help
 - **WHEN** the user runs `hactl diagnose --help`
-- **THEN** it describes `<entity-id>`, `--device`, `--integration`, `--limit`, `logsUnavailable`, and that it only reads
+- **THEN** it describes `<entity-id>`, `--device`, `--integration`, `--limit`, `unavailable`, and that it only reads

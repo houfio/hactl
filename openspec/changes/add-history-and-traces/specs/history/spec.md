@@ -7,7 +7,7 @@ Lets a person or AI agent read compact, redacted state history for one or more e
 ## ADDED Requirements
 
 ### Requirement: Read entity state history
-`hactl history <entity-id>...` SHALL call `history/history_during_period` on the active context without SSH, admin privileges, or instance mutation, rejecting unknown ids with `not_found` before querying. By default it SHALL request significant changes only without attributes, printing compact JSON per entity oldest first. `--all-changes` SHALL include all changes, `--attributes` SHALL include redacted attributes, and `--limit <n>` SHALL cap points per entity.
+`hactl history <entity-id>...` SHALL call `history/history_during_period` on the active context without SSH, admin privileges, or instance mutation, rejecting unknown ids with `not_found` before querying. It SHALL print a JSON array of `{ id, changes: [{ time, state, attributes? }] }` (ISO 8601 UTC `time`, oldest first), requesting significant changes only without attributes by default. `--all-changes`, `--attributes`, and `--limit <n>` adjust results.
 
 #### Scenario: Compact default history
 - **GIVEN** `sensor.kitchen_temp` has 20 recorded changes in the last hour

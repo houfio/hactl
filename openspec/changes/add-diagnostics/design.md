@@ -30,7 +30,9 @@
 
 **Composite `<domain>/<issue_id>` id for Repairs.** HA identifies a repair issue by `(domain, issue_id)`. Joining them as `<domain>/<issue_id>` gives a stable, unique, sortable `id` matching `printItems` conventions across `hactl get`.
 
-**Graceful log degradation in `diagnose`.** Core logs require an admin token, whereas entities, devices, config entries and repairs work for regular tokens. Catching the admin-refused error on the log sub-fetch and setting `logsUnavailable: true` ensures `diagnose` still returns all other diagnostic context instead of aborting.
+**Graceful sub-read degradation in `diagnose`.** Core logs require an admin token, and older or restricted instances may refuse or lack `repairs/list_issues`, `config_entries/get`, or `search/related`. Catching permission/unsupported errors per sub-read, omitting that section, and recording its name in `unavailable` (omitted when empty) guarantees deterministic partial diagnostics instead of aborting.
+
+**Shared health and related-resource helpers.** `diagnose` shares the exact same unhealthy-integration predicate (`state !== "loaded"` and not user-disabled), `repairs/list_issues` mapper, and `search/related` normalizer in `src/resources.ts` as `add-overview-and-search`.
 
 **Redaction.** `check` redacts errors and warnings with `redactText` (HA can quote `!secret` lines). `get integrations`, `get repairs` and `diagnose` run through `redactData` (and `redactText` for log lines).
 

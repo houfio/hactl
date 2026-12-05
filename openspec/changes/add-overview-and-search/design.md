@@ -20,7 +20,9 @@
 
 **Direct wrapper around HA's `search/related` for `related`.** HA already computes exact cross-references (including automations, scripts, scenes, config entries, devices, areas, floors, labels) server-side via `search/related`. `hactl related <kind> <id>` validates `id` exists (or checks empty/unknown response) and normalizes the returned map with sorted id arrays and omitted empty keys.
 
-**Shared `--limit` / `--count` helper in `src/commands/get/read.ts`.** One helper validates positive integer `--limit`, rejects `--limit`/`--count` with a positional `<id>`, and formats `{ count }` vs sliced array, keeping all six `get` subcommands consistent.
+**Shared `--limit` / `--count` helper in `src/commands/get/read.ts`.** One helper validates positive integer `--limit`, rejects `--limit` with `--count` and rejects either with a positional `<id>`, and formats `{ count }` vs sliced array, keeping every `get` list command consistent.
+
+**Shared health and related-resource helpers.** `overview` and `add-diagnostics`'s `diagnose` share the same unhealthy-integration definition (`state !== "loaded"` and not user-disabled), the same `repairs/list_issues` mapper, and the same `search/related` normalizer in `src/resources.ts`, so both commands classify health and relations identically. If `config_entries/get` or `repairs/list_issues` is refused or unsupported (`unknown_command`), `overview` omits that section rather than failing.
 
 ## Risks / Trade-offs
 

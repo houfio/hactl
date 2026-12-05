@@ -35,6 +35,8 @@
 
 **`timeout` for trace, logbook, and history commands.** Add `trace/list`, `trace/get`, `trace/contexts`, `logbook/get_events`, and `history/history_during_period` to the `timeout` command set in `src/ws.ts` (10s). `logbook` and `history` add a hint to narrow the window or filter. Admin refusal on `trace/*` fails with `ha_error` (not `unauthorized`).
 
+**Shared field naming across `history`, `logbook`, `traces`, and `watch`.** Point-in-time timestamps use `time` (ISO 8601 UTC), run spans use `start`/`finish`, HA causal identifiers use `context` (and `parentContext` in `watch`), and entity-scoped records use `id` (`history`, `watch`) while mixed-subject `logbook` entries use `entity`. Note: `--context <id>` on `logbook` and `traces` selects a Home Assistant event/trace context id, not a `hactl` connection profile (which `config/spec.md` forbids as a CLI flag).
+
 **Redaction pipeline.**
 - **Traces:** read `get_states` first (`collectSecrets`; abort if it fails) → hide `code` in each step's `result.params.service_data` → hide state of every `{ entity_id, state, attributes }` object via `redactState` → `hideSecrets` → `redactText` on `error` and `templateErrors` → `redactData` with token.
 - **Logbook and History:** read `get_states` first → hide entry (and `cause`) `state` using current-attribute `redactState` (also hiding earlier values of password helpers) → `hideSecrets` → `redactText` on `message` / `cause.message` → `redactData` with token.

@@ -1,10 +1,10 @@
 # Spec Delta
 
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: get without a resource shows help
-`hactl get` on its own SHALL print the help for the `get` commands and change nothing.
+### Requirement: Diagnostic resource types in get help
+`hactl get --help` SHALL list `integrations` and `repairs` alongside the other read-only resource types.
 
 #### Scenario: Help
-- **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels`, `services`, `integrations` and `repairs`, and exits with code 0
+- **WHEN** the user runs `hactl get --help`
+- **THEN** it lists `integrations` and `repairs`

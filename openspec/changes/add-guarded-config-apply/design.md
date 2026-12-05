@@ -20,9 +20,12 @@
 
 **Pre-flight reference walker.** Walk the submitted config recursively looking for standard HA keys (`entity_id`, `area_id`, `device_id`, `floor_id`, `label_id`, `action`, `service`), ignoring any string containing `{{` or `{%`, and check every literal value against the live registries and service list fetched in one WebSocket session.
 
-**Context-bound backups in `$XDG_STATE_HOME/hactl/backups/`.** Each backup stores `{ backupId, context, kind, id, createdAt, config }` with mode `0600`. Binding `context` prevents `hactl rollback` from accidentally applying a backup from one home onto another.
+**Instance-bound backups in `$XDG_STATE_HOME/hactl/backups/`.** Each backup stores `{ backupId, context, url, kind, id, createdAt, config }` with mode `0600`. Binding both `context` and normalized `url` prevents `hactl rollback` from restoring a backup onto a different HA instance even if a context name was reused. Before writing a backup, `apply` verifies the raw config does not literally contain the active `hactl` token (failing with `ha_error` if it does), preserving `contexts/spec.md`'s no-token-to-files invariant.
+
+**Shared HTTP transport.** Reuse the generalized `src/ha.ts` HTTP transport (bearer header, `redirect: 'error'`, 10-second timeout, source-aware 401/admin-refusal mapping) for `GET`/`POST`/`DELETE` on `/api/config/<kind>/config/<id>` instead of adding a second HTTP client.
 
 ## Risks / Trade-offs
 
-- [Automations defined in hand-edited YAML files cannot be updated via `/api/config/automation/config/<id>`] → Surface HA's 404/405 error with a clear `hint:` explaining that `apply` manages UI/storage-backed configs.
-- [Backup files contain the raw pre-edit config so rollback is lossless] → Written strictly with `0700` dir / `0600` file permissions and never printed unredacted to stdout.
+- [`--if-hash` is client-side optimistic concurrency, not atomic server locking] → HA's REST config API does not support `If-Match` headers; document this narrow race window in `--help` while still catching stale agent edits cleanly via `conflict`.
+- [Automations defined in hand-edited YAML files cannot be updated via `/api/config/automation/config/<id>`] → Surface HA's 404/405 error with a clear `hint:` explaining that `apply` manages UI/storage-backed configs (while `hactl check` validates YAML on disk).
+- [Backup files contain the raw pre-edit config so rollback is lossless] → Written strictly with `0700` dir / `0600` file permissions, refused if the active token appears in the raw config, and never printed unredacted to stdout.

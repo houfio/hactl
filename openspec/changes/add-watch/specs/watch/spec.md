@@ -15,7 +15,7 @@ Lets a person or AI agent stream live Home Assistant state changes or events as 
 - **THEN** it prints one JSON line with `id: "light.kitchen"`, `from: "off"`, `state: "on"`, `attributes: { "brightness": 180 }`, and `context`, and exits with code 0
 
 ### Requirement: Target filters
-For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--domain`, `--area`, `--floor` and `--label`. Unknown entity, area, device, floor or label ids SHALL fail with `not_found` before subscribing. Filters SHALL narrow matching events to entities covered by the given targets. Combining target filters with `--event` SHALL fail with `usage_error` without opening a connection.
+For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--device`, `--domain`, `--area`, `--floor` and `--label`. Unknown entity, device, area, floor or label ids SHALL fail with `not_found` before subscribing. Filters SHALL narrow matching events to entities covered by the given targets. Combining target filters with `--event` SHALL fail with `usage_error` without opening a connection.
 
 #### Scenario: Unknown area filter
 - **WHEN** the user runs `hactl watch --area nope`
@@ -33,7 +33,7 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **THEN** it prints one redacted JSON line with `event: "automation_triggered"` and `data`, then exits with code 0
 
 ### Requirement: Bounded waiting (`--count`, `--timeout`, `--until`)
-`hactl watch` SHALL accept `--count <n>` (exit 0 after `n` events), `--timeout <duration>` (exit 0 on expiry, or `timeout` if `--until` was unmet), and `--until <state>` (`state_changed` with a filter only; checks current state first so already-satisfied entities print and exit 0 immediately). Combining `--until` with `--event` or without any filter SHALL fail with `usage_error` without connecting.
+`hactl watch` SHALL accept `--count <n>` (exit 0 after `n` events), `--timeout <duration>` (exit 0 on expiry, or `timeout` if `--until` was unmet, keeping any earlier lines on stdout), and `--until <state>` (`state_changed` with a filter only; subscribes first and then reads current states so an already-satisfied entity prints and exits 0 without a race window). Combining `--until` with `--event` or without any filter SHALL fail with `usage_error` without connecting.
 
 #### Scenario: Wait until state reached
 - **GIVEN** `cover.garage` is `opening` and transitions to `open` after 3 seconds
@@ -58,7 +58,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, how to follow `context` with `hactl logbook --context` and `hactl traces --context`, that without bounds it runs until interrupted, and that it only reads.
+`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--device`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, how to follow `context` with `hactl logbook --context` and `hactl traces --context`, that without bounds it runs until interrupted, and that it only reads.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl watch --help`

@@ -7,7 +7,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 ## ADDED Requirements
 
 ### Requirement: Read automations, scripts and scenes
-`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read from the active context without SSH. Without `<id>`, each SHALL print a JSON array of summaries (`{ id, entity, name, state, lastTriggered, hash }`, omitting absent fields, sorted by `id`). With `<id>`, each SHALL print `{ id, entity, hash, config }` with the redacted configuration object. An unknown `<id>` SHALL fail with `not_found`.
+`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read from the active context without SSH. Without `<id>`, each SHALL print a sorted JSON array of summaries (`{ id, entity, name, state, lastTriggered, hash }`, absent fields omitted) and accept the shared `--limit` / `--count` list flags. With `<id>`, each SHALL print `{ id, entity, hash, config }` (redacted); an unknown `<id>` fails with `not_found`.
 
 #### Scenario: Inspect one automation
 - **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
@@ -19,7 +19,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **THEN** it fails with `not_found` naming `nope`
 
 ### Requirement: Pre-flight reference validation
-Before writing (and during `--dry-run`), `hactl apply <kind> <id> --file <path|->` SHALL check every `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`). Unknown references SHALL fail with `ha_error` without modifying HA unless `--allow-unknown-refs` is passed.
+`hactl apply <kind> <id> --file <path|->` SHALL validate every literal `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`). On real writes (without `--dry-run`), unknown references SHALL fail with `ha_error` without modifying HA unless `--allow-unknown-refs` is passed.
 
 #### Scenario: Hallucinated entity id rejected
 - **GIVEN** `light.nonexistent` does not exist on the active instance
@@ -31,15 +31,19 @@ Before writing (and during `--dry-run`), `hactl apply <kind> <id> --file <path|-
 - **WHEN** the user runs `hactl apply automation dynamic --file auto.json`
 - **THEN** the template string is not treated as an unknown entity id
 
-### Requirement: Dry-run preview
-With `--dry-run`, `hactl apply` SHALL NOT modify Home Assistant or write a backup. It SHALL print `{ operation, kind, id, currentHash, nextHash, diff, issues }` (redacted), where `operation` is `create`, `update`, `delete` or `noop`, and `issues` lists any unknown references found.
+### Requirement: Dry-run preview and delete mode
+`hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete` (else `usage_error` without connecting). With `--dry-run`, it SHALL NOT modify HA or write a backup, and SHALL exit 0 printing redacted `{ operation, kind, id, currentHash, nextHash, diff, issues }` (`create`, `update`, `delete`, `noop`), reporting unknown references in `issues`. With `--delete` (no `--dry-run`), it backs up and calls `DELETE /api/config/<kind>/config/<id>`.
 
-#### Scenario: Preview an update
+#### Scenario: Preview an update with unknown ref
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --dry-run`
-- **THEN** it prints the redacted field-level `diff`, `currentHash`, `nextHash`, and `issues`, and HA is unchanged
+- **THEN** it exits 0 printing the redacted `diff`, `currentHash`, `nextHash`, and any `issues`, and HA is unchanged
+
+#### Scenario: Conflicting file and delete flags
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --delete`
+- **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Optimistic concurrency with `--if-hash`
-When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>` against the live config's canonical SHA-256 hash before writing or deleting. If they differ (or the resource does not exist), `apply` SHALL fail with `conflict` without modifying HA or creating a backup.
+When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>` against the live config's canonical SHA-256 hash before writing or deleting. If they differ (or the resource does not exist), `apply` SHALL fail with the new stable error code `conflict` (added to `src/errors.ts` and root `--help`) without modifying HA or creating a backup. This is a client-side pre-read check; HA's REST config API does not provide atomic `If-Match` locking.
 
 #### Scenario: Concurrent edit detected
 - **GIVEN** `automation` `evening_lights` was modified in the HA UI since its hash was read
@@ -47,7 +51,7 @@ When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>
 - **THEN** it fails with `conflict` and HA is unchanged
 
 ### Requirement: Automatic backup and read-back verification
-Before updating or deleting an existing resource, `hactl apply` SHALL atomically write a local backup under `$XDG_STATE_HOME/hactl/backups/<backup-id>.json` (or `~/.local/state/hactl/backups/`) with file mode `0600` and directory mode `0700`. After writing to HA, it SHALL read the resource back from HA to verify persistence and print `{ operation, kind, id, hash, backupId, verified: true }` (omitting `backupId` on `create`).
+Before updating or deleting an existing resource, `hactl apply` SHALL atomically write a local backup `{ backupId, context, url, kind, id, createdAt, config }` under `$XDG_STATE_HOME/hactl/backups/<backup-id>.json` (or `~/.local/state/hactl/backups/`) with file mode `0600` and dir mode `0700`. After writing to HA, it SHALL read back to verify persistence and print `{ operation, kind, id, hash, backupId, verified: true }` (`backupId` omitted on `create`).
 
 #### Scenario: Verified update with backup
 - **GIVEN** `automation` `evening_lights` exists
@@ -55,21 +59,21 @@ Before updating or deleting an existing resource, `hactl apply` SHALL atomically
 - **THEN** a backup file is written with mode `0600`, HA is updated, the saved config is read back, and stdout prints `{ "operation": "update", "kind": "automation", "id": "evening_lights", "hash": "...", "backupId": "...", "verified": true }`
 
 ### Requirement: Rollback from local backup
-`hactl rollback <backup-id>` SHALL read the local backup, verify it belongs to the active context, and restore the saved configuration (re-creating or updating it in HA) with read-back verification. It SHALL support `--dry-run` and fail with `not_found` if `<backup-id>` does not exist or `usage_error` if the backup belongs to a different context.
+`hactl rollback <backup-id>` SHALL read the local backup, verify both its `context` name and normalized instance `url` match the active context, and restore the saved config with read-back verification. It SHALL support `--dry-run`, fail with `not_found` if `<backup-id>` does not exist, and fail with `usage_error` without connecting if `context` or `url` mismatches.
 
 #### Scenario: Rollback restores previous config
-- **GIVEN** backup `b-1` was created for `evening_lights` on the active context
+- **GIVEN** backup `b-1` was created for `evening_lights` on the active context and URL
 - **WHEN** the user runs `hactl rollback b-1`
 - **THEN** `evening_lights` is restored to its backed-up config and stdout prints `{ "operation": "rollback", "kind": "automation", "id": "evening_lights", "hash": "...", "verified": true }`
 
-#### Scenario: Cross-context rollback rejected
-- **GIVEN** backup `b-1` was created on context `home-a` and `home-b` is active
+#### Scenario: Cross-context or URL-mismatch rollback rejected
+- **GIVEN** backup `b-1` was created on `home-a` (`https://a.example`) and `home-a` now points to `https://b.example`
 - **WHEN** the user runs `hactl rollback b-1`
-- **THEN** it fails with `usage_error` naming `home-a` and makes no network call
+- **THEN** it fails with `usage_error` naming the mismatch and makes no network call
 
 ### Requirement: Self-describing help
-`hactl get automations --help`, `hactl get scripts --help`, `hactl get scenes --help`, `hactl apply --help` and `hactl rollback --help` SHALL document all arguments, flags, pre-flight validation, `--if-hash`, backup paths, read-back verification, and which commands mutate the instance.
+`hactl get automations --help`, `hactl get scripts --help`, `hactl get scenes --help`, `hactl apply --help` and `hactl rollback --help` SHALL document all arguments, flags, pre-flight validation, `--if-hash` (client-side check), `conflict`, backup paths, read-back verification, and which commands mutate the instance.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl apply --help`
-- **THEN** it documents `--file`, `--delete`, `--dry-run`, `--if-hash`, `--allow-unknown-refs`, backup location, and that it modifies the instance
+- **THEN** it documents `--file`, `--delete`, `--dry-run`, `--if-hash`, `--allow-unknown-refs`, `conflict`, backup location, and that it modifies the instance

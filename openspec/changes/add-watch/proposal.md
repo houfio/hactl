@@ -7,7 +7,7 @@ Home Assistant is event-driven, yet AI agents today can only poll `hactl get ent
 ## What Changes
 
 - New `hactl watch`: streams `state_changed` events (default) or any HA event type (`--event <type>`) as NDJSON, redacted line-by-line, without SSH.
-- Target filters for `state_changed`: repeatable `--entity`, `--domain`, `--area`, `--floor`, `--label`, validated up front (`not_found` for unknown ids).
+- Target filters for `state_changed`: repeatable `--entity`, `--device`, `--domain`, `--area`, `--floor`, `--label`, validated up front (`not_found` for unknown ids).
 - Agent-safe termination bounds: `--timeout <duration>`, `--count <n>`, and `--until <state>` (exits 0 as soon as a watched entity reaches `<state>`, checking current state first so already-satisfied conditions do not hang; fails with `timeout` if `--timeout` elapses before `<state>` is reached).
 - Compact diff output for `state_changed`: `{ time, id, from, state, attributes, context, parentContext }`, with `attributes` containing only changed keys (removed as `null`, omitted when none changed).
 - Root `--help` lists `watch` among the read-only commands.

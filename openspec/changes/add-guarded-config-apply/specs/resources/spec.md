@@ -1,10 +1,10 @@
 # Spec Delta
 
-## MODIFIED Requirements
+## ADDED Requirements
 
-### Requirement: get without a resource shows help
-`hactl get` on its own SHALL print the help for the `get` commands and change nothing.
+### Requirement: Config resource types in get help
+`hactl get --help` SHALL list `automations`, `scripts` and `scenes` alongside the other read-only resource types.
 
 #### Scenario: Help
-- **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `automations`, `scripts` and `scenes` alongside the existing resources, and exits with code 0
+- **WHEN** the user runs `hactl get --help`
+- **THEN** it lists `automations`, `scripts` and `scenes`
