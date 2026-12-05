@@ -2,70 +2,40 @@
 
 ## Purpose
 
-Lets a person or AI agent inspect recorded entity history, logbook timelines, automation/script execution traces and `context_id` causal chains as compact, redacted JSON, without changing the instance.
+Lets a person or AI agent read compact, redacted state history for one or more entities over a bounded time window, covering continuous sensors that Home Assistant excludes from the logbook, without changing the instance.
 
 ## ADDED Requirements
 
-### Requirement: State history
-`hactl history <entity-id>` SHALL query HA's `history/history_during_period` WebSocket API for the active context without SSH and print a JSON array of `{ state, changed, attributes }` (with `attributes` included only when `--attributes` is passed, and absent fields omitted), oldest first. Unknown entity ids SHALL fail with `not_found`.
+### Requirement: Read entity state history
+`hactl history <entity-id>...` SHALL call `history/history_during_period` on the active context without SSH, admin privileges, or instance mutation, rejecting unknown ids with `not_found` before querying. By default it SHALL request significant changes only without attributes, printing compact JSON per entity oldest first. `--all-changes` SHALL include all changes, `--attributes` SHALL include redacted attributes, and `--limit <n>` SHALL cap points per entity.
 
-#### Scenario: Recent state changes
-- **GIVEN** `light.kitchen` transitioned `off` -> `on` -> `off` within the last 24 hours
-- **WHEN** the user runs `hactl history light.kitchen`
-- **THEN** it prints those transitions with `state` and `changed`, and omits `attributes`
+#### Scenario: Compact default history
+- **GIVEN** `sensor.kitchen_temp` has 20 recorded changes in the last hour
+- **WHEN** the user runs `hactl history sensor.kitchen_temp`
+- **THEN** it prints significant state changes oldest first without attributes and exits with code 0
 
 #### Scenario: Unknown entity
-- **WHEN** the user runs `hactl history light.nope`
-- **THEN** it fails with `not_found` naming `light.nope` and standard output is empty
+- **WHEN** the user runs `hactl history sensor.nope`
+- **THEN** it fails with `not_found` naming `sensor.nope` without calling `history/history_during_period`
 
-### Requirement: Time windows and token bounds
-`history` and `logbook` SHALL accept `--since <duration|iso>` (e.g. `30m`, `6h`, `7d` or ISO 8601; default `24h`), `--until <duration|iso>` (default now), and `--limit <n>` (default 100 for `history`, 50 for `logbook`, newest `n` in chronological order). `history` SHALL fetch state-change-only samples by default and accept `--all-samples`. Invalid windows or `--limit < 1` SHALL fail with `usage_error` without connecting.
+#### Scenario: Include attributes
+- **WHEN** the user runs `hactl history sensor.kitchen_temp --attributes --limit 5`
+- **THEN** it prints at most 5 redacted state entries including attributes
 
-#### Scenario: Relative window
-- **WHEN** the user runs `hactl history sensor.kitchen_temp --since 2h --limit 10`
-- **THEN** it queries the last 2 hours and prints at most the 10 most recent transitions
+### Requirement: Time window and timeout
+`hactl history` SHALL accept the same `--since` and `--until` time-window flags as `hactl logbook` (durations `s|m|h|d`, local `YYYY-MM-DD`, ISO 8601, defaulting to the last hour). Invalid, future, or reversed windows SHALL fail with `usage_error` without opening a connection. When HA does not answer within 10 seconds, it SHALL fail with `timeout` with a hint to narrow the window or entity list.
 
-#### Scenario: Invalid duration
-- **WHEN** the user runs `hactl history sensor.kitchen_temp --since banana`
+#### Scenario: Reversed window
+- **WHEN** the user runs `hactl history sensor.kitchen_temp --since 1h --until 2h`
 - **THEN** it fails with `usage_error` and opens no connection
 
-### Requirement: Logbook timeline
-`hactl logbook` SHALL query HA's `logbook/get_events` WebSocket API and print a JSON array of `{ when, entity, name, state, message, contextId, parentId, userId }` (omitting absent fields), oldest first. It SHALL accept repeatable `--entity <id>` to filter to specific entities, validating each entity exists and failing with `not_found` otherwise.
+#### Scenario: Slow history query
+- **WHEN** HA does not answer `history/history_during_period` within 10 seconds
+- **THEN** it fails with `timeout` and the hint suggests narrowing the window or entities
 
-#### Scenario: Entity logbook with context ids
-- **GIVEN** `light.kitchen` was turned on by `automation.evening_lights`
-- **WHEN** the user runs `hactl logbook --entity light.kitchen --since 1h`
-- **THEN** it prints the entry with `entity: "light.kitchen"`, `state: "on"`, and `contextId`
-
-### Requirement: List automation and script traces
-`hactl traces [entity-id]` without `<run-id>` SHALL call `trace/list` and print a JSON array of recent runs (`entity`, `domain`, `itemId`, `runId`, `state`, `scriptExecution`, `trigger`, `error`, `started`, `finished`, `contextId`, `parentId`, omitting absent fields), newest first. It SHALL accept `--domain <automation|script>` (mutually exclusive with `<entity-id>`) and `--limit <n>` (default 20). Non-automation/script ids fail with `usage_error`; unknown ids fail with `not_found`.
-
-#### Scenario: List traces for one automation
-- **WHEN** the user runs `hactl traces automation.evening_lights`
-- **THEN** it prints recent runs of `automation.evening_lights` newest first
-
-#### Scenario: Domain with entity id
-- **WHEN** the user runs `hactl traces automation.evening_lights --domain script`
-- **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: Inspect one trace run
-`hactl traces <entity-id> <run-id>` SHALL query HA's `trace/get` WebSocket API and print the redacted trace object (`entity`, `runId`, `state`, `scriptExecution`, `trigger`, `error`, `started`, `finished`, `contextId`, `parentId`, `steps`, `variables`, `config`). With `--summary`, it SHALL omit `config` and full variable dumps, keeping the trigger, step path, condition outcomes and any error. An unknown `<run-id>` SHALL fail with `not_found`.
-
-#### Scenario: Compact trace summary
-- **WHEN** the user runs `hactl traces automation.evening_lights 1700000000.123 --summary`
-- **THEN** it prints the run's trigger, step path and error without `config`
-
-### Requirement: Context causal chain
-`hactl traces --context <context-id>` SHALL resolve the given `context_id` via `trace/contexts`, `trace/get` and `logbook/get_events` to print `{ contextId, traces, events }`: any matching automation/script trace summaries and the chronological logbook entries carrying that `contextId` or `parentId`. Combining `--context` with `<entity-id>`, `<run-id>` or `--domain` SHALL fail with `usage_error` without opening a connection. If no trace or logbook event matches, it SHALL fail with `not_found`.
-
-#### Scenario: Trace why a light turned on
-- **GIVEN** `context_id` `01JABC` belongs to a run of `automation.evening_lights` that turned on `light.kitchen`
-- **WHEN** the user runs `hactl traces --context 01JABC`
-- **THEN** it prints `{ "contextId": "01JABC", "traces": [...], "events": [...] }` linking the automation run to `light.kitchen`
-
-### Requirement: Self-describing help
-`hactl history --help`, `hactl logbook --help` and `hactl traces --help` SHALL document every argument, flag, default window/limit, output shape, that HA retains only a bounded number of stored traces per automation/script, and that every command only reads.
+### Requirement: History help
+`hactl history --help` SHALL describe `<entity-id>...`, `--since`, `--until`, `--all-changes`, `--attributes`, `--limit`, the 1-hour default, that it covers continuous sensors omitted from `hactl logbook`, that it only reads, and what redaction cannot catch.
 
 #### Scenario: Help
-- **WHEN** the user runs `hactl traces --help`
-- **THEN** it names `<entity-id>`, `<run-id>`, `--domain`, `--context`, `--summary`, `--limit`, and the stored-traces retention limit
+- **WHEN** the user runs `hactl history --help`
+- **THEN** it names `--since`, `--until`, `--all-changes`, `--attributes`, `--limit`, `hactl logbook`, and the redaction limit

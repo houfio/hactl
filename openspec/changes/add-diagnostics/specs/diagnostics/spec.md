@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or AI agent inspect integration health, Repairs issues, Home Assistant configuration validity, and one-shot diagnostic bundles as redacted JSON without changing the instance.
+Lets a person or AI agent inspect integration health, Repairs issues, YAML configuration validity, and one-shot runtime diagnostic bundles as redacted JSON without changing the instance.
 
 ## ADDED Requirements
 
@@ -26,17 +26,45 @@ Lets a person or AI agent inspect integration health, Repairs issues, Home Assis
 - **WHEN** the user runs `hactl get repairs --severity critical`
 - **THEN** it prints `mqtt/broker_deprecated` with `severity: "critical"`
 
-### Requirement: Validate Home Assistant configuration
-`hactl check` SHALL send `POST /api/config/core/check_config` on the active context without SSH, reloading or restarting. When HA reports `result: "valid"`, it SHALL print `{ "valid": true }` and exit with code 0. When HA reports `result: "invalid"`, it SHALL fail with `ha_error` carrying HA's redacted validation errors, and standard output SHALL be empty.
+### Requirement: Check the configuration
+`hactl check` SHALL have the active context's HA check its YAML configuration as it would load it on restart and print `{ "valid": true }` (adding `warnings` holding HA's warning text when non-empty; warnings SHALL NOT change the exit code). It SHALL NOT change configuration, reload, restart, call a service, use SSH or accept arguments/flags (extra args fail with `usage_error` without connecting).
 
-#### Scenario: Valid config
-- **WHEN** HA reports `result: "valid"`
-- **THEN** `hactl check` prints `{ "valid": true }` and exits with code 0
-
-#### Scenario: Invalid config
-- **GIVEN** HA reports `result: "invalid"` with error `Integration error: bad_key`
+#### Scenario: Valid configuration
+- **GIVEN** the instance's configuration is valid and gives no warnings
 - **WHEN** the user runs `hactl check`
-- **THEN** it fails with `ha_error` containing `Integration error: bad_key` and standard output is empty
+- **THEN** it prints `{ "valid": true }` and exits with code 0
+
+#### Scenario: Valid with warnings
+- **GIVEN** the configuration is valid and HA warns about a deprecated option
+- **WHEN** the user runs `hactl check`
+- **THEN** it prints `valid` `true` and `warnings` holding HA's text about that option, and exits with code 0
+
+#### Scenario: Unexpected argument
+- **WHEN** the user runs `hactl check automation`
+- **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Invalid configuration and check preconditions
+When HA reports the configuration invalid, `hactl check` SHALL fail with the new stable error code `config_invalid`, carrying HA's error text, empty stdout, and a hint to fix and check again. A non-admin refusal SHALL fail with `ha_error` saying an admin token is needed; a missing `config` integration SHALL fail with `ha_error` naming `config` without running the check; exceeding 60 seconds SHALL fail with `timeout` naming 60 seconds.
+
+#### Scenario: Chained apply on invalid config
+- **GIVEN** `configuration.yaml` sets an unknown option under `http`
+- **WHEN** the user runs `hactl check && hactl call homeassistant.reload_all`
+- **THEN** `check` fails with `config_invalid` naming `http` and that option, stdout is empty, and the service is not called
+
+#### Scenario: Non-admin token
+- **GIVEN** the context's token belongs to a non-admin user
+- **WHEN** the user runs `hactl check`
+- **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
+
+#### Scenario: Missing config integration
+- **GIVEN** the instance's loaded components do not include `config`
+- **WHEN** the user runs `hactl check`
+- **THEN** it fails with `ha_error` naming `config`, and no check is requested
+
+#### Scenario: Slow hardware
+- **GIVEN** HA does not answer the check within 60 seconds
+- **WHEN** the user runs `hactl check`
+- **THEN** it fails with `timeout` naming 60 seconds
 
 ### Requirement: One-shot diagnostic bundle
 `hactl diagnose [entity-id]` SHALL collect a read-only, redacted triage bundle without SSH. Given `<entity-id>`, `--device <id>` or `--integration <domain>` (mutually exclusive), it SHALL print `{ entity, device, integration, repairs, related, logs }`; with no target it SHALL print `{ unhealthyIntegrations, unavailableEntities, repairs, recentErrors }` capped by `--limit` (default 25). If HA refuses Core logs to a non-admin token, it SHALL succeed with `logsUnavailable: true`.
@@ -56,8 +84,12 @@ Lets a person or AI agent inspect integration health, Repairs issues, Home Assis
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Self-describing help
-`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape, non-admin log behavior on `diagnose`, and that every command only reads.
+`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape and read-only guarantee. `check --help` SHALL also name YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED`, and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`); `diagnose --help` SHALL describe `logsUnavailable` and point to `hactl check` and `hactl traces`.
 
-#### Scenario: Help
+#### Scenario: Check help
+- **WHEN** the user runs `hactl check --help`
+- **THEN** it names `config_invalid`, admin, 60 seconds, `REDACTED`, `homeassistant.reload_all`, `automation.reload` and `homeassistant.restart`
+
+#### Scenario: Diagnose help
 - **WHEN** the user runs `hactl diagnose --help`
 - **THEN** it describes `<entity-id>`, `--device`, `--integration`, `--limit`, `logsUnavailable`, and that it only reads

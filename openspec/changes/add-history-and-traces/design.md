@@ -2,26 +2,46 @@
 
 ## Context
 
-- `hactl` already communicates over Home Assistant's WebSocket API (`src/ws.ts`) and redacts structured data (`redactData`) and entity states (`redactState`) in `src/redact.ts`.
-- HA exposes recorder history via `history/history_during_period`, logbook via `logbook/get_events`, and automation/script execution traces via `trace/list`, `trace/get` and `trace/contexts` — all over WebSocket without requiring SSH.
+- `src/ws.ts` sends commands over one session. A reply not received in 10 seconds is `unreachable`, except `call_service` and `render_template`, which are `timeout`.
+- `src/redact.ts` has `redactData`, `redactText`, `redactState`, and `collectSecrets`/`hideSecrets`.
+- `checkTargets` in `src/commands/service.ts` fails with `not_found` for unknown entity and device ids using `get_states`, the entity registry, and the device registry.
+- Home Assistant WebSocket APIs:
+  - `trace/list` (`domain`, optional `item_id`), `trace/get` (`domain`, `item_id`, `run_id`), `trace/contexts` (maps `context_id` → `{ domain, item_id, run_id }`). All `trace/*` commands require an admin token. `item_id` is the entity's `unique_id` (an automation without an `id` has no registry entry and no stored traces).
+  - `logbook/get_events` (`start_time`, optional `end_time`, `entity_ids`, `device_ids`, `context_id`). Does not require an admin. Excludes continuous sensors with a unit of measurement.
+  - `history/history_during_period` (`start_time`, `end_time`, `entity_ids`, `minimal_response`, `significant_changes_only`, `no_attributes`). Does not require an admin. Covers continuous sensors that logbook excludes.
 
 ## Goals / Non-Goals
 
-**Goals:** token-compact history/logbook/trace reads with sensible defaults (changes-only, no attribute dumps unless asked, bounded `--limit`), plus one-command `context_id` causal correlation.
+**Goals:** give agents and users a single coherent read-only historical workflow — `history` for state/sensor series, `logbook` for causal events, `traces` for step-by-step automation/script debugging — linked bidirectionally via `context` ids (`traces` → `logbook --context`, and `logbook`/`watch` → `traces --context`), sharing one time-window parser and thorough redaction.
 
-**Non-Goals:** long-term recorder statistics aggregation (`recorder/statistics_during_period` can be a separate follow-up), editing automations, live tailing (covered by `add-watch`).
+**Non-Goals:**
+- Live following (`hactl watch` in `add-watch` covers live streaming).
+- Long-term statistics (`recorder/statistics_during_period`), `logbook/get_action_calls`, or `trace/debug/*` breakpoints (which mutate running scripts).
+- Printing raw automation `config` or `blueprint_inputs` inside a trace.
 
 ## Decisions
 
-**Shared duration parser in `src/time.ts`.** Accepts compact relative durations (`30s`, `15m`, `2h`, `7d`) and ISO 8601 timestamps, resolving against injected `now()` for deterministic unit tests.
+**Entity ids in, `unique_id` underneath.** Resolve `automation.*`/`script.*` entity ids via the entity registry's `unique_id`, and map `child_id` and `trace/contexts` results back to entity ids (falling back to `<domain>.<item_id>`). Missing entity → `not_found`; entity in states without a registry entry → `not_found` saying HA keeps no traces for it, with a hint to give it an `id`.
 
-**Changes-only and attributes-off defaults for `history`.** `history/history_during_period` supports `minimal_response: true`, `significant_changes_only: true`, and `no_attributes: true`. Using these by default cuts payload size by 80–95% on noisy sensors while still letting agents opt into `--attributes` or `--all-samples` when needed. Secret entity states are redacted using the entity's current state/attributes (`redactState`) fetched alongside the history query.
+**Condensed trace runs, `last`, `--summary`, and `--context`.** Flatten HA's path-keyed trace map and sort steps by `timestamp` (preserving HA path order on ties). Rename to camelCase (`lastStep`, `templateErrors`, `notTriggered`, `execution`, `context`), drop `config`, `blueprint_inputs`, and `this` from `changed_variables`, and keep `trigger`. `last` resolves the newest run on the same session. `--summary` returns run metadata, `context`, `trigger`, `error`, and only errored/final steps for minimal token usage. `--context <id>` calls `trace/contexts` to resolve a context id to its `{ id, run }` and prints that trace run (or `not_found`).
 
-**Entity-id to trace `item_id` resolution.** HA's `trace/get` takes `{ domain, item_id, run_id }`, where `item_id` for an automation is its `attributes.id` (unique config id) and for a script is the object id after `script.`. `hactl traces` resolves `<entity-id>` to `{ domain, item_id }` automatically via `get_states` so agents never have to look up internal `item_id`s manually.
+**Shared time-window parser (`--since` / `--until`), sent to HA as UTC.** Used identically by `logbook` and `history`:
+- `<n>s|m|h|d` is that duration before `now()`.
+- `YYYY-MM-DD` is local midnight (built from parts, not `Date.parse`).
+- `YYYY-MM-DDTHH:MM[:SS[.fff]]` with optional `Z` or `±HH:MM` parses as local time when offset is omitted.
+- Rejects non-existent dates (e.g. February 31), future starts, or start >= end with `usage_error` before opening a connection. Default window is the last hour ending `now()`. `HactlContext` gains `now()` for deterministic clock tests.
 
-**`--context` combines `trace/contexts` and `logbook/get_events`.** Given `context_id`, `hactl traces --context <id>` calls `trace/contexts` (to map the context id to matching `{ domain, item_id, run_id }` entries), fetches each run's summary via `trace/get`, and queries `logbook/get_events` filtered to matching `context_id` / `context_parent_id`.
+**Compact history defaults.** `hactl history <entity-id>...` validates targets with `checkTargets` before querying and defaults to `significant_changes_only: true`, `minimal_response: true`, and `no_attributes: true` (overridable with `--all-changes`, `--attributes`, `--limit`) so sensor series do not flood agent context windows.
+
+**`timeout` for trace, logbook, and history commands.** Add `trace/list`, `trace/get`, `trace/contexts`, `logbook/get_events`, and `history/history_during_period` to the `timeout` command set in `src/ws.ts` (10s). `logbook` and `history` add a hint to narrow the window or filter. Admin refusal on `trace/*` fails with `ha_error` (not `unauthorized`).
+
+**Redaction pipeline.**
+- **Traces:** read `get_states` first (`collectSecrets`; abort if it fails) → hide `code` in each step's `result.params.service_data` → hide state of every `{ entity_id, state, attributes }` object via `redactState` → `hideSecrets` → `redactText` on `error` and `templateErrors` → `redactData` with token.
+- **Logbook and History:** read `get_states` first → hide entry (and `cause`) `state` using current-attribute `redactState` (also hiding earlier values of password helpers) → `hideSecrets` → `redactText` on `message` / `cause.message` → `redactData` with token.
 
 ## Risks / Trade-offs
 
-- [HA stores only `stored_traces` recent runs per automation (default 5)] → Documented in `hactl traces --help` so agents understand why older runs return `not_found`.
-- [`history/history_during_period` requires the `recorder` integration] → If HA returns `unknown_command`, surface `ha_error` with a clear message that `recorder` is not enabled.
+- [Current attributes judge historical state secrecy] → Accepted: rare for an entity to stop being a password field; reading full attribute history would defeat compact defaults.
+- [A secret literal in an automation without a recognizable key/shape is printed] → Documented in `--help`, as for templates.
+- [Overlap with `add-env-token` in `src/ws.ts`] → Different functions/requirements; rebase whichever lands second.
+- [Overlap with `add-diagnostics` and `add-watch` on `queries` root `--help`] → Whichever change is archived last merges all read-only commands.

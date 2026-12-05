@@ -79,8 +79,8 @@ When HA does not answer within 10 seconds, the command SHALL fail with `timeout`
 - **THEN** it fails with `timeout`, and the hint suggests a shorter window or a filter
 
 ### Requirement: Logbook help
-`hactl logbook --help` SHALL describe every flag, both time forms and the default window, the output, that sensors with a unit of measurement are not in the logbook, that the logbook only goes back as far as HA's recorder keeps history, how to use `--context` with `hactl traces`, and what redaction cannot catch.
+`hactl logbook --help` SHALL describe every flag, both time forms and the default window, the output, that sensors with a unit of measurement are not in the logbook (pointing to `hactl history`), that the logbook only goes back as far as HA's recorder keeps history, how to use `--context` with `hactl traces`, and what redaction cannot catch.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl logbook --help`
-- **THEN** it names `--since`, `--until`, `--entity`, `--device`, `--context`, the default of one hour, `hactl traces`, the recorder and the redaction limit
+- **THEN** it names `--since`, `--until`, `--entity`, `--device`, `--context`, the default of one hour, `hactl traces`, `hactl history`, the recorder and the redaction limit

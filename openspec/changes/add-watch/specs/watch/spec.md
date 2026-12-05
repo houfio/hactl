@@ -7,12 +7,12 @@ Lets a person or AI agent stream live Home Assistant state changes or events as 
 ## ADDED Requirements
 
 ### Requirement: Stream state changes as NDJSON
-`hactl watch` without `--event` SHALL subscribe to `state_changed` on the active context's WebSocket without SSH and write one compact JSON object per line to standard output for each matching change: `{ time, id, from, state, attributes, contextId, parentId }`. `attributes` SHALL hold only attributes that changed from the old state to the new state (a removed attribute as `null`), and SHALL be omitted when none changed. Absent fields SHALL be omitted.
+`hactl watch` without `--event` SHALL subscribe to `state_changed` on the active context's WebSocket without SSH and write one compact JSON object per line to standard output for each matching change: `{ time, id, from, state, attributes, context, parentContext }`. `attributes` SHALL hold only attributes that changed from the old state to the new state (a removed attribute as `null`), and SHALL be omitted when none changed. Absent fields SHALL be omitted.
 
 #### Scenario: State change line
 - **GIVEN** `light.kitchen` changes from `off` to `on` with `brightness` 180
 - **WHEN** `hactl watch --entity light.kitchen --count 1` is running
-- **THEN** it prints one JSON line with `id: "light.kitchen"`, `from: "off"`, `state: "on"`, `attributes: { "brightness": 180 }`, and `contextId`, and exits with code 0
+- **THEN** it prints one JSON line with `id: "light.kitchen"`, `from: "off"`, `state: "on"`, `attributes: { "brightness": 180 }`, and `context`, and exits with code 0
 
 ### Requirement: Target filters
 For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--domain`, `--area`, `--floor` and `--label`. Unknown entity, area, device, floor or label ids SHALL fail with `not_found` before subscribing. Filters SHALL narrow matching events to entities covered by the given targets. Combining target filters with `--event` SHALL fail with `usage_error` without opening a connection.
@@ -26,7 +26,7 @@ For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--domain
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Arbitrary HA events
-With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and print one redacted JSON line `{ time, event, data, contextId, parentId }` per event.
+With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and print one redacted JSON line `{ time, event, data, context, parentContext }` per event.
 
 #### Scenario: Custom event stream
 - **WHEN** the user runs `hactl watch --event automation_triggered --count 1` and an automation fires
@@ -58,7 +58,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, that without bounds it runs until interrupted, and that it only reads.
+`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, how to follow `context` with `hactl logbook --context` and `hactl traces --context`, that without bounds it runs until interrupted, and that it only reads.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl watch --help`

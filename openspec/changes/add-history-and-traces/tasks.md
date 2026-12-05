@@ -1,24 +1,38 @@
 # Tasks
 
-## 1. Time window parsing
+## 1. Shared groundwork
 
-- [ ] 1.1 Add `src/time.ts` parsing relative durations (`s`, `m`, `h`, `d`) and ISO 8601 timestamps into UTC ISO strings, validating `since <= until`; add unit tests in `tests/time.test.ts`
+- [ ] 1.1 In `src/ws.ts`, make missing replies to `trace/list`, `trace/get`, `trace/contexts`, `logbook/get_events` and `history/history_during_period` fail with `timeout` alongside `call_service` and `render_template` (only `call_service` keeps the "may still be running" hint); verify in `tests/ws.test.ts`
+- [ ] 1.2 Add `unique_id` to the entity registry schema in `src/resources.ts` and add fixtures for an automation, a script, and an automation without a registry entry; verify existing `get` tests pass
+- [ ] 1.3 Add `now()` to `HactlContext` and test helpers; add shared time-window parser (`--since`/`--until` for durations, local dates, ISO date-times, rejecting invalid/future/reversed windows) with unit tests in `tests/window.test.ts`
+- [ ] 1.4 Widen `timeout` and `not_found` meanings in `src/errors.ts`; verify `tests/help.test.ts`
 
-## 2. `hactl history` and `hactl logbook`
+## 2. Redaction
 
-- [ ] 2.1 Implement `src/commands/history.ts` using `history/history_during_period` with `--since`, `--until`, `--limit`, `--attributes`, `--all-samples`, entity validation, and `redactState` / `redactData`; register in `src/app.ts`
-- [ ] 2.2 Implement `src/commands/logbook.ts` using `logbook/get_events` with repeatable `--entity`, `--since`, `--until`, `--limit`, and redaction; register in `src/app.ts`
-- [ ] 2.3 Add unit tests in `tests/history.test.ts` and `tests/logbook.test.ts` including secret-state redaction and invalid window errors
+- [ ] 2.1 In `src/redact.ts`, add state-object hiding (`{ entity_id, state, attributes }`) and `code` hiding in trace `result.params.service_data` without changing `redactData` alone; verify in `tests/redact.test.ts`
+- [ ] 2.2 Verify `redactText` + `hideSecrets` + current-attribute `redactState` for trace errors, logbook messages/states, and history states in `tests/redact.test.ts`
 
-## 3. `hactl traces` and context correlation
+## 3. `hactl traces`
 
-- [ ] 3.1 Implement `src/commands/traces.ts` supporting list mode (`trace/list`), run detail + `--summary` (`trace/get`), automatic `<entity-id>` to `{ domain, item_id }` resolution, and `--context <context-id>` causal-chain resolution (`trace/contexts` + `trace/get` + `logbook/get_events`); register in `src/app.ts`
-- [ ] 3.2 Add unit tests in `tests/traces.test.ts` covering list, single run, `--summary`, `--context` correlation, unknown run, and trace variable redaction
+- [ ] 3.1 Implement `src/commands/traces.ts` for run listing (`unique_id` resolution, oldest-first sort, `notTriggered`), single run + `last` (flattened sorted `steps`, drop `this`/`config`/`blueprint_inputs`, `child` mapping, `context`), `--summary`, and `--context <id>` (`trace/contexts` reverse lookup)
+- [ ] 3.2 Add failures (`usage_error` for non-automation/script id, `not_found` for unknown entity, missing `id` with hint, unknown run/context or `last` with no runs, `ha_error` for non-admin) and ordered trace redaction (aborting if `get_states` fails)
+- [ ] 3.3 Register in `src/app.ts` and add comprehensive tests in `tests/traces.test.ts`
 
-## 4. Help and verification
+## 4. `hactl logbook`
 
-- [ ] 4.1 Update root `--help` in `src/app.ts` and verify all new `--help` outputs in `tests/help.test.ts`
-- [ ] 4.2 Run `npm run check` and verify all tests pass
+- [ ] 4.1 Implement `src/commands/logbook.ts` using the shared time-window parser, `checkTargets` for `--entity`/`--device`, `--context`, entry/cause mapping, oldest-first sort, full logbook redaction, and `timeout` narrow-window hint
+- [ ] 4.2 Register in `src/app.ts` and add tests in `tests/logbook.test.ts`
+
+## 5. `hactl history`
+
+- [ ] 5.1 Implement `src/commands/history.ts` using `history/history_during_period`, the shared time-window parser, `checkTargets`, compact defaults (`significant_changes_only`, `minimal_response`, `no_attributes`), `--all-changes`, `--attributes`, `--limit`, full history redaction, and `timeout` narrow-window hint
+- [ ] 5.2 Register in `src/app.ts` and add tests in `tests/history.test.ts`
+
+## 6. Help, README and verification
+
+- [ ] 6.1 Write `--help` for `traces`, `logbook`, and `history`, update root `--help` read-only list and README; verify in `tests/help.test.ts` and the README test
+- [ ] 6.2 Run `npm run check` and verify all tests pass
+- [ ] 6.3 Against a local container instance, verify `traces` (list, `last`, `child`, `--summary`, `--context`), `logbook` (`--context`, `--entity`, `--device`, window), `history` (sensor series, defaults vs `--attributes`), password-helper redaction across all three, and non-admin behavior
 
 ## Workflow follow-up
 

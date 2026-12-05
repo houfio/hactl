@@ -17,7 +17,20 @@ Every value hactl prints that comes from the instance or its host SHALL be redac
 - **WHEN** the user runs `hactl get entities lock.secret_door`
 - **THEN** its `id` is printed unchanged
 
-#### Scenario: Redacted error in config check
-- **GIVEN** HA's check_config error quotes `https://u:hunter2@broker.example/`
-- **WHEN** the user runs `hactl check`
-- **THEN** the `ha_error` message shows `https://REDACTED@broker.example/`
+#### Scenario: Redacted reason in diagnostics
+- **GIVEN** a config entry's `reason` contains `https://u:hunter2@broker.example/`
+- **WHEN** the user runs `hactl diagnose --integration mqtt`
+- **THEN** the printed `reason` shows `https://REDACTED@broker.example/`
+
+## ADDED Requirements
+
+### Requirement: Configuration checks are redacted
+The errors and warnings of a configuration check SHALL be redacted as free text, wherever hactl prints them: in the `config_invalid` message and in the `warnings` output.
+
+#### Scenario: Configuration error
+- **WHEN** HA reports a configuration error quoting `password: hunter2`
+- **THEN** the `config_invalid` message shows `password: REDACTED`
+
+#### Scenario: Configuration warning
+- **WHEN** HA warns about an option and quotes `https://u:p@host/`
+- **THEN** `warnings` shows `https://REDACTED@host/`
