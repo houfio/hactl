@@ -10,6 +10,7 @@ import {
   services,
   states as stateList
 } from '../resources.ts';
+import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 
@@ -97,7 +98,7 @@ export async function inOrder<T extends readonly unknown[]>(promises: {
 }
 
 /** Fails on a target flag HA would silently ignore. Ids in --data are not checked. */
-export async function checkTargets(read: Read, flags: ServiceFlags): Promise<void> {
+export async function checkTargets(read: Read, flags: ServiceFlags, token: Secret): Promise<void> {
   const check = (kind: string, wanted: readonly string[], known: readonly string[]) => {
     const missing = wanted.find((id) => !known.includes(id));
     if (missing !== undefined) {
@@ -105,7 +106,7 @@ export async function checkTargets(read: Read, flags: ServiceFlags): Promise<voi
     }
   };
   const list = async <T>(schema: Schema<T>, command: string) =>
-    parseResult(schema, await read(command), command);
+    parseResult(schema, await read(command), command, token);
   const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
   const [states, areas, devices, floors, labels] = await inOrder([
     entities.length > 0 ? list(stateList, 'get_states') : Promise.resolve([]),
@@ -163,7 +164,8 @@ export async function checkTargets(read: Read, flags: ServiceFlags): Promise<voi
 export async function callForResponse(
   session: HaSession,
   { domain, service }: ServiceId,
-  data: Readonly<Record<string, unknown>>
+  data: Readonly<Record<string, unknown>>,
+  token: Secret
 ): Promise<unknown> {
   const reply = await session.send('call_service', {
     domain,
@@ -171,15 +173,16 @@ export async function callForResponse(
     service_data: data,
     return_response: true
   });
-  return parseResult(responseResult, reply, 'call_service').response;
+  return parseResult(responseResult, reply, 'call_service', token).response;
 }
 
 /** What HA says a service returns, or undefined when it does not list the service. */
 export async function responseSupport(
   read: Read,
-  { domain, service }: ServiceId
+  { domain, service }: ServiceId,
+  token: Secret
 ): Promise<'required' | 'optional' | 'none' | undefined> {
-  const all = parseResult(services, await read('get_services'), 'get_services');
+  const all = parseResult(services, await read('get_services'), 'get_services', token);
   // Own keys only: `constructor` is a valid service name.
   const inDomain = Object.hasOwn(all, domain) ? all[domain] : undefined;
   if (inDomain === undefined || !Object.hasOwn(inDomain, service)) {

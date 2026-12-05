@@ -22,7 +22,7 @@ caught.`
     } = await readHa(this, [command]);
     printItems(
       this,
-      toLabels(parseResult(labelRegistry, registry, command)),
+      toLabels(parseResult(labelRegistry, registry, command, token)),
       id,
       'label',
       (label) => pick(label, ['id', 'name', 'description']),

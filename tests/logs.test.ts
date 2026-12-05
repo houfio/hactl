@@ -119,6 +119,34 @@ const supervised = () => {
   return { fetch, ha };
 };
 
+test('Supervisor log connection errors redact the active token', async () => {
+  const options = { ...(await setup()), ...supervised() };
+  const rejected = await hactl(['logs', 'supervisor'], {
+    ...options,
+    httpStream: async () => {
+      throw new Error(`connection refused: ${token}`);
+    }
+  });
+  assert.match(rejected.stderr, /^unreachable: .*connection refused: REDACTED/);
+});
+
+test('Supervisor log stream errors redact the active token', async () => {
+  const options = { ...(await setup()), ...supervised() };
+  const interrupted = await hactl(['logs', 'supervisor', '--follow'], {
+    ...options,
+    httpStream: async () => ({
+      status: 200,
+      body: (async function* () {
+        yield 'first\n';
+        throw new Error(`stream reset: ${token}`);
+      })(),
+      close() {}
+    })
+  });
+  assert.equal(interrupted.stdout, 'first\n');
+  assert.match(interrupted.stderr, /^unreachable: .*stream reset: REDACTED/);
+});
+
 function fakeStream(chunks: readonly string[], status = 200) {
   const requests: { url: string; headers: Readonly<Record<string, string>> }[] = [];
   let closes = 0;

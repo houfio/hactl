@@ -9,7 +9,8 @@ import {
   InstallMismatchError
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
-import { redactText } from '../../redact.ts';
+import { redactData, redactText } from '../../redact.ts';
+import type { Secret } from '../../secret.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
@@ -30,16 +31,22 @@ function checkInstall(context: ContextDefinition, config: HaConfig): void {
 
 const versionFile = '/config/.HA_VERSION';
 
-async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: string): Promise<void> {
+async function checkSsh(
+  ssh: SshRunner,
+  context: ContextDefinition,
+  target: string,
+  token: Secret
+): Promise<void> {
   const { install } = context;
   if (install.type === 'docker') {
     const inspect = await runRemote(
       ssh,
       target,
-      `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`
+      `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`,
+      token
     );
     if (inspect.code !== 0 || inspect.stdout.trim() !== 'true') {
-      const detail = redactText(inspect.stderr.trim());
+      const detail = redactText(inspect.stderr.trim(), token);
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
         `Start it, or fix the name with \`hactl ctx set ${context.name} --container <name>\`.`
@@ -48,7 +55,8 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
     const read = await runRemote(
       ssh,
       target,
-      `docker exec ${shellQuote(install.container)} test -r ${versionFile}`
+      `docker exec ${shellQuote(install.container)} test -r ${versionFile}`,
+      token
     );
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
@@ -58,7 +66,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
     }
     return;
   }
-  const read = await runRemote(ssh, target, `test -r ${versionFile}`);
+  const read = await runRemote(ssh, target, `test -r ${versionFile}`, token);
   if (read.code !== 0) {
     throw new ConfigDirMissingError(
       `${target} has no readable ${versionFile}`,
@@ -83,9 +91,9 @@ Prints {"version", "state"} of Home Assistant.`
     const config = await getConfig(this.fetch, context, token);
     checkInstall(context, config);
     if (context.ssh !== undefined) {
-      await checkSsh(this.ssh, context, context.ssh);
+      await checkSsh(this.ssh, context, context.ssh, token);
     }
 
-    printJson(this, { version: config.version, state: config.state });
+    printJson(this, redactData({ version: config.version, state: config.state }, token));
   }
 });

@@ -11,12 +11,12 @@ import { openHa, type HaSession } from '../../ws.ts';
 /** Runs `use` with one WebSocket session to the active context; `token` is for redaction. */
 export async function withHa<T>(
   context: HactlContext,
-  use: (session: HaSession) => Promise<T>
+  use: (session: HaSession, token: Secret) => Promise<T>
 ): Promise<{ readonly value: T; readonly token: Secret }> {
   const { context: target, token } = await resolveActiveContext(context);
   const session = await openHa(context.connect, target, token);
   try {
-    return { value: await use(session), token };
+    return { value: await use(session, token), token };
   } finally {
     session.close();
   }
@@ -26,10 +26,17 @@ export async function withHa<T>(
 export const readHa = (context: HactlContext, commands: readonly string[]) =>
   withHa(context, (session) => Promise.all(commands.map((command) => session.send(command))));
 
-export function parseResult<T>(schema: Schema<T>, data: unknown, command: string): T {
+export function parseResult<T>(
+  schema: Schema<T>,
+  data: unknown,
+  command: string,
+  token: Secret
+): T {
   const result = schema(data);
   if (result instanceof type.errors) {
-    throw new HaError(redactText(`${command} returned an unexpected result: ${result.summary}`));
+    throw new HaError(
+      `${command} returned an unexpected result: ${redactText(result.summary, token)}`
+    );
   }
   return result;
 }

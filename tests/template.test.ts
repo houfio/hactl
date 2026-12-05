@@ -93,6 +93,14 @@ test('an error fails with its first message and no output', async () => {
   assert.equal(output.stderr, "ha_error: 'trigger' is undefined\n");
 });
 
+test('a render error redacts the literal active token', async () => {
+  const { renders, ha } = await setup();
+  const output = await renders(failure(`invalid input '${ha.token}'`));
+  assert.equal(output.exitCode, 1);
+  assert.equal(output.stdout, '');
+  assert.equal(output.stderr, "ha_error: invalid input 'REDACTED'\n");
+});
+
 test('known secrets are hidden in text, structures, warnings and errors', async () => {
   const text = await (
     await setup()

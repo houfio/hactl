@@ -2,6 +2,7 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { HaCommandError, NotFoundError } from '../../errors.ts';
 import { services, toServices, translations } from '../../resources.ts';
+import type { Secret } from '../../secret.ts';
 import type { HaSession } from '../../ws.ts';
 import { filterFlag, idParameter, parseResult, pick, printItems, withHa } from './read.ts';
 
@@ -10,10 +11,10 @@ const command = 'get_services';
 const translationCommand = 'frontend/get_translations';
 
 /** Empty when HA runs without the frontend. */
-async function serviceTexts(session: HaSession): Promise<Record<string, string>> {
+async function serviceTexts(session: HaSession, token: Secret): Promise<Record<string, string>> {
   try {
     const result = await session.send(translationCommand, { language: 'en', category: 'services' });
-    return parseResult(translations, result, translationCommand).resources;
+    return parseResult(translations, result, translationCommand, token).resources;
   } catch (error) {
     if (error instanceof HaCommandError) {
       return {};
@@ -55,10 +56,10 @@ caught.
     const {
       value: [result, texts],
       token
-    } = await withHa(this, async (session) =>
-      Promise.all([session.send(command), serviceTexts(session)])
+    } = await withHa(this, async (session, activeToken) =>
+      Promise.all([session.send(command), serviceTexts(session, activeToken)])
     );
-    const all = toServices(parseResult(services, result, command), texts);
+    const all = toServices(parseResult(services, result, command, token), texts);
     if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
       throw new NotFoundError(
         `service "${id}" does not exist`,
