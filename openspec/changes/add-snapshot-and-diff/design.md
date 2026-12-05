@@ -1,0 +1,26 @@
+# Design
+
+## Context
+
+- `hactl` already produces deterministic, id-sorted, null-free, redacted JSON for `entities`, `devices`, `areas`, `floors` and `labels` in `src/resources.ts`, and writes JSON atomically in `src/json-file.ts`.
+- `lastChanged` timestamps fluctuate whenever HA restarts or touches an entity; including them in diffs would create noise.
+
+## Goals / Non-Goals
+
+**Goals:** fast, redacted point-in-time baselines and noise-free structural diffs so AI agents can verify multi-step workflows deterministically without touching HA state.
+
+**Non-Goals:** restoring a snapshot back into HA (physical devices and registries cannot be arbitrarily rolled back via states), comparing two offline snapshot files (can be added later if needed).
+
+## Decisions
+
+**Omit `attributes` and `lastChanged` from snapshots by default.** Entity summaries (`id`, `name`, `state`, `area`, `areaFrom`, `device`, `integration`, `disabled`) stay compact and deterministic. Users who want attribute-level diffing opt in with `--attributes`, which records `attributes: true` in `scope` so `hactl diff` automatically compares attributes too.
+
+**Record `scope` inside the snapshot file.** `hactl diff` reads `scope` (`domain`, `area`, `floor`, `label`, `all`, `attributes`) directly from the snapshot so callers never have to repeat filter flags and cannot accidentally diff an area snapshot against the whole home.
+
+**Redact before writing `--out`.** Running `redactData` before serializing guarantees no secret ever touches disk in a snapshot file, making snapshots safe to attach to agent logs or CI artifacts.
+
+**Exit code 2 for `--exit-code` drift.** Keeps exit code 1 for runtime errors and 251/252 for usage errors, matching `diff(1)`-style distinction between "changes found" and "command failed".
+
+## Risks / Trade-offs
+
+- [Noisy sensor entities (e.g., power meters updating every second) show up in whole-home diffs] → Scoping with `--area`, `--domain`, `--floor` or `--label` lets agents narrow the baseline to the affected slice of the home.
