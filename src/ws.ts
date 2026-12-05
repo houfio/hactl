@@ -223,21 +223,19 @@ export function openHa(
               )
             );
             return;
-          case 'pong': {
-            const request = msg.id === undefined ? undefined : pending.get(msg.id);
-            if (request !== undefined && msg.id !== undefined) {
-              pending.delete(msg.id);
-              request.resolve(undefined);
-            }
-            return;
-          }
+          case 'pong':
           case 'result': {
-            const request = msg.id === undefined ? undefined : pending.get(msg.id);
-            if (request === undefined || msg.id === undefined) {
+            if (msg.id === undefined) {
+              return;
+            }
+            const request = pending.get(msg.id);
+            if (request === undefined) {
               return;
             }
             pending.delete(msg.id);
-            if (msg.success === true) {
+            if (msg.type === 'pong') {
+              request.resolve(undefined);
+            } else if (msg.success === true) {
               request.resolve(msg.result);
             } else {
               const reason = redactText(msg.error?.message ?? 'unknown error', token);
