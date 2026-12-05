@@ -1,4 +1,4 @@
-export type ErrorCode =
+type ErrorCode =
   | 'config_error'
   | 'context_not_found'
   | 'no_context'

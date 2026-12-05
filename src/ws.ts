@@ -43,7 +43,7 @@ export interface HaSession {
   readonly close: () => void;
 }
 
-export function webSocketUrl(context: ContextDefinition): string {
+function webSocketUrl(context: ContextDefinition): string {
   return `${baseUrl(context).replace(/^http/, 'ws')}/api/websocket`;
 }
 
