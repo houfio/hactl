@@ -11,14 +11,16 @@ import { redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
 import type { Connect, Socket } from './socket.ts';
 
-const message = type({
-  type: 'string',
-  'id?': 'number',
-  'success?': 'boolean',
-  'result?': 'unknown',
-  'event?': 'unknown',
-  'error?': { message: 'string', 'code?': 'string', 'translation_key?': 'string | null' }
-});
+const message = type({ type: 'string' });
+const eventMessage = type({ id: 'number', event: 'unknown' });
+const replyMessage = type({ type: "'pong'", id: 'number' })
+  .or({ type: "'result'", id: 'number', success: 'true', result: 'unknown' })
+  .or({
+    type: "'result'",
+    id: 'number',
+    success: 'false',
+    error: { message: 'string', 'code?': 'string', 'translation_key?': 'string | null' }
+  });
 
 export interface HaSession {
   /** Sends one command and resolves with its `result`. */
@@ -60,7 +62,7 @@ export function openHa(
     { command: string; resolve: (result: unknown) => void; reject: (error: Error) => void }
   >();
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  const listeners = new Map<number, (event: unknown) => void>();
+  const listeners = new Map<number, { command: string; listener: (event: unknown) => void }>();
   const waiting = new Set<(error: Error) => void>();
   let lost: Error | undefined;
   let nextId = 1;
@@ -90,7 +92,15 @@ export function openHa(
       return timer;
     };
     const unreachable = (reason: string) => new UnreachableError(`cannot reach ${url}: ${reason}`);
-    const notHa = () => new HaError(`${url} did not answer like Home Assistant`);
+    const notHa = (value?: unknown) => {
+      const id =
+        typeof value === 'object' && value !== null && 'id' in value ? value.id : undefined;
+      const command =
+        typeof id === 'number' ? (pending.get(id) ?? listeners.get(id))?.command : undefined;
+      return new HaError(
+        `${url} did not answer like Home Assistant${command === undefined ? '' : ` for ${command}`}`
+      );
+    };
 
     const send = (
       command: string,
@@ -135,7 +145,7 @@ export function openHa(
           }
         });
         if (listener !== undefined) {
-          listeners.set(id, listener);
+          listeners.set(id, { command, listener });
         }
         socket?.send(JSON.stringify({ ...parameters, id, type: command }));
       });
@@ -203,7 +213,7 @@ export function openHa(
         }
         const msg = message(parsed);
         if (msg instanceof type.errors) {
-          fail(notHa());
+          fail(notHa(parsed));
           return;
         }
         switch (msg.type) {
@@ -225,34 +235,40 @@ export function openHa(
             return;
           case 'pong':
           case 'result': {
-            if (msg.id === undefined) {
+            const reply = replyMessage(parsed);
+            if (reply instanceof type.errors) {
+              fail(notHa(parsed));
               return;
             }
-            const request = pending.get(msg.id);
+            const request = pending.get(reply.id);
             if (request === undefined) {
               return;
             }
-            pending.delete(msg.id);
-            if (msg.type === 'pong') {
+            pending.delete(reply.id);
+            if (reply.type === 'pong') {
               request.resolve(undefined);
-            } else if (msg.success === true) {
-              request.resolve(msg.result);
+            } else if (reply.success) {
+              request.resolve(reply.result);
             } else {
-              const reason = redactText(msg.error?.message ?? 'unknown error', token);
+              const reason = redactText(reply.error.message, token);
               const error = new HaCommandError(
                 `${request.command} failed: ${reason}`,
-                msg.error?.code,
-                msg.error?.translation_key ?? undefined
+                reply.error.code,
+                reply.error.translation_key ?? undefined
               );
               request.reject(error);
             }
             return;
           }
-          case 'event':
-            if (msg.id !== undefined) {
-              listeners.get(msg.id)?.(msg.event);
+          case 'event': {
+            const event = eventMessage(parsed);
+            if (event instanceof type.errors) {
+              fail(notHa(parsed));
+              return;
             }
+            listeners.get(event.id)?.listener(event.event);
             return;
+          }
           default:
         }
       }

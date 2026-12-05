@@ -7,7 +7,7 @@ Defines how `hactl` reaches a context's Home Assistant instance over HTTP, WebSo
 ## Requirements
 
 ### Requirement: HTTP requests use the context's URL and token
-HTTP requests to HA SHALL go only to the context's `url` and SHALL carry its token as a bearer token in the `Authorization` header. The token SHALL NOT appear in any URL, process argument list or output.
+HTTP requests to HA SHALL go only to the context's base URL and SHALL carry its token as a bearer token in the `Authorization` header. The endpoint path SHALL be appended to the normalized base, preserving a configured path prefix and removing trailing slashes first. Redirects SHALL NOT be followed. The token SHALL NOT appear in any URL, process argument list or output.
 
 #### Scenario: Token sent as a header
 - **GIVEN** `home-b` has a stored token
@@ -15,7 +15,7 @@ HTTP requests to HA SHALL go only to the context's `url` and SHALL carry its tok
 - **THEN** the request goes to `home-b`'s `url` with the token in the `Authorization` header, and no child process receives the token
 
 ### Requirement: Unreachable instance
-A request that cannot complete because of DNS, connection, TLS or a 10-second timeout SHALL fail with `unreachable`, naming the URL and the cause.
+A request that cannot complete because of DNS, connection, TLS or a 10-second timeout SHALL fail with `unreachable`, naming the URL and the cause. For JSON endpoints the deadline includes reading the body, and transport failures after the headers are also `unreachable`. For Supervisor and app log streams, the HTTP deadline applies only to headers; see the [logs specification](../logs/spec.md).
 
 #### Scenario: Timeout
 - **GIVEN** the context's URL does not answer within 10 seconds
@@ -31,7 +31,7 @@ An HTTP 401 response SHALL fail with `unauthorized`, naming the context, with a 
 - **THEN** it fails with `unauthorized`, and the hint says to store a new token with `hactl ctx token-set home-b`
 
 ### Requirement: Unexpected response
-Any other non-2xx response, or a response that does not match the expected shape, SHALL fail with `ha_error`, naming the request and the HTTP status.
+A refused redirect SHALL fail with `unreachable` and a hint to configure the final URL. Other non-2xx responses not covered by a command's specific authorization rule SHALL fail with `ha_error` naming the request and HTTP status. A successful response with invalid JSON or an unexpected body shape SHALL fail with `ha_error` naming the request and explaining that the response was not from the expected HA API; no HTTP status is required for this case.
 
 #### Scenario: Server error
 - **WHEN** HA answers a request with HTTP 500
@@ -51,7 +51,7 @@ A command that needs SSH SHALL fail with `ssh_not_configured` before any network
 - **THEN** it fails with `ssh_not_configured`, and the hint names `hactl ctx set home-c --ssh <target>`
 
 ### Requirement: SSH is non-interactive
-SSH calls SHALL use the context's `ssh` target, never prompt for a password, passphrase or host key, and time out after 10 seconds when connecting. Remote arguments built from context fields SHALL be quoted for the remote shell.
+SSH calls SHALL use the context's `ssh` target with batch mode and strict host-key checking enabled, never prompt for a password, passphrase or host key, and time out after 10 seconds when connecting. Remote arguments built from context fields SHALL be quoted for the remote shell.
 
 #### Scenario: Key not set up
 - **GIVEN** the SSH target only accepts password login
@@ -69,7 +69,7 @@ An SSH connection or login failure SHALL fail with `ssh_failed`, naming the targ
 #### Scenario: Missing ssh binary
 - **GIVEN** `ssh` is not on `PATH`
 - **WHEN** a command makes an SSH call
-- **THEN** it fails with `ssh_failed`, saying `ssh` was not found
+- **THEN** it fails with `ssh_failed`, naming the target and saying `ssh` was not found
 
 ### Requirement: Connection errors
 Connection failures SHALL follow the [shared CLI error contract](../cli-errors/spec.md) and use the applicable code: `unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured` or `ssh_failed`.
@@ -79,7 +79,7 @@ Connection failures SHALL follow the [shared CLI error contract](../cli-errors/s
 - **THEN** standard error starts with one of these codes, and standard output is empty
 
 ### Requirement: WebSocket uses the context's URL and token
-WebSocket connections SHALL go only to the context's `url`, with `http` replaced by `ws` and `/api/websocket` appended, and SHALL authenticate by sending the token in the auth message. The token SHALL NOT appear in any URL, process argument list or output.
+WebSocket connections SHALL go only to the normalized context base URL, using `ws` for `http` and `wss` for `https` and appending `/api/websocket` to any path prefix. They SHALL authenticate by sending the token in the auth message. The token SHALL NOT appear in any URL, process argument list or output.
 
 #### Scenario: Authenticate
 - **GIVEN** `home-b` has url `https://ha.example` and a stored token
@@ -87,7 +87,7 @@ WebSocket connections SHALL go only to the context's `url`, with `http` replaced
 - **THEN** it connects to `wss://ha.example/api/websocket` and sends the token only in the auth message
 
 ### Requirement: WebSocket failures
-A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`, naming the URL and the cause: the network or TLS error, the HTTP status of a refused upgrade, or the timeout. A rejected auth message SHALL fail with `unauthorized`, with a hint naming `hactl ctx token-set <name>`. A command answered with `success: false`, or a message that does not match the expected shape, SHALL fail with `ha_error`, naming the command and HA's error message.
+A WebSocket that cannot connect, or does not answer within 10 seconds, SHALL fail with `unreachable`, naming the URL and the cause: the network or TLS error, the HTTP status of a refused upgrade, or the timeout. A rejected auth message SHALL fail with `unauthorized`, with a hint naming `hactl ctx token-set <name>`. A valid command failure with `success: false` SHALL report `ha_error` naming the command and HA's error message. A malformed envelope, including a result, event or pong missing its numeric ID or required fields, SHALL fail the connection with `ha_error` naming the URL and, if its ID identifies a command or subscription, the command.
 
 #### Scenario: Token rejected
 - **GIVEN** `home-b`'s token was revoked in HA

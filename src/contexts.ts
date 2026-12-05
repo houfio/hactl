@@ -19,7 +19,20 @@ const url = type('string').narrow((value, context) => {
   if (hasCredentials(value)) {
     return context.reject({ expected: 'a URL without a user name or password', actual: '' });
   }
-  return httpUrl.allows(value) || context.reject({ expected: 'an http or https URL' });
+  if (!httpUrl.allows(value)) {
+    return context.reject({ expected: 'an http or https URL' });
+  }
+  const parsed = new URL(value);
+  if (parsed.username !== '' || parsed.password !== '') {
+    return context.reject({ expected: 'a URL without a user name or password', actual: '' });
+  }
+  return (
+    !/[?#]/.test(parsed.href) ||
+    context.reject({
+      expected: 'a base URL without a query or fragment',
+      actual: ''
+    })
+  );
 });
 
 const install = type({ '+': 'reject', type: "'haos'" }).or({
@@ -40,9 +53,8 @@ export type ContextDefinition = typeof contextDefinition.infer;
 
 const contextsFile = type({ '+': 'reject', contexts: contextDefinition.array() });
 
-/** The context URL without trailing slashes, so paths can be appended and output stays stable. */
 export function baseUrl(definition: ContextDefinition): string {
-  return definition.url.replace(/\/+$/, '');
+  return new URL(definition.url).href.replace(/\/+$/, '');
 }
 
 export async function loadContexts(folder: string): Promise<readonly ContextDefinition[]> {

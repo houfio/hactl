@@ -11,14 +11,24 @@ export type SshRunner = (target: string, command: string) => Promise<ToolResult>
 const sshFailure = 255;
 
 export function sshArgs(target: string, command: string): readonly string[] {
-  return ['-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10', '--', target, command];
+  return [
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    'ConnectTimeout=10',
+    '--',
+    target,
+    command
+  ];
 }
 
 export function createSshRunner(env: Readonly<Record<string, string | undefined>>): SshRunner {
   return async (target, command) => {
     const path = await findOnPath('ssh', env);
     if (path === undefined) {
-      throw new SshFailedError('`ssh` was not found on PATH');
+      throw new SshFailedError(`ssh to ${target} failed: \`ssh\` was not found on PATH`);
     }
     return runTool(path, sshArgs(target, command), env);
   };
@@ -57,7 +67,7 @@ export async function runRemote(
   throw new SshFailedError(
     `ssh to ${target} failed${reason === '' ? '' : `: ${reason}`}`,
     hostKey
-      ? `Accept the host key with \`ssh ${target}\` first.`
+      ? `Verify the host key and accept it with \`ssh ${target}\` first.`
       : `Set up key-based login for \`ssh ${target}\`.`
   );
 }

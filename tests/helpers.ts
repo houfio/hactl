@@ -212,6 +212,7 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
         throw new Error('no log stream expected');
       }),
     stdoutClosed: options.stdoutClosed ?? (() => new Promise(() => undefined)),
+    onInterrupt: () => () => undefined,
     binary: options.binary,
     platform: options.platform ?? 'linux-x64'
   };

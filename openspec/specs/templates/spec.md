@@ -60,7 +60,7 @@ When HA cannot render the template, the command SHALL fail with `ha_error` carry
 - **THEN** it fails with `ha_error` saying `trigger` is undefined
 
 ### Requirement: Slow templates
-`hactl template` SHALL have HA stop rendering after 5 seconds, and SHALL fail with `timeout` when HA does so or does not answer.
+`hactl template` SHALL have HA stop rendering after 5 seconds, and SHALL fail with `timeout` when HA reports exceeding that limit as either a command error or a render error event. It SHALL also fail with `timeout` if the command acknowledgement does not arrive within 10 seconds of sending, or the render result does not arrive within 10 seconds of acknowledgement.
 
 #### Scenario: Too slow
 - **WHEN** HA reports that the template exceeded the maximum execution time

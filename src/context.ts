@@ -28,6 +28,7 @@ export interface HactlContext extends CommandContext {
   readonly httpStream: HttpStream;
   /** Resolves when the reader of standard output closes it. */
   readonly stdoutClosed: () => Promise<void>;
+  readonly onInterrupt: (listener: () => void) => () => void;
   /** Path of the running release binary, or undefined when running from source. */
   readonly binary: string | undefined;
   /** `<os>-<arch>`, as in the release asset names. */
@@ -57,6 +58,10 @@ export function buildProcessContext(): HactlContext {
           resolve();
         });
       }),
+    onInterrupt(listener) {
+      process.on('SIGINT', listener);
+      return () => process.off('SIGINT', listener);
+    },
     binary: isSea() ? process.execPath : undefined,
     platform: `${process.platform}-${process.arch}`
   };

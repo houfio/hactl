@@ -37,6 +37,29 @@ test('a trailing slash is dropped and a base path is kept', async () => {
   assert.equal(fake.requests[0]?.url, 'https://proxy.example/ha/api/config');
 });
 
+for (const [failure, detail] of [
+  [new Error('connection reset'), /connection reset/],
+  [new DOMException('stream deadline', 'TimeoutError'), /no answer within 10 seconds/]
+] as const) {
+  test(`a response body that fails with ${failure.message} is unreachable`, async () => {
+    const fake = new FakeFetch();
+    fake.respond = () =>
+      new Response(
+        new ReadableStream({
+          start(controller) {
+            controller.error(failure);
+          }
+        })
+      );
+    await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+      assert.ok(error instanceof UnreachableError);
+      assert.match(error.message, /ha\.example\/api\/config/);
+      assert.match(error.message, detail);
+      return true;
+    });
+  });
+}
+
 const failures: readonly (readonly [string, () => Response, unknown, RegExp])[] = [
   [
     'a timeout',
