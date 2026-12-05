@@ -26,6 +26,7 @@ This proposal supersedes and folds in `add-traces-and-logbook`.
 
 ### Modified Capabilities
 - `queries`: top-level `--help` names `history`, `logbook` and `traces` among the read-only commands.
+- `diagnostics`: `hactl diagnose --help` points to `hactl traces` alongside `hactl check`.
 - `redaction`: covers traces, logbook entries, and history entries; replaces known secret values (`hideSecrets`), redacts state objects and historical states, and hides service-call `code` values in traces.
 - `connections`: trace, logbook, and history WebSocket requests without a reply within 10 seconds fail with `timeout`.
 

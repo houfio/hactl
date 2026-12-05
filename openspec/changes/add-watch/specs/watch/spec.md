@@ -58,7 +58,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--device`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, how to follow `context` with `hactl logbook --context` and `hactl traces --context`, that without bounds it runs until interrupted, and that it only reads.
+`hactl watch --help` SHALL describe NDJSON output, every flag (`--event`, `--entity`, `--device`, `--domain`, `--area`, `--floor`, `--label`, `--count`, `--timeout`, `--until`), the already-satisfied behavior of `--until`, how to follow `context` ids across events (linking `hactl logbook --context` and `hactl traces --context` once those commands exist), that without bounds it runs until interrupted, and that it only reads.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl watch --help`

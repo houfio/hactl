@@ -30,7 +30,7 @@
 
 ## 6. Help, README and verification
 
-- [ ] 6.1 Write `--help` for `traces`, `logbook`, and `history`, update root `--help` read-only list and README; verify in `tests/help.test.ts` and the README test
+- [ ] 6.1 Write `--help` for `traces`, `logbook`, and `history`, update root `--help` read-only list, add `hactl traces` to `diagnose --help` in `src/commands/diagnose.ts`, and update README; verify in `tests/help.test.ts` and the README test
 - [ ] 6.2 Run `npm run check` and verify all tests pass
 - [ ] 6.3 Against a local container instance, verify `traces` (list, `last`, `child`, `--summary`, `--context`), `logbook` (`--context`, `--entity`, `--device`, window), `history` (sensor series, defaults vs `--attributes`), password-helper redaction across all three, and non-admin behavior
 

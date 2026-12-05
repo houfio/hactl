@@ -3,7 +3,7 @@
 ## 1. Config store, hashing, reference validation and HTTP helpers
 
 - [ ] 1.1 Add `conflict` to `ErrorCode` and `ConflictError` in `src/errors.ts`
-- [ ] 1.2 Reuse or generalize `getJson` in `src/ha.ts` (taking method, optional JSON body, and timeout, matching `add-diagnostics`) for `/api/config/<kind>/config/<id>` `GET`/`POST`/`DELETE` requests
+- [ ] 1.2 Extend `getJson` in `src/ha.ts` (already generalized for `GET`/`POST`, optional JSON body, `timeoutMs`, and `onTimeout`) to also accept `method: 'DELETE'` for `/api/config/<kind>/config/<id>` requests
 - [ ] 1.3 Create `src/config-store.ts` with canonical SHA-256 hashing, recursive reference walker (`entity_id`, `area_id`, `device_id`, `floor_id`, `label_id`, `action`/`service`, skipping Jinja templates), structural diffing, and atomic `0600` backup read/write in `$XDG_STATE_HOME/hactl/backups/`
 
 ## 2. Read commands (`get automations|scripts|scenes`)

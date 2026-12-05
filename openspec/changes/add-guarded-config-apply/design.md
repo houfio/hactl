@@ -10,7 +10,7 @@
 
 **Goals:** safe, agent-friendly lifecycle for automations, scripts and scenes — static reference validation against the live instance, dry-run diffs, hash-based conflict detection, automatic local backups, and read-back verification.
 
-**Non-Goals:** editing `configuration.yaml` over SSH (YAML-on-disk validation lives in `hactl check` under `add-diagnostics`), dashboard/Lovelace CRUD (can be a separate proposal once `apply` patterns are proven), managing YAML-defined read-only automations that HA does not expose via `/api/config/*/config/*`.
+**Non-Goals:** editing `configuration.yaml` over SSH (YAML-on-disk validation lives in `hactl check`), dashboard/Lovelace CRUD (can be a separate proposal once `apply` patterns are proven), managing YAML-defined read-only automations that HA does not expose via `/api/config/*/config/*`.
 
 ## Decisions
 
