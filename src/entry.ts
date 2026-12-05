@@ -1,12 +1,13 @@
+import { envToken } from './active.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import type { Keychain } from './keychain/index.ts';
 import { loadSelection, type Selection, type SettingsEnvironment } from './settings.ts';
 
-type TokenState = 'set' | 'missing' | 'unknown';
+type TokenState = 'set' | 'missing' | 'unknown' | 'env';
 
 interface ActiveState {
-  readonly source: 'project' | 'global';
-  readonly path: string;
+  readonly source: 'env' | 'project' | 'global';
+  readonly path?: string;
 }
 
 interface ContextEntry {
@@ -18,9 +19,16 @@ interface ContextEntry {
   readonly active?: ActiveState;
 }
 
-/** Never fails: a missing or broken keychain shows as `unknown`. */
-export async function tokenState(keychain: Keychain, name: string): Promise<TokenState> {
+/** Never fails: a missing or broken keychain shows as `unknown`, and HACTL_TOKEN without HACTL_CONTEXT applies to nothing. */
+export async function tokenState(
+  keychain: Keychain,
+  env: Readonly<Record<string, string | undefined>>,
+  name: string
+): Promise<TokenState> {
   try {
+    if (envToken(env, name) !== undefined) {
+      return 'env';
+    }
     return (await keychain.has(name)) ? 'set' : 'missing';
   } catch {
     return 'unknown';
@@ -39,7 +47,12 @@ export function contextEntry(
     ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
     token: state.token,
     ...(selection?.name === definition.name
-      ? { active: { source: selection.source, path: selection.path } }
+      ? {
+          active: {
+            source: selection.source,
+            ...(selection.path === undefined ? {} : { path: selection.path })
+          }
+        }
       : {})
   };
 }
@@ -50,7 +63,7 @@ export async function loadEntry(
   definition: ContextDefinition
 ): Promise<ContextEntry> {
   return contextEntry(definition, {
-    token: await tokenState(environment.keychain, definition.name),
+    token: await tokenState(environment.keychain, environment.env, definition.name),
     selection: await loadSelection(environment)
   });
 }

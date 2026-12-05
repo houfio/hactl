@@ -32,13 +32,18 @@ export function createKeychain(
 
   const resolve = async (): Promise<Keychain> => {
     if (backend === undefined) {
-      throw new NoKeychainError(`storing tokens is not supported on ${platform}`);
+      throw new NoKeychainError(
+        `storing tokens is not supported on ${platform}`,
+        'Or set HACTL_CONTEXT and HACTL_TOKEN to work without a keychain.'
+      );
     }
     const path = await findOnPath(backend.tool, env);
     if (path === undefined) {
       throw new NoKeychainError(
         `\`${backend.tool}\` was not found on PATH`,
-        backend.tool === 'secret-tool' ? 'Install `libsecret-tools`.' : undefined
+        backend.tool === 'secret-tool'
+          ? 'Install `libsecret-tools`, or set HACTL_CONTEXT and HACTL_TOKEN.'
+          : 'Set HACTL_CONTEXT and HACTL_TOKEN to work without a keychain.'
       );
     }
     return backend.build(path, env);

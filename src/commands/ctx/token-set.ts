@@ -22,7 +22,8 @@ On a terminal it reads from a hidden prompt; with redirected input it reads to E
   printf %s "$TOKEN" | hactl ctx token-set home
 
 Prints the context as JSON, without the token. Use \`hactl ctx verify\` to test the token
-after selecting the context.`
+after selecting the context. If HACTL_TOKEN applies, verification still uses it instead
+of the token just stored. Unset HACTL_TOKEN to test the keychain token.`
   },
   parameters: {
     flags: {
@@ -57,7 +58,10 @@ after selecting the context.`
     await this.keychain.set(name, new Secret(token));
     printJson(
       this,
-      contextEntry(definition, { selection, token: await tokenState(this.keychain, name) })
+      contextEntry(definition, {
+        selection,
+        token: await tokenState(this.keychain, this.env, name)
+      })
     );
   }
 });

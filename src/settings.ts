@@ -11,11 +11,11 @@ type Settings = typeof settingsSchema.infer;
 
 const projectFileName = '.hactl.json';
 
-/** The selected context and the file that selects it. */
+/** The selected context and what selects it; `path` is absent when HACTL_CONTEXT does. */
 export interface Selection {
   readonly name: string;
-  readonly source: 'project' | 'global';
-  readonly path: string;
+  readonly source: 'env' | 'project' | 'global';
+  readonly path?: string;
 }
 
 export async function findProjectFile(cwd: string): Promise<string | undefined> {
@@ -55,10 +55,19 @@ export interface SettingsEnvironment {
   readonly homedir: string;
 }
 
+/** What selected the context, for messages: the file's path, or the variable. */
+export function selectionSource(selection: Selection): string {
+  return selection.source === 'env' ? 'HACTL_CONTEXT' : (selection.path ?? '');
+}
+
 export async function loadSelection(
   environment: SettingsEnvironment,
   planned?: Selection
 ): Promise<Selection | undefined> {
+  const fromEnv = environment.env['HACTL_CONTEXT'];
+  if (fromEnv !== undefined && fromEnv !== '') {
+    return { name: fromEnv, source: 'env' };
+  }
   const projectPath =
     planned?.source === 'project' ? planned.path : await findProjectFile(environment.cwd);
   const files = [

@@ -18,7 +18,7 @@ Each setting SHALL take its value from the nearest project file only, then from 
 - **THEN** `home-b` is used
 
 ### Requirement: The context setting
-The schema SHALL contain `context`, the name of the active context. It is set globally with `hactl ctx use`, or per folder with a `.hactl.json`, written by hand or with `hactl ctx use --project`. A non-empty `HACTL_CONTEXT` SHALL select the context without reading or validating either file for selection. Explicit reads for other purposes still follow the strict settings schema, including validation of an existing `ctx use --project` destination. An empty `HACTL_CONTEXT` SHALL count as unset. No flag selects a hactl connection profile.
+The schema SHALL contain `context`, the name of the active context, set globally with `hactl ctx use` or per folder with a `.hactl.json`. A non-empty `HACTL_CONTEXT` SHALL select the context without reading or validating either file for selection; an empty one SHALL count as unset. Explicit reads for other purposes still follow the strict settings schema. No flag selects a hactl connection profile.
 
 #### Scenario: No flag
 - **WHEN** the user runs `hactl ctx list --context home-b`

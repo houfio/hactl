@@ -60,6 +60,7 @@ a query, or a fragment.
 Use --no-ssh to remove an existing SSH target; it cannot be combined with --ssh.
 Prints the context as JSON. If the token is missing, prints a hint on standard error.
 Store the token with \`hactl ctx token-set <name>\` and select it with \`hactl ctx use <name>\`.
+For a headless run, set HACTL_CONTEXT and HACTL_TOKEN instead.
 
   hactl ctx set home --url https://ha.example.ts.net --install haos --ssh root@ha.local
   hactl ctx set lab --url http://server:8123 --install docker --container homeassistant`
@@ -116,7 +117,7 @@ Store the token with \`hactl ctx token-set <name>\` and select it with \`hactl c
 
     const entry = contextEntry(definition, {
       selection,
-      token: await tokenState(this.keychain, name)
+      token: await tokenState(this.keychain, this.env, name)
     });
     printJson(this, entry);
     if (entry.token === 'missing') {

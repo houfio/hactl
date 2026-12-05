@@ -88,9 +88,10 @@ Prints Home Assistant's {"version", "state"} as JSON.`
   },
   parameters: {},
   async func() {
-    const { context, token } = await resolveActiveContext(this);
+    const active = await resolveActiveContext(this);
+    const { context, token } = active;
 
-    const config = await getConfig(this.fetch, context, token);
+    const config = await getConfig(this.fetch, active);
     checkInstall(context, config);
     if (context.ssh !== undefined) {
       await checkSsh(this.ssh, context, context.ssh, token);

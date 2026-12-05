@@ -171,3 +171,10 @@ Failures SHALL follow the shared error shape, with codes from the context and co
 #### Scenario: Error shape
 - **WHEN** any `get` command fails
 - **THEN** standard error starts with the code, and standard output is empty
+
+### Requirement: Diagnostic resource types in get help
+`hactl get --help` SHALL list `integrations` and `repairs` alongside the other read-only resource types.
+
+#### Scenario: Help
+- **WHEN** the user runs `hactl get --help`
+- **THEN** it lists `integrations` and `repairs`

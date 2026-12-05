@@ -121,8 +121,9 @@ recognizable name or shape cannot be caught.
     if (template.trim() === '') {
       throw new UsageError('the template is empty');
     }
-    const { context, token } = await resolveActiveContext(this);
-    const session = await openHa(this.connect, context, token);
+    const active = await resolveActiveContext(this);
+    const { token } = active;
+    const session = await openHa(this.connect, active);
     let secrets: ReadonlySet<string> = new Set();
     try {
       // Rendered text no longer says where a value came from, so the secrets are looked up first.

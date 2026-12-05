@@ -48,7 +48,7 @@ async function setup(options: { active?: string; config?: unknown } = {}) {
     }
     return hactl(['ctx', 'verify', ...args], { home, keychain, fetch, ssh });
   };
-  return { run, keychain, fetch, ssh };
+  return { home, run, keychain, fetch, ssh };
 }
 
 function assertFails(result: { exitCode: number; stdout: string; stderr: string }, code: string) {
@@ -116,6 +116,23 @@ test('a rejected token fails with unauthorized and makes no SSH call', async () 
   assertFails(result, 'unauthorized');
   assert.match(result.stderr, /hactl ctx token-set home-b/);
   assert.equal(ssh.calls.length, 0);
+});
+
+test('verify uses HACTL_TOKEN for the context HACTL_CONTEXT names and never prints it', async () => {
+  const { home, keychain, fetch, ssh } = await setup();
+  const result = await hactl(['ctx', 'verify'], {
+    home,
+    keychain,
+    fetch,
+    ssh,
+    env: { HACTL_CONTEXT: 'home-c', HACTL_TOKEN: 'env-secret-token' }
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(fetch.requests[0]?.init?.headers, {
+    Authorization: 'Bearer env-secret-token'
+  });
+  assert.equal(result.stdout.includes('env-secret-token'), false);
+  assert.equal(result.stderr.includes('env-secret-token'), false);
 });
 
 test('a docker context on a HAOS host fails with install_mismatch suggesting haos', async () => {

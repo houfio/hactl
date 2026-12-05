@@ -1,9 +1,9 @@
 import { type } from 'arktype';
+import { unauthorizedHint, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
-import { HaError, UnauthorizedError, UnreachableError } from './errors.ts';
+import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from './errors.ts';
 import { redactText } from './redact.ts';
-import type { Secret } from './secret.ts';
 
 const timeoutMs = 10_000;
 
@@ -11,31 +11,48 @@ const timeoutMs = 10_000;
 export const haConfig = type({ version: 'string', state: 'string', components: 'string[]' });
 export type HaConfig = typeof haConfig.infer;
 
-function describeCause(exc: unknown): string {
+export interface JsonRequest {
+  readonly method?: 'GET' | 'POST';
+  readonly body?: unknown;
+  readonly timeoutMs?: number;
+  /** `timeout` for slow work, e.g. the config check. */
+  readonly onTimeout?: 'unreachable' | 'timeout';
+}
+
+function describeCause(exc: unknown, ms: number): string {
   if (exc instanceof Error && exc.name === 'TimeoutError') {
-    return `no answer within ${timeoutMs / 1000} seconds`;
+    return `no answer within ${ms / 1000} seconds`;
   }
   return causeMessage(exc instanceof Error && exc.cause instanceof Error ? exc.cause : exc);
 }
 
-/** GETs `path` from the context's HA and returns the parsed JSON body. */
-async function getJson(
+export async function getJson(
   fetchFn: typeof fetch,
-  context: ContextDefinition,
-  token: Secret,
-  path: string
+  active: ActiveContext,
+  path: string,
+  request: JsonRequest = {}
 ): Promise<unknown> {
+  const { context, token } = active;
+  const { method = 'GET', body, timeoutMs: ms = timeoutMs, onTimeout = 'unreachable' } = request;
   const url = `${baseUrl(context)}${path}`;
   let response: Response;
   try {
     response = await fetchFn(url, {
-      headers: { Authorization: `Bearer ${token.reveal()}` },
+      method,
+      headers: {
+        Authorization: `Bearer ${token.reveal()}`,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' })
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       // A redirect could hand the token to another URL than the context's own.
       redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs)
+      signal: AbortSignal.timeout(ms)
     });
   } catch (exc) {
-    const cause = describeCause(exc);
+    const cause = describeCause(exc, ms);
+    if (onTimeout === 'timeout' && exc instanceof Error && exc.name === 'TimeoutError') {
+      throw new TimeoutError(`${method} ${path} gave no answer within ${ms / 1000} seconds`);
+    }
     throw new UnreachableError(
       `cannot reach ${url}: ${redactText(cause, token)}`,
       /redirect/i.test(cause)
@@ -46,20 +63,20 @@ async function getJson(
   if (response.status === 401) {
     throw new UnauthorizedError(
       `the token for context "${context.name}" was rejected (HTTP 401)`,
-      `Store a new token with \`hactl ctx token-set ${context.name}\`.`
+      unauthorizedHint(active)
     );
   }
   if (!response.ok) {
-    throw new HaError(`GET ${path} returned HTTP ${response.status}`);
+    throw new HaError(`${method} ${path} returned HTTP ${response.status}`);
   }
-  let body: string;
+  let text: string;
   try {
-    body = await response.text();
+    text = await response.text();
   } catch (exc) {
-    throw new UnreachableError(`cannot reach ${url}: ${describeCause(exc)}`);
+    throw new UnreachableError(`cannot reach ${url}: ${describeCause(exc, ms)}`);
   }
   try {
-    return JSON.parse(body);
+    return JSON.parse(text);
   } catch {
     throw notHa(context, path);
   }
@@ -69,14 +86,10 @@ function notHa(context: ContextDefinition, path: string): HaError {
   return new HaError(`${baseUrl(context)}${path} did not answer like Home Assistant`);
 }
 
-export async function getConfig(
-  fetchFn: typeof fetch,
-  context: ContextDefinition,
-  token: Secret
-): Promise<HaConfig> {
-  const body = haConfig(await getJson(fetchFn, context, token, '/api/config'));
+export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): Promise<HaConfig> {
+  const body = haConfig(await getJson(fetchFn, active, '/api/config'));
   if (body instanceof type.errors) {
-    throw notHa(context, '/api/config');
+    throw notHa(active.context, '/api/config');
   }
   return body;
 }

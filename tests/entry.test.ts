@@ -51,11 +51,32 @@ test('a context is active only when the selection names it', () => {
   assert.ok(!('active' in other));
 });
 
+test('an environment selection shows active without a path', () => {
+  const definition = { name: 'a', url: 'https://a.example', install: { type: 'haos' } } as const;
+  const entry = contextEntry(definition, {
+    token: 'env',
+    selection: { name: 'a', source: 'env' }
+  });
+  assert.deepEqual(entry.active, { source: 'env' });
+});
+
 test('token state is set or missing from the keychain', async () => {
   const keychain = new FakeKeychain();
   keychain.tokens.set('a', 'x.y');
-  assert.equal(await tokenState(keychain, 'a'), 'set');
-  assert.equal(await tokenState(keychain, 'b'), 'missing');
+  assert.equal(await tokenState(keychain, {}, 'a'), 'set');
+  assert.equal(await tokenState(keychain, {}, 'b'), 'missing');
+});
+
+test('token state is env when HACTL_TOKEN applies to the context, without a keychain call', async () => {
+  const failing = {
+    has: async () => {
+      throw new KeychainUnavailableError('no keychain', 'n/a');
+    }
+  } as unknown as Keychain;
+  const env = { HACTL_CONTEXT: 'a', HACTL_TOKEN: 'x.y' };
+  assert.equal(await tokenState(failing, env, 'a'), 'env');
+  assert.equal(await tokenState(failing, env, 'b'), 'unknown');
+  assert.equal(await tokenState(failing, { HACTL_TOKEN: 'x.y' }, 'a'), 'unknown');
 });
 
 test('token state is unknown on any keychain error', async () => {
@@ -64,5 +85,5 @@ test('token state is unknown on any keychain error', async () => {
       throw new KeychainUnavailableError('no keychain', 'n/a');
     }
   } as unknown as Keychain;
-  assert.equal(await tokenState(failing, 'a'), 'unknown');
+  assert.equal(await tokenState(failing, {}, 'a'), 'unknown');
 });

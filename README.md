@@ -34,8 +34,8 @@ npm install -g hactl@latest
 ## Quick start
 
 Create a long-lived access token in your Home Assistant profile. Use an admin user's token
-if you want to read logs. Tokens are kept in the OS keychain. On Linux, you need a running
-Secret Service and the `secret-tool` command (`libsecret-tools` on Debian and Ubuntu).
+if you want to read logs or check the YAML configuration. For the keychain setup below,
+Linux needs a running Secret Service and `secret-tool` (`libsecret-tools` on Debian and Ubuntu).
 
 Create a named connection profile (context), paste the token at the hidden prompt, then
 select and verify the context:
@@ -49,21 +49,48 @@ hactl ctx verify
 
 Replace the example URL with your own. For a Home Assistant Container installation, use
 `--install docker --container <name>` instead of `--install haos`.
-The nearest `.hactl.json` can override your global choice; `hactl ctx list` shows which
-context this directory is using.
+A non-empty `HACTL_CONTEXT` takes precedence over the nearest `.hactl.json`, which can override
+the global choice. Use `hactl ctx list` to see the active context and how it was selected.
 
 ```bash
 hactl get entities --domain light
 hactl query todo.get_items --entity todo.shopping
 hactl template "{{ states('light.kitchen') }}"
 hactl call light.turn_on --entity light.kitchen --dry-run
-hactl logs --follow
 ```
 
 Replace the example entity IDs with ones from your instance. `call --dry-run` previews
 targets without running the service. `query` runs only services that Home Assistant marks
 as requiring a response; whether a service makes changes depends on its integration.
 Results are JSON, except logs and string results from templates, which are plain text.
-Press Ctrl+C to stop following logs.
+
+### Troubleshoot
+
+```bash
+hactl get integrations --status setup_error
+hactl get repairs --severity critical
+hactl diagnose
+hactl check
+```
+
+`get integrations` lists config entries; `get repairs` lists issues reported by Repairs.
+`diagnose` summarizes instance health, or accepts an entity ID, `--device` or `--integration`
+for a targeted bundle. `check` validates YAML without applying it. To stream Core logs,
+run `hactl logs --follow` and press Ctrl+C to stop.
+
+### Headless runs
+
+Create the context with `hactl ctx set` first. Instead of `ctx token-set` and `ctx use`,
+provide the context name and token through the environment. A non-empty `HACTL_TOKEN`
+applies only to the context named by `HACTL_CONTEXT` and bypasses the keychain for that
+context. In CI, inject the token from the secret store rather than putting it in a script;
+anything that can read the process environment can read the token.
+
+```bash
+export HACTL_CONTEXT=home
+export HACTL_TOKEN="$HA_TOKEN" # HA_TOKEN is supplied by the secret store.
+
+hactl get entities --domain light
+```
 
 Start with `hactl --help`, or add `--help` to any command or command group for details.

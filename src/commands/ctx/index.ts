@@ -34,16 +34,19 @@ Install types:
 SSH is optional. If configured, \`hactl ctx verify\` checks it using noninteractive login
 and a known host key.
 
-The nearest .hactl.json (searching upward from the current folder) can select a context.
-If it does not select one or no project file exists, the global config.json is used.
-An empty project file object ({}) therefore falls back to the global selection, not to
-another ancestor's .hactl.json.
+Which context is active, from the first that sets it:
+  1. a non-empty HACTL_CONTEXT in the environment
+  2. the nearest .hactl.json, searching upward from the current folder
+  3. the global config.json
 
-A .hactl.json looks like this; any other key is a config_error:
+HACTL_CONTEXT selects an existing context for this process. If it is set and non-empty,
+selection files are not read. Otherwise, an empty project settings object ({}) falls
+back to the global selection, not to another ancestor's .hactl.json.
+A .hactl.json can contain this entry; any other key is a config_error:
   {"context": "home"}
 
 It can only select a name, not define the context or change where its token is sent.
-Use \`hactl ctx list\` to see which file selected the active context.
+Use \`hactl ctx list\` to see what selected the active context.
 
 Files, in $XDG_CONFIG_HOME/hactl or else ~/.config/hactl:
   contexts.json  the context definitions
@@ -53,10 +56,16 @@ Tokens are stored in the OS keychain, not in these files. Linux requires both se
 (libsecret-tools on Debian and Ubuntu) and a working Secret Service. macOS uses Keychain.
 Give the token to \`hactl ctx token-set\` by prompt or standard input, not as an argument.
 
+A non-empty HACTL_TOKEN replaces the keychain token only for the context named by
+HACTL_CONTEXT. Without HACTL_CONTEXT, commands that need a token fail with usage_error.
+Empty values for either variable count as unset. Keep HACTL_TOKEN in your CI secret store:
+anything that can read the process environment can read it. hactl removes HACTL_TOKEN
+from the environment of subprocesses it starts.
+
 A context is printed as:
   {"name", "url", "install": {"type", "container"}, "ssh", "token", "active": {"source", "path"}}
-"token" is "set", "missing" or "unknown" (keychain unavailable or failed). "active" is
-only on the active context:
-"source" is project or global, and "path" is the file that selects it.`
+"token" is "set", "missing", "unknown" (keychain unavailable or failed) or "env"
+(HACTL_TOKEN applies). "active" is only on the active context: "source" is env, project or global,
+and "path" is the file that selects it, omitted for env.`
   }
 });

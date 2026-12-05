@@ -6,6 +6,7 @@ import { inspect } from 'node:util';
 import {
   ConfigDirMissingError,
   ConfigError,
+  ConfigInvalidError,
   ContainerNotRunningError,
   NotFoundError,
   ContextNotFoundError,
@@ -33,6 +34,7 @@ const cases = [
   [UnreachableError, 'unreachable'],
   [TimeoutError, 'timeout'],
   [UnauthorizedError, 'unauthorized'],
+  [ConfigInvalidError, 'config_invalid'],
   [HaError, 'ha_error'],
   [SshNotConfiguredError, 'ssh_not_configured'],
   [SshFailedError, 'ssh_failed'],

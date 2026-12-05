@@ -2,7 +2,7 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
-import { HaError, NotFoundError } from '../../errors.ts';
+import { HaError, NotFoundError, UsageError } from '../../errors.ts';
 import type { Schema } from '../../json-file.ts';
 import { redactData, redactText } from '../../redact.ts';
 import type { Secret } from '../../secret.ts';
@@ -13,8 +13,9 @@ export async function withHa<T>(
   context: HactlContext,
   use: (session: HaSession, token: Secret) => Promise<T>
 ): Promise<{ readonly value: T; readonly token: Secret }> {
-  const { context: target, token } = await resolveActiveContext(context);
-  const session = await openHa(context.connect, target, token);
+  const active = await resolveActiveContext(context);
+  const { token } = active;
+  const session = await openHa(context.connect, active);
   try {
     return { value: await use(session, token), token };
   } finally {
@@ -77,3 +78,41 @@ export const idParameter = (brief: string) =>
 
 export const filterFlag = (brief: string, placeholder: string) =>
   ({ kind: 'parsed', parse: String, optional: true, brief, placeholder }) as const;
+
+function parseLimit(input: string): number {
+  const limit = Number(input);
+  if (!/^\d+$/.test(input) || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new UsageError('--limit must be a whole number, 1 or more');
+  }
+  return limit;
+}
+
+export const listFlags = {
+  limit: {
+    kind: 'parsed',
+    parse: parseLimit,
+    optional: true,
+    brief: 'Print at most this many items',
+    placeholder: 'n'
+  },
+  count: { kind: 'boolean', optional: true, brief: 'Print {"count": n} instead of the items' }
+} as const;
+
+export interface ListFlags {
+  readonly limit?: number;
+  readonly count?: boolean;
+}
+
+/** Call before connecting. */
+export function checkListFlags(flags: ListFlags, id: string | undefined): void {
+  if (flags.limit !== undefined && flags.count === true) {
+    throw new UsageError('--limit and --count cannot be combined');
+  }
+  if (id !== undefined && (flags.limit !== undefined || flags.count === true)) {
+    throw new UsageError('--limit and --count apply to a list, not to an id');
+  }
+}
+
+export function applyLimit<T>(items: readonly T[], limit: number | undefined): T[] {
+  return limit === undefined ? [...items] : items.slice(0, limit);
+}

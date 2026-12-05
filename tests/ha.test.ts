@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { type } from 'arktype';
+import type { ActiveContext } from '../src/active.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
-import { HaError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
-import { getConfig, haConfig } from '../src/ha.ts';
+import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
+import { getConfig, getJson, haConfig } from '../src/ha.ts';
 import { Secret } from '../src/secret.ts';
 import { FakeFetch, jsonResponse } from './helpers.ts';
 
@@ -17,11 +18,16 @@ const context = (url = 'https://ha.example'): ContextDefinition => ({
   url,
   install: { type: 'haos' }
 });
+const active = (url?: string, source: ActiveContext['source'] = 'keychain'): ActiveContext => ({
+  context: context(url),
+  token,
+  source
+});
 
 test('the token is sent only in the Authorization header', async () => {
   const fake = new FakeFetch();
   fake.respond = () => jsonResponse(fixture);
-  await getConfig(fake.fetch, context(), token);
+  await getConfig(fake.fetch, active());
   const [request] = fake.requests;
   assert.ok(request !== undefined);
   assert.equal(request.url, 'https://ha.example/api/config');
@@ -33,7 +39,7 @@ test('the token is sent only in the Authorization header', async () => {
 test('a trailing slash is dropped and a base path is kept', async () => {
   const fake = new FakeFetch();
   fake.respond = () => jsonResponse(fixture);
-  await getConfig(fake.fetch, context('https://proxy.example/ha/'), token);
+  await getConfig(fake.fetch, active('https://proxy.example/ha/'));
   assert.equal(fake.requests[0]?.url, 'https://proxy.example/ha/api/config');
 });
 
@@ -51,7 +57,7 @@ for (const [failure, detail] of [
           }
         })
       );
-    await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+    await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
       assert.ok(error instanceof UnreachableError);
       assert.match(error.message, /ha\.example\/api\/config/);
       assert.match(error.message, detail);
@@ -105,7 +111,7 @@ for (const [label, respond, ErrorClass, message] of failures) {
   test(`${label} fails with the right error`, async () => {
     const fake = new FakeFetch();
     fake.respond = respond;
-    await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+    await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
       assert.ok(error instanceof (ErrorClass as typeof Error));
       assert.match(error.message, message);
       assert.equal(error.message.includes('abc.def.ghi'), false);
@@ -119,7 +125,7 @@ test('the redirect hint names ctx set --url', async () => {
   fake.respond = () => {
     throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
   };
-  await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+  await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
     assert.match(error.hint ?? '', /hactl ctx set home-b --url/);
     return true;
@@ -128,7 +134,7 @@ test('the redirect hint names ctx set --url', async () => {
 
 test('an unreachable URL other than a redirect has no hint', async () => {
   const fake = new FakeFetch();
-  await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+  await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
     assert.equal(error.hint, undefined);
     return true;
@@ -138,11 +144,80 @@ test('an unreachable URL other than a redirect has no hint', async () => {
 test('the 401 hint names ctx token-set', async () => {
   const fake = new FakeFetch();
   fake.respond = () => new Response('', { status: 401 });
-  await assert.rejects(getConfig(fake.fetch, context(), token), (error: unknown) => {
+  await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
     assert.match(error.hint ?? '', /^Store a new token with `hactl ctx token-set home-b`/);
     return true;
   });
+});
+
+test('a rejected environment token gets an HACTL_TOKEN hint instead', async () => {
+  const fake = new FakeFetch();
+  fake.respond = () => new Response('', { status: 401 });
+  await assert.rejects(getConfig(fake.fetch, active(undefined, 'env')), (error: unknown) => {
+    assert.ok(error instanceof UnauthorizedError);
+    assert.match(error.hint ?? '', /HACTL_TOKEN.*rejected/);
+    assert.equal((error.hint ?? '').includes('token-set'), false);
+    return true;
+  });
+});
+
+test('a POST carries the token and the JSON body, and names its own timeout', async () => {
+  const fake = new FakeFetch();
+  fake.respond = () => jsonResponse({ result: 'valid' });
+  await getJson(fake.fetch, active(), '/api/config/core/check_config', {
+    method: 'POST',
+    body: { a: 1 },
+    timeoutMs: 60_000
+  });
+  const [request] = fake.requests;
+  assert.equal(request?.init?.method, 'POST');
+  assert.equal(request?.init?.body, '{"a":1}');
+  assert.deepEqual(request?.init?.headers, {
+    Authorization: 'Bearer abc.def.ghi',
+    'content-type': 'application/json'
+  });
+  assert.equal(request?.url.includes('abc.def.ghi'), false);
+
+  fake.respond = () => {
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+  await assert.rejects(
+    getJson(fake.fetch, active(), '/api/config/core/check_config', {
+      method: 'POST',
+      timeoutMs: 60_000,
+      onTimeout: 'timeout'
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof TimeoutError);
+      assert.match(error.message, /check_config.*60 seconds/);
+      return true;
+    }
+  );
+  await assert.rejects(
+    getJson(fake.fetch, active(), '/api/config/core/check_config', { method: 'POST' }),
+    (error: unknown) => {
+      assert.ok(error instanceof UnreachableError);
+      assert.match(error.message, /no answer within 10 seconds/);
+      return true;
+    }
+  );
+});
+
+test('a POST refuses a redirect like a GET', async () => {
+  const fake = new FakeFetch();
+  fake.respond = () => {
+    throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
+  };
+  await assert.rejects(
+    getJson(fake.fetch, active(), '/api/config/core/check_config', { method: 'POST' }),
+    (error: unknown) => {
+      assert.ok(error instanceof UnreachableError);
+      assert.match(error.message, /redirect/);
+      assert.equal(error.message.includes('abc.def.ghi'), false);
+      return true;
+    }
+  );
 });
 
 test('the /api/config schema accepts a real response and keeps only what hactl reads', () => {

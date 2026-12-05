@@ -8,7 +8,9 @@ import {
 } from '@stricli/core';
 import pkg from '../package.json' with { type: 'json' };
 import { callCommand } from './commands/call.ts';
+import { checkCommand } from './commands/check.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
+import { diagnoseCommand } from './commands/diagnose.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { logsCommand } from './commands/logs.ts';
 import { queryCommand } from './commands/query.ts';
@@ -51,6 +53,8 @@ const root = buildRouteMap({
     call: callCommand,
     template: templateCommand,
     logs: logsCommand,
+    check: checkCommand,
+    diagnose: diagnoseCommand,
     upgrade: upgradeCommand
   },
   docs: {
@@ -66,9 +70,11 @@ token in your Home Assistant profile, then set up a context (see \`hactl ctx --h
   hactl ctx verify
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`. Try Jinja with \`hactl template\`.
+\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl check\` validates YAML without applying
+it, and \`hactl diagnose\` summarizes instance health or collects details about one target.
 
-\`get\`, \`logs\` and \`template\` only read. Use \`call\` for actions that change the instance.
+\`get\`, \`logs\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\` for actions that
+change the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration not to change the instance.
 \`ctx\` and \`upgrade\` change only this machine.
@@ -81,6 +87,9 @@ A failure prints nothing on standard output, except that a lost \`hactl logs --f
 after the lines it already printed. Standard error starts with a stable code and
 a message, sometimes followed by a \`hint:\` line. The exit code is 252 for bad flags or
 arguments, 251 for an unknown command, and 1 otherwise.
+
+For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
+replaces the keychain token for that context only. See \`hactl ctx --help\`.
 
 Error codes:
 ${Object.entries(errorMeanings)

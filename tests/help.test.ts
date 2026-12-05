@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { type } from 'arktype';
 import { app } from '../src/app.ts';
@@ -52,7 +53,7 @@ test('help explains selection fallback, optional SSH checks and registry-only en
     help('ctx', 'verify'),
     help('get', 'entities')
   ]);
-  assert.match(ctx, /falls back to the global selection/);
+  assert.match(ctx.replaceAll('\n', ' '), /falls back to the global selection/);
   assert.match(verify, /If no SSH target is set, those checks are skipped/);
   assert.match(entities, /An exact entity id can find a registry-only entity without --all/);
 });
@@ -67,6 +68,38 @@ test('call help describes the observation window and its limits', async () => {
   assert.match(text, /Unrelated changes on targeted entities can appear/);
 });
 
+test('the ctx help explains the environment variables and the env entry states', async () => {
+  const text = (await help('ctx')).replaceAll('\n', ' ');
+  for (const part of [
+    'HACTL_CONTEXT',
+    'HACTL_TOKEN',
+    'the nearest .hactl.json',
+    'the global config.json',
+    '"env"',
+    'keychain',
+    'secret store',
+    'usage_error',
+    '"source" is env, project or global'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+});
+
+test('the root help and ctx use help name the environment variables', async () => {
+  const [root, use] = await Promise.all([help(), help('ctx', 'use')]);
+  for (const part of ['HACTL_CONTEXT', 'HACTL_TOKEN']) {
+    assert.ok(root.includes(part), `root missing ${part}`);
+  }
+  assert.ok(use.includes('HACTL_CONTEXT'), 'ctx use missing HACTL_CONTEXT');
+});
+
+test('the README shows headless use through the environment', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /export HACTL_CONTEXT=/);
+  assert.match(readme, /export HACTL_TOKEN=/);
+  assert.match(readme, /only to the context/);
+});
+
 test('help says what is redacted and where redaction stops', async () => {
   await Promise.all(
     [
@@ -77,7 +110,11 @@ test('help says what is redacted and where redaction stops', async () => {
       ['get', 'areas'],
       ['get', 'floors'],
       ['get', 'labels'],
-      ['get', 'services']
+      ['get', 'services'],
+      ['get', 'integrations'],
+      ['get', 'repairs'],
+      ['check'],
+      ['diagnose']
     ].map(async (path) => {
       assert.match(
         (await help(...path)).replaceAll('\n', ' '),
@@ -107,9 +144,56 @@ test('the logs help names its sources, flags and limits', async () => {
   }
 });
 
+test('the check help names its behavior and the apply commands it precedes', async () => {
+  const text = (await help('check')).replaceAll('\n', ' ');
+  for (const part of [
+    'YAML configuration',
+    'admin',
+    '60 seconds',
+    '"warnings"',
+    'config_invalid',
+    'hactl check && hactl call homeassistant.reload_all --wait 0',
+    'homeassistant.restart',
+    'REDACTED'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+});
+
+test('the diagnose help names its targets, output and neighbors', async () => {
+  const text = (await help('diagnose')).replaceAll('\n', ' ');
+  for (const part of [
+    '--device',
+    '--integration',
+    '"unavailable"',
+    'mutually exclusive',
+    'Only reads',
+    'hactl check',
+    '"unhealthyIntegrations"',
+    '--limit caps only "logs"',
+    'admin',
+    'REDACTED'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+  assert.doesNotMatch(text, /hactl traces/);
+});
+
+test('integration and repair help explains when to use counts, limits and ids', async () => {
+  const outputs = await Promise.all([help('get', 'integrations'), help('get', 'repairs')]);
+  for (const output of outputs) {
+    const text = output.replaceAll('\n', ' ');
+    assert.match(text, /--count prints \{"count": n\} for all matches/);
+    assert.match(text, /Neither can be used with an id, and they cannot be combined/);
+  }
+});
+
 test('the help says which commands only read and what query accepts', async () => {
   const root = (await help()).replaceAll('\n', ' ');
-  assert.match(root, /`get`, `logs` and `template` only read\. Use `call` for actions that change/);
+  assert.match(
+    root,
+    /`get`, `logs`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
+  );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   const text = (await help('query')).replaceAll('\n', ' ');
   for (const part of ['hactl get services', '"required"', "integration's own claim", 'private']) {

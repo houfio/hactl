@@ -4,7 +4,14 @@ import { resolveActiveContext, type ActiveContext } from '../active.ts';
 import { causeMessage } from '../cause.ts';
 import type { HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
-import { HaCommandError, HaError, NotFoundError, UnreachableError, UsageError } from '../errors.ts';
+import {
+  AdminRequiredError,
+  HaCommandError,
+  HaError,
+  NotFoundError,
+  UnreachableError,
+  UsageError
+} from '../errors.ts';
 import { getConfig } from '../ha.ts';
 import { createLineRedactor, redactText } from '../redact.ts';
 import type { Secret } from '../secret.ts';
@@ -33,7 +40,7 @@ function parseLines(input: string): number {
 }
 
 const adminNeeded = () =>
-  new HaError('Home Assistant refused the log: logs need the token of an admin user');
+  new AdminRequiredError('Home Assistant refused the log: logs need the token of an admin user');
 
 function print(context: HactlContext, lines: readonly string[]): void {
   if (lines.length > 0) {
@@ -41,13 +48,57 @@ function print(context: HactlContext, lines: readonly string[]): void {
   }
 }
 
+export function subscribeCoreLog(
+  session: HaSession,
+  integration: string | undefined,
+  token: Secret,
+  listen: (lines: string[]) => void,
+  onError: (error: Error) => void
+): Promise<unknown> {
+  return session.stream(
+    'system_log/subscribe_raw',
+    integration === undefined ? {} : { integration },
+    (event) => {
+      try {
+        listen(parseResult(logRecords, event, 'system_log/subscribe_raw', token));
+      } catch (error) {
+        onError(error as Error);
+      }
+    }
+  );
+}
+
+/** The redacted tail, filtered to `integration`; fails after `firstEventMs` without an event. */
+export async function coreLogTail(
+  session: HaSession,
+  integration: string | undefined,
+  token: Secret
+): Promise<string[]> {
+  const redact = createLineRedactor(token);
+  const first = Promise.withResolvers<string[]>();
+  void subscribeCoreLog(
+    session,
+    integration,
+    token,
+    (lines) => first.resolve(redact(lines)),
+    first.reject
+  ).then(undefined, first.reject);
+  return await Promise.race([
+    first.promise,
+    session.wait(firstEventMs).then(() => {
+      throw new HaError('system_log/subscribe_raw sent no log');
+    })
+  ]);
+}
+
 async function coreLog(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   flags: LogFlags,
   closed: Promise<void>
 ): Promise<void> {
-  const connecting = openHa(context.connect, target, token);
+  const { token } = active;
+  const connecting = openHa(context.connect, active);
   const session = await Promise.race([connecting, closed]);
   if (session === undefined) {
     void connecting.then(
@@ -66,27 +117,19 @@ async function coreLog(
   });
   // Only awaited once the subscription is accepted.
   tail.catch(() => undefined);
-  const listen = (event: unknown) => {
-    try {
-      const lines = redact(parseResult(logRecords, event, 'system_log/subscribe_raw', token));
-      if (first) {
-        first = false;
-        print(context, flags.lines === undefined ? lines : lines.slice(-flags.lines));
-        received();
-      } else if (flags.follow === true) {
-        print(context, lines);
-      }
-    } catch (error) {
-      failed(error as Error);
+  const listen = (lines: string[]) => {
+    const text = redact(lines);
+    if (first) {
+      first = false;
+      print(context, flags.lines === undefined ? text : text.slice(-flags.lines));
+      received();
+    } else if (flags.follow === true) {
+      print(context, text);
     }
   };
   try {
     const { integration } = flags;
-    const subscribed = session.stream(
-      'system_log/subscribe_raw',
-      integration === undefined ? {} : { integration },
-      listen
-    );
+    const subscribed = subscribeCoreLog(session, integration, token, listen, failed);
     await Promise.race([subscribed, closed]);
     const receivedTail = await Promise.race([
       closed,
@@ -129,9 +172,10 @@ async function checkApp(session: HaSession, slug: string, token: Secret): Promis
 
 async function openLog(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   path: string
 ): Promise<HttpResponse> {
+  const { context: target, token } = active;
   const url = `${baseUrl(target)}${path}`;
   let response: HttpResponse;
   try {
@@ -159,10 +203,10 @@ async function openLog(
 
 async function checkSupervisor(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   source: string
 ): Promise<void> {
-  const config = await getConfig(context.fetch, target, token);
+  const config = await getConfig(context.fetch, active);
   if (!config.components.includes('hassio')) {
     throw new HaError(`the log of "${source}" needs Supervisor, which this instance does not have`);
   }
@@ -170,11 +214,12 @@ async function checkSupervisor(
 
 async function checkAppOnSession(
   context: HactlContext,
-  { context: target, token }: ActiveContext,
+  active: ActiveContext,
   source: string,
   flags: LogFlags
 ): Promise<void> {
-  const session = await openHa(context.connect, target, token);
+  const { token } = active;
+  const session = await openHa(context.connect, active);
   try {
     await checkApp(session, source, token);
   } catch (error) {

@@ -14,8 +14,9 @@ test('help lists only the ctx route map', async () => {
   const result = await hactl(['--help'], { home: await tempDir() });
   assert.equal(result.exitCode, 0);
   const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
-  assert.match(commands, /ctx/);
-  assert.doesNotMatch(commands, /config/);
+  const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
+  assert.ok(listed.includes('ctx'));
+  assert.equal(listed.includes('config'), false);
 });
 
 for (const args of [

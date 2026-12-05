@@ -8,6 +8,7 @@ type ErrorCode =
   | 'unreachable'
   | 'timeout'
   | 'unauthorized'
+  | 'config_invalid'
   | 'ha_error'
   | 'ssh_not_configured'
   | 'ssh_failed'
@@ -25,13 +26,14 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
     'A config file is invalid, or a settings file cannot be read; the message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
-  token_missing: 'The active context has no stored token',
+  token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
   keychain_unavailable:
-    'The OS keychain is unsupported, its tool is missing, or an operation failed',
+    'The OS keychain is unsupported, its tool is missing, or an operation failed; HACTL_TOKEN bypasses it',
   unreachable:
     'A connection failed or closed, or a URL did not answer as needed (including redirects)',
-  timeout: 'A service call or template took too long or got no answer',
+  timeout: 'A service call, template or configuration check took too long or got no answer',
   unauthorized: 'Home Assistant rejected the token',
+  config_invalid: 'Home Assistant reported the YAML configuration invalid',
   ha_error: 'Home Assistant returned an error or an unexpected response',
   ssh_not_configured: 'An SSH target is missing (reserved; ctx verify skips SSH when none is set)',
   ssh_failed: 'The ssh executable is missing, or SSH failed to connect or authenticate',
@@ -98,9 +100,15 @@ export class UnauthorizedError extends HactlError {
   readonly code = 'unauthorized';
 }
 
+export class ConfigInvalidError extends HactlError {
+  readonly code = 'config_invalid';
+}
+
 export class HaError extends HactlError {
   readonly code = 'ha_error';
 }
+
+export class AdminRequiredError extends HaError {}
 
 /** A WebSocket command HA answered with `success: false`. */
 export class HaCommandError extends HaError {

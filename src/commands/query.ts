@@ -51,10 +51,11 @@ with timeout; the service may still finish.
     positional: { kind: 'tuple', parameters: [serviceParameter] }
   },
   async func(flags, service) {
-    const { context, token } = await resolveActiveContext(this);
+    const active = await resolveActiveContext(this);
+    const { token } = active;
     const data = buildServiceData(flags);
     const id = `${service.domain}.${service.service}`;
-    const session = await openHa(this.connect, context, token);
+    const session = await openHa(this.connect, active);
     try {
       const read = readOnce(session);
       await inOrder([
