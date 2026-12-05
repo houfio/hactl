@@ -7,7 +7,7 @@ Defines the shared failure contract for hactl commands.
 ## Requirements
 
 ### Requirement: Failure output and exit status
-A failure SHALL exit with status 251 for an unknown command, 252 for bad flags or arguments, and 1 for other failures. Standard error SHALL start with a stable code and a message, optionally followed by a short `hint:` line. Standard output SHALL be empty except for lines already printed by a streaming command whose specification defines that exception, such as `logs --follow`. A command MAY specify a distinct exit status for a non-error outcome; that outcome is not subject to the failure output rules.
+Failures SHALL exit with status 251 for an unknown command, 252 for bad flags or arguments, and 1 otherwise. Standard error SHALL begin with a stable code and message, optionally followed by a short `hint:` line. Standard output SHALL be empty except for lines already printed by a streaming command whose spec allows it (e.g., `logs --follow`). Commands MAY define a distinct exit status for non-error outcomes outside these failure rules.
 
 #### Scenario: Failed command
 - **WHEN** a command fails because its named resource is missing
@@ -19,7 +19,7 @@ A failure SHALL exit with status 251 for an unknown command, 252 for bad flags o
 - **THEN** it exits with status 1 and reports `unreachable` on standard error without removing the lines already printed
 
 ### Requirement: Stable error codes
-The CLI SHALL use stable codes for expected failures. Shared codes are `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, `unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`, `install_mismatch`, `container_not_running`, `config_dir_missing`, `not_found`, `not_a_binary`, `upgrade_not_writable` and `download_failed`. Command specifications MAY define additional stable codes for their expected failures. Unexpected command failures SHALL use `internal_error`.
+Expected failures SHALL use stable codes: `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, `unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured`, `ssh_failed`, `install_mismatch`, `container_not_running`, `config_dir_missing`, `config_invalid`, `not_found`, `not_a_binary`, `upgrade_not_writable` and `download_failed`, plus any command-specific codes. Unexpected failures SHALL use `internal_error`.
 
 #### Scenario: Unexpected command exception
 - **WHEN** a running command throws an error with no assigned CLI code

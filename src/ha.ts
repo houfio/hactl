@@ -26,6 +26,27 @@ function describeCause(exc: unknown, ms: number): string {
   return causeMessage(exc instanceof Error && exc.cause instanceof Error ? exc.cause : exc);
 }
 
+function transportError(
+  exc: unknown,
+  active: ActiveContext,
+  method: 'GET' | 'POST',
+  path: string,
+  url: string,
+  ms: number,
+  onTimeout: 'unreachable' | 'timeout'
+): Error {
+  const cause = describeCause(exc, ms);
+  if (onTimeout === 'timeout' && exc instanceof Error && exc.name === 'TimeoutError') {
+    return new TimeoutError(`${method} ${path} gave no answer within ${ms / 1000} seconds`);
+  }
+  return new UnreachableError(
+    `cannot reach ${url}: ${redactText(cause, active.token)}`,
+    /redirect/i.test(cause)
+      ? `Set the final URL with \`hactl ctx set ${active.context.name} --url <url>\`.`
+      : undefined
+  );
+}
+
 export async function getJson(
   fetchFn: typeof fetch,
   active: ActiveContext,
@@ -49,16 +70,7 @@ export async function getJson(
       signal: AbortSignal.timeout(ms)
     });
   } catch (exc) {
-    const cause = describeCause(exc, ms);
-    if (onTimeout === 'timeout' && exc instanceof Error && exc.name === 'TimeoutError') {
-      throw new TimeoutError(`${method} ${path} gave no answer within ${ms / 1000} seconds`);
-    }
-    throw new UnreachableError(
-      `cannot reach ${url}: ${redactText(cause, token)}`,
-      /redirect/i.test(cause)
-        ? `Set the final URL with \`hactl ctx set ${context.name} --url <url>\`.`
-        : undefined
-    );
+    throw transportError(exc, active, method, path, url, ms, onTimeout);
   }
   if (response.status === 401) {
     throw new UnauthorizedError(
@@ -73,7 +85,7 @@ export async function getJson(
   try {
     text = await response.text();
   } catch (exc) {
-    throw new UnreachableError(`cannot reach ${url}: ${describeCause(exc, ms)}`);
+    throw transportError(exc, active, method, path, url, ms, onTimeout);
   }
   try {
     return JSON.parse(text);

@@ -41,11 +41,11 @@ Lets a person or script read data that Home Assistant exposes through services m
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: The command tells whether the instance can change
-`get`, `logs`, and `template` SHALL only read the instance. `call` SHALL be the command for actions that change the instance. `query` SHALL invoke only services that HA marks as requiring a response; it does not independently verify that an integration's service has no side effects. Local changes made by `ctx` and `upgrade` do not change the instance. The top-level help SHALL distinguish these behaviors.
+`get`, `logs`, `template`, `check` and `diagnose` SHALL only read the instance. `call` SHALL be the command for actions that change the instance. `query` SHALL invoke only services that HA marks as requiring a response; it does not independently verify that an integration's service has no side effects. Local changes made by `ctx` and `upgrade` do not change the instance. The top-level help SHALL distinguish these behaviors.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it identifies the read commands, `call` for actions, and the metadata-based limit on `query`
+- **THEN** it identifies `get`, `logs`, `template`, `check` and `diagnose` as read-only, `call` for actions, and the metadata-based limit on `query`
 
 ### Requirement: Query help
 `hactl query --help` SHALL describe which services it accepts and how to find them with `hactl get services`, every flag, the output, that it relies on the integration's own claim that the service only returns data, and that the data can be private.
@@ -53,10 +53,3 @@ Lets a person or script read data that Home Assistant exposes through services m
 #### Scenario: Help
 - **WHEN** the user runs `hactl query --help`
 - **THEN** it names `hactl get services`, `"required"` and the reliance on the integration
-
-### Requirement: Diagnostics commands are read-only
-`hactl get integrations`, `hactl get repairs`, `hactl check` and `hactl diagnose` SHALL only read from the instance and SHALL NOT change it. Root `hactl --help` SHALL list `check` and `diagnose` among the commands that only read.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it names `check` and `diagnose` among the commands that only read
