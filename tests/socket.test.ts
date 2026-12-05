@@ -11,7 +11,7 @@ const listen = (server: Server) =>
 
 const reason = (url: string) =>
   new Promise<string>((closed) => {
-    connectWebSocket(url, { opened: () => undefined, received: () => undefined, closed });
+    connectWebSocket(url, { received: () => undefined, closed });
   });
 
 test('a refused connection reports the network error', async () => {
