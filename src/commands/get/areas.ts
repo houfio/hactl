@@ -22,7 +22,7 @@ caught.`
     } = await readHa(this, [command]);
     printItems(
       this,
-      toAreas(parseResult(areaRegistry, registry, command)),
+      toAreas(parseResult(areaRegistry, registry, command, token)),
       id,
       'area',
       (area) => pick(area, ['id', 'name', 'floor']),

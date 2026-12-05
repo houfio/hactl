@@ -5,6 +5,7 @@ import { printJson, type HactlContext } from '../context.ts';
 import { HaCommandError, HaError, TimeoutError, UsageError } from '../errors.ts';
 import { collectSecrets, hideSecrets, redactData, redactText } from '../redact.ts';
 import { states as stateList } from '../resources.ts';
+import type { Secret } from '../secret.ts';
 import { openHa, type HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 
@@ -59,15 +60,17 @@ async function render(session: HaSession, template: string): Promise<Rendering> 
 }
 
 /** HA's messages can quote values from the instance. */
-function explain(error: Error, secrets: ReadonlySet<string>): Error {
-  const clean = (message: string) => redactText(String(hideSecrets(message, secrets)));
+function explain(error: Error, secrets: ReadonlySet<string>, token: Secret): Error {
+  const clean = (message: string) => redactText(String(hideSecrets(message, secrets)), token);
   if (
     error instanceof HaCommandError &&
     error.message.includes('Exceeded maximum execution time')
   ) {
     return new TimeoutError(`the template did not finish within ${renderSeconds} seconds`);
   }
-  return error instanceof HaError ? new HaError(clean(error.message), error.hint) : error;
+  return error instanceof HaError
+    ? new HaError(clean(error.message), error.hint === undefined ? undefined : clean(error.hint))
+    : error;
 }
 
 export const templateCommand = buildCommand<{}, [string], HactlContext>({
@@ -119,7 +122,7 @@ recognizable name or shape cannot be caught.
     try {
       // Rendered text no longer says where a value came from, so the secrets are looked up first.
       secrets = collectSecrets(
-        parseResult(stateList, await session.send('get_states'), 'get_states')
+        parseResult(stateList, await session.send('get_states'), 'get_states', token)
       );
       const { result, warnings } = await render(session, template);
       for (const warning of warnings) {
@@ -134,7 +137,7 @@ recognizable name or shape cannot be caught.
         this.process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
       }
     } catch (error) {
-      throw explain(error as Error, secrets);
+      throw explain(error as Error, secrets, token);
     } finally {
       session.close();
     }

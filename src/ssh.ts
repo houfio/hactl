@@ -2,6 +2,7 @@ import type { ContextDefinition } from './contexts.ts';
 import { SshFailedError, SshNotConfiguredError } from './errors.ts';
 import { redactText } from './redact.ts';
 import { findOnPath, runTool, type ToolResult } from './run.ts';
+import type { Secret } from './secret.ts';
 
 /** Runs one remote command; any exit code comes back as is, so callers can tell ssh's own 255 apart. */
 export type SshRunner = (target: string, command: string) => Promise<ToolResult>;
@@ -42,13 +43,14 @@ export function requireSshTarget(context: ContextDefinition): string {
 export async function runRemote(
   ssh: SshRunner,
   target: string,
-  command: string
+  command: string,
+  token?: Secret
 ): Promise<ToolResult> {
   const result = await ssh(target, command);
   if (result.code !== sshFailure) {
     return result;
   }
-  const reason = redactText(result.stderr.trim().split('\n').at(-1) ?? '');
+  const reason = redactText(result.stderr.trim().split('\n').at(-1) ?? '', token);
   const hostKey = /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(
     result.stderr
   );

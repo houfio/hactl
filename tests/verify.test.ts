@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { FakeFetch, FakeKeychain, FakeSsh, hactl, jsonResponse, tempDir } from './helpers.ts';
 
-const token = 'eyJhbGciOiJIUzI1NiJ9.verify-secret.c2ln';
+const token = 'synthetic-verify-credential';
 const apiConfig = JSON.parse(
   await readFile(new URL('fixtures/api-config.json', import.meta.url), 'utf8')
 ) as { components: string[] };
@@ -63,6 +63,36 @@ test('verify checks the active context', async () => {
   const result = await run();
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(fetch.requests[0]?.url, 'https://c.example/api/config');
+});
+
+test('verify redacts the active token echoed in HA config fields', async () => {
+  const { run } = await setup({
+    config: { ...apiConfig, version: `version ${token}`, state: token }
+  });
+  const result = await run('home-c');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { version: 'version REDACTED', state: 'REDACTED' });
+});
+
+test('verify redacts the active token in an HTTP connection failure', async () => {
+  const { run, fetch } = await setup();
+  fetch.respond = () => {
+    throw new TypeError('fetch failed', { cause: new Error(`connection refused: ${token}`) });
+  };
+  const result = await run('home-c');
+  assert.match(result.stderr, /^unreachable: .*connection refused: REDACTED/);
+});
+
+test('verify redacts the active token in SSH login failures', async () => {
+  const { run, ssh } = await setup();
+  ssh.respond = () => ({ code: 255, stderr: `login refused: ${token}` });
+  assert.match((await run('home-a')).stderr, /^ssh_failed: .*login refused: REDACTED/);
+});
+
+test('verify redacts the active token in Docker inspection failures', async () => {
+  const { run, ssh } = await setup();
+  ssh.respond = () => ({ code: 1, stderr: `inspect failed: ${token}` });
+  assert.match((await run('home-b')).stderr, /^container_not_running: .*inspect failed: REDACTED/);
 });
 
 test('verify takes no context name', async () => {

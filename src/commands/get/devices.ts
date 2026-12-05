@@ -39,9 +39,9 @@ caught.
       token
     } = await readHa(this, commands);
     if (flags.area !== undefined) {
-      findById(toAreas(parseResult(areaRegistry, areas, commands[1])), flags.area, 'area');
+      findById(toAreas(parseResult(areaRegistry, areas, commands[1], token)), flags.area, 'area');
     }
-    const devices = toDevices(parseResult(deviceRegistry, registry, commands[0])).filter(
+    const devices = toDevices(parseResult(deviceRegistry, registry, commands[0], token)).filter(
       (device) => flags.area === undefined || device.area === flags.area
     );
     printItems(
