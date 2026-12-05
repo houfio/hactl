@@ -133,7 +133,7 @@ async function openLog(
     return response;
   }
   response.close();
-  // The token was just accepted for /api/config, so 401 means it is not an admin's.
+  // /api/config checks the token alongside, so a 401 here means it is not an admin's.
   if (status === 401) {
     throw adminNeeded();
   }
@@ -146,6 +146,33 @@ async function openLog(
   throw new HaError(`GET ${path} returned HTTP ${status}`);
 }
 
+async function checkSupervisor(
+  context: HactlContext,
+  { context: target, token }: ActiveContext,
+  source: string
+): Promise<void> {
+  const config = await getConfig(context.fetch, target, token);
+  if (!config.components.includes('hassio')) {
+    throw new HaError(`the log of "${source}" needs Supervisor, which this instance does not have`);
+  }
+}
+
+async function checkAppOnSession(
+  context: HactlContext,
+  { context: target, token }: ActiveContext,
+  source: string,
+  flags: LogFlags
+): Promise<void> {
+  const session = await openHa(context.connect, target, token);
+  try {
+    await checkApp(session, source);
+  } catch (error) {
+    throw explain(error, flags);
+  } finally {
+    session.close();
+  }
+}
+
 async function sourceLog(
   context: HactlContext,
   active: ActiveContext,
@@ -154,26 +181,28 @@ async function sourceLog(
   closed: Promise<void>
 ): Promise<void> {
   const { context: target, token } = active;
-  const config = await getConfig(context.fetch, target, token);
-  if (!config.components.includes('hassio')) {
-    throw new HaError(`the log of "${source}" needs Supervisor, which this instance does not have`);
-  }
-  if (source !== 'supervisor') {
-    const session = await openHa(context.connect, target, token);
-    try {
-      await checkApp(session, source);
-    } catch (error) {
-      throw explain(error, flags);
-    } finally {
-      session.close();
-    }
-  }
   const follow = flags.follow === true;
   const wanted = flags.lines ?? sourceLines;
   const root = source === 'supervisor' ? 'supervisor' : `addons/${encodeURIComponent(source)}`;
   // Supervisor gives at least 2 lines.
   const path = `/api/hassio/${root}/logs${follow ? '/follow' : ''}?lines=${Math.max(wanted, 2)}`;
-  const response = await openLog(context, active, path);
+  const [config, app, opened] = await Promise.allSettled([
+    checkSupervisor(context, active, source),
+    source === 'supervisor' ? Promise.resolve() : checkAppOnSession(context, active, source, flags),
+    openLog(context, active, path)
+  ]);
+  for (const check of [config, app]) {
+    if (check.status === 'rejected') {
+      if (opened.status === 'fulfilled') {
+        opened.value.close();
+      }
+      throw check.reason;
+    }
+  }
+  if (opened.status === 'rejected') {
+    throw opened.reason;
+  }
+  const response = opened.value;
   const redact = createLineRedactor(token);
   let stopped = false;
   void closed.then(() => {

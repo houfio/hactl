@@ -66,8 +66,38 @@ export function buildServiceData(flags: ServiceFlags): Record<string, unknown> {
   };
 }
 
+export type Read = (command: string) => Promise<unknown>;
+
+/** Sends each read once, so checks running side by side share its result. */
+export function readOnce(session: HaSession): Read {
+  const sent = new Map<string, Promise<unknown>>();
+  return (command) => {
+    let result = sent.get(command);
+    if (result === undefined) {
+      result = session.send(command);
+      sent.set(command, result);
+    }
+    return result;
+  };
+}
+
+/** Waits for all, then fails with the first failure in argument order, so the error doesn't depend on timing. */
+export async function inOrder<T extends readonly unknown[]>(promises: {
+  readonly [K in keyof T]: Promise<T[K]>;
+}): Promise<T> {
+  const settled = await Promise.allSettled(promises as unknown as readonly Promise<unknown>[]);
+  const values: unknown[] = [];
+  for (const result of settled) {
+    if (result.status === 'rejected') {
+      throw result.reason;
+    }
+    values.push(result.value);
+  }
+  return values as unknown as T;
+}
+
 /** Fails on a target flag HA would silently ignore. Ids in --data are not checked. */
-export async function checkTargets(session: HaSession, flags: ServiceFlags): Promise<void> {
+export async function checkTargets(read: Read, flags: ServiceFlags): Promise<void> {
   const check = (kind: string, wanted: readonly string[], known: readonly string[]) => {
     const missing = wanted.find((id) => !known.includes(id));
     if (missing !== undefined) {
@@ -75,11 +105,25 @@ export async function checkTargets(session: HaSession, flags: ServiceFlags): Pro
     }
   };
   const list = async <T>(schema: Schema<T>, command: string) =>
-    parseResult(schema, await session.send(command), command);
-
+    parseResult(schema, await read(command), command);
   const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
+  const [states, areas, devices, floors, labels] = await inOrder([
+    entities.length > 0 ? list(stateList, 'get_states') : Promise.resolve([]),
+    flags.area !== undefined
+      ? list(areaRegistry, 'config/area_registry/list')
+      : Promise.resolve([]),
+    flags.device !== undefined
+      ? list(deviceRegistry, 'config/device_registry/list')
+      : Promise.resolve([]),
+    flags.floor !== undefined
+      ? list(floorRegistry, 'config/floor_registry/list')
+      : Promise.resolve([]),
+    flags.label !== undefined
+      ? list(labelRegistry, 'config/label_registry/list')
+      : Promise.resolve([])
+  ]);
   if (entities.length > 0) {
-    const current = (await list(stateList, 'get_states')).map((state) => state.entity_id);
+    const current = states.map((state) => state.entity_id);
     if (!entities.every((id) => current.includes(id))) {
       // Disabled entities have a registry entry but no state.
       const registry = await list(entityRegistry, 'config/entity_registry/list');
@@ -87,7 +131,6 @@ export async function checkTargets(session: HaSession, flags: ServiceFlags): Pro
     }
   }
   if (flags.area !== undefined) {
-    const areas = await list(areaRegistry, 'config/area_registry/list');
     check(
       'area',
       flags.area,
@@ -95,7 +138,6 @@ export async function checkTargets(session: HaSession, flags: ServiceFlags): Pro
     );
   }
   if (flags.device !== undefined) {
-    const devices = await list(deviceRegistry, 'config/device_registry/list');
     check(
       'device',
       flags.device,
@@ -103,7 +145,6 @@ export async function checkTargets(session: HaSession, flags: ServiceFlags): Pro
     );
   }
   if (flags.floor !== undefined) {
-    const floors = await list(floorRegistry, 'config/floor_registry/list');
     check(
       'floor',
       flags.floor,
@@ -111,7 +152,6 @@ export async function checkTargets(session: HaSession, flags: ServiceFlags): Pro
     );
   }
   if (flags.label !== undefined) {
-    const labels = await list(labelRegistry, 'config/label_registry/list');
     check(
       'label',
       flags.label,
@@ -136,10 +176,10 @@ export async function callForResponse(
 
 /** What HA says a service returns, or undefined when it does not list the service. */
 export async function responseSupport(
-  session: HaSession,
+  read: Read,
   { domain, service }: ServiceId
 ): Promise<'required' | 'optional' | 'none' | undefined> {
-  const all = parseResult(services, await session.send('get_services'), 'get_services');
+  const all = parseResult(services, await read('get_services'), 'get_services');
   // Own keys only: `constructor` is a valid service name.
   const inDomain = Object.hasOwn(all, domain) ? all[domain] : undefined;
   if (inDomain === undefined || !Object.hasOwn(inDomain, service)) {

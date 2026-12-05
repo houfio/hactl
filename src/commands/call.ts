@@ -12,9 +12,12 @@ import {
   callForResponse,
   checkTargets,
   explain,
+  inOrder,
+  readOnce,
   responseSupport,
   serviceFlags,
   serviceParameter,
+  type Read,
   type ServiceFlags,
   type ServiceId
 } from './service.ts';
@@ -75,6 +78,7 @@ function changedAttributes(before: Attributes, after: Attributes): Attributes {
 /** The entities whose changes count even without the call's context, which HA drops after 5 seconds. */
 async function targetedEntities(
   session: HaSession,
+  read: Read,
   domain: string,
   data: Readonly<Record<string, unknown>>
 ): Promise<Set<string>> {
@@ -93,7 +97,7 @@ async function targetedEntities(
     Object.keys(target).length === 0
       ? { referenced_entities: [] }
       : session.send('extract_from_target', { target }),
-    session.send('get_states')
+    read('get_states')
   ]);
   const members = new Map(
     parseResult(memberStates, states, 'get_states').map((state) => [
@@ -116,31 +120,46 @@ async function targetedEntities(
   return targeted;
 }
 
+interface StateLog {
+  readonly start: () => void;
+  readonly events: readonly (typeof stateChange.infer)[];
+}
+
+/** Subscribes to state_changed; events before start() predate the call and are dropped. */
+async function logStateChanges(session: HaSession): Promise<StateLog> {
+  const events: (typeof stateChange.infer)[] = [];
+  let started = false;
+  await session.subscribe('state_changed', (event) => {
+    const change = stateChange(event);
+    if (!(change instanceof type.errors) && started) {
+      events.push(change);
+    }
+  });
+  return {
+    start: () => {
+      started = true;
+    },
+    events
+  };
+}
+
 /** Calls the service and resolves with the changes seen until `seconds` after HA's reply. */
 async function callAndWatch(
   session: HaSession,
   { domain, service }: ServiceId,
   data: Readonly<Record<string, unknown>>,
-  seconds: number
+  seconds: number,
+  targeted: ReadonlySet<string>,
+  log: StateLog
 ): Promise<Change[]> {
-  const targeted =
-    seconds === 0
-      ? new Set(strings(data['entity_id']))
-      : await targetedEntities(session, domain, data);
-  const events: (typeof stateChange.infer)[] = [];
-  await session.subscribe('state_changed', (event) => {
-    const change = stateChange(event);
-    if (!(change instanceof type.errors)) {
-      events.push(change);
-    }
-  });
+  log.start();
   const reply = await session.send('call_service', { domain, service, service_data: data });
   const { context } = parseResult(callResult, reply, 'call_service');
   if (seconds > 0) {
     await session.wait(Math.min(seconds * 1000, maxDelayMs));
   }
   const changed = new Map<string, { before: Attributes; after: typeof entityState.infer }>();
-  for (const event of events) {
+  for (const event of log.events) {
     const { entity_id: id, old_state: old, new_state: state } = event.data;
     if (state !== null && (event.context.id === context.id || targeted.has(id))) {
       const before = changed.get(id)?.before ?? old?.attributes ?? {};
@@ -245,23 +264,33 @@ returns at once.
     const session = await openHa(this.connect, context, token);
     const id = `${service.domain}.${service.service}`;
     try {
-      const support = await responseSupport(session, service);
-      if (support === 'required') {
-        throw new UsageError(`"${id}" only returns data`, `Run it with \`hactl query ${id}\`.`);
-      }
-      if (support === undefined && flags.dryRun === true) {
-        // HA would say this itself, but a dry run sends nothing.
-        throw new NotFoundError(`service "${id}" does not exist`);
-      }
-      await checkTargets(session, flags);
+      const read = readOnce(session);
+      const seconds = flags.wait ?? defaultWaitSeconds;
+      const watching = flags.response !== true && flags.dryRun !== true;
+      const [, , targeted, log] = await inOrder([
+        responseSupport(read, service).then((support) => {
+          if (support === 'required') {
+            throw new UsageError(`"${id}" only returns data`, `Run it with \`hactl query ${id}\`.`);
+          }
+          if (support === undefined && flags.dryRun === true) {
+            // HA would say this itself, but a dry run sends nothing.
+            throw new NotFoundError(`service "${id}" does not exist`);
+          }
+        }),
+        checkTargets(read, flags),
+        flags.dryRun === true || (watching && seconds > 0)
+          ? targetedEntities(session, read, service.domain, data)
+          : Promise.resolve(new Set(strings(data['entity_id']))),
+        watching ? logStateChanges(session) : Promise.resolve(undefined)
+      ]);
       let output: unknown;
       if (flags.dryRun === true) {
-        const entities = [...(await targetedEntities(session, service.domain, data))].sort();
+        const entities = [...targeted].sort();
         output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
       } else if (flags.response === true) {
         output = await callForResponse(session, service, data);
       } else {
-        output = await callAndWatch(session, service, data, flags.wait ?? defaultWaitSeconds);
+        output = await callAndWatch(session, service, data, seconds, targeted, log as StateLog);
       }
       printJson(this, redactData(output, token));
     } catch (error) {

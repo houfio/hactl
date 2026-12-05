@@ -130,6 +130,28 @@ test('a change does not end the wait early', async () => {
   assert.equal((result.json() as unknown[]).length, 2);
 });
 
+test('the checks share one get_states, and a state change before the call is dropped', async () => {
+  const { call, ha, types } = await setup();
+  ha.results['get_states'] = [
+    { entity_id: 'light.a', state: 'on', attributes: {}, last_changed: 'x' }
+  ];
+  ha.onCommand = (command) => {
+    if (command === 'subscribe_events') {
+      void Promise.resolve().then(() => ha.emit(change('light.a', 'on', 'call')));
+    }
+  };
+  const result = await call('light.turn_on', '--entity', 'light.a', '--wait', '0.05');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), []);
+  assert.deepEqual(types(), [
+    'get_services',
+    'get_states',
+    'extract_from_target',
+    'subscribe_events',
+    'call_service'
+  ]);
+});
+
 test('--wait 0 looks nothing up and does not wait', async () => {
   const { call, types, after } = await setup();
   after(20, change('light.a', 'on', 'call'));
@@ -138,8 +160,8 @@ test('--wait 0 looks nothing up and does not wait', async () => {
   assert.deepEqual(types(), [
     'get_services',
     'get_states',
-    'config/entity_registry/list',
     'subscribe_events',
+    'config/entity_registry/list',
     'call_service'
   ]);
 });
@@ -420,7 +442,8 @@ test('a service that requires a response is refused with a pointer to query', as
   const { call, sent } = await setup();
   const results = await Promise.all([
     call('weather.get_forecasts'),
-    call('weather.get_forecasts', '--response')
+    call('weather.get_forecasts', '--response'),
+    call('weather.get_forecasts', '--entity', 'light.nope')
   ]);
   for (const result of results) {
     assert.equal(

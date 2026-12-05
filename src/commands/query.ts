@@ -9,6 +9,8 @@ import {
   callForResponse,
   checkTargets,
   explain,
+  inOrder,
+  readOnce,
   responseSupport,
   serviceFlags,
   serviceParameter,
@@ -51,17 +53,21 @@ After 10 seconds without an answer the command fails with timeout.
     const id = `${service.domain}.${service.service}`;
     const session = await openHa(this.connect, context, token);
     try {
-      const support = await responseSupport(session, service);
-      if (support === undefined) {
-        throw new NotFoundError(`service "${id}" does not exist`);
-      }
-      if (support !== 'required') {
-        throw new UsageError(
-          `"${id}" can change the instance, so query does not run it`,
-          `Run it with \`hactl call ${id}\`.`
-        );
-      }
-      await checkTargets(session, flags);
+      const read = readOnce(session);
+      await inOrder([
+        responseSupport(read, service).then((support) => {
+          if (support === undefined) {
+            throw new NotFoundError(`service "${id}" does not exist`);
+          }
+          if (support !== 'required') {
+            throw new UsageError(
+              `"${id}" can change the instance, so query does not run it`,
+              `Run it with \`hactl call ${id}\`.`
+            );
+          }
+        }),
+        checkTargets(read, flags)
+      ]);
       printJson(this, redactData(await callForResponse(session, service, data), token));
     } catch (error) {
       throw explain(service, error as Error);
