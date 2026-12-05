@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Defines how `hactl` is versioned and released: one release PR with a generated changelog, a GitHub release per version, and standalone binaries that run without Node.
+Defines how `hactl` is versioned and released: Release Please generates release PRs and changelogs for eligible commits, with a GitHub release per version and standalone binaries that run without Node.
 
 ## Requirements
 
 ### Requirement: Single version source
-The version in `package.json` SHALL be `hactl`'s one version. Tags, GitHub releases, changelog headings and `hactl --version` MUST all show that version, with tags and releases as `vX.Y.Z`.
+The version in `package.json` SHALL be `hactl`'s runtime version. Release Please SHALL maintain the corresponding version in `.release-please-manifest.json`. Tags, GitHub releases, changelog headings and `hactl --version` MUST all show that version, with tags and releases as `vX.Y.Z`.
 
 #### Scenario: Versions agree
 - **GIVEN** `package.json` has version `0.3.0`
@@ -15,7 +15,7 @@ The version in `package.json` SHALL be `hactl`'s one version. Tags, GitHub relea
 - **THEN** the tag and the GitHub release are `v0.3.0`, `CHANGELOG.md` has a `0.3.0` heading, and its binaries print `0.3.0` for `--version`
 
 ### Requirement: Release PR
-While `main` has commits that are not yet released, there SHALL be exactly one open release PR. It bumps the version in `package.json` and adds those commits to `CHANGELOG.md`. Each push to `main` updates the same PR rather than opening a new one.
+The workflow SHALL use Release Please to open or update a release PR for eligible unreleased commits on `main`. The PR updates the package and manifest versions and adds the generated changelog. Eligibility follows Release Please defaults for the Node release type; an unreleased commit alone does not guarantee a release PR.
 
 #### Scenario: Unreleased commits
 - **GIVEN** the last release is `v0.2.0`
@@ -24,11 +24,11 @@ While `main` has commits that are not yet released, there SHALL be exactly one o
 
 #### Scenario: Further pushes
 - **GIVEN** a release PR is open
-- **WHEN** another commit is pushed to `main`
+- **WHEN** another release-worthy commit is pushed to `main`
 - **THEN** the same PR is updated to include it
 
 ### Requirement: Version bump from commit types
-The next version SHALL follow from the Conventional Commit types since the last release. Before 1.0.0, a breaking change or `feat:` bumps the minor version and anything else bumps the patch. From 1.0.0 on, a breaking change bumps the major version, `feat:` the minor and `fix:` the patch.
+Release Please SHALL determine the next version from release-worthy Conventional Commits using its Node release policy and `bump-minor-pre-major`. Before 1.0.0, a breaking change or `feat:` bumps the minor version. From 1.0.0 on, a breaking change bumps the major version and `feat:` the minor. If no higher bump applies, a `fix:` bumps the patch.
 
 #### Scenario: Feature before 1.0
 - **GIVEN** the last release is `v0.2.1`
@@ -41,7 +41,7 @@ The next version SHALL follow from the Conventional Commit types since the last 
 - **THEN** the release PR proposes `0.4.0`, not `1.0.0`
 
 ### Requirement: Changelog
-`CHANGELOG.md` SHALL have one section per released version, newest first. Each section lists the version's user-facing commits grouped by type (features, bug fixes) and links each commit. Commits of other types, such as `chore:`, MUST NOT appear.
+`CHANGELOG.md` SHALL have one section per released version, newest first. Release Please generates linked entries grouped by its default visible types, including Features, Bug Fixes and Performance Improvements; ordinary `chore:` commits are not displayed.
 
 #### Scenario: Chore commits left out
 - **GIVEN** the unreleased commits are `feat: add ctx rename` and `chore: archive add-ctx-rename`

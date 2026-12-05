@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import pkg from '../package.json' with { type: 'json' };
@@ -104,6 +104,17 @@ test('the same version downloads and changes nothing', async () => {
   assert.deepEqual(result.json(), { from: pkg.version, to: pkg.version });
   assert.equal(fetch.requests.length, 1);
   await assertUntouched(folder);
+});
+
+test('an unsuccessful replacement reports upgrade_not_writable and removes the staging file', async () => {
+  const { run, binary, folder } = await setup();
+  await rename(binary, `${binary}.old`);
+  await mkdir(binary);
+  const result = await run();
+  assertFails(result, 'upgrade_not_writable');
+  assert.ok(result.stderr.includes(binary));
+  assert.deepEqual((await readdir(folder)).sort(), ['hactl', 'hactl.old']);
+  assert.equal(await readFile(`${binary}.old`, 'utf8'), 'old');
 });
 
 test('an unknown version is not_found', async () => {

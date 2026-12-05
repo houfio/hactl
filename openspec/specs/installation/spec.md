@@ -15,7 +15,7 @@ The repo SHALL provide `install.sh`, a POSIX `sh` script served from `main` at `
 - **THEN** `hactl-linux-x64` from `v0.3.0` is installed as `~/.local/bin/hactl`, executable, and the script prints the installed version
 
 ### Requirement: Platform detection
-The script SHALL map `uname -s` and `uname -m` to the release asset name `hactl-<os>-<arch>` (`darwin` or `linux`; `arm64` or `x64`, with `aarch64` meaning `arm64` and `x86_64` meaning `x64`). On any other platform it MUST exit non-zero, install nothing, and say which platform is unsupported.
+The script SHALL offer `hactl-darwin-arm64`, `hactl-linux-arm64`, and `hactl-linux-x64` based on `uname -s` and `uname -m`. It SHALL treat `aarch64` as `arm64` and `x86_64` or `amd64` as `x64`. For any other OS and architecture combination, including Darwin x64, it MUST exit non-zero, install nothing, and say which platform is unsupported. Linux assets require glibc; the script does not detect musl upfront, but verifies that the downloaded executable runs before installing it.
 
 #### Scenario: Unsupported platform
 - **GIVEN** an Intel Mac

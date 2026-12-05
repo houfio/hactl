@@ -37,7 +37,7 @@ export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
   config_dir_missing: 'The config folder has no readable .HA_VERSION',
   not_found: 'A named thing does not exist, such as an entity, area, service, app or release',
   not_a_binary: '`hactl upgrade` was run from source, not from a release binary',
-  upgrade_not_writable: '`hactl upgrade` cannot write to the folder the binary is in',
+  upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
   download_failed: 'The downloaded binary failed its digest or version check'
 };
 
