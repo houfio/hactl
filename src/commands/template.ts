@@ -24,35 +24,30 @@ interface Rendering {
 /** Resolves with HA's first render, or fails with the first error it reports. */
 async function render(session: HaSession, template: string): Promise<Rendering> {
   const warnings = new Set<string>();
-  let done: (rendering: Rendering) => void = () => undefined;
-  let failed: (error: Error) => void = () => undefined;
-  const outcome = new Promise<Rendering>((resolve, reject) => {
-    done = resolve;
-    failed = reject;
-  });
+  const outcome = Promise.withResolvers<Rendering>();
   // Errors can arrive before the command is accepted, which is when this is first awaited.
-  outcome.catch(() => undefined);
+  outcome.promise.catch(() => undefined);
   await session.stream(
     'render_template',
     { template, timeout: renderSeconds, report_errors: true },
     (event) => {
       const success = rendered(event);
       if (!(success instanceof type.errors)) {
-        done({ result: success.result, warnings: [...warnings] });
+        outcome.resolve({ result: success.result, warnings: [...warnings] });
         return;
       }
       const problem = report(event);
       if (problem instanceof type.errors) {
-        failed(new HaError('render_template sent an unexpected event'));
+        outcome.reject(new HaError('render_template sent an unexpected event'));
       } else if (problem.level === 'WARNING') {
         warnings.add(problem.error);
       } else {
-        failed(new HaError(problem.error));
+        outcome.reject(new HaError(problem.error));
       }
     }
   );
   return Promise.race([
-    outcome,
+    outcome.promise,
     session.wait(answerMs).then(() => {
       throw new TimeoutError('render_template sent no result');
     })
