@@ -2,7 +2,7 @@ import { subscribe, unsubscribe } from 'node:diagnostics_channel';
 import { causeMessage } from './cause.ts';
 
 /** Events of one socket; `closed` may fire more than once and only the first counts. */
-export interface SocketEvents {
+interface SocketEvents {
   readonly opened: () => void;
   readonly received: (data: string) => void;
   readonly closed: (reason: string) => void;

@@ -2,14 +2,14 @@ import { baseUrl, type ContextDefinition } from './contexts.ts';
 import type { Keychain } from './keychain/index.ts';
 import { loadSelection, type Selection, type SettingsEnvironment } from './settings.ts';
 
-export type TokenState = 'set' | 'missing' | 'unknown';
+type TokenState = 'set' | 'missing' | 'unknown';
 
-export interface ActiveState {
+interface ActiveState {
   readonly source: 'project' | 'global';
   readonly path: string;
 }
 
-export interface ContextEntry {
+interface ContextEntry {
   readonly name: string;
   readonly url: string;
   readonly install: ContextDefinition['install'];

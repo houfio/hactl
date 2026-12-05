@@ -6,9 +6,9 @@ import { configFolder, globalSettingsPath } from './paths.ts';
 
 /** Any folder may set these, so nothing here may affect where a token goes, how a host is reached, or what runs. */
 export const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
-export type Settings = typeof settingsSchema.infer;
+type Settings = typeof settingsSchema.infer;
 
-export const projectFileName = '.hactl.json';
+const projectFileName = '.hactl.json';
 
 /** The selected context and the file that selects it. */
 export interface Selection {
@@ -38,7 +38,7 @@ export async function findProjectFile(cwd: string): Promise<string | undefined> 
   return candidates[isFile.indexOf(true)];
 }
 
-export async function loadSettingsFile(path: string): Promise<Settings | undefined> {
+async function loadSettingsFile(path: string): Promise<Settings | undefined> {
   return readJsonFile(path, settingsSchema);
 }
 

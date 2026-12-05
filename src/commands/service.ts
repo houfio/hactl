@@ -20,7 +20,7 @@ export interface ServiceId {
   readonly service: string;
 }
 
-export function parseServiceId(input: string): ServiceId {
+function parseServiceId(input: string): ServiceId {
   const [, domain, service] = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(input) ?? [];
   if (domain === undefined || service === undefined) {
     throw new UsageError(`"${input}" is not a service id like \`light.turn_on\``);
@@ -28,7 +28,7 @@ export function parseServiceId(input: string): ServiceId {
   return { domain, service };
 }
 
-export function parseData(input: string): Record<string, unknown> {
+function parseData(input: string): Record<string, unknown> {
   let data: unknown;
   try {
     data = JSON.parse(input);

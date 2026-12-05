@@ -82,7 +82,7 @@ export const services = type({ '[string]': { '[string]': serviceDefinition } });
 
 export const translations = type({ resources: 'Record<string, string>' });
 
-export interface ServiceField {
+interface ServiceField {
   readonly id: string;
   readonly name?: string;
   readonly description?: string;
@@ -150,12 +150,12 @@ export interface Entity {
 }
 
 /** `T` with every field that may be `undefined` made optional instead. */
-export type Compact<T> = {
+type Compact<T> = {
   [K in keyof T as undefined extends T[K] ? never : K]: T[K];
 } & { [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined> };
 
 /** Drops `undefined` and `null` fields, so absent values never reach the output. */
-export function compact<T extends object>(value: T): Compact<T> {
+function compact<T extends object>(value: T): Compact<T> {
   return Object.fromEntries(
     Object.entries(value).filter(([, field]) => field !== undefined && field !== null)
   ) as Compact<T>;
