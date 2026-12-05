@@ -57,7 +57,7 @@ export function printItems<T extends { readonly id: string }>(
   kind: string,
   summary: (item: T) => Partial<T>,
   token: Secret,
-  { count, limit }: ListFlags = {}
+  { count, limit }: ListFlags
 ): void {
   if (count === true) {
     printJson(context, { count: items.length });
@@ -127,7 +127,7 @@ export function checkListFlags(flags: ListFlags, id: string | undefined): void {
 }
 
 /** A sub-read HA refused or does not support: the section is omitted, not fatal. */
-export function refused(error: unknown): boolean {
+function refused(error: unknown): boolean {
   return (
     error instanceof UnauthorizedError ||
     error instanceof AdminRequiredError ||
