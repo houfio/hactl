@@ -23,36 +23,40 @@ export const ctxRoutes = buildRouteMap<
     brief: 'Manage contexts: the Home Assistant instances hactl can talk to',
     fullDescription: `Manage contexts: the Home Assistant instances hactl can talk to
 
-A context is one Home Assistant instance: its name, URL, install type (haos or docker), and
-optionally the SSH target of its host. Every command that talks to Home Assistant uses the
-active context.
+A context is a named connection profile for a Home Assistant instance: its URL, install type
+(haos or docker), and optionally an SSH target. Commands that talk to Home Assistant use the
+active context. Use \`hactl ctx verify\` to check its connection.
 
 Install types:
   haos    Home Assistant OS. Over SSH, the add-on must expose the config at /config.
   docker  A container, named with --container. Over SSH, hactl reads /config inside it.
 
-Without an SSH target, commands that need SSH fail with ssh_not_configured.
+SSH is optional. If configured, \`hactl ctx verify\` checks it using noninteractive login
+and a known host key.
 
-Which context is active, from the first file that sets it:
-  1. the nearest .hactl.json, searching upward from the current folder
-  2. the global config.json
+The nearest .hactl.json (searching upward from the current folder) can select a context.
+If it does not select one or no project file exists, the global config.json is used.
+An empty project file object ({}) therefore falls back to the global selection, not to
+another ancestor's .hactl.json.
 
 A .hactl.json looks like this; any other key is a config_error:
   {"context": "home"}
 
-It can only select a context, never define one, so a cloned repository cannot redirect
-your token.
+It can only select a name, not define the context or change where its token is sent.
+Use \`hactl ctx list\` to see which file selected the active context.
 
 Files, in $XDG_CONFIG_HOME/hactl or else ~/.config/hactl:
   contexts.json  the context definitions
   config.json    the globally selected context
 
-Tokens live only in the OS keychain (macOS Keychain, or the Linux Secret Service through
-secret-tool). They are never written to a file, printed, or passed as an argument.
+Tokens are stored in the OS keychain, not in these files. Linux requires both secret-tool
+(libsecret-tools on Debian and Ubuntu) and a working Secret Service. macOS uses Keychain.
+Give the token to \`hactl ctx token-set\` by prompt or standard input, not as an argument.
 
 A context is printed as:
   {"name", "url", "install": {"type", "container"}, "ssh", "token", "active": {"source", "path"}}
-"token" is set, missing or unknown (no keychain). "active" is only on the active context:
+"token" is "set", "missing" or "unknown" (keychain unavailable or failed). "active" is
+only on the active context:
 "source" is project or global, and "path" is the file that selects it.`
   }
 });

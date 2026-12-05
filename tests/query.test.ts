@@ -59,6 +59,9 @@ test('refuses every other service without calling it', async () => {
   );
   for (const [id, result] of results) {
     assert.match(result.stderr, /^usage_error: /);
+    assert.ok(
+      result.stderr.startsWith(`usage_error: "${id}" is not marked as requiring a response\n`)
+    );
     assert.ok(result.stderr.endsWith(`hint: Run it with \`hactl call ${id}\`.\n`));
     assert.equal(result.exitCode & 0xff, 252);
   }

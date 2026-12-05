@@ -85,16 +85,17 @@ Renders <template> on the active context, to try it before putting it in the con
 With - the template is read from standard input. A template cannot call services, so nothing
 on the instance changes, and no admin token is needed.
 
-Output: text is printed as it is, nothing when empty. Anything else Home Assistant makes of
-the result, such as a number, boolean, list or object, is printed as JSON.
+Output: a string is printed as text with a final newline if needed; an empty string prints
+nothing. Other results, such as a number, boolean, list or object, are printed as JSON.
 
 Warnings, such as an undefined variable, go to standard error as \`warning: <message>\` and do
 not change the exit code. A template that cannot be rendered fails with ha_error. Variables
 that an automation or script would supply, such as trigger, are not defined here: stand in
 for them with {% set %}.
 
-Home Assistant stops rendering after ${renderSeconds} seconds, which fails with timeout. hactl also
-times out after ${answerMs / 1000} seconds without a reply or ${answerMs / 1000} seconds after acknowledgement without a result.
+hactl asks Home Assistant to finish rendering within ${renderSeconds} seconds. A reported render
+timeout, no reply to the render request within ${answerMs / 1000} seconds, or no result within
+${answerMs / 1000} seconds of acknowledgement fails with timeout.
 An expensive template slows Home Assistant down while it runs.
 
 Values that hactl hides elsewhere, such as password states and camera tokens, are printed as

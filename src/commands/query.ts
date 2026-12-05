@@ -20,14 +20,16 @@ import {
 
 export const queryCommand = buildCommand<ServiceFlags, [ServiceId], HactlContext>({
   docs: {
-    brief: 'Run a service that only returns data, and print it',
-    fullDescription: `Run a service that only returns data, and print it
+    brief: 'Run a response-required service and print its data',
+    fullDescription: `Run a response-required service and print its data
 
 Calls <domain>.<service> on the active context and prints its response data as JSON. It only
 runs services that Home Assistant says require a response, such as forecasts, calendar
 events, to-do items and statistics: \`hactl get services <id>\` shows "response": "required".
-Any other service is refused with usage_error and nothing is called: use \`hactl call\`, also
-for scripts. query relies on the integration's own claim that such a service changes nothing.
+An unknown service fails with not_found. A known service whose response is optional or
+unsupported fails with usage_error: use \`hactl call\` instead. In both cases nothing is
+called. Treat a query as read-only only if you trust the integration's own claim about
+what the service does.
 
 Targets: --entity, --area, --device, --floor and --label are repeatable and replace the same
 key in --data, which holds the service's other fields. A target flag naming something that
@@ -37,7 +39,8 @@ does not exist fails with not_found and nothing is called. Ids in --data are not
 The response can hold private data. Credentials in it and in error messages are printed as
 REDACTED; a secret without a recognizable name or shape cannot be caught.
 
-After 10 seconds without an answer the command fails with timeout.
+If Home Assistant does not answer a sent service call within 10 seconds, the command fails
+with timeout; the service may still finish.
 
   hactl query weather.get_forecasts --entity weather.home --data '{"type": "daily"}'
   hactl query todo.get_items --entity todo.shopping
@@ -61,7 +64,7 @@ After 10 seconds without an answer the command fails with timeout.
           }
           if (support !== 'required') {
             throw new UsageError(
-              `"${id}" can change the instance, so query does not run it`,
+              `"${id}" is not marked as requiring a response`,
               `Run it with \`hactl call ${id}\`.`
             );
           }

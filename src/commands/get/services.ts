@@ -32,8 +32,9 @@ export const servicesCommand = buildCommand<ServiceFlags, [string | undefined], 
     brief: 'List services, or show one with its fields',
     fullDescription: `List services, or show one with its fields
 
-The id is <domain>.<service>, as \`hactl call\` takes it. A list has "id", "name" and
-"description", in English; some services and fields have neither.
+The id is <domain>.<service>, as \`hactl call\` and \`hactl query\` take it. A list has "id"
+plus "name" and "description" when available. hactl requests English translations for
+missing names and descriptions. Use --domain to list services in a domain.
 
 An id adds:
   "target"    true when the service takes --entity, --area or --device

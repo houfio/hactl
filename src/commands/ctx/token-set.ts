@@ -15,12 +15,14 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
       "Store a context's token in the OS keychain, read from a hidden prompt or standard input",
     fullDescription: `Store a context's token in the OS keychain, read from a hidden prompt or standard input
 
-The token is a long-lived access token, created in your Home Assistant profile.
-On a terminal it is read from a hidden prompt, otherwise from standard input:
+Create a long-lived access token in your Home Assistant profile. This replaces the token
+for an existing context without checking it against Home Assistant.
+On a terminal it reads from a hidden prompt; with redirected input it reads to EOF:
 
   printf %s "$TOKEN" | hactl ctx token-set home
 
-Prints the context.`
+Prints the context as JSON, without the token. Use \`hactl ctx verify\` to test the token
+after selecting the context.`
   },
   parameters: {
     flags: {

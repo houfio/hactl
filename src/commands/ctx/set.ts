@@ -53,10 +53,13 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
     fullDescription: `Create a context, or update the given fields of an existing one (does not switch to it)
 
 Creating requires --url and --install, and --container for docker. Updating changes only
-the flags given. Context names use lowercase letters, digits and dashes.
+the flags given. Context names use lowercase letters, digits and dashes, but cannot
+start with a dash.
 --url must be an HTTP or HTTPS base URL, optionally with a path, but without credentials,
 a query, or a fragment.
-Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
+Use --no-ssh to remove an existing SSH target; it cannot be combined with --ssh.
+Prints the context as JSON. If the token is missing, prints a hint on standard error.
+Store the token with \`hactl ctx token-set <name>\` and select it with \`hactl ctx use <name>\`.
 
   hactl ctx set home --url https://ha.example.ts.net --install haos --ssh root@ha.local
   hactl ctx set lab --url http://server:8123 --install docker --container homeassistant`
@@ -66,7 +69,7 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
       container: text('Home Assistant container name (docker only, required there)', 'name'),
-      ssh: text('SSH target, user@host (without it, the context has no SSH access)', 'target'),
+      ssh: text('Optional target for SSH verification, e.g. user@host', 'target'),
       noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
     },
     positional: {
@@ -117,7 +120,7 @@ Prints the context. Store its token next with \`hactl ctx token-set <name>\`.
     });
     printJson(this, entry);
     if (entry.token === 'missing') {
-      this.process.stderr.write(`next: run \`hactl ctx token-set ${name}\`\n`);
+      this.process.stderr.write(`hint: Store a token with \`hactl ctx token-set ${name}\`.\n`);
     }
   }
 });

@@ -422,7 +422,7 @@ test('a dry run fails like a call on unknown targets and services', async () => 
   const required = await call('weather.get_forecasts', '--dry-run');
   assert.equal(
     required.stderr,
-    'usage_error: "weather.get_forecasts" only returns data\nhint: Run it with `hactl query weather.get_forecasts`.\n'
+    'usage_error: "weather.get_forecasts" requires a response\nhint: Run it with `hactl query weather.get_forecasts`.\n'
   );
   assert.equal(sent('call_service'), undefined);
   assert.equal(sent('subscribe_events'), undefined);
@@ -448,7 +448,7 @@ test('a service that requires a response is refused with a pointer to query', as
   for (const result of results) {
     assert.equal(
       result.stderr,
-      'usage_error: "weather.get_forecasts" only returns data\nhint: Run it with `hactl query weather.get_forecasts`.\n'
+      'usage_error: "weather.get_forecasts" requires a response\nhint: Run it with `hactl query weather.get_forecasts`.\n'
     );
   }
   assert.equal(sent('call_service'), undefined);

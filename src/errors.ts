@@ -19,26 +19,31 @@ type ErrorCode =
   | 'upgrade_not_writable'
   | 'download_failed';
 
-export const errorMeanings: Readonly<Record<ErrorCode, string>> = {
+export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string>> = {
   usage_error: 'Wrong command, flag or argument',
-  config_error: 'A config file is invalid or unreadable; the message names its path',
+  config_error:
+    'A config file is invalid, or a settings file cannot be read; the message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
   token_missing: 'The active context has no stored token',
-  keychain_unavailable: 'The keychain tool is missing or failed',
-  unreachable: 'The URL does not answer, or redirects',
+  keychain_unavailable:
+    'The OS keychain is unsupported, its tool is missing, or an operation failed',
+  unreachable:
+    'A connection failed or closed, or a URL did not answer as needed (including redirects)',
   timeout: 'A service call or template took too long or got no answer',
   unauthorized: 'Home Assistant rejected the token',
   ha_error: 'Home Assistant returned an error or an unexpected response',
-  ssh_not_configured: 'The command needs SSH, but the context has no SSH target',
-  ssh_failed: 'SSH could not connect or log in without a prompt',
+  ssh_not_configured: 'An SSH target is missing (reserved; ctx verify skips SSH when none is set)',
+  ssh_failed: 'The ssh executable is missing, or SSH failed to connect or authenticate',
   install_mismatch: "The context's install type does not match what Home Assistant reports",
-  container_not_running: 'The Docker container is not running, or the SSH user cannot run docker',
+  container_not_running:
+    'The Docker container is not running, or the SSH account cannot run docker',
   config_dir_missing: 'The config folder has no readable .HA_VERSION',
   not_found: 'A named thing does not exist, such as an entity, area, service, app or release',
-  not_a_binary: '`hactl upgrade` was run from source, not from a release binary',
+  not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
-  download_failed: 'The downloaded binary failed its digest or version check'
+  download_failed: 'The binary could not be downloaded or failed its digest or version check',
+  internal_error: 'An unexpected error occurred; the hint links to the issue tracker'
 };
 
 /** An expected failure: a stable code for machines, a message, and a hint when the next step isn't obvious. */
