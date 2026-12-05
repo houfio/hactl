@@ -106,7 +106,7 @@ export const listFlags = {
     parse: parseLimit,
     optional: true,
     brief: 'Print at most this many items (positive whole number)',
-    placeholder: 'n'
+    placeholder: 'items'
   },
   count: { kind: 'boolean', optional: true, brief: 'Print {"count": n} instead of the items' }
 } as const;
@@ -122,7 +122,7 @@ export function checkListFlags(flags: ListFlags, id: string | undefined): void {
     throw new UsageError('--limit and --count cannot be combined');
   }
   if (id !== undefined && (flags.limit !== undefined || flags.count === true)) {
-    throw new UsageError('--limit and --count apply to a list, not to an id');
+    throw new UsageError('--limit and --count apply to a list, not to an ID');
   }
 }
 

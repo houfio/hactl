@@ -145,7 +145,7 @@ test('an offline machine is unreachable, and so is rate limiting', async () => {
   const limited = await setup({ lookupStatus: 403 });
   const result = await limited.run();
   assertFails(result, 'unreachable');
-  assert.match(result.stderr, /rate-limits/);
+  assert.match(result.stderr, /rate limit to reset/);
 });
 
 test('a digest mismatch is download_failed and changes nothing', async () => {

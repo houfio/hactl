@@ -231,11 +231,10 @@ async function diagnoseInstance(
 
 export const diagnoseCommand = buildCommand<DiagnoseFlags, [string | undefined], HactlContext>({
   docs: {
-    brief:
-      'Print a read-only troubleshooting bundle for an entity, device, integration or the instance',
-    fullDescription: `Print a read-only troubleshooting bundle for an entity, device, integration or the instance
+    brief: 'Collect troubleshooting details for the instance or one target',
+    fullDescription: `Collect troubleshooting details for the instance or one target
 
-Prints one JSON object. <id> (an entity id), --device and --integration are mutually
+Prints one JSON object. <id> (an entity ID), --device and --integration are mutually
 exclusive. Use \`hactl get entities\`, \`hactl get devices\` or \`hactl get integrations\`
 to find entity IDs, device IDs or integration domains.
 
@@ -248,7 +247,8 @@ so does an integration domain with no matching entries, if entries could be read
 Without a target, the bundle includes "unavailableEntities" (IDs in state "unavailable")
 and, when accessible, "unhealthyIntegrations" (not loaded and not manually disabled),
 "repairs" (non-ignored issues) and "recentErrors" (Core lines containing ERROR or WARNING).
---limit caps each of those arrays. The default in both modes is ${defaultLimit}.
+--limit caps each of those arrays. Entity IDs, config entries and issues sort by ID;
+log lines are oldest first. The default limit in both modes is ${defaultLimit}.
 
 Only reads: it changes nothing and needs no SSH. Use \`hactl check\` to validate YAML.
 If access to an optional read is denied (Core logs need an admin token) or Home Assistant
@@ -258,21 +258,23 @@ reads: "integrations", "repairs", "related" or "logs". Other errors fail the com
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
 
+Replace the example entity and device IDs and integration domain with your own.
+
   hactl diagnose sensor.kitchen_temp
-  hactl diagnose --device <device-id>
+  hactl diagnose --device 3b85b62854284a0891d755d769367098
   hactl diagnose --integration mqtt
   hactl diagnose`
   },
   parameters: {
     flags: {
-      device: filterFlag('Diagnose this device by id', 'id'),
-      integration: filterFlag('Diagnose this integration by domain, e.g. mqtt', 'domain'),
+      device: filterFlag('Device ID to diagnose', 'id'),
+      integration: filterFlag('Integration domain to diagnose, e.g. mqtt', 'domain'),
       limit: {
         ...listFlags.limit,
         brief: `Cap log lines for a target or each list for the instance (default ${defaultLimit})`
       }
     },
-    positional: { kind: 'tuple', parameters: [idParameter('Entity id to diagnose')] }
+    positional: { kind: 'tuple', parameters: [idParameter('Entity ID to diagnose')] }
   },
   async func(flags, entityId) {
     const target: Target | undefined =
@@ -287,7 +289,7 @@ caught.
       [entityId, flags.device, flags.integration].filter((chosen) => chosen !== undefined).length >
       1
     ) {
-      throw new UsageError('pass only one of an entity id, --device or --integration');
+      throw new UsageError('pass only one of an entity ID, --device or --integration');
     }
     const limit = flags.limit ?? defaultLimit;
     const active = await resolveActiveContext(this);

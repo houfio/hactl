@@ -188,19 +188,20 @@ export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
     brief: 'Call a service and report observed state changes',
     fullDescription: `Call a service and report observed state changes
 
-Calls <domain>.<service> on the active context. It never asks for confirmation.
+Calls a service ID (<domain>.<service>) on the active context without confirmation.
 List services with \`hactl get services\`, and a service's fields with
 \`hactl get services <id>\`. If Home Assistant marks the response as "required", use
 \`hactl query\` instead; call refuses these services.
 
 Targets: --entity, --area, --device, --floor and --label are repeatable and replace the same
 key in --data. A target flag naming something that does not exist fails with not_found and
-nothing is called. Ids in the --data JSON object are passed through without validation.
-Use --entity all on its own to pass Home Assistant's special all selector, e.g.
-\`light.turn_off --entity all\`. Not every service accepts it.
+nothing is called. IDs in the --data JSON object are passed through without validation.
+Use --entity all as the only --entity value to send the special all selector as a string.
+Not every service accepts it.
 
-Output: [{"id", "state", "attributes"}] of what changed, "attributes" holding only the
-changed ones (null when removed) and left out when none did. Results are sorted by entity id.
+Output: a JSON array of observed changes, sorted by entity ID. Each item has "id" and
+"state", plus "attributes" if they differ between the old state of the first observed
+event and the new state of the last one. Removed attributes are shown as null.
 Changes are collected from the time the call is sent until --wait seconds after Home
 Assistant replies (default ${defaultWaitSeconds}, capped at about 24.9 days).
 [] means no change was seen in time, not that nothing changed.
@@ -210,23 +211,28 @@ entities can appear; changes on other entities are missed unless attributed to t
 Removed states are ignored. With --wait 0, only explicitly named entities and changes Home
 Assistant attributes to the call count, even before the reply.
 
-With --response, the response data of a service whose "response" is "optional", such as a
-script, is printed instead, without waiting. It cannot be combined with --wait.
+With --response, prints the service's response as JSON instead of collecting changes.
+Use it for a service whose "response" is "optional", such as a script that returns data.
+Home Assistant decides how to handle a response request for a service that does not
+support one. --response cannot be combined with --wait.
 
 With --dry-run, nothing is called. The targets and response requirement are checked as for a
 real call, but a service not listed by Home Assistant is rejected without calling it.
-It prints {"service", "data", "entities"}: the service data that would be sent and the
-entities it targets, including members of targeted groups and scenes, sorted. "data" is left
-out when empty; [] means no entity is targeted. It cannot be combined with --wait or
---response.
+It prints {"service", "data", "entities"}: the service ID, the data that would be sent
+and the sorted entity IDs hactl resolves, including members of targeted groups and scenes.
+"data" is omitted when empty. An empty "entities" array means hactl resolved no entity;
+it does not predict how the service behaves without an explicit target.
+--dry-run cannot be combined with --wait or --response.
 
-Credentials in any output and in error messages are printed as REDACTED; a secret without a
-recognizable name or shape cannot be caught.
+Recognizable credentials in output and Home Assistant errors are printed as REDACTED;
+a secret without a recognizable name or shape cannot be caught.
 
 Home Assistant answers a call when the service is done. After 10 seconds without an answer
 the command fails with timeout: the call was sent and may still succeed. This happens with
 homeassistant.restart and with long scripts called as script.<name>; script.turn_on
 returns at once.
+
+Replace the example service and target IDs with ones from your instance.
 
   hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
   hactl call cover.open_cover --entity cover.garage --wait 30
@@ -250,7 +256,7 @@ returns at once.
         kind: 'parsed',
         parse: parseWait,
         optional: true,
-        brief: `Seconds to collect changes after HA replies (default ${defaultWaitSeconds})`,
+        brief: `Seconds to collect changes after Home Assistant replies (0 or more, default ${defaultWaitSeconds})`,
         placeholder: 'seconds'
       }
     },

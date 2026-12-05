@@ -25,7 +25,7 @@ export function envToken(
 /** A rejected stored token is replaced with token-set; a rejected HACTL_TOKEN only in the environment. */
 export function unauthorizedHint(active: ActiveContext): string {
   return active.source === 'env'
-    ? 'The token in HACTL_TOKEN was rejected; set a new one.'
+    ? 'Set HACTL_TOKEN to a new long-lived access token.'
     : `Store a new token with \`hactl ctx token-set ${active.context.name}\`.`;
 }
 
@@ -39,7 +39,7 @@ export async function resolveActiveContext(environment: Environment): Promise<Ac
   ) {
     throw new UsageError(
       'HACTL_TOKEN is set without HACTL_CONTEXT',
-      'HACTL_TOKEN only applies to the context HACTL_CONTEXT names. Set both, or neither.'
+      'Set HACTL_CONTEXT to the context that should use HACTL_TOKEN, or unset HACTL_TOKEN.'
     );
   }
   const selection = await loadSelection(environment);

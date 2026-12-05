@@ -23,9 +23,10 @@ export const queryCommand = buildCommand<ServiceFlags, [ServiceId], HactlContext
     brief: 'Run a response-required service and print its data',
     fullDescription: `Run a response-required service and print its data
 
-Calls <domain>.<service> on the active context and prints its response data as JSON. It only
-runs services that Home Assistant says require a response, such as forecasts, calendar
-events, to-do items and statistics: \`hactl get services <id>\` shows "response": "required".
+Calls a service ID (<domain>.<service>) on the active context and prints its response data
+as JSON. It only runs services that Home Assistant says require a response, such as
+forecasts, calendar events, to-do items and statistics. \`hactl get services <id>\`
+shows "response": "required" for these services.
 An unknown service fails with not_found. A known service whose response is optional or
 unsupported fails with usage_error: use \`hactl call\` instead. In both cases nothing is
 called. Treat a query as read-only only if you trust the integration's own claim about
@@ -33,14 +34,17 @@ what the service does.
 
 Targets: --entity, --area, --device, --floor and --label are repeatable and replace the same
 key in --data, which holds the service's other fields. A target flag naming something that
-does not exist fails with not_found and nothing is called. Ids in --data are not checked.
-\`hactl get services <id>\` lists the fields.
+does not exist fails with not_found and nothing is called. IDs in --data are not checked.
+Use --entity all as the only --entity value to send the special all selector as a string.
+Not every service accepts it. \`hactl get services <id>\` lists the fields.
 
 The response can hold private data. Credentials in it and in error messages are printed as
 REDACTED; a secret without a recognizable name or shape cannot be caught.
 
 If Home Assistant does not answer a sent service call within 10 seconds, the command fails
 with timeout; the service may still finish.
+
+Replace the example entity IDs with ones from your instance.
 
   hactl query weather.get_forecasts --entity weather.home --data '{"type": "daily"}'
   hactl query todo.get_items --entity todo.shopping

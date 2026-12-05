@@ -195,7 +195,7 @@ test('a haos SSH add-on without /config fails with config_dir_missing naming /co
   const result = await run('home-a');
   assertFails(result, 'config_dir_missing');
   assert.match(result.stderr, /\/config\/.HA_VERSION/);
-  assert.match(result.stderr, /SSH add-on that exposes `\/config`/);
+  assert.match(result.stderr, /SSH app \(add-on\) that exposes `\/config`/);
 });
 
 test('a container without /config fails with config_dir_missing suggesting --container', async () => {

@@ -172,19 +172,20 @@ async function collect(
 
 export const searchCommand = buildCommand<SearchFlags, [string], HactlContext>({
   docs: {
-    brief: 'Search entities, devices, areas, floors, labels and services in one call',
-    fullDescription: `Search entities, devices, areas, floors, labels and services in one call
+    brief: 'Search Home Assistant resources by text',
+    fullDescription: `Search Home Assistant resources by text
 
-Matches <query> ignoring case: split on whitespace, every word must appear in a result's
-id, name, area, description or aliases (aliases are searched for area and floor results).
-Results are ranked: an exact id match first, then
-an id prefix match, then an exact name match, then word matches; ties sort by id.
+Searches entities, devices, areas, floors, labels and services by default. Every
+whitespace-separated word in <query> must occur in the result's ID, name, area ID or
+name, description, or aliases (aliases are searched for area and floor results).
+Matching ignores case. Scores are 4 for an exact ID, 3 for an ID prefix, 2 for an exact
+name and 1 for other matches. Higher scores come first; ties sort by ID.
 
 Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with absent fields
-omitted. "state" appears only for entities, "area" as the area id. The entity set is the
+omitted. "state" appears only for entities, and "area" is the area ID. The entity set is the
 same as \`hactl get entities\` (entities with a state, hidden included); --all adds
 registry-only entities and disabled devices. --type narrows the kinds searched; repeat it
-for more than one. --limit caps the output (default ${defaultLimit}).
+for more than one. --limit caps the output (default ${defaultLimit}). No matches give [].
 
 Only reads: it changes nothing and needs no SSH.
 
@@ -216,7 +217,7 @@ caught.
     },
     positional: {
       kind: 'tuple',
-      parameters: [{ brief: 'The text to search for', placeholder: 'query', parse: String }]
+      parameters: [{ brief: 'Search text', placeholder: 'query', parse: String }]
     }
   },
   async func(flags, query) {

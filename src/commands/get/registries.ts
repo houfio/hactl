@@ -35,15 +35,19 @@ function registryCommand<R, T extends { readonly id: string }>(
       brief,
       fullDescription: `${brief}
 
-Fields: ${fields.map((field) => `"${String(field)}"`).join(', ')}. An id adds ${details}.
---limit caps the sorted list; --count prints {"count": n}. Neither can be used with an id,
+Prints a JSON array sorted by "id", or [] if none exist. With an ID, prints one
+object or fails with not_found.
+Fields: ${fields.map((field) => `"${String(field)}"`).join(', ')}. An ID adds ${details}.
+Absent fields are omitted.
+
+--limit caps the list; --count prints {"count": n}. Neither can be used with an ID,
 and they cannot be combined.
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.`
     },
     parameters: {
       flags: { ...listFlags },
-      positional: { kind: 'tuple', parameters: [idParameter(`${label} id`)] }
+      positional: { kind: 'tuple', parameters: [idParameter(`${label} ID`)] }
     },
     async func(flags, id) {
       checkListFlags(flags, id);

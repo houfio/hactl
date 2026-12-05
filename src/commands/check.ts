@@ -18,28 +18,27 @@ const checkResult = type({
 
 export const checkCommand = buildCommand<{}, [], HactlContext>({
   docs: {
-    brief: 'Have Home Assistant check its YAML configuration as it would load it on restart',
-    fullDescription: `Have Home Assistant check its YAML configuration as it would load it on restart
+    brief: 'Validate the YAML configuration without applying it',
+    fullDescription: `Validate the YAML configuration without applying it
 
-Covers YAML (including includes, packages and \`!secret\`), not config entries or
-integration runtime setup. Use \`hactl diagnose\` for runtime health. This check needs
-the config integration and an admin token. It does not reload or restart Home Assistant.
+Asks Home Assistant to check the YAML it would load on restart, including includes,
+packages and \`!secret\`, not config entries or integration runtime setup.
+Use \`hactl diagnose\` for runtime health. This check needs the config integration and
+an admin token. It does not reload or restart Home Assistant.
 If Home Assistant does not respond to the validation request within 60 seconds,
 the command fails with timeout.
 
 On success, prints {"valid": true} as JSON, adding "warnings" as a string if non-empty.
 An invalid configuration fails with config_invalid and no standard output, with any
-error text from Home Assistant on standard error. Use && to run a reload only on success:
-
-  hactl check && hactl call homeassistant.reload_all --wait 0
-
-Reload an integration's YAML with its reload service, such as \`hactl call automation.reload\`.
+error text from Home Assistant on standard error. Use && to run a reload only on success.
+Reload one integration's YAML with its reload service, such as \`hactl call automation.reload\`.
 For changes that require a full restart, use \`hactl call homeassistant.restart\`.
 
-Credentials in HA's error and warning text are printed as REDACTED; a secret without a
-recognizable name or shape cannot be caught.
+Credentials in Home Assistant's error and warning text are printed as REDACTED; a
+secret without a recognizable name or shape cannot be caught.
 
-  hactl check`
+  hactl check
+  hactl check && hactl call homeassistant.reload_all --wait 0`
   },
   parameters: {},
   async func() {
@@ -60,9 +59,9 @@ recognizable name or shape cannot be caught.
       // /api/config accepted the token, so a 401 here means a non-admin token.
       throw error instanceof UnauthorizedError
         ? new AdminRequiredError(
-            'the configuration check needs the token of an admin user',
+            'Home Assistant refused the YAML configuration check: it needs an admin token',
             active.source === 'env'
-              ? 'Set HACTL_TOKEN to a long-lived access token from an admin user.'
+              ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
               : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`
           )
         : error;

@@ -32,15 +32,16 @@ const commands = [
 
 export const overviewCommand = buildCommand<{}, [], HactlContext>({
   docs: {
-    brief: 'Print a compact, read-only summary of the whole instance',
-    fullDescription: `Print a compact, read-only summary of the whole instance
+    brief: 'Print a read-only summary of the instance',
+    fullDescription: `Print a read-only summary of the instance
 
 One JSON object: "version" and "state", "counts" of entities (with a state), devices,
 areas, floors, labels and services, "domains" (each entity domain with its "total" and,
 when nonzero, "unavailable" and "unknown" state counts, sorted by domain),
 "unhealthyIntegrations" (config entries not loaded and not manually disabled, sorted by
-id, with "id", "domain", "title", "state" and "reason") and "repairs" ("total" non-ignored
-issues plus "bySeverity" when any exist).
+ID, with "id", "domain", "title", "state" and "reason" when available), and "repairs"
+("total" non-ignored issues plus "bySeverity" when any exist; unstated severity counts
+as warning).
 
 Only reads: it changes nothing and needs no SSH. If reading config entries or repairs is
 denied or unsupported, that section is omitted and "unavailable" lists "integrations"

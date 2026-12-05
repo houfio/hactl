@@ -45,7 +45,7 @@ function readHidden(stdin: Input, prompt: { write: (text: string) => unknown }):
           return;
         }
         if (char === '\u0003') {
-          finish(new UsageError('cancelled'));
+          finish(new UsageError('token entry cancelled'));
           return;
         }
         value = char === '\u007f' || char === '\b' ? value.slice(0, -1) : value + char;

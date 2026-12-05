@@ -77,8 +77,9 @@ export const templateCommand = buildCommand<{}, [string], HactlContext>({
     fullDescription: `Render a Jinja template on Home Assistant
 
 Renders <template> on the active context, to try it before putting it in the configuration.
-With - the template is read from standard input. A template cannot call services, so nothing
-on the instance changes, and no admin token is needed.
+With - the template is read from standard input to EOF. Empty templates are rejected.
+A template cannot call services, so nothing on the instance changes, and no admin
+token is needed.
 
 Output: a string is printed as text with a final newline if needed; an empty string prints
 nothing. Other results, such as a number, boolean, list or object, are printed as JSON.
@@ -94,9 +95,11 @@ ${answerMs / 1000} seconds of acknowledgement fails with timeout.
 An expensive template slows Home Assistant down while it runs.
 
 Values that hactl hides elsewhere, such as password states and camera tokens, are printed as
-REDACTED wherever they appear, even inside other words. This guards against accidents, not
-intent: a template that cuts up or encodes a secret gets past it, and a secret without a
-recognizable name or shape cannot be caught.
+REDACTED when their full value appears, even inside other words. This guards against
+accidents, not intent: a template that cuts up or encodes a secret can get past it.
+A secret without a recognizable name or shape cannot be caught.
+
+Replace the example entity ID with your own; for the input example, use a file you created.
 
   hactl template "{{ states('sensor.outside_temperature') }}"
   hactl template "{{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"
@@ -107,7 +110,7 @@ recognizable name or shape cannot be caught.
     positional: {
       kind: 'tuple',
       parameters: [
-        { brief: 'The template, or - for standard input', placeholder: 'template', parse: String }
+        { brief: 'Jinja template, or - for standard input', placeholder: 'template', parse: String }
       ]
     }
   },

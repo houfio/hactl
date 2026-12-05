@@ -50,7 +50,7 @@ async function checkSsh(
       const detail = redactText(inspect.stderr.trim(), token);
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
-        `Check that it is running and the SSH user can run docker. To correct its name, use \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that the container is running and your SSH login can run Docker, or correct the name with \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     const read = await runRemote(
@@ -62,7 +62,7 @@ async function checkSsh(
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
         `container "${install.container}" on ${target} has no readable ${versionFile}`,
-        `Check that /config is readable. If this is not the Home Assistant container, use \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that /config is readable, or select the Home Assistant container with \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     return;
@@ -71,22 +71,23 @@ async function checkSsh(
   if (read.code !== 0) {
     throw new ConfigDirMissingError(
       `${target} has no readable ${versionFile}`,
-      'Use an SSH add-on that exposes `/config`.'
+      'Use an SSH app (add-on) that exposes `/config`.'
     );
   }
 }
 
 export const verifyCommand = buildCommand<{}, [], HactlContext>({
   docs: {
-    brief:
-      'Check that the active context works: URL, token, install type, WebSocket and SSH access',
-    fullDescription: `Check that the active context works: URL, token, install type, WebSocket and SSH access
+    brief: 'Verify connections and install type for the active context',
+    fullDescription: `Verify connections and install type for the active context
 
-Checks that /api/config answers and accepts the token. Expects the hassio component for
-haos and its absence for docker; a mismatch fails with install_mismatch. Then opens a
-WebSocket connection and authenticates with the token, and closes it.
-With an SSH target, also checks noninteractive SSH login and a readable /config/.HA_VERSION
-(inside the running container for docker). If no SSH target is set, those checks are skipped.
+Checks that /api/config answers without a redirect and accepts the token. Expects the
+hassio component for Home Assistant OS (haos) and its absence for Home Assistant Container
+(docker); a mismatch fails with install_mismatch. Then tests WebSocket authentication.
+With an SSH target, also checks noninteractive SSH login with a known host key and a readable
+/config/.HA_VERSION. For docker, the container must be running, your SSH login must be
+able to run Docker, and the file must be readable inside the container.
+If no SSH target is set, those checks are skipped.
 Checks stop at the first failure. Prints {"http": true, "websocket": true} as JSON,
 plus "ssh": true when SSH is configured. Use \`hactl overview\` for the instance's state.`
   },

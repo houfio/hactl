@@ -24,7 +24,7 @@ export interface ServiceId {
 function parseServiceId(input: string): ServiceId {
   const [, domain, service] = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(input) ?? [];
   if (domain === undefined || service === undefined) {
-    throw new UsageError(`"${input}" is not a service id like \`light.turn_on\``);
+    throw new UsageError(`"${input}" is not a service ID like \`light.turn_on\``);
   }
   return { domain, service };
 }
@@ -215,7 +215,7 @@ const targetFlag = (kind: string) =>
     parse: String,
     variadic: true,
     optional: true,
-    brief: `Target ${kind} id, as \`hactl get\` prints it; repeatable`,
+    brief: `Target ${kind} ID, as \`hactl get\` prints it; repeatable`,
     placeholder: 'id'
   }) as const;
 
@@ -230,13 +230,13 @@ export const serviceFlags = {
     kind: 'parsed',
     parse: parseData,
     optional: true,
-    brief: "The service's other fields, as a JSON object",
+    brief: 'Service fields as a JSON object',
     placeholder: 'json'
   }
 } as const;
 
 export const serviceParameter = {
-  brief: 'Service id, e.g. light.turn_on',
+  brief: 'Service ID in <domain>.<service> form',
   placeholder: 'service',
   parse: parseServiceId
 } as const;

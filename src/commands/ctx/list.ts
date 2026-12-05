@@ -8,10 +8,14 @@ import { loadSelection, selectionSource } from '../../settings.ts';
 
 export const listCommand = buildCommand<{}, [], HactlContext>({
   docs: {
-    brief: 'List all contexts: their fields, token state, and which one is active and why',
-    fullDescription: `List all contexts: their fields, token state, and which one is active and why
+    brief: 'List contexts and show which one is active',
+    fullDescription: `List contexts and show which one is active
 
-Prints an array of contexts, in the shape \`hactl ctx --help\` describes.`
+Prints a JSON array in saved order, or [] if no contexts exist. Each entry has "name",
+"url", "install" and "token" ("set", "missing", "unknown" or "env"), plus "ssh" if set.
+The active entry adds "active" with "source" (env, project or global) and "path" if a file
+selected it. A selection that names an undefined context fails with context_not_found.
+See \`hactl ctx --help\` for how the active context is chosen.`
   },
   parameters: {},
   async func() {

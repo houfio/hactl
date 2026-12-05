@@ -198,7 +198,7 @@ test('a rejected environment token gets an HACTL_TOKEN hint instead', async () =
   fake.respond = () => new Response('', { status: 401 });
   await assert.rejects(getConfig(fake.fetch, active(undefined, 'env')), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
-    assert.match(error.hint ?? '', /HACTL_TOKEN.*rejected/);
+    assert.match(error.hint ?? '', /Set HACTL_TOKEN to a new long-lived access token/);
     assert.equal((error.hint ?? '').includes('token-set'), false);
     return true;
   });

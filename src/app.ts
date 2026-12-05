@@ -21,15 +21,16 @@ import { templateCommand } from './commands/template.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
+import { redactText } from './redact.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
 function formatFailure(exc: unknown): string {
   if (exc instanceof HactlError) {
-    return exc.format();
+    return redactText(exc.format());
   }
   const message = exc instanceof Error ? exc.message : String(exc);
-  return `internal_error: ${message}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
+  return `internal_error: ${redactText(message)}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
 }
 
 /** Every failure starts with a stable code: hactl's own errors as is, stricli's parse errors as `usage_error`. */
@@ -37,12 +38,12 @@ const text: ApplicationText = {
   ...text_en,
   exceptionWhileParsingArguments(exc, ansiColor) {
     if (exc instanceof ArgumentParseError && exc.exception instanceof HactlError) {
-      return exc.exception.format();
+      return formatFailure(exc.exception);
     }
-    return `usage_error: ${text_en.exceptionWhileParsingArguments.call(this, exc, ansiColor)}\n${usageHint}`;
+    return `usage_error: ${redactText(text_en.exceptionWhileParsingArguments.call(this, exc, ansiColor))}\n${usageHint}`;
   },
   noCommandRegisteredForInput(args) {
-    return `usage_error: ${text_en.noCommandRegisteredForInput(args)}\n${usageHint}`;
+    return `usage_error: ${redactText(text_en.noCommandRegisteredForInput(args))}\n${usageHint}`;
   },
   exceptionWhileRunningCommand: (exc) => formatFailure(exc),
   commandErrorResult: (err) => formatFailure(err)
@@ -67,13 +68,9 @@ const root = buildRouteMap({
     brief: 'Manage Home Assistant instances',
     fullDescription: `Manage Home Assistant instances
 
-hactl uses one active connection profile (context) at a time. Create a long-lived access
-token in your Home Assistant profile, then set up a context (see \`hactl ctx --help\`):
-
-  hactl ctx set home --url https://ha.example.ts.net --install haos
-  hactl ctx token-set home
-  hactl ctx use home
-  hactl ctx verify
+A context is a named Home Assistant connection profile. The active context is the
+profile selected for the command. Create a long-lived access token in your Home
+Assistant profile, then set up a context (see \`hactl ctx --help\`).
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
 \`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl overview\` summarizes the instance,
@@ -84,17 +81,17 @@ health or collects details about one target.
 \`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`template\`, \`check\` and \`diagnose\`
 only read. Use \`call\` for actions that change the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
-integration not to change the instance.
+integration to decide whether the service changes the instance.
 \`ctx\` and \`upgrade\` change only this machine.
-Every command and group has its own \`--help\` with its behavior, output and examples.
+Every command and group has its own \`--help\` with usage, behavior and output.
 
 Command results go to standard output as JSON, except that \`hactl logs\` prints plain text
 and \`hactl template\` prints string results as text. Help and version information are text.
 
 A failure prints nothing on standard output, except that a lost \`hactl logs --follow\` fails
 after the lines it already printed. Standard error starts with a stable code and
-a message, sometimes followed by a \`hint:\` line. The exit code is 252 for bad flags or
-arguments, 251 for an unknown command, and 1 otherwise.
+a message, sometimes followed by a \`hint:\` line. In the shell, the exit status is 252
+for bad flags or arguments, 251 for an unknown command, and 1 for other failures.
 
 For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
 replaces the keychain token for that context only. See \`hactl ctx --help\`.
@@ -102,7 +99,14 @@ replaces the keychain token for that context only. See \`hactl ctx --help\`.
 Error codes:
 ${Object.entries(errorMeanings)
   .map(([code, meaning]) => `  ${code.padEnd(23)}${meaning}`)
-  .join('\n')}`
+  .join('\n')}
+
+To get started, replace the example URL with your own:
+
+  hactl ctx set home --url https://ha.example.com --install haos
+  hactl ctx token-set home
+  hactl ctx use home
+  hactl ctx verify`
   }
 });
 

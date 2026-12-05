@@ -115,6 +115,23 @@ test('a failing tool surfaces as keychain_unavailable', async () => {
   await assert.rejects(keychain.get('home'), /locked/);
 });
 
+for (const [platform, tool] of [
+  ['darwin', 'security'],
+  ['linux', 'secret-tool']
+] as const) {
+  test(`${tool} failures redact the token even when it has no recognizable shape`, async () => {
+    const { keychain } = await setup(
+      platform,
+      tool,
+      '/bin/cat >/dev/null; echo "cannot store value fictional-token-value" >&2; exit 51'
+    );
+    await assert.rejects(keychain.set('home', new Secret('fictional-token-value')), {
+      code: 'keychain_unavailable',
+      message: /cannot store value REDACTED/
+    });
+  });
+}
+
 test('a keychain tool that exits before accepting token input reports keychain_unavailable', async () => {
   const { keychain } = await setup('linux', 'secret-tool', 'exit 0');
   await assert.rejects(keychain.set('home', new Secret('a'.repeat(4 * 1024 * 1024))), {
