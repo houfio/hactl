@@ -48,7 +48,7 @@ function print(context: HactlContext, lines: readonly string[]): void {
   }
 }
 
-export function subscribeCoreLog(
+function subscribeCoreLog(
   session: HaSession,
   integration: string | undefined,
   token: Secret,
@@ -109,31 +109,26 @@ async function coreLog(
   }
   const redact = createLineRedactor(token);
   let first = true;
-  let received: () => void = () => undefined;
-  let failed: (error: Error) => void = () => undefined;
-  const tail = new Promise<void>((resolve, reject) => {
-    received = resolve;
-    failed = reject;
-  });
+  const tail = Promise.withResolvers<void>();
   // Only awaited once the subscription is accepted.
-  tail.catch(() => undefined);
+  tail.promise.catch(() => undefined);
   const listen = (lines: string[]) => {
     const text = redact(lines);
     if (first) {
       first = false;
       print(context, flags.lines === undefined ? text : text.slice(-flags.lines));
-      received();
+      tail.resolve();
     } else if (flags.follow === true) {
       print(context, text);
     }
   };
   try {
     const { integration } = flags;
-    const subscribed = subscribeCoreLog(session, integration, token, listen, failed);
+    const subscribed = subscribeCoreLog(session, integration, token, listen, tail.reject);
     await Promise.race([subscribed, closed]);
     const receivedTail = await Promise.race([
       closed,
-      tail.then(() => true),
+      tail.promise.then(() => true),
       session.wait(firstEventMs).then(() => {
         throw new HaError('system_log/subscribe_raw sent no log');
       })
