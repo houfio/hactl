@@ -25,5 +25,5 @@ Home Assistant is event-driven, yet AI agents today can only poll `hactl get ent
 
 - New command: `src/commands/watch.ts`, registered in `src/app.ts`.
 - Reuses `HaSession.subscribe`, `keepAlive`, `lost` in `src/ws.ts`, target resolution from `src/commands/service.ts` / `src/resources.ts`, and the shared duration grammar (positive whole number with `s|m|h|d`, matching `logbook`/`history`).
-- Root `--help`, `watch --help`, and unit tests in `tests/watch.test.ts`.
+- Root `--help`, `watch --help` (cross-referencing `hactl logbook --context` / `hactl traces --context` only once `add-history-and-traces` lands), and unit tests in `tests/watch.test.ts`.
 - No new dependencies.

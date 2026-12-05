@@ -45,5 +45,4 @@
 
 - [Current attributes judge historical state secrecy] → Accepted: rare for an entity to stop being a password field; reading full attribute history would defeat compact defaults.
 - [A secret literal in an automation without a recognizable key/shape is printed] → Documented in `--help`, as for templates.
-- [Overlap with `add-env-token` in `src/ws.ts`] → Different functions/requirements; rebase whichever lands second.
-- [Overlap with `add-diagnostics` and `add-watch` on `queries` root `--help`] → Whichever change is archived last merges all read-only commands.
+- [Overlap with `add-watch` on `queries` root `--help`] → Whichever change is archived last merges all read-only commands.
