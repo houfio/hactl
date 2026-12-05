@@ -33,7 +33,7 @@ npm install -g hactl@latest
 
 ## Quick start
 
-Create a long-lived access token in your Home Assistant profile. Use a token from an admin account
+Create a long-lived access token in your Home Assistant profile. Use an admin user's token
 if you want to read logs. Tokens are kept in the OS keychain. On Linux, you need a running
 Secret Service and the `secret-tool` command (`libsecret-tools` on Debian and Ubuntu).
 

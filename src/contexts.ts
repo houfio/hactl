@@ -17,14 +17,14 @@ const httpUrl = type('string.url.http');
 // Rejected before the URL is validated, whose message would repeat it.
 const url = type('string').narrow((value, context) => {
   if (hasCredentials(value)) {
-    return context.reject({ expected: 'a URL without a username or password', actual: '' });
+    return context.reject({ expected: 'a URL without a user name or password', actual: '' });
   }
   if (!httpUrl.allows(value)) {
     return context.reject({ expected: 'an http or https URL' });
   }
   const parsed = new URL(value);
   if (parsed.username !== '' || parsed.password !== '') {
-    return context.reject({ expected: 'a URL without a username or password', actual: '' });
+    return context.reject({ expected: 'a URL without a user name or password', actual: '' });
   }
   return (
     !/[?#]/.test(parsed.href) ||

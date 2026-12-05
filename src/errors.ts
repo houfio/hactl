@@ -36,8 +36,7 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   ssh_not_configured: 'An SSH target is missing (reserved; ctx verify skips SSH when none is set)',
   ssh_failed: 'The ssh executable is missing, or SSH failed to connect or authenticate',
   install_mismatch: "The context's install type does not match what Home Assistant reports",
-  container_not_running:
-    'The Docker container is not running, or the SSH account cannot run docker',
+  container_not_running: 'The Docker container is not running, or the SSH user cannot run docker',
   config_dir_missing: 'The config folder has no readable .HA_VERSION',
   not_found: 'A named thing does not exist, such as an entity, area, service, app or release',
   not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',

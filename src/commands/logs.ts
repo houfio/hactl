@@ -33,7 +33,7 @@ function parseLines(input: string): number {
 }
 
 const adminNeeded = () =>
-  new HaError('Home Assistant refused the log: logs need a token from an admin account');
+  new HaError('Home Assistant refused the log: logs need the token of an admin user');
 
 function print(context: HactlContext, lines: readonly string[]): void {
   if (lines.length > 0) {
@@ -278,7 +278,7 @@ Sources:
   supervisor  the Supervisor's log
   <app slug>  that app's (add-on's) log, e.g. core_mosquitto
 supervisor and apps need an instance with Supervisor. An app that is not installed is not_found.
-Every source needs a token from an admin account. SSH is not used.
+Every source needs the token of an admin user. SSH is not used.
 
 Output is plain text, not JSON, oldest line first, without color codes. A record spanning
 several lines counts as that many. Which levels are logged is up to Home Assistant's logger

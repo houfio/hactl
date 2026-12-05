@@ -49,7 +49,7 @@ async function checkSsh(
       const detail = redactText(inspect.stderr.trim(), token);
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
-        `Check that it is running and the SSH account can run docker. To correct its name, use \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that it is running and the SSH user can run docker. To correct its name, use \`hactl ctx set ${context.name} --container <name>\`.`
       );
     }
     const read = await runRemote(
