@@ -261,6 +261,17 @@ test('get services takes missing names and descriptions from the translations', 
   );
 });
 
+test('get services still lists services when the translations command fails', async () => {
+  const { get, ha } = await setup();
+  ha.failures['frontend/get_translations'] = 'unknown command';
+  const result = await get('services');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(
+    ids(result),
+    ['light.turn_on', 'light.turn_off', 'weather.get_forecasts'].sort()
+  );
+});
+
 test('get services <domain> points to --domain', async () => {
   const { get } = await setup();
   assert.equal(

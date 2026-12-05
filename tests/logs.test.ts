@@ -121,6 +121,7 @@ const supervised = () => {
 
 function fakeStream(chunks: readonly string[], status = 200) {
   const requests: { url: string; headers: Readonly<Record<string, string>> }[] = [];
+  let closes = 0;
   const httpStream: HttpStream = async (url, headers) => {
     requests.push({ url, headers });
     return {
@@ -128,10 +129,18 @@ function fakeStream(chunks: readonly string[], status = 200) {
       body: (async function* () {
         yield* chunks;
       })(),
-      close: () => undefined
+      close: () => {
+        closes += 1;
+      }
     };
   };
-  return { requests, httpStream };
+  return {
+    requests,
+    httpStream,
+    get closed() {
+      return closes;
+    }
+  };
 }
 
 test('supervisor and app logs print 100 lines by default, joining split lines', async () => {
@@ -183,9 +192,24 @@ test('no Supervisor, an unknown app and a non-admin', async () => {
   plain.fetch.respond = () => jsonResponse({ version: '1', state: 'RUNNING', components: [] });
   const none = await hactl(['logs', 'supervisor'], { ...options, ...plain });
   assert.match(none.stderr, /^ha_error: .*needs Supervisor/);
+  const sources = ['supervisor', 'example_app'];
+  const streams = sources.map(() => fakeStream(['x\n']));
+  const results = await Promise.all(
+    sources.map((source, index) =>
+      hactl(['logs', source], { ...options, ...plain, ...streams[index] })
+    )
+  );
+  results.forEach((result, index) => {
+    assert.match(result.stderr, /^ha_error: .*needs Supervisor/, sources[index]);
+    assert.equal(result.stdout, '');
+    assert.equal(streams[index]?.closed, 1, sources[index]);
+  });
 
-  const unknown = await hactl(['logs', 'nope'], { ...options, ...supervised() });
-  assert.match(unknown.stderr, /^not_found: app "nope" is not installed/);
+  const missing = supervised();
+  const stream = fakeStream(['x\n']);
+  const unknownApp = await hactl(['logs', 'nope'], { ...options, ...missing, ...stream });
+  assert.match(unknownApp.stderr, /^not_found: app "nope" is not installed/);
+  assert.equal(stream.closed, 1);
 
   const refused = await hactl(['logs', 'supervisor'], {
     ...options,
@@ -197,9 +221,21 @@ test('no Supervisor, an unknown app and a non-admin', async () => {
   const app = supervised();
   app.ha.failures['supervisor/api'] = { code: 'unauthorized', message: 'Unauthorized' };
   assert.match((await hactl(['logs', 'x'], { ...options, ...app })).stderr, /^ha_error: .*admin/);
-  for (const result of [none, unknown, refused]) {
+  for (const result of [none, unknownApp, refused]) {
     assert.equal(result.stdout, '');
   }
+});
+
+test('logs supervisor opens no WebSocket', async () => {
+  const options = await setup();
+  const sup = supervised();
+  const result = await hactl(['logs', 'supervisor'], {
+    ...options,
+    ...sup,
+    ...fakeStream(['x\n'])
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(sup.ha.urls, []);
 });
 
 async function serve(t: TestContext, listener: RequestListener): Promise<string> {

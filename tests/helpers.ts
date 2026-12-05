@@ -34,7 +34,7 @@ export class FakeKeychain implements Keychain {
   };
 }
 
-export interface RunOptions {
+interface RunOptions {
   readonly home: string;
   readonly stdin?: string;
   readonly cwd?: string;
@@ -57,7 +57,7 @@ export interface RunResult {
   readonly json: () => unknown;
 }
 
-export interface RecordedRequest {
+interface RecordedRequest {
   readonly url: string;
   readonly init: RequestInit | undefined;
 }

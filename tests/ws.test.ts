@@ -115,6 +115,19 @@ test('success false fails with ha_error naming the command and the message', asy
   });
 });
 
+test('a rejected command fails only itself, and the session stays usable', async () => {
+  const ha = new FakeHa();
+  ha.failures['x'] = 'no';
+  ha.results['a'] = 1;
+  const session = await openHa(ha.connect, context(), token);
+  await assert.rejects(session.send('x'), HaError);
+  assert.equal(await session.send('a'), 1);
+  const [failed, parallel] = await Promise.allSettled([session.send('x'), session.send('a')]);
+  assert.equal(failed.status, 'rejected');
+  assert.deepEqual(parallel, { status: 'fulfilled', value: 1 });
+  session.close();
+});
+
 test('a message that is not HA JSON fails with ha_error', async () => {
   const ha = new FakeHa();
   ha.mode = 'garbage';

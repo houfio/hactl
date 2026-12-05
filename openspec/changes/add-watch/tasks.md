@@ -1,0 +1,19 @@
+# Tasks
+
+## 1. Shared diff and target resolution
+
+- [ ] 1.1 Extract the changed-attributes diff helper from `src/commands/call.ts` into a shared module so `call` and `watch` produce identical attribute diffs
+
+## 2. `hactl watch`
+
+- [ ] 2.1 Implement `src/commands/watch.ts` with `state_changed` NDJSON streaming, `--event`, target filters (`--entity`, `--domain`, `--area`, `--floor`, `--label`), `--count`, `--timeout`, `--until` (with subscribe-then-check-current-state ordering), `keepAlive`, `EPIPE` handling, and redaction; register in `src/app.ts`
+- [ ] 2.2 Add unit tests in `tests/watch.test.ts` covering state diffs, target filters, `--event`, `--count`, `--timeout`, `--until` (already satisfied, reached in time, timed out), connection drop, closed pipe, and secret-state redaction
+
+## 3. Help and verification
+
+- [ ] 3.1 Update root `--help` in `src/app.ts` and verify `hactl watch --help` in `tests/help.test.ts`
+- [ ] 3.2 Run `npm run check` and verify all tests pass
+
+## Workflow follow-up
+
+- Archive the change after review.

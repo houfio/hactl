@@ -23,7 +23,7 @@ const release = type({
   assets: type({ name: 'string', digest: 'string | null', browser_download_url: 'string' }).array()
 });
 
-export interface UpgradeResult {
+interface UpgradeResult {
   readonly from: string;
   readonly to: string;
 }
