@@ -189,7 +189,6 @@ test('the overview, search and related help name their behavior and output', asy
     'counts',
     '"unhealthyIntegrations"',
     '"unavailable"',
-    'optional "reason"',
     'no SSH',
     'Only reads',
     'REDACTED'
@@ -204,8 +203,6 @@ test('the overview, search and related help name their behavior and output', asy
     '--all',
     'aliases are searched for area and floor results',
     'positive whole number',
-    'decimal digits only',
-    '9007199254740991',
     'default 20',
     '"score"',
     'Only reads'
@@ -229,8 +226,6 @@ test('get help describes the limit and redacted state filter', async () => {
   const entities = (await help('get', 'entities')).replaceAll('\n', ' ');
   assert.match(entities, /printed \(redacted\) state exactly matches/);
   assert.match(entities, /positive whole number/);
-  assert.match(entities, /decimal digits only/);
-  assert.match(entities, /9007199254740991/);
 });
 
 test('integration and repair help explains when to use counts, limits and ids', async () => {

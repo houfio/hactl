@@ -105,7 +105,7 @@ export const listFlags = {
     kind: 'parsed',
     parse: parseLimit,
     optional: true,
-    brief: `Print at most this many items (positive whole number; decimal digits only; max ${Number.MAX_SAFE_INTEGER})`,
+    brief: 'Print at most this many items (positive whole number)',
     placeholder: 'n'
   },
   count: { kind: 'boolean', optional: true, brief: 'Print {"count": n} instead of the items' }
