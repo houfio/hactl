@@ -2,7 +2,7 @@
 
 ## Context
 
-Depends on the editor sync change. Dashboard saving replaces a whole document and does not imply the browser can render it.
+Depends on the editor sync change and the standalone dashboard commands. The workflow orchestrates the standalone dashboard adapter rather than introducing another way to save a dashboard.
 
 ## Goals / Non-Goals
 
@@ -10,10 +10,10 @@ Reuse workspace and plan contracts while managing only existing named storage da
 
 ## Decisions
 
-- Use dashboard kind and exact `url_path` as identity. Resolve authenticated dashboard metadata and then use `lovelace/config` and `lovelace/config/save` at that path; never fall back to the default. Distinguish a named storage entry with confirmed no body from nonexistent, generated and YAML-mode dashboards.
-- Use the common target binding, digest, absence checks, preimage policy, journal and verification. Never surface raw dashboards through review output. Mode and write capability are fail-closed and checked again before saving.
-- Limit YAML source size, nesting and alias expansion. Parse a single YAML 1.2 mapping to JSON-compatible values, preserving arrays and unknown card keys. Canonical key ordering affects only comparison, not sequence order. Do not promise comments or layout-preserving export.
+- Delegate exact-path lookup, body parsing, comparison, reference checks and verified saves to the standalone dashboard adapter.
+- Use the common target binding, input digest, private sync preimages and journal. Standalone rollback does not accept sync preimages.
+- Store complete YAML bodies, not patches or tombstones. Apply the base redaction rules to review and export.
 
 ## Risks / Trade-offs
 
-HA capabilities and error semantics vary across releases; prove each classification on disposable instances. A client-side recheck still has a race, and persisted custom cards may not render.
+The workflow inherits the standalone adapter's concurrency and rendering limits.
