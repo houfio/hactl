@@ -362,6 +362,11 @@ test('the apply, rollback and config get help name their guards and outputs', as
   const rollback = (await help('rollback')).replaceAll('\n', ' ');
   for (const part of [
     '--dry-run',
+    '--if-hash',
+    '--if-absent',
+    'currentHash',
+    'currentAbsent',
+    'conflict',
     'backup',
     'not_found',
     'usage_error',
@@ -370,7 +375,7 @@ test('the apply, rollback and config get help name their guards and outputs', as
   ]) {
     assert.ok(rollback.includes(part), `rollback missing ${part}`);
   }
-  assert.match(rollback, /without checking for intervening changes or unknown references/);
+  assert.match(rollback, /Rollback does not block on unknown references/);
   const get = (await help('get')).replaceAll('\n', ' ');
   for (const part of ['automations', 'scripts', 'scenes']) {
     assert.ok(get.includes(part), `get missing ${part}`);

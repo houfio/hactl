@@ -1,4 +1,5 @@
-import type { Reference } from '../config-store.ts';
+import { entityConfigId, type ConfigKind, type Reference } from '../config-store.ts';
+import { ConflictError } from '../errors.ts';
 import {
   areaRegistry,
   deviceRegistry,
@@ -30,6 +31,26 @@ const registryReads = [
   'config/label_registry/list',
   'get_services'
 ] as const;
+
+export async function rejectYamlCollision(
+  session: HaSession,
+  token: Secret,
+  kind: ConfigKind,
+  id: string
+): Promise<void> {
+  const states = parseResult(stateList, await session.send('get_states'), 'get_states', token);
+  const yaml = states.find(
+    (state) =>
+      state.entity_id.startsWith(`${kind}.`) &&
+      entityConfigId(kind, state.entity_id, state.attributes) === id
+  );
+  if (yaml !== undefined) {
+    throw new ConflictError(
+      `${kind} "${id}" is already defined in YAML as ${yaml.entity_id}`,
+      'Use a different config ID, or edit the existing definition in YAML.'
+    );
+  }
+}
 
 /** The ids a config may refer to: live entities and registry entries, plus `domain.service` names. */
 export async function liveReferences(session: HaSession, token: Secret): Promise<ReferenceSets> {

@@ -7,7 +7,6 @@ import {
   configHash,
   configKinds,
   deleteConfig,
-  entityConfigId,
   fetchConfig,
   newBackupId,
   referencesOf,
@@ -20,10 +19,9 @@ import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { redactData } from '../redact.ts';
-import { compact, states as stateList } from '../resources.ts';
+import { compact } from '../resources.ts';
 import { openHa } from '../ws.ts';
-import { liveReferences, unknownRefs } from './config-refs.ts';
-import { parseResult } from './get/read.ts';
+import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
 import { readJsonInput } from './json-input.ts';
 
 interface ApplyFlags {
@@ -182,23 +180,7 @@ Replace the example IDs with ones from your instance.
       const session = await openHa(this.connect, active);
       try {
         if (current === null) {
-          const states = parseResult(
-            stateList,
-            await session.send('get_states'),
-            'get_states',
-            token
-          );
-          const yaml = states.find(
-            (state) =>
-              state.entity_id.startsWith(`${kind}.`) &&
-              entityConfigId(kind, state.entity_id, state.attributes) === id
-          );
-          if (yaml !== undefined) {
-            throw new ConflictError(
-              `${kind} "${id}" is already defined in YAML as ${yaml.entity_id}`,
-              'Use a different config ID, or edit the existing definition in YAML.'
-            );
-          }
+          await rejectYamlCollision(session, token, kind, id);
         }
         issues = unknownRefs(referencesOf(body), await liveReferences(session, token));
       } finally {
@@ -263,7 +245,9 @@ Replace the example IDs with ones from your instance.
       });
     }
     const rollbackHint =
-      backupId === undefined ? undefined : `Restore it with \`hactl rollback ${backupId}\`.`;
+      backupId === undefined
+        ? undefined
+        : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
     let hash: string | undefined;
     if (deleting) {
       await deleteConfig(this.fetch, active, kind, id);

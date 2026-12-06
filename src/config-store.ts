@@ -251,7 +251,36 @@ export function fetchConfig(
   kind: ConfigKind,
   id: string
 ): Promise<unknown | null> {
-  return configRequest(fetchFn, active, kind, id, { nullOn404: true });
+  return configRequest(fetchFn, active, kind, id, { onNotFound: () => null });
+}
+
+const missingEditorConfig = Symbol('missing editor config');
+
+export async function readEditorConfig(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  kind: ConfigKind,
+  id: string
+): Promise<Record<string, unknown> | null> {
+  const config = await configRequest(fetchFn, active, kind, id, {
+    onNotFound: async (response) => {
+      if (response.headers.get('content-type')?.split(';')[0] !== 'application/json') {
+        return undefined;
+      }
+      // The editor GET uses this JSON message for a missing entry, unlike a missing route.
+      const body: unknown = await response.json().catch(() => undefined);
+      return isDeepStrictEqual(body, { message: 'Resource not found' })
+        ? missingEditorConfig
+        : undefined;
+    }
+  });
+  if (config === missingEditorConfig) {
+    return null;
+  }
+  if (!isObject(config)) {
+    throw new HaError(`the editor API did not return a config object for ${kind} "${id}"`);
+  }
+  return config;
 }
 
 export function writeConfig(

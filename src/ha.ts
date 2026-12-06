@@ -17,8 +17,8 @@ interface JsonRequest {
   readonly timeoutMs?: number;
   /** `timeout` for slow work, e.g. the config check. */
   readonly onTimeout?: 'unreachable' | 'timeout';
-  /** Resolve `null` on HTTP 404 instead of failing. */
-  readonly nullOn404?: boolean;
+  /** An undefined result leaves the HTTP 404 unhandled. */
+  readonly onNotFound?: (response: Response) => unknown | Promise<unknown>;
 }
 
 function describeCause(exc: unknown, ms: number): string {
@@ -74,8 +74,11 @@ export async function getJson(
   } catch (exc) {
     throw transportError(exc, active, method, path, url, ms, onTimeout);
   }
-  if (response.status === 404 && request.nullOn404 === true) {
-    return null;
+  if (response.status === 404 && request.onNotFound !== undefined) {
+    const result = await request.onNotFound(response);
+    if (result !== undefined) {
+      return result;
+    }
   }
   if (response.status === 401) {
     throw new UnauthorizedError(
