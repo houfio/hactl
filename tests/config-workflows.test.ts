@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { configDiff, configHash, referencesOf, sameConfig } from '../src/config-store.ts';
+import {
+  configDiff,
+  configHash,
+  referencesOf,
+  sameConfig,
+  writeBackup
+} from '../src/config-store.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -67,7 +73,7 @@ function configApi(configs: Map<string, unknown>): FakeFetch {
     }
     return configs.has(key)
       ? jsonResponse(configs.get(key))
-      : jsonResponse({ message: 'not found' }, 404);
+      : jsonResponse({ message: 'Resource not found' }, 404);
   };
   return fetch;
 }
@@ -586,89 +592,248 @@ test('read-back rejects a changed script ID and names an existing backup only', 
       const [backup] = await readdir(join(state, 'hactl', 'backups'));
       assert.ok(backup);
       assert.ok(result.stderr.includes(`hactl rollback ${backup.slice(0, -5)}`));
+      assert.match(result.stderr, /--dry-run/);
     }
   };
   await Promise.all([verify(), verify({ id: 'script-id', alias: 'Before', sequence: [] })]);
 });
 
-test('rollback restores a backup with read-back verification', async () => {
-  const configs = new Map<string, unknown>();
-  const { run, state } = await setup(configs);
+async function backupForRollback(
+  state: string,
+  overrides: Partial<Parameters<typeof writeBackup>[1]> = {}
+) {
+  const backup = {
+    backupId: '20251231T000000Z-aabbcc',
+    context: 'home',
+    url: 'https://ha.example',
+    kind: 'automation' as const,
+    id: 'a1',
+    createdAt: '2025-12-31T00:00:00.000Z',
+    config: automationConfig,
+    ...overrides
+  };
   const folder = join(state, 'hactl', 'backups');
   await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, '20251231T000000Z-aabbcc.json'),
-    JSON.stringify({
-      backupId: '20251231T000000Z-aabbcc',
-      context: 'home',
-      url: 'https://ha.example',
-      kind: 'automation',
-      id: 'a1',
-      createdAt: '2025-12-31T00:00:00.000Z',
-      config: automationConfig
-    })
-  );
-  const result = await run(['rollback', '20251231T000000Z-aabbcc']);
+  await writeBackup(folder, backup);
+  return backup.backupId;
+}
+
+test('rollback restores a backup with read-back verification', async () => {
+  const existing = { ...automationConfig, alias: 'Current' };
+  const configs = new Map<string, unknown>([['automation:a1', existing]]);
+  const { run, state, fetch } = await setup(configs);
+  const backup = await backupForRollback(state);
+  const result = await run(['rollback', backup, '--if-hash', configHash(existing)]);
   assert.equal(result.exitCode, 0, result.stderr);
   const output = result.json() as Record<string, unknown>;
   assert.deepEqual(Object.keys(output).sort(), ['hash', 'id', 'kind', 'operation', 'verified']);
   assert.equal(output['operation'], 'rollback');
   assert.equal(output['verified'], true);
-  assert.deepEqual(configs.get('automation:a1'), saveAsHa('automation', 'a1', automationConfig));
+  const restored = saveAsHa('automation', 'a1', automationConfig);
+  assert.equal(output['hash'], configHash(restored));
+  assert.deepEqual(configs.get('automation:a1'), restored);
+  assert.deepEqual(
+    fetch.requests.map(({ init }) => init?.method),
+    ['GET', 'POST', 'GET']
+  );
 });
 
-test('rollback fails not_found without a backup and usage_error on a context mismatch', async () => {
-  const { run, state, fetch } = await setup();
-  const missing = await run(['rollback', 'nope']);
+test('rollback fails not_found without a backup and usage_error on a target mismatch', async () => {
+  const { run, state, fetch, ha } = await setup();
+  const missing = await run(['rollback', 'nope', '--if-absent']);
   assert.equal(missing.exitCode, 1);
   assert.match(missing.stderr, /not_found/);
-  const folder = join(state, 'hactl', 'backups');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'b-1.json'),
-    JSON.stringify({
-      backupId: 'b-1',
-      context: 'other',
-      url: 'https://other.example',
-      kind: 'automation',
-      id: 'a1',
-      createdAt: '2025-12-31T00:00:00.000Z',
-      config: automationConfig
-    })
-  );
-  const mismatched = await run(['rollback', 'b-1']);
+  const backup = await backupForRollback(state, { context: 'other' });
+  const mismatched = await run(['rollback', backup, '--if-absent']);
   assert.equal(mismatched.exitCode, -4);
   assert.match(mismatched.stderr, /usage_error.*"other"/);
   assert.match(mismatched.stderr, /\nhint: Set HACTL_CONTEXT to "other"/);
+  await backupForRollback(state, { url: 'https://other.example' });
+  const wrongUrl = await run(['rollback', backup, '--dry-run']);
+  assert.equal(wrongUrl.exitCode, -4);
+  assert.match(wrongUrl.stderr, /usage_error.*URL recorded in the backup/);
   // The check runs before any config request: only the context resolution happened.
   assert.equal(fetch.requests.length, 0);
+  assert.equal(ha.urls.length, 0);
+});
+
+test('rollback validates its guard flags before connecting', async () => {
+  const { run, state, fetch, ha } = await setup();
+  const backup = await backupForRollback(state);
+  const hash = configHash(automationConfig);
+  const invalidFlags = [
+    [],
+    ['--if-hash', hash, '--if-absent'],
+    ['--dry-run', '--if-hash', hash],
+    ['--dry-run', '--if-absent'],
+    ['--if-hash', 'invalid']
+  ];
+  await Promise.all(
+    invalidFlags.map(async (flags) => {
+      const result = await run(['rollback', backup, ...flags]);
+      assert.equal(result.exitCode, -4);
+      assert.match(result.stderr, /usage_error/);
+    })
+  );
+  assert.equal(fetch.requests.length, 0);
+  assert.equal(ha.urls.length, 0);
 });
 
 test('rollback --dry-run previews the restore without writing', async () => {
   const existing = { ...saveAsHa('automation', 'a1', automationConfig), alias: 'Current' };
   const configs = new Map<string, unknown>([['automation:a1', existing]]);
   const { run, state, fetch } = await setup(configs);
-  const folder = join(state, 'hactl', 'backups');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'b-2.json'),
-    JSON.stringify({
-      backupId: 'b-2',
-      context: 'home',
-      url: 'https://ha.example',
-      kind: 'automation',
-      id: 'a1',
-      createdAt: 'x',
-      config: { ...automationConfig, alias: 'Backup' }
-    })
-  );
-  const result = await run(['rollback', 'b-2', '--dry-run']);
+  const backup = await backupForRollback(state, {
+    config: { ...automationConfig, alias: 'Backup', password: 'a-private-value' }
+  });
+  const result = await run(['rollback', backup, '--dry-run']);
   assert.equal(result.exitCode, 0, result.stderr);
   const output = result.json() as Record<string, unknown>;
   assert.equal(output['operation'], 'rollback');
   assert.equal(output['currentHash'], configHash(existing));
+  assert.equal(output['currentAbsent'], undefined);
+  assert.match(result.stdout, /REDACTED/);
+  assert.doesNotMatch(result.stdout, /a-private-value/);
   assert.deepEqual(configs.get('automation:a1'), existing);
   assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
+});
+
+test('rollback refuses to overwrite an edit newer than the preview', async () => {
+  const configs = new Map<string, unknown>([['automation:a1', automationConfig]]);
+  const { run, state, fetch } = await setup(configs);
+  const backup = await backupForRollback(state);
+  const preview = await run(['rollback', backup, '--dry-run']);
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  const hash = (preview.json() as { currentHash: string }).currentHash;
+  const newer = { ...automationConfig, alias: 'Newer' };
+  configs.set('automation:a1', newer);
+  const stale = await run(['rollback', backup, '--if-hash', hash]);
+  assert.equal(stale.exitCode, 1);
+  assert.match(stale.stderr, /^conflict: .*changed since/);
+  const present = await run(['rollback', backup, '--if-absent']);
+  assert.equal(present.exitCode, 1);
+  assert.match(present.stderr, /^conflict: .*exists/);
+  assert.deepEqual(configs.get('automation:a1'), newer);
+  assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
+});
+
+test('rollback preview shows webhook ID changes without exposing either ID', async () => {
+  const withWebhook = (webhookId: string) => ({
+    ...automationConfig,
+    trigger: [{ trigger: 'webhook', webhook_id: webhookId }]
+  });
+  const current = withWebhook('private-current-webhook');
+  const configs = new Map<string, unknown>([['automation:a1', current]]);
+  const { run, state } = await setup(configs);
+  const backup = await backupForRollback(state, {
+    config: withWebhook('private-backup-webhook')
+  });
+  const result = await run(['rollback', backup, '--dry-run']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual((result.json() as { diff: unknown }).diff, [
+    { path: 'triggers[0].webhook_id', before: 'REDACTED', after: 'REDACTED' }
+  ]);
+  assert.doesNotMatch(result.stdout, /private-(current|backup)-webhook/);
+});
+
+test('rollback previews confirmed absence and restores only with --if-absent', async () => {
+  const { run, state, fetch } = await setup();
+  const backup = await backupForRollback(state);
+  const preview = await run(['rollback', backup, '--dry-run']);
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  const output = preview.json() as Record<string, unknown>;
+  assert.equal(output['currentHash'], undefined);
+  assert.equal(output['currentAbsent'], true);
+  const stale = await run(['rollback', backup, '--if-hash', configHash(automationConfig)]);
+  assert.equal(stale.exitCode, 1);
+  assert.match(stale.stderr, /^conflict: .*does not exist/);
+  const result = await run(['rollback', backup, '--if-absent']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    operation: 'rollback',
+    kind: 'automation',
+    id: 'a1',
+    hash: configHash(saveAsHa('automation', 'a1', automationConfig)),
+    verified: true
+  });
+  assert.deepEqual(
+    fetch.requests.map(({ init }) => init?.method),
+    ['GET', 'GET', 'GET', 'GET', 'POST', 'GET']
+  );
+});
+
+test('rollback refuses unavailable reads rather than reporting absence', async () => {
+  const unavailable = [
+    () => new Response('404: Not Found', { status: 404 }),
+    () => jsonResponse({ message: 'not found' }, 404),
+    () => jsonResponse(null),
+    () => jsonResponse({ message: 'server error' }, 503)
+  ];
+  await Promise.all(
+    unavailable.map(async (response) => {
+      const { run, state, fetch, ha } = await setup();
+      const backup = await backupForRollback(state);
+      fetch.respond = response;
+      const results = await Promise.all(
+        ['--dry-run', '--if-absent'].map((flag) => run(['rollback', backup, flag]))
+      );
+      for (const result of results) {
+        assert.equal(result.exitCode, 1);
+        assert.match(result.stderr, /^ha_error:/);
+        assert.equal(result.stdout, '');
+      }
+      assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
+      assert.equal(ha.urls.length, 0);
+    })
+  );
+});
+
+test('rollback refuses to restore an absent editor config over a YAML-defined ID', async () => {
+  const { run, state, fetch } = await setup();
+  const backup = await backupForRollback(state, { kind: 'script', id: 'notify_all' });
+  const result = await run(['rollback', backup, '--if-absent']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^conflict: .*defined in YAML as script\.notify_all/);
+  assert.deepEqual(
+    fetch.requests.map(({ init }) => init?.method),
+    ['GET']
+  );
+});
+
+test('rollback rechecks absence after checking for a YAML collision', async () => {
+  const configs = new Map<string, unknown>();
+  const { run, state, fetch, ha } = await setup(configs);
+  const backup = await backupForRollback(state);
+  const newer = { ...automationConfig, alias: 'Newer' };
+  ha.onCommand = (command) => {
+    if (command === 'get_states') {
+      configs.set('automation:a1', newer);
+    }
+  };
+  const result = await run(['rollback', backup, '--if-absent']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^conflict: .*exists/);
+  assert.deepEqual(configs.get('automation:a1'), newer);
+  assert.deepEqual(
+    fetch.requests.map(({ init }) => init?.method),
+    ['GET', 'GET']
+  );
+});
+
+test('rollback detects a YAML script collision by config key after an entity rename', async () => {
+  const { run, state, fetch, ha } = await setup();
+  const backup = await backupForRollback(state, {
+    kind: 'script',
+    id: 'original_script_key',
+    config: { alias: 'Script', sequence: [] }
+  });
+  ha.results['config/entity_registry/list'] = [
+    { entity_id: 'script.notify_all', platform: 'script', unique_id: 'original_script_key' }
+  ];
+  const result = await run(['rollback', backup, '--if-absent']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^conflict: .*defined in YAML as script\.notify_all/);
+  assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
 });
 
 test('configHash ignores key order; sameConfig tolerates HA save normalization', () => {
