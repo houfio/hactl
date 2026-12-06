@@ -1,14 +1,13 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { TimeoutError } from '../errors.ts';
-import { collectSecrets, hideSecrets, redactData, redactState } from '../redact.ts';
-import { compact, states as stateList } from '../resources.ts';
+import { hideSecrets, redactData, redactState } from '../redact.ts';
+import { compact } from '../resources.ts';
 import { parseWindow } from '../window.ts';
-import { openHa } from '../ws.ts';
 import { listFlags, parseResult } from './get/read.ts';
-import { checkTargets, readOnce } from './service.ts';
+import { withRecordedSession } from './recorded.ts';
+import { checkTargets } from './service.ts';
 
 // history/history_during_period always answers with the compressed state keys.
 const historyChange = type({
@@ -113,14 +112,7 @@ Replace the example IDs with ones from your instance.
   },
   async func(flags, ...entityIds) {
     const window = parseWindow(this.now(), flags);
-    const active = await resolveActiveContext(this);
-    const { token } = active;
-    const session = await openHa(this.connect, active);
-    try {
-      const read = readOnce(session);
-      // Read first so collectSecrets has every current secret before history is queried.
-      const current = parseResult(stateList, await read('get_states'), 'get_states', token);
-      const secrets = collectSecrets(current);
+    await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
       const attributes = new Map(current.map((state) => [state.entity_id, state.attributes]));
       await checkTargets(read, { entity: entityIds }, token);
       const parameters: Record<string, unknown> = {
@@ -157,8 +149,6 @@ Replace the example IDs with ones from your instance.
           .slice(flags.limit === undefined ? 0 : -flags.limit)
       }));
       printJson(this, redactData(hideSecrets(output, secrets, token), token));
-    } finally {
-      session.close();
-    }
+    });
   }
 });
