@@ -209,8 +209,7 @@ function adminFailure(error: unknown, active: ActiveContext): unknown {
     : error;
 }
 
-const editorHint =
-  'hactl apply manages editor-managed (UI/storage) configs, not YAML packages; `hactl check` validates YAML.';
+const editorHint = 'Check that the config is editor-managed, not defined in YAML.';
 
 async function configRequest(
   fetchFn: typeof fetch,

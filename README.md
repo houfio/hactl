@@ -35,9 +35,9 @@ npm install -g hactl@latest
 ## Quick start
 
 Create a long-lived access token in your Home Assistant profile. Use a token from a Home
-Assistant administrator to read logs or check the YAML configuration. For the keychain
-setup below, Linux needs a running Secret Service and `secret-tool` (`libsecret-tools`
-on Debian and Ubuntu).
+Assistant administrator to read logs, check the YAML configuration or read and change
+stored editor configs. For the keychain setup below, Linux needs a running Secret
+Service and `secret-tool` (`libsecret-tools` on Debian and Ubuntu).
 
 Create a context (a named Home Assistant connection profile), paste the token at the
 hidden prompt, then select and verify the context:
@@ -78,6 +78,26 @@ plain text. `hactl watch` streams one JSON object per line (NDJSON). For output
 fields and limits, run the relevant help, such as
 `hactl call --help` or `hactl get entities --help`.
 
+### Compare instance state and edit stored configuration
+
+Capture a redacted baseline with `hactl snapshot`, then use `hactl diff` to compare
+it with the live instance. Use `--exit-code` if a script should receive status 2
+on drift. A snapshot records selected state and registry fields, not editor
+configs; review it for secrets before sharing.
+
+```bash
+hactl snapshot --domain light --out before.json
+hactl diff before.json
+```
+
+With an admin token, use `hactl get automations` (or `hactl get scripts` or
+`hactl get scenes`) to find an editor config ID and its hash. With `hactl apply`,
+preview a JSON config change with `--dry-run` and guard it with `--if-hash`.
+See `hactl apply --help` for usage. Apply saves an unredacted local backup before an update or
+delete; see `hactl rollback --help` to restore it. Apply and rollback do not
+edit YAML-defined configuration. See `hactl snapshot --help` and `hactl diff --help`
+for scope, file and output details.
+
 ### Troubleshoot
 
 ```bash
@@ -98,6 +118,7 @@ window with `--entity`, `--device` and `--context` filters; `history` reads reco
 state changes of entities, covering the continuous sensors the logbook omits; and
 `traces` lists and reads stored automation and script runs (`last`, `--summary`,
 `--context`), which needs an admin token.
+Use `logbook --entity`, not `--device`, to filter by state changes of a device's entities.
 
 ```bash
 hactl logbook --since 2h --entity light.kitchen

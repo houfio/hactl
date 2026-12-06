@@ -371,6 +371,8 @@ test('the apply, rollback and config get help name their guards and outputs', as
   }
   assert.match(apply, /renamed to triggers, conditions and actions/);
   assert.match(apply, /still checks --if-hash/);
+  assert.match(apply, /"backupId" appears only for update or delete/);
+  assert.match(apply, /the first unknown reference fails with not_found unless/);
   const rollback = (await help('rollback')).replaceAll('\n', ' ');
   for (const part of [
     '--dry-run',
@@ -382,6 +384,7 @@ test('the apply, rollback and config get help name their guards and outputs', as
   ]) {
     assert.ok(rollback.includes(part), `rollback missing ${part}`);
   }
+  assert.match(rollback, /without checking for intervening changes or unknown references/);
   const get = (await help('get')).replaceAll('\n', ' ');
   for (const part of ['automations', 'scripts', 'scenes']) {
     assert.ok(get.includes(part), `get missing ${part}`);
@@ -391,9 +394,12 @@ test('the apply, rollback and config get help name their guards and outputs', as
   for (const part of ['hactl related', 'hactl traces', 'config "id"', 'entity']) {
     assert.ok(automations.includes(part), `get automations missing ${part}`);
   }
+  assert.match(automations, /"entity" is omitted if no live entity matches/);
+  assert.match(automations, /--count does not call that API/);
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(root, /`hactl apply` and `hactl rollback` manage editor-managed/);
   assert.match(root, /\bconflict\b +.*stale --if-hash/);
+  assert.match(root, /status 2 reports drift rather than a failure/);
 });
 
 test('the snapshot and diff help name their schema, scope and outputs', async () => {
@@ -416,6 +422,8 @@ test('the snapshot and diff help name their schema, scope and outputs', async ()
   ]) {
     assert.ok(snapshot.includes(part), `snapshot missing ${part}`);
   }
+  assert.match(snapshot, /writes or replaces the file atomically/);
+  assert.match(snapshot, /the reads are not atomic/);
   const diff = (await help('diff')).replaceAll('\n', ' ');
   for (const part of [
     '--exit-code',
@@ -433,6 +441,8 @@ test('the snapshot and diff help name their schema, scope and outputs', async ()
   ]) {
     assert.ok(diff.includes(part), `diff missing ${part}`);
   }
+  assert.match(diff, /The snapshot is not tied to a context/);
+  assert.match(diff, /Empty lists and absent sides are omitted/);
 });
 
 test('the watch help names its output, bounds and redacted-state matching', async () => {

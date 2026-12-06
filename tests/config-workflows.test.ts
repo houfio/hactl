@@ -549,6 +549,7 @@ test('rollback fails not_found without a backup and usage_error on a context mis
   const mismatched = await run(['rollback', 'b-1']);
   assert.equal(mismatched.exitCode, -4);
   assert.match(mismatched.stderr, /usage_error.*"other"/);
+  assert.match(mismatched.stderr, /\nhint: Set HACTL_CONTEXT to "other"/);
   // The check runs before any config request: only the context resolution happened.
   assert.equal(fetch.requests.length, 0);
 });

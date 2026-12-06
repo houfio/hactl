@@ -25,25 +25,30 @@ interface RollbackFlags {
 
 export const rollbackCommand = buildCommand<RollbackFlags, [string], HactlContext>({
   docs: {
-    brief: 'Restore the automation, script or scene a `hactl apply` backup holds',
-    fullDescription: `Restore the automation, script or scene a \`hactl apply\` backup holds
+    brief: 'Restore an automation, script or scene from an apply backup',
+    fullDescription: `Restore an automation, script or scene from an apply backup
 
-hactl rollback reads the backup hactl apply wrote before changing or deleting an
-editor-managed config — ~/.local/state/hactl/backups/<backupId>.json
-(XDG_STATE_HOME overrides the folder; backups are never pruned) — and POSTs that
-config back to /api/config/<kind>/config/<id>, which also recreates a deleted
-config and needs an admin token — a refused token fails ha_error. The backup's
-context name and URL must match the active context, else rollback is a usage_error
-before any network call; a missing backup id fails not_found. It writes no new
-backup and leaves the backup file in place.
+Reads the backup that \`hactl apply\` wrote before updating or deleting an editor
+config: ~/.local/state/hactl/backups/<backupId>.json, or under
+$XDG_STATE_HOME/hactl/backups. The backup's context name and URL must match the
+active context, or rollback fails with usage_error before contacting Home Assistant.
+A missing backup ID fails with not_found; invalid backup JSON or fields fail with
+config_error.
 
-After writing, the config is read back and compared with the backup's; a mismatch
-fails ha_error and the backup file is kept for another try. Success prints
+Rollback needs an administrator token for the editor config API; HTTP 401 from that
+API fails with ha_error. It overwrites the current config or recreates a deleted one,
+without checking for intervening changes or unknown references. This changes the
+instance but leaves the original backup in place and does not create a new one.
+After writing, the config is read back and compared as with apply. A
+mismatch fails with ha_error after the write. Success prints JSON
 {operation: "rollback", kind, id, hash, verified: true} with the read-back hash.
 
---dry-run prints {operation, kind, id, currentHash, nextHash, diff, issues} — what
-restoring would change and which literal references no longer exist — and writes
-nothing. This changes the instance.
+--dry-run writes nothing. It prints redacted JSON
+{operation, kind, id, currentHash, nextHash, diff, issues}. "currentHash" is omitted
+if there is no current config and "nextHash" hashes the backup config. "diff" lists
+{path, before, after} with an absent side omitted; "issues" lists unknown references
+as {path, kind, reference}. Empty lists are []. Recognizable secrets and the active
+token are replaced with REDACTED; review the output before sharing it.
 
 Replace the example IDs with ones from your instance.
 
@@ -62,7 +67,7 @@ Replace the example IDs with ones from your instance.
       kind: 'tuple',
       parameters: [
         {
-          brief: 'Backup ID an apply printed, e.g. <yyyyMMddTHHmmssZ>-<hex>',
+          brief: 'Backup ID from hactl apply',
           placeholder: 'backup-id',
           parse: String
         }
@@ -79,8 +84,8 @@ Replace the example IDs with ones from your instance.
     const url = baseUrl(active.context);
     if (backup.context !== active.context.name || backup.url !== url) {
       throw new UsageError(
-        `backup "${backupId}" is for context "${backup.context}" at ${backup.url}`,
-        `The active context is "${active.context.name}" at ${url}; select it with \`hactl ctx use\` to restore.`
+        `backup "${backupId}" requires context "${backup.context}" and the URL recorded in the backup`,
+        `Set HACTL_CONTEXT to "${backup.context}" and check that the profile points to the backup URL.`
       );
     }
     const { kind, id, config } = backup;
