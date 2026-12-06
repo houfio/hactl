@@ -24,7 +24,7 @@ type ErrorCode =
 export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string>> = {
   usage_error: 'Wrong command, flag or argument',
   config_error:
-    'A context or settings file is invalid, or a settings file cannot be accessed; the message names its path',
+    'A context, settings or backup file is invalid, or a settings file cannot be accessed; the message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
   token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
@@ -37,7 +37,8 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
     'An operation took too long or got no answer, or `hactl watch` timed out waiting for a state',
   unauthorized: 'Home Assistant rejected the token',
   config_invalid: 'Home Assistant reported the YAML configuration invalid',
-  ha_error: 'A Home Assistant operation failed, was refused or returned an unexpected response',
+  ha_error:
+    'A Home Assistant operation failed, was refused, returned an unexpected response or failed read-back verification',
   ssh_not_configured: 'An SSH target is missing (reserved; ctx verify skips SSH when none is set)',
   ssh_failed: 'The ssh executable is missing, or SSH failed to connect or authenticate',
   install_mismatch: "The context's install type does not match what Home Assistant reports",
@@ -48,7 +49,8 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
   download_failed: 'The binary could not be downloaded or failed its digest or version check',
-  conflict: 'A precondition failed, such as a stale --if-hash, so nothing was written',
+  conflict:
+    'An apply guard failed, such as a stale --if-hash or an existing YAML definition; nothing was written',
   internal_error: 'An unexpected error occurred; the hint links to the issue tracker'
 };
 

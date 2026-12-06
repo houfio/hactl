@@ -120,6 +120,7 @@ timeout while waiting for a state also leaves earlier lines on standard output.
 Standard error starts with a stable code and a message, sometimes followed by a
 \`hint:\` line. In the shell, the exit status is 252 for bad flags or arguments,
 251 for an unknown command, and 1 for other failures.
+With \`hactl diff --exit-code\`, status 2 reports drift rather than a failure.
 
 For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
 replaces the keychain token for that context only. See \`hactl ctx --help\`.

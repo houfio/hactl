@@ -129,8 +129,9 @@ be in the future.
 unknown one fails with not_found before the logbook is read. Home Assistant
 matches --device only against entries it records with that device, such as
 device events — not state changes of the device's entities; use --entity for
-those. --context <id>
-limits the entries to one Home Assistant event context, such as what one
+those.
+
+--context <id> limits the entries to one Home Assistant event context, such as what one
 automation run caused: read the run's "context" with \`hactl traces <id> last\`,
 then pass it here. This is an HA event context, not a hactl connection profile.
 Home Assistant applies the supplied filters.
@@ -180,7 +181,7 @@ Replace the example IDs and context with ones from your instance.
         parse: String,
         variadic: true,
         optional: true,
-        brief: 'Device ID to filter by (repeatable)',
+        brief: 'Device ID for entries recorded against that device (repeatable)',
         placeholder: 'id'
       },
       context: {
