@@ -76,6 +76,18 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **WHEN** the user runs `hactl logbook --entity sensor.outside_temperature`
 - **THEN** it prints `[]`, as HA keeps such sensors out of the logbook
 
+### Requirement: Bound logbook result rows
+`hactl logbook --limit <n>` SHALL accept a positive decimal integer no greater than `Number.MAX_SAFE_INTEGER`. It SHALL return at most the newest `n` matching entries in their existing oldest-first order. Invalid bounds SHALL fail with `usage_error` without a network call. Omitting the flag SHALL preserve the existing result.
+
+#### Scenario: Keep newest results in chronological order
+- **GIVEN** three matching entries ordered from oldest to newest
+- **WHEN** logbook is run with `--limit 2`
+- **THEN** it prints the newest two, with the older of the two first
+
+#### Scenario: Invalid bound
+- **WHEN** logbook is run with `--limit 0`
+- **THEN** it fails with `usage_error` without contacting HA
+
 ### Requirement: Slow logbook
 When HA does not answer within 10 seconds, the command SHALL fail with `timeout`, with a hint to narrow the window or filter.
 
