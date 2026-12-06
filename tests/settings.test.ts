@@ -27,8 +27,12 @@ async function layout(global: string | undefined, project: object | undefined) {
   return { environment: { env: {}, cwd: proj, homedir: home }, folder, proj };
 }
 
-test('a project file selection beats the global one', async () => {
+test('environment selection beats project selection, which beats global selection', async () => {
   const { environment, proj } = await layout('home-a', { context: 'home-b' });
+  assert.deepEqual(await loadSelection({ ...environment, env: { HACTL_CONTEXT: 'home-c' } }), {
+    name: 'home-c',
+    source: 'env'
+  });
   assert.deepEqual(await loadSelection(environment), {
     name: 'home-b',
     source: 'project',
@@ -48,12 +52,6 @@ test('the global selection applies when the project file selects nothing', async
 test('nothing is selected when no file selects a context', async () => {
   const { environment } = await layout(undefined, undefined);
   assert.equal(await loadSelection(environment), undefined);
-});
-
-test('the environment selects the context ahead of any file', async () => {
-  const { environment } = await layout('home-a', { context: 'home-b' });
-  const selection = await loadSelection({ ...environment, env: { HACTL_CONTEXT: 'home-c' } });
-  assert.deepEqual(selection, { name: 'home-c', source: 'env' });
 });
 
 test('an empty HACTL_CONTEXT counts as unset', async () => {
