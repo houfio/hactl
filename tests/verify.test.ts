@@ -167,6 +167,8 @@ test('a context without ssh makes no SSH call', async () => {
   const { run, ssh } = await setup();
   const result = await run('home-c');
   assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { http: true, websocket: true });
+  assert.equal(result.stdout.includes(token), false);
   assert.equal(ssh.calls.length, 0);
 });
 
@@ -236,6 +238,7 @@ test('verify checks WebSocket auth after HTTP and before SSH, and closes it', as
   const result = await run('home-a');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), { http: true, websocket: true, ssh: true });
+  assert.equal(result.stdout.includes(token), false);
   assert.deepEqual(ha.urls, ['wss://a.example/api/websocket']);
   assert.equal(ha.closes, 1);
   assert.equal(ssh.calls.length, 1);
@@ -256,17 +259,3 @@ test('a token refused over WebSocket fails with unauthorized before SSH', async 
   assertFails(result, 'unauthorized');
   assert.equal(ssh.calls.length, 0);
 });
-
-for (const name of ['home-a', 'home-c']) {
-  test(`${name}: output is the check results, without the token`, async () => {
-    const { run } = await setup();
-    const result = await run(name);
-    assert.equal(result.exitCode, 0, result.stderr);
-    assert.deepEqual(result.json(), {
-      http: true,
-      websocket: true,
-      ...(name === 'home-a' ? { ssh: true } : {})
-    });
-    assert.equal(result.stdout.includes(token), false);
-  });
-}
