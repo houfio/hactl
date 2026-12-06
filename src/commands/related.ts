@@ -1,5 +1,4 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
@@ -16,8 +15,7 @@ import {
 } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { openHa } from '../ws.ts';
-import { parseResult } from './get/read.ts';
+import { parseResult, withHa } from './get/read.ts';
 
 const entityKinds = ['automation', 'script', 'scene'] as const;
 const kinds = ['entity', 'device', 'area', 'floor', 'label', ...entityKinds] as const;
@@ -114,10 +112,7 @@ caught.
     if ((entityKinds as readonly string[]).includes(kind) && !id.startsWith(`${kind}.`)) {
       throw new UsageError(`the id of a ${kind} is an entity id like ${kind}.name`);
     }
-    const active = await resolveActiveContext(this);
-    const { token } = active;
-    const session = await openHa(this.connect, active);
-    try {
+    await withHa(this, async (session, token) => {
       if (!(await existing(session, kind, token)).has(id)) {
         throw new NotFoundError(`${kind} "${id}" does not exist`);
       }
@@ -129,8 +124,6 @@ caught.
           token
         )
       );
-    } finally {
-      session.close();
-    }
+    });
   }
 });

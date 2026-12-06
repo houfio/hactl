@@ -1,5 +1,4 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { redactData } from '../redact.ts';
@@ -17,8 +16,7 @@ import {
   toIntegrations,
   toServices
 } from '../resources.ts';
-import { openHa } from '../ws.ts';
-import { optionalRead, parseResult, pick } from './get/read.ts';
+import { optionalRead, parseResult, pick, withHa } from './get/read.ts';
 
 const commands = [
   'get_config',
@@ -51,11 +49,8 @@ caught.`
   },
   parameters: {},
   async func() {
-    const active = await resolveActiveContext(this);
-    const { token } = active;
-    const unavailable = new Set<string>();
-    const session = await openHa(this.connect, active);
-    try {
+    await withHa(this, async (session, token) => {
+      const unavailable = new Set<string>();
       const [config, statesResult, devices, areas, floors, labels, svcs, entries, issues] =
         await Promise.all([
           ...commands.map((command) => session.send(command)),
@@ -140,8 +135,6 @@ caught.`
         ...(unavailable.size === 0 ? {} : { unavailable: [...unavailable].sort() })
       };
       printJson(this, redactData(overview, token));
-    } finally {
-      session.close();
-    }
+    });
   }
 });
