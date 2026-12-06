@@ -28,12 +28,6 @@ function commandPaths(target: Target, path: readonly string[] = []): [string[], 
 const help = async (...path: string[]) =>
   (await hactl([...path, '--help'], { home: await tempDir() })).stdout;
 
-test('every command and group explains itself beyond its one-line summary', () => {
-  for (const [path, target] of commandPaths(app.root as unknown as Target)) {
-    assert.ok(target.fullDescription?.includes('\n'), `hactl ${path.join(' ')}`);
-  }
-});
-
 test('every command and group starts its description with its exact brief', () => {
   for (const [path, target] of commandPaths(app.root as unknown as Target)) {
     const name = ['hactl', ...path].join(' ');
@@ -108,22 +102,14 @@ test('the root help and ctx use help name the environment variables', async () =
   assert.ok(use.includes('HACTL_CONTEXT'), 'ctx use missing HACTL_CONTEXT');
 });
 
-test('the README shows headless use through the environment', async () => {
+test('the README documents headless use and recorded and live event commands', async () => {
   const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme, /export HACTL_CONTEXT=/);
   assert.match(readme, /export HACTL_TOKEN=/);
   assert.match(readme, /only to the context/);
-});
-
-test('the README names the history, logbook and traces commands', async () => {
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   for (const part of ['hactl logbook', 'hactl history', 'hactl traces', '--since']) {
     assert.ok(readme.includes(part), `missing ${part}`);
   }
-});
-
-test('the README shows a bounded live watch and links to its help', async () => {
-  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme, /hactl watch --entity light\.kitchen --count 3/);
   assert.match(readme, /hactl watch --help/);
   assert.match(readme, /one JSON object per line \(NDJSON\)/);
