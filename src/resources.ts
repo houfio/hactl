@@ -123,7 +123,7 @@ interface ServiceField {
   readonly selector?: unknown;
 }
 
-export interface Service {
+interface Service {
   readonly id: string;
   readonly name?: string;
   readonly description?: string;

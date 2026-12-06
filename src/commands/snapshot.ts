@@ -23,17 +23,19 @@ export const snapshotCommand = buildCommand<SnapshotFlags, [], HactlContext>({
 
 Prints a JSON snapshot of the active context, or writes it with --out:
 { "schemaVersion": 1, "capturedAt", "scope", "entities", "devices", "areas",
-"floors", "labels" }. Items are sorted by "id" with absent fields omitted, so the
+"floors", "labels" }. "capturedAt" is an ISO 8601 UTC timestamp. Each section is a
+JSON array sorted by "id" with absent fields omitted, so the
 file can be diffed by \`hactl diff\`. Unlike \`hactl overview\`'s counts, this is a
 scoped comparison baseline: fields it does not record are never diffed.
 
 --domain, --area, --floor and --label scope the capture exactly like
 \`hactl get entities\`: they intersect, an unknown area, floor or label is
-not_found, and an unknown domain just matches nothing. --all also captures
-registry-only entities, which have no "state". With a scope, "entities" holds the
+not_found, and an unknown domain just matches nothing. Normally only entities
+with a state are captured; --all adds registry-only entities, which have no
+"state". With an entity filter, "entities" holds the
 filtered entities and the other sections hold what they reference: devices the
 entities sit on, areas of entities and devices plus their floors, labels on any
-of them, plus the scope's own area, floor or label. Without a scope, every
+of them, plus the filter's own area, floor or label. Without those filters, every
 device, area, floor and label is captured.
 The given flags are recorded in "scope"; \`hactl diff\` applies them automatically.
 
@@ -42,13 +44,15 @@ Entities carry { "id", "name", "state", "area", "areaFrom", "device",
 fields. --attributes adds each entity's attributes — left out by default to keep
 the snapshot compact and quiet, since attribute values change often.
 
---out <path> writes the file atomically, mode 0600, and prints
-{ "path", "counts" } instead of the snapshot.
+--out <path> writes or replaces the file atomically (mode 0600, subject to the
+umask). It prints { "path", "counts" } instead of the snapshot, with the path
+as supplied and a count for each of the five item sections.
 
 Credentials are printed as REDACTED in output and files, including states of
 password helpers and recognizable secret fields in attributes; a secret without
 a recognizable name or shape cannot be caught — review a file before sharing it.
-This command only reads; nothing on the instance changes.
+This command only reads from Home Assistant; the reads are not atomic. It does
+not capture editor configs or serve as a backup for rollback.
 
 Replace the example scope IDs with ones from your instance.
 

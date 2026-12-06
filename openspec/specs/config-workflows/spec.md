@@ -60,7 +60,7 @@ With `--dry-run`, `hactl apply` SHALL NOT modify HA or write a backup, and SHALL
 - **THEN** it exits 0 printing the redacted `diff`, `currentHash`, `nextHash`, and any `issues`, and HA is unchanged
 
 ### Requirement: Delete and no-op
-With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `DELETE /api/config/<kind>/config/<id>` and verify the config is gone. Deleting an ID with no editor-managed config fails with `not_found` unless `--if-hash` is supplied, in which case the hash guard takes precedence. A submitted config that matches the stored one is a `noop`: nothing is written, no backup is made, and it prints `{ operation: "noop", kind, id, hash, verified: true }`.
+With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `DELETE /api/config/<kind>/config/<id>` and verify the config is gone. A missing editor-managed config SHALL fail with `not_found` in delete mode, even with `--if-hash` or `--dry-run`. A submitted config that matches the stored one is a `noop`: nothing is written, no backup is made, and it prints `{ operation: "noop", kind, id, hash, verified: true }`.
 
 #### Scenario: Unchanged config
 - **GIVEN** `evening_lights` is stored exactly as `auto.json` describes it
@@ -68,12 +68,17 @@ With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `
 - **THEN** it prints `operation: "noop"`, writes nothing to HA and writes no backup
 
 ### Requirement: Optimistic concurrency with `--if-hash`
-When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>` against the live config's canonical SHA-256 hash before writing or deleting. If they differ (or the resource does not exist), `apply` SHALL fail with `conflict` without modifying HA or creating a backup, also under `--dry-run`. This is a client-side pre-read check; HA's REST config API does not provide atomic `If-Match` locking.
+With `--if-hash <sha256>`, `hactl apply` SHALL compare the supplied hash to the live config's canonical SHA-256 before writing or deleting. A mismatch for an existing config or an absent config in file mode SHALL fail with `conflict`. An absent config in delete mode SHALL fail with `not_found`. Both failures leave HA and backups unchanged, including under `--dry-run`. This is a client-side check, not atomic `If-Match` locking.
 
 #### Scenario: Concurrent edit detected
 - **GIVEN** `automation` `evening_lights` was modified in the HA UI since its hash was read
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --if-hash <old-hash>`
 - **THEN** it fails with `conflict` and HA is unchanged
+
+#### Scenario: Guarded delete of a missing config
+- **GIVEN** no editor-managed config exists for `evening_lights`
+- **WHEN** the user runs `hactl apply automation evening_lights --delete --if-hash <old-hash>`
+- **THEN** it fails with `not_found` without modifying HA or creating a backup
 
 ### Requirement: YAML-defined IDs are not shadowed
 HA accepts a write to an ID it has no editor-managed config for, even when a YAML-defined resource of that kind already uses the ID, and then stores a second definition with the same ID. When no editor-managed config exists for `<id>` but a live entity of that kind carries `<id>` as its config ID, `hactl apply` (including `--dry-run`) SHALL fail with `conflict` naming that entity, without modifying HA or writing a backup.

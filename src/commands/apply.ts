@@ -1,5 +1,3 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
@@ -21,12 +19,12 @@ import {
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import { isNotFound } from '../json-file.ts';
 import { redactData } from '../redact.ts';
 import { compact, states as stateList } from '../resources.ts';
 import { openHa } from '../ws.ts';
 import { liveReferences, unknownRefs } from './config-refs.ts';
 import { parseResult } from './get/read.ts';
+import { readJsonInput } from './json-input.ts';
 
 interface ApplyFlags {
   readonly file?: string;
@@ -43,26 +41,8 @@ const parseKind = (input: string): ConfigKind => {
   return input as ConfigKind;
 };
 
-/** Reads --file (a path, or - for stdin) as a JSON object, else a usage_error before connecting. */
 async function readConfigInput(context: HactlContext, file: string): Promise<unknown> {
-  let text: string;
-  try {
-    text =
-      file === '-' ? await context.readStdin() : await readFile(resolve(context.cwd, file), 'utf8');
-  } catch (exc) {
-    throw new UsageError(
-      isNotFound(exc)
-        ? `file "${file}" does not exist`
-        : `cannot read "${file}": ${exc instanceof Error ? exc.message : String(exc)}`
-    );
-  }
-  const source = file === '-' ? 'standard input' : `"${file}"`;
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new UsageError(`${source} is not valid JSON; YAML is not accepted`);
-  }
+  const { data: body, source } = await readJsonInput(context, file, 'YAML is not accepted');
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new UsageError(
       `${source} must contain a JSON object, the kind HA stores for this config`
@@ -76,50 +56,58 @@ export const applyCommand = buildCommand<ApplyFlags, [string, string], HactlCont
     brief: 'Create, update or delete an editor-managed automation, script or scene',
     fullDescription: `Create, update or delete an editor-managed automation, script or scene
 
-hactl apply manages the configs Home Assistant's UI editors store: GET/POST/DELETE
-/api/config/<kind>/config/<id>, which needs an admin token — a refused token fails
-ha_error. It cannot see YAML-defined automations, scripts or scenes (\`hactl check\`
-validates those instead): \`hactl get <kind>s\` lists them without a hash. An id already
-defined in YAML is refused with conflict — apply never shadows it — and --delete on
-such an id fails not_found. Only where HA itself refuses a write does apply add a
-hint about editor-managed versus YAML configs.
+hactl apply uses Home Assistant's editor config API, which needs an admin token.
+An HTTP 401 from that API fails with ha_error. It cannot edit YAML-defined
+automations, scripts or scenes; \`hactl check\` validates YAML without applying it.
+When creating a config, apply checks live entities for the same config ID and
+fails with conflict if one already exists without an editor config. --delete on
+a missing editor config fails with not_found.
 
 --file <path|-> gives the config as JSON — a single object of the kind HA stores,
 e.g. {"trigger": ..., "action": ...} for an automation; - reads standard input.
 Anything but a JSON object is a usage_error before connecting; YAML is not accepted.
 --delete (instead of --file) removes the config. One of the two is required.
 
-Before writing, every literal entity_id, device_id, area_id, floor_id, label_id and
-action/service the config names is checked against the live registries; Jinja
-templates are skipped. Unknown references fail not_found unless --allow-unknown-refs.
+For --file, apply checks literal entity_id, device_id, area_id, floor_id, label_id
+and action/service references against live states, registries and services.
+It skips Jinja templates and the entity keywords all and none. Outside --dry-run,
+the first unknown reference fails with not_found unless you pass --allow-unknown-refs.
 
---if-hash <sha256> is optimistic concurrency: the value a previous \`hactl get\` or
-apply printed. If the stored config's hash differs — or nothing exists — apply fails
-conflict and writes nothing. The check is client-side, so a change landing between
-the read and the write still wins the race.
+With --if-hash <sha256>, use a stored hash from \`hactl get <kind>s <id>\` or a
+previous apply. A different hash or missing config fails with conflict without
+writing, except --delete on a missing config fails with not_found first. The check
+is client-side; it cannot prevent writes racing after the check.
 
-An existing config is backed up before it is replaced or deleted:
-~/.local/state/hactl/backups/<backupId>.json (XDG_STATE_HOME overrides the folder).
-Backups are never pruned. A backup storing the raw config is refused when it would
-contain the active token.
-After writing, the config is read back and compared, allowing for how Home
-Assistant stores it: an added "id" for automations and scenes, and an
-automation's trigger, condition and action renamed to triggers, conditions and
-actions. Any other difference fails ha_error naming the backup to roll back with.
-A config already identical prints {"operation": "noop", "hash", "verified": true}
-without writing.
+Before replacing or deleting a config, apply saves its raw, unredacted contents in
+~/.local/state/hactl/backups/<backupId>.json, or under $XDG_STATE_HOME/hactl/backups.
+Backup files are private (mode 0600, subject to the umask) and are never pruned.
+If the backup would contain the active token, apply fails with ha_error without
+writing either the backup or the config. Backups may contain other secrets.
 
---dry-run prints {operation, currentHash, nextHash, diff, issues} — what would
-change and unknown references — and writes nothing, no backup either; it still
-checks --if-hash.
+After a write, the config is read back to verify it matches the input. After a
+delete, apply checks the config is gone. Comparisons ignore key order and the
+top-level "id", and allow an automation's trigger, condition and action to be
+renamed to triggers, conditions and actions. A verification mismatch fails with
+ha_error after the write, with a rollback hint if a backup exists.
 
-Success prints {operation, kind, id, hash, backupId, verified: true}; hash is the
-read-back hash. This changes the instance.
+--dry-run writes nothing and still checks --if-hash. It prints redacted JSON
+{operation, kind, id, currentHash, nextHash, diff, issues}. "currentHash" is omitted
+if there is no editor config; "nextHash" hashes the submitted JSON and is omitted
+for a delete. "diff" lists {path, before, after} with an absent side omitted;
+"issues" lists unknown references as {path, kind, reference}. Empty lists are [].
+Recognizable secrets and the active token are replaced with REDACTED; review the
+output before sharing it.
+
+Success prints JSON {operation, kind, id, hash, backupId, verified: true}.
+"operation" is create, update, delete or noop. "hash" is the read-back hash, the
+existing hash for noop, or omitted for delete.
+"backupId" appears only for update or delete. Except for a dry run or noop, this
+changes the instance.
 
 Replace the example IDs with ones from your instance.
 
   hactl apply automation evening_lights --file automation.json
-  hactl apply script nightly_cleanup --file - --if-hash 9f2c... < script.json
+  hactl apply script nightly_cleanup --file - < script.json
   hactl apply scene movie_night --delete
   hactl apply automation evening_lights --file automation.json --dry-run`
   },
@@ -130,7 +118,7 @@ Replace the example IDs with ones from your instance.
         parse: String,
         optional: true,
         brief: 'The config as JSON from this file, or - for standard input (YAML is not accepted)',
-        placeholder: 'path|-'
+        placeholder: 'path'
       },
       delete: {
         kind: 'boolean',
@@ -152,13 +140,13 @@ Replace the example IDs with ones from your instance.
       allowUnknownRefs: {
         kind: 'boolean',
         optional: true,
-        brief: 'Write even when the config references entities or services that do not exist'
+        brief: 'Write even when the config contains unknown references'
       }
     },
     positional: {
       kind: 'tuple',
       parameters: [
-        { brief: 'automation | script | scene', placeholder: 'kind', parse: String },
+        { brief: 'Config kind: automation, script or scene', placeholder: 'kind', parse: String },
         { brief: 'Config ID to create, update or delete', placeholder: 'id', parse: String }
       ]
     }
@@ -176,16 +164,18 @@ Replace the example IDs with ones from your instance.
     const active = await resolveActiveContext(this);
     const { token } = active;
     const current = await fetchConfig(this.fetch, active, kind, id);
+    if (deleting && current === null) {
+      throw new NotFoundError(`${kind} "${id}" does not exist`);
+    }
     if (flags.ifHash !== undefined && (current === null || configHash(current) !== flags.ifHash)) {
       throw new ConflictError(
         current === null
           ? `${kind} "${id}" does not exist, so --if-hash cannot match`
           : `${kind} "${id}" changed since the --if-hash hash was read`,
-        `Read the current hash with \`hactl get ${kind}s ${id}\` and retry.`
+        current === null
+          ? 'Check the config ID, or omit --if-hash if you intend to create a config.'
+          : `Review the current config and hash with \`hactl get ${kind}s ${id}\` before retrying.`
       );
-    }
-    if (deleting && current === null) {
-      throw new NotFoundError(`${kind} "${id}" does not exist`);
     }
     let issues: readonly { path: string; kind: string; id: string }[] = [];
     if (body !== undefined) {
@@ -206,7 +196,7 @@ Replace the example IDs with ones from your instance.
           if (yaml !== undefined) {
             throw new ConflictError(
               `${kind} "${id}" is already defined in YAML as ${yaml.entity_id}`,
-              'hactl apply manages editor-managed configs only; writing would create a second definition with the same id.'
+              'Use a different config ID, or edit the existing definition in YAML.'
             );
           }
         }

@@ -64,23 +64,30 @@ function configResourceCommand(resource: ConfigResource) {
       fullDescription: `List ${plural}, or show one's full config
 
 Without an ID, prints a JSON array of ${plural} on the active context sorted by "entity":
-{ "id", "entity", "name", "state", "lastTriggered", "hash" } with absent fields omitted.
-"id" is the editor config ID, "entity" the domain-qualified HA entity ID, "hash" the
-SHA-256 of the stored config's canonical JSON (recursively sorted keys) — pass it to
-\`hactl apply ${kind} <id> --if-hash\` for optimistic concurrency. Entities whose config
-is defined in YAML rather than the editor appear without "hash"; an entity with no
-config id appears without "id" too. --limit caps the list; --count prints {"count": n}.
-Neither can be used with an ID, and they cannot be combined.
+{ "id", "entity", "name", "state", "lastTriggered", "hash" } with absent fields
+omitted, or [] if there are no matches. "id" is the editor config ID, "entity" the
+Home Assistant entity ID, and "hash" the SHA-256 of the stored config's canonical
+JSON (recursively sorted keys). Pass this hash as --if-hash <sha256> to
+\`hactl apply ${kind} <id>\` to check for changes before writing. Entities without
+an editor config, including YAML-defined ones, appear without "hash"; an entity
+with no config ID appears without "id" too.
 
-With a config ID, prints { "id", "entity", "hash", "config" }: the ${kind}'s full
-stored configuration, redacted. An id with no editor-managed config fails not_found —
-that includes YAML-defined ${plural}, which \`hactl check\` validates and \`hactl apply\`
-cannot update.
+--limit caps the sorted list before configs are fetched; --count prints
+{"count": n} without fetching configs. Neither can be used with an ID, and
+they cannot be combined.
+
+With a config ID, prints { "id", "entity", "hash", "config" }: the ${kind}'s stored
+configuration, redacted. "entity" is omitted if no live entity matches. An ID
+with no editor config fails with not_found, including YAML-defined ${plural}.
+Use \`hactl check\` to validate YAML; \`hactl apply\` cannot update it.
+
+Fetching stored configs needs an admin token. An HTTP 401 from the editor config
+API fails with ha_error; --count does not call that API.
 
 ${resource.followUp}
 
-Credentials are printed as REDACTED, including states of password helpers; a secret
-without a recognizable name or shape cannot be caught.
+Recognizable secrets and the active token are replaced with REDACTED. Review the
+output before sharing it; a secret without a recognizable name or shape can remain.
 
 Replace the example IDs with ones from your instance.
 
@@ -112,7 +119,7 @@ Replace the example IDs with ones from your instance.
           if (config === null) {
             throw new NotFoundError(
               `${kind} "${id}" does not exist`,
-              'Only editor-managed configs are stored here; YAML-defined ones are not.'
+              `Run \`hactl get ${plural}\` to find a config ID with a hash.`
             );
           }
           const entity = entities.find(

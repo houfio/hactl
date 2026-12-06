@@ -12,7 +12,7 @@ import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 
-export interface ReferenceSets {
+interface ReferenceSets {
   readonly entity: ReadonlySet<string>;
   readonly area: ReadonlySet<string>;
   readonly device: ReadonlySet<string>;

@@ -473,13 +473,19 @@ test('apply --delete backs up, deletes and verifies the config is gone', async (
   assert.match(missing.stderr, /not_found/);
 });
 
-test('apply --delete checks --if-hash before reporting a missing config', async () => {
-  const { run, fetch, state } = await setup();
-  const args = ['apply', 'automation', 'missing', '--delete', '--if-hash', 'deadbeef'];
-  const results = await Promise.all([run(args), run([...args, '--dry-run'])]);
-  for (const result of results) {
+test('guarded delete reports an absent config as not_found and a stale hash as conflict', async () => {
+  const existing = saveAsHa('automation', 'a1', automationConfig);
+  const { run, fetch, state } = await setup(new Map([['automation:a1', existing]]));
+  const guard = ['--delete', '--if-hash', 'deadbeef'];
+  const args = ['apply', 'automation', 'missing', ...guard];
+  const results = await Promise.all([
+    run(args),
+    run([...args, '--dry-run']),
+    run(['apply', 'automation', 'a1', ...guard])
+  ]);
+  for (const [index, result] of results.entries()) {
     assert.equal(result.exitCode, 1);
-    assert.match(result.stderr, /^conflict:/);
+    assert.match(result.stderr, index === 2 ? /^conflict:/ : /^not_found:/);
     assert.equal(result.stdout, '');
   }
   assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
@@ -633,6 +639,7 @@ test('rollback fails not_found without a backup and usage_error on a context mis
   const mismatched = await run(['rollback', 'b-1']);
   assert.equal(mismatched.exitCode, -4);
   assert.match(mismatched.stderr, /usage_error.*"other"/);
+  assert.match(mismatched.stderr, /\nhint: Set HACTL_CONTEXT to "other"/);
   // The check runs before any config request: only the context resolution happened.
   assert.equal(fetch.requests.length, 0);
 });
