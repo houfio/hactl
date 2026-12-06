@@ -39,6 +39,12 @@ test('related entity prints the related ids grouped and sorted by kind', async (
     automation: ['automation.dawn', 'automation.evening'],
     device: ['dev-kitchen']
   });
+  const sent = ha.sent
+    .filter((message) => message['type'] === 'search/related')
+    .map(({ id: _id, ...rest }) => rest);
+  assert.deepEqual(sent, [
+    { type: 'search/related', item_type: 'entity', item_id: 'light.kitchen' }
+  ]);
 });
 
 test('related validates devices, areas, floors and labels in their registries', async () => {
@@ -109,15 +115,4 @@ test('an unsupported kind or a wrong domain is a usage_error without connecting'
 test('no relations prints an empty object', async () => {
   const { related } = await setup();
   assert.deepEqual((await related('entity', 'sensor.yaml_only')).json(), {});
-});
-
-test('related arguments are passed to search/related as item_type and item_id', async () => {
-  const { related, ha } = await setup();
-  await related('entity', 'light.kitchen');
-  const sent = ha.sent
-    .filter((message) => message['type'] === 'search/related')
-    .map(({ id: _id, ...rest }) => rest);
-  assert.deepEqual(sent, [
-    { type: 'search/related', item_type: 'entity', item_id: 'light.kitchen' }
-  ]);
 });

@@ -96,18 +96,11 @@ test('without --all registry-only entities and disabled devices stay out', async
   ]);
 });
 
-test('an empty or whitespace-only query is a usage_error without connecting', async () => {
-  const { search, ha } = await setup();
-  const result = await search('   ');
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^usage_error/);
-  assert.deepEqual(ha.urls, []);
-});
-
-test('an invalid --type or --limit is a usage_error without connecting', async () => {
+test('invalid queries and flags are usage_error without connecting', async () => {
   const { search, ha } = await setup();
   await Promise.all(
     [
+      ['   '],
       ['light', '--type', 'bogus'],
       ['light', '--limit', '0'],
       ['light', '--limit', 'many']
