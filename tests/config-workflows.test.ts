@@ -801,6 +801,22 @@ test('rollback rechecks absence after checking for a YAML collision', async () =
   );
 });
 
+test('rollback detects a YAML script collision by config key after an entity rename', async () => {
+  const { run, state, fetch, ha } = await setup();
+  const backup = await backupForRollback(state, {
+    kind: 'script',
+    id: 'original_script_key',
+    config: { alias: 'Script', sequence: [] }
+  });
+  ha.results['config/entity_registry/list'] = [
+    { entity_id: 'script.notify_all', platform: 'script', unique_id: 'original_script_key' }
+  ];
+  const result = await run(['rollback', backup, '--if-absent']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^conflict: .*defined in YAML as script\.notify_all/);
+  assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
+});
+
 test('configHash ignores key order; sameConfig tolerates HA save normalization', () => {
   const a = { b: 1, a: { y: [1, { z: 2, w: 3 }] } };
   const b = { a: { y: [1, { w: 3, z: 2 }] }, b: 1 };
