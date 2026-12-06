@@ -14,35 +14,33 @@ export function macosKeychain(
   path: string,
   env: Readonly<Record<string, string | undefined>>
 ): Keychain {
+  const find = async (context: string, mode: 'read' | 'check') => {
+    const result = await runTool(
+      path,
+      ['find-generic-password', '-s', 'hactl', '-a', context, ...(mode === 'read' ? ['-w'] : [])],
+      env
+    );
+    if (result.code === itemNotFound) {
+      return undefined;
+    }
+    if (result.code !== 0) {
+      throw toolFailed(
+        'security',
+        mode === 'read' ? 'read the token' : 'look up the token',
+        result
+      );
+    }
+    return result;
+  };
+
   return {
     async get(context) {
-      const result = await runTool(
-        path,
-        ['find-generic-password', '-s', 'hactl', '-a', context, '-w'],
-        env
-      );
-      if (result.code === itemNotFound) {
-        return undefined;
-      }
-      if (result.code !== 0) {
-        throw toolFailed('security', 'read the token', result);
-      }
-      return new Secret(result.stdout.replace(/\r?\n$/, ''));
+      const result = await find(context, 'read');
+      return result === undefined ? undefined : new Secret(result.stdout.replace(/\r?\n$/, ''));
     },
 
     async has(context) {
-      const result = await runTool(
-        path,
-        ['find-generic-password', '-s', 'hactl', '-a', context],
-        env
-      );
-      if (result.code === itemNotFound) {
-        return false;
-      }
-      if (result.code !== 0) {
-        throw toolFailed('security', 'look up the token', result);
-      }
-      return true;
+      return (await find(context, 'check')) !== undefined;
     },
 
     async set(context, token) {
