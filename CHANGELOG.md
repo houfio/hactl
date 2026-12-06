@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.12.0](https://github.com/houfio/hactl/compare/v0.11.0...v0.12.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* **rollback:** require --if-hash or --if-absent guard before restoring ([#61](https://github.com/houfio/hactl/issues/61))
+
+### Features
+
+* **rollback:** require --if-hash or --if-absent guard before restoring ([#61](https://github.com/houfio/hactl/issues/61)) ([91d24cc](https://github.com/houfio/hactl/commit/91d24ccc3458c2620391a4f809c5205025d1e0c5))
+
 ## [0.11.0](https://github.com/houfio/hactl/compare/v0.10.0...v0.11.0) (2026-12-06)
 
 
