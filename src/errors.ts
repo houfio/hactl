@@ -33,7 +33,7 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   unreachable:
     'A connection failed, closed or got no timely reply, or an HTTP request could not complete',
   timeout:
-    'A service call, template, configuration check, or trace, logbook or history request took too long or got no answer',
+    'An operation took too long or got no answer, or `hactl watch` timed out waiting for a state',
   unauthorized: 'Home Assistant rejected the token',
   config_invalid: 'Home Assistant reported the YAML configuration invalid',
   ha_error: 'A Home Assistant operation failed, was refused or returned an unexpected response',
@@ -43,7 +43,7 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   container_not_running: 'The Docker container is not running or could not be inspected',
   config_dir_missing: 'The config folder has no readable .HA_VERSION',
   not_found:
-    'A named thing does not exist, such as an entity, area, service, app, release, trace run or context',
+    'A named thing, such as an entity, service or stored run, does not exist, or no stored run matches an event context',
   not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
   download_failed: 'The binary could not be downloaded or failed its digest or version check',

@@ -74,7 +74,8 @@ Replace the example entity IDs with ones from your instance. `call --dry-run` pr
 targets without running the service. `query` runs only services that Home Assistant marks
 as requiring a response; whether a service makes changes depends on its integration.
 Command results are JSON, except logs and string results from templates, which are
-plain text. For output fields and limits, run the relevant help, such as
+plain text. `hactl watch` streams one JSON object per line (NDJSON). For output
+fields and limits, run the relevant help, such as
 `hactl call --help` or `hactl get entities --help`.
 
 ### Troubleshoot
@@ -103,6 +104,16 @@ hactl logbook --since 2h --entity light.kitchen
 hactl history sensor.kitchen_temp --attributes
 hactl traces automation.evening_lights last
 ```
+
+To see changes as they happen, use `hactl watch`. Run it with a target filter or
+a bound, or press Ctrl+C to stop an unbounded stream.
+
+```bash
+hactl watch --entity light.kitchen --count 3
+```
+
+See `hactl history --help`, `hactl logbook --help`, `hactl traces --help` and
+`hactl watch --help` for time windows, filters and output fields.
 
 ### Headless runs
 

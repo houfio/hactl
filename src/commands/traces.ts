@@ -245,22 +245,24 @@ export const tracesCommand = buildCommand<
     fullDescription: `Read automation and script runs
 
 With an entity ID, prints the runs Home Assistant stored for that automation or
-script as a JSON array, oldest first. Each run has "run", "start" and "state",
-plus "finish", "execution", "trigger", "lastStep", "error" and "notTriggered"
-when recorded. With <run> or last, prints one run as a JSON object: those
-fields, its "context" id and "steps" — every recorded step in the order it
-happened, each with "path", "time" and, when present, "result", "error",
+script as a JSON array, oldest first, or [] if none are stored. Each run has
+"run", "start" and "state", plus "finish", "execution", "trigger", "lastStep",
+"error" and "notTriggered"
+when recorded. With <run> or last (the newest run), prints one run as a JSON
+object: those fields, its "context" ID when recorded, and "steps" — every
+recorded step in the order it happened. Each step has "path", "time" and, when
+present, "result", "error",
 "templateErrors", changed "variables" (without "this") and "child". A step's
 "child" names a script run it started as {"id", "run"}; read it with
-hactl traces <id> <run>. The run's configuration and blueprint inputs are
+\`hactl traces <id> <run>\`. The run's configuration and blueprint inputs are
 left out.
 
---summary prints the run's metadata, "context", "trigger", "error" and only the
-errored and final steps, without variable dumps.
+--summary applies only when reading one run. It keeps the run's metadata and
+only the final step and steps with errors, omitting "variables".
 
---context <id> takes a Home Assistant event context id — printed as "context" by
+--context <id> takes a Home Assistant event context ID — printed as "context" by
 this command and accepted by \`hactl logbook --context\` — and prints the run
-that produced it, using trace/contexts to look it up. It cannot be combined
+that produced it, if Home Assistant still has a trace for it. It cannot be combined
 with <id> or <run>. This is an HA event context, not a hactl connection profile.
 
 Home Assistant keeps a limited number of recent runs (stored_traces, 5 by
@@ -269,8 +271,10 @@ without an \`id\` has no registry entry and no stored traces, and fails with
 not_found — give it an \`id\` to trace future runs. An entity in another domain is
 a usage_error; an unknown entity, run or context is not_found.
 
-Traces need an admin user's token; a refused token fails with ha_error. Only
-reads: nothing on the instance changes and SSH is not used.
+Traces need an admin token. A valid token denied access to traces fails with
+ha_error; a token rejected at sign-in fails with unauthorized. A trace request
+that gets no reply within 10 seconds fails with timeout. Only reads: nothing
+on the instance changes and SSH is not used.
 
 Credentials are printed as REDACTED, including service-call "code" values and
 states of password helpers in recorded variables; a secret without a
@@ -288,13 +292,13 @@ Replace the example IDs with ones from your instance.
       summary: {
         kind: 'boolean',
         optional: true,
-        brief: 'Print only the outcome and the errored and final steps'
+        brief: 'Keep run metadata and only the final step and steps with errors'
       },
       context: {
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Print the run behind this Home Assistant event context id',
+        brief: 'Print the run for this Home Assistant event context ID',
         placeholder: 'id'
       }
     },

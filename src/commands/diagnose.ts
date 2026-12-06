@@ -251,8 +251,8 @@ and, when accessible, "unhealthyIntegrations" (not loaded and not manually disab
 log lines are oldest first. The default limit in both modes is ${defaultLimit}.
 
 Only reads: it changes nothing and needs no SSH. Use \`hactl check\` to validate YAML,
-\`hactl related\` to see what refers to a resource, and \`hactl traces\` to follow an
-automation or script run.
+\`hactl related\` to see what refers to a resource, and \`hactl traces\` to inspect stored
+automation or script runs with an admin token.
 If access to an optional read is denied (Core logs need an admin token) or Home Assistant
 reports it missing or unsupported, its output is omitted. "unavailable" lists the skipped
 reads: "integrations", "repairs", "related" or "logs". Other errors fail the command.

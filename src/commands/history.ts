@@ -34,22 +34,26 @@ export const historyCommand = buildCommand<HistoryFlags, string[], HactlContext>
     brief: 'Read recorded state changes of entities over a time window',
     fullDescription: `Read recorded state changes of entities over a time window
 
-Prints a JSON array with one "{ id, changes }" per <entity-id>, "id" the entity
-ID and "changes" an array of "{ time, state, attributes? }" with ISO 8601 UTC
-"time", oldest first. This covers continuous sensors — ones with a unit of
-measurement — that Home Assistant omits from \`hactl logbook\`.
+Prints a JSON array with one object per entity returned by Home Assistant. Each
+object has an entity "id" and a "changes" array, oldest first. Each change has
+"time" (ISO 8601 UTC) and "state", plus "attributes" when requested and returned.
+An entity can be absent even if its ID exists; if Home Assistant returns no
+entities, the result is []. This covers continuous sensors — ones with a unit
+of measurement — that Home Assistant omits from \`hactl logbook\`.
 
-By default only significant changes are printed, and attributes are left out:
---all-changes also prints changes that only altered attributes, and --attributes
-includes each change's attributes. --limit <n> keeps at most the newest n
-changes per entity. Home Assistant may add a synthesized change at the window
-start so the series has a value there.
+By default Home Assistant filters for significant changes, and attributes are
+left out. --all-changes turns off that filter, so changes that only altered
+attributes can also appear. Use --attributes to see the recorded attributes.
+--limit <n> keeps at most the newest n changes per entity, with no limit by
+default. Home Assistant may add a change at the window start to show the value
+at that time.
 
 --since and --until bound the window. Each accepts a duration (a whole number
 with s, m, h or d, such as 30m or 7d) that far before now, a date like
 2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00 —
-local time unless it carries Z or an offset. Without them the window is the
-last hour ending now. A value that cannot be read, a start in the future, or a
+local time unless it carries Z or an offset. The end defaults to now. Without
+--since, the start is one hour before the end, so the default window is the
+last hour. A value that cannot be read, a start in the future, or a
 start not before the end fails with usage_error before connecting; the end may
 be in the future.
 
@@ -83,7 +87,7 @@ Replace the example IDs with ones from your instance.
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Window start: duration, date or date-time (default one hour back)',
+        brief: 'Window start: duration, date or date-time (default one hour before the end)',
         placeholder: 'time'
       },
       until: {
@@ -105,7 +109,7 @@ Replace the example IDs with ones from your instance.
       },
       limit: {
         ...listFlags.limit,
-        brief: 'Print at most the newest this many changes per entity',
+        brief: 'Keep this many of the newest changes per entity (positive whole number)',
         placeholder: 'n'
       }
     }
