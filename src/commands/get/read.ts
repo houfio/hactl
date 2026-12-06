@@ -1,5 +1,5 @@
 import { type } from 'arktype';
-import { resolveActiveContext } from '../../active.ts';
+import { resolveActiveContext, type ActiveContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import {
@@ -18,11 +18,12 @@ import { openHa, type HaSession } from '../../ws.ts';
 /** Runs `use` with one WebSocket session to the active context; `token` is for redaction. */
 export async function withHa<T>(
   context: HactlContext,
-  use: (session: HaSession, token: Secret) => Promise<T>
+  use: (session: HaSession, token: Secret) => Promise<T>,
+  active?: ActiveContext
 ): Promise<{ readonly value: T; readonly token: Secret }> {
-  const active = await resolveActiveContext(context);
-  const { token } = active;
-  const session = await openHa(context.connect, active);
+  const resolved = active ?? (await resolveActiveContext(context));
+  const { token } = resolved;
+  const session = await openHa(context.connect, resolved);
   try {
     return { value: await use(session, token), token };
   } finally {
@@ -31,8 +32,16 @@ export async function withHa<T>(
 }
 
 /** Sends `commands` over one session and returns their results. */
-export const readHa = (context: HactlContext, commands: readonly string[]) =>
-  withHa(context, (session) => Promise.all(commands.map((command) => session.send(command))));
+export const readHa = (
+  context: HactlContext,
+  commands: readonly string[],
+  active?: ActiveContext
+) =>
+  withHa(
+    context,
+    (session) => Promise.all(commands.map((command) => session.send(command))),
+    active
+  );
 
 export function parseResult<T>(
   schema: Schema<T>,

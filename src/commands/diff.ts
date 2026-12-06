@@ -1,14 +1,22 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
+import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
-import { UsageError } from '../errors.ts';
+import { ConflictError, UsageError } from '../errors.ts';
 import { redactData, redactText } from '../redact.ts';
-import { diffSnapshots, snapshotFile, type SnapshotFile } from '../snapshot.ts';
+import {
+  diffSnapshots,
+  isObject,
+  snapshotFile,
+  targetFingerprint,
+  type SnapshotFile
+} from '../snapshot.ts';
 import { buildSnapshot, readInstance } from './instance.ts';
 import { readJsonInput } from './json-input.ts';
 
 interface DiffFlags {
   readonly exitCode?: boolean;
+  readonly crossInstance?: boolean;
 }
 
 async function readSnapshot(context: HactlContext, path: string): Promise<SnapshotFile> {
@@ -19,6 +27,12 @@ async function readSnapshot(context: HactlContext, path: string): Promise<Snapsh
   );
   const snapshot = snapshotFile(data);
   if (snapshot instanceof type.errors) {
+    if (isObject(data) && data['schemaVersion'] === 1) {
+      throw new UsageError(
+        `${source} is a version-1 snapshot, which hactl no longer reads`,
+        'Capture a new snapshot with `hactl snapshot`.'
+      );
+    }
     throw new UsageError(
       `${source} is not a snapshot \`hactl snapshot\` wrote: ${redactText(snapshot.summary)}`
     );
@@ -32,9 +46,15 @@ export const diffCommand = buildCommand<DiffFlags, [string], HactlContext>({
     fullDescription: `Diff the live instance against a saved snapshot
 
 Reads a snapshot file written by \`hactl snapshot\` (<path>, or - for standard
-input) — anything that is not one fails usage_error before connecting — then
-captures the active context under the snapshot's recorded "scope" and prints the
-field-level JSON diff. The snapshot is not tied to a context. If a scoped area,
+input) — anything that is not one fails usage_error before connecting, as does a
+version-1 snapshot — then captures the active context under the snapshot's
+recorded "scope" and prints the field-level JSON diff. Before connecting, the
+snapshot's "targetFingerprint" is checked against the active context: a different
+context name or URL fails conflict unless --cross-instance is given, which runs
+the normal diff and never reports the fingerprint as a change. Contexts that
+alias the same instance also need --cross-instance. The check compares a hash of
+the name and normalized URL; it cannot detect an instance replaced at the same
+URL. If a scoped area,
 floor or label ID no longer exists there, diff fails with not_found.
 
 Identical prints exactly { "changed": false }. Otherwise prints
@@ -65,6 +85,11 @@ Replace the example path with one of your snapshots.
         kind: 'boolean',
         optional: true,
         brief: 'Exit with status 2 instead of 0 when the instance drifted'
+      },
+      crossInstance: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Compare even if the snapshot came from another context or URL'
       }
     },
     positional: {
@@ -76,9 +101,24 @@ Replace the example path with one of your snapshots.
   },
   async func(this: HactlContext, flags, path) {
     const snapshot = await readSnapshot(this, path);
-    const { data, token } = await readInstance(this);
+    const active = await resolveActiveContext(this);
+    if (
+      flags.crossInstance !== true &&
+      snapshot.targetFingerprint !== targetFingerprint(active.context)
+    ) {
+      throw new ConflictError(
+        `the snapshot was captured from another context or URL than "${active.context.name}"`,
+        'Run diff with the context the snapshot was captured from, e.g. via HACTL_CONTEXT, or pass --cross-instance to compare anyway.'
+      );
+    }
+    const { data, token } = await readInstance(this, active);
     const live = redactData(
-      buildSnapshot(data, snapshot.scope, this.now().toISOString()),
+      buildSnapshot(
+        data,
+        snapshot.scope,
+        this.now().toISOString(),
+        targetFingerprint(active.context)
+      ),
       token
     ) as SnapshotFile;
     const diff = diffSnapshots(snapshot, live);

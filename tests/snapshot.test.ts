@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { diffSnapshots, type SnapshotFile } from '../src/snapshot.ts';
+import type { ContextDefinition } from '../src/contexts.ts';
+import { diffSnapshots, targetFingerprint, type SnapshotFile } from '../src/snapshot.ts';
 import { FakeHa, FakeKeychain, haFixtures, hactl, tempDir } from './helpers.ts';
 
 const fixtures = await haFixtures();
@@ -12,9 +13,17 @@ const states = fixtures['get_states'] as {
   attributes: unknown;
 }[];
 
+const homeContext: ContextDefinition = {
+  name: 'home',
+  url: 'https://ha.example',
+  install: { type: 'haos' }
+};
+const homeFingerprint = targetFingerprint(homeContext);
+
 const file = (part: Partial<SnapshotFile>): SnapshotFile => ({
-  schemaVersion: 1,
+  schemaVersion: 2,
   capturedAt: '2026-12-06T00:00:00.000Z',
+  targetFingerprint: homeFingerprint,
   scope: {},
   entities: [],
   devices: [],
@@ -28,12 +37,7 @@ async function setup() {
   const home = await tempDir();
   const folder = join(home, '.config', 'hactl');
   await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
+  await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts: [homeContext] }));
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
   const keychain = new FakeKeychain();
   const ha = new FakeHa();
@@ -42,7 +46,7 @@ async function setup() {
   const now = new Date('2026-12-06T10:00:00.000Z');
   const run = (args: string[], stdin?: string) =>
     hactl(args, { home, keychain, ha, ...(stdin === undefined ? {} : { stdin }), now });
-  return { home, ha, run };
+  return { home, folder, ha, keychain, run };
 }
 
 const setState = (ha: FakeHa, entityId: string, state: string, attributes?: unknown) => {
@@ -113,7 +117,9 @@ test('snapshot prints sorted sections with scope and schemaVersion', async () =>
   const result = await run(['snapshot']);
   assert.equal(result.exitCode, 0, result.stderr);
   const snap = result.json() as SnapshotFile;
-  assert.equal(snap.schemaVersion, 1);
+  assert.equal(snap.schemaVersion, 2);
+  assert.equal(snap.targetFingerprint, homeFingerprint);
+  assert.match(snap.targetFingerprint, /^[0-9a-f]{64}$/);
   assert.equal(snap.capturedAt, '2026-12-06T10:00:00.000Z');
   assert.deepEqual(snap.scope, {});
   assert.deepEqual(
@@ -178,7 +184,12 @@ test('snapshot --attributes --out writes a redacted file and prints counts', asy
   assert.equal(counts.counts['entities'], states.length + 1);
   const mode = (await stat(path)).mode & 0o777;
   assert.equal(mode, 0o600);
-  const snap = JSON.parse(await readFile(path, 'utf8')) as SnapshotFile;
+  const raw = await readFile(path, 'utf8');
+  assert.ok(!raw.includes('ha.example'), 'raw snapshot leaks the context URL');
+  assert.ok(!raw.includes(ha.token), 'raw snapshot leaks the token');
+  const snap = JSON.parse(raw) as SnapshotFile;
+  assert.equal(snap.schemaVersion, 2);
+  assert.equal(snap.targetFingerprint, homeFingerprint);
   assert.deepEqual(snap.scope, { attributes: true });
   const door = snap.entities.find((item) => item.id === 'camera.door')!;
   assert.deepEqual(door['attributes'], { access_token: 'REDACTED', friendly_name: 'Door' });
@@ -258,15 +269,80 @@ test('diff fails usage_error on invalid files without connecting', async () => {
   const bad = await run(['diff', garbage]);
   assert.equal(bad.exitCode, -4);
   assert.match(bad.stderr, /usage_error.*not valid JSON/);
-  const version = join(home, 'v2.json');
-  await writeFile(version, JSON.stringify({ ...file({}), schemaVersion: 2 }));
+  const version = join(home, 'v3.json');
+  await writeFile(version, JSON.stringify({ ...file({}), schemaVersion: 3 }));
   const wrong = await run(['diff', version]);
   assert.equal(wrong.exitCode, -4);
   assert.match(wrong.stderr, /usage_error.*not a snapshot/);
+  const legacy = join(home, 'v1.json');
+  const { targetFingerprint: _fingerprint, ...v1shape } = file({});
+  await writeFile(legacy, JSON.stringify({ ...v1shape, schemaVersion: 1 }));
+  const stale = await run(['diff', legacy]);
+  assert.equal(stale.exitCode, -4);
+  assert.match(stale.stderr, /usage_error.*version-1 snapshot/);
   const missing = await run(['diff', join(home, 'absent.json')]);
   assert.equal(missing.exitCode, -4);
   assert.match(missing.stderr, /usage_error.*does not exist/);
   assert.equal(ha.urls.length, 0);
+});
+
+test('diff accepts a context URL that normalizes to the snapshot URL', async () => {
+  const { home, folder, run } = await setup();
+  const path = join(home, 'snap.json');
+  await run(['snapshot', '--out', path]);
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({ contexts: [{ ...homeContext, url: 'https://ha.example/' }] })
+  );
+  const result = await run(['diff', path]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { changed: false });
+});
+
+test('diff fails conflict before connecting when the context name or URL differs', async () => {
+  const { home, folder, ha, keychain, run } = await setup();
+  const path = join(home, 'snap.json');
+  await writeFile(path, JSON.stringify(file({})));
+
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({ contexts: [{ ...homeContext, name: 'alias' }] })
+  );
+  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'alias' }));
+  keychain.tokens.set('alias', ha.token);
+  const renamed = await run(['diff', path]);
+  assert.equal(renamed.exitCode, 1);
+  assert.match(renamed.stderr, /conflict.*another context or URL/);
+
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({ contexts: [{ ...homeContext, url: 'https://ha2.example' }] })
+  );
+  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
+  const moved = await run(['diff', path]);
+  assert.equal(moved.exitCode, 1);
+  assert.match(moved.stderr, /conflict.*another context or URL/);
+  assert.equal(ha.urls.length, 0);
+});
+
+test('diff --cross-instance reports resource changes only against another target', async () => {
+  const { home, folder, ha, run } = await setup();
+  const path = join(home, 'snap.json');
+  await run(['snapshot', '--out', path]);
+  setState(ha, 'switch.hidden_plug', 'on');
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({ contexts: [{ ...homeContext, url: 'https://ha2.example' }] })
+  );
+  const result = await run(['diff', path, '--cross-instance']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const diff = result.json() as Record<string, unknown> & { changed: boolean };
+  assert.equal(diff.changed, true);
+  assert.ok(!('targetFingerprint' in diff));
+  assert.equal(ha.urls.length, 2);
+  const coded = await run(['diff', path, '--cross-instance', '--exit-code']);
+  assert.equal(coded.exitCode, 2);
+  assert.equal(coded.stderr, '');
 });
 
 test('diff reports no changes on identical snapshots and --exit-code exits 2 on drift', async () => {

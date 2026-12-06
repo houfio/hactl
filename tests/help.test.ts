@@ -404,6 +404,7 @@ test('the snapshot and diff help name their schema, scope and outputs', async ()
     '--attributes',
     '--out',
     'schemaVersion',
+    'targetFingerprint',
     'scope',
     'hactl diff',
     'hactl overview',
@@ -432,7 +433,9 @@ test('the snapshot and diff help name their schema, scope and outputs', async ()
   ]) {
     assert.ok(diff.includes(part), `diff missing ${part}`);
   }
-  assert.match(diff, /The snapshot is not tied to a context/);
+  assert.match(diff, /different context name or URL fails conflict/);
+  assert.match(diff, /--cross-instance/);
+  assert.match(diff, /version-1 snapshot/);
   assert.match(diff, /Empty lists and absent sides are omitted/);
 });
 

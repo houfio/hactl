@@ -1,3 +1,4 @@
+import type { ActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import {
   areaRegistry,
@@ -43,9 +44,10 @@ interface InstanceData {
 }
 
 export async function readInstance(
-  context: HactlContext
+  context: HactlContext,
+  active?: ActiveContext
 ): Promise<{ readonly data: InstanceData; readonly token: Secret }> {
-  const { value: results, token } = await readHa(context, commands);
+  const { value: results, token } = await readHa(context, commands, active);
   const registry = parseResult(entityRegistry, results[1], commands[1], token);
   const deviceRegistryList = parseResult(deviceRegistry, results[2], commands[2], token);
   return {
@@ -128,7 +130,8 @@ const strings = (values: readonly (string | undefined)[]): string[] =>
 export function buildSnapshot(
   data: InstanceData,
   scope: SnapshotInput,
-  capturedAt: string
+  capturedAt: string,
+  targetFingerprint: string
 ): SnapshotFile {
   const found = checkScope(data, scope);
   const scopedEntities = entitiesInScope(data, scope);
@@ -159,8 +162,9 @@ export function buildSnapshot(
   );
   const labels = scoped ? data.labels.filter((item) => labelIds.has(item.id)) : data.labels;
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     capturedAt,
+    targetFingerprint,
     scope: compact({ ...scope }),
     entities: scopedEntities.map((entity) =>
       pick(entity, scope.attributes === true ? [...entityFields, 'attributes'] : entityFields)

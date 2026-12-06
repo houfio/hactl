@@ -1,8 +1,10 @@
 import { resolve } from 'node:path';
 import { buildCommand } from '@stricli/core';
+import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { writeJsonFile } from '../json-file.ts';
 import { redactData } from '../redact.ts';
+import { targetFingerprint } from '../snapshot.ts';
 import { filterFlag } from './get/read.ts';
 import { buildSnapshot, readInstance } from './instance.ts';
 
@@ -22,11 +24,17 @@ export const snapshotCommand = buildCommand<SnapshotFlags, [], HactlContext>({
     fullDescription: `Capture a redacted point-in-time snapshot of the instance
 
 Prints a JSON snapshot of the active context, or writes it with --out:
-{ "schemaVersion": 1, "capturedAt", "scope", "entities", "devices", "areas",
-"floors", "labels" }. "capturedAt" is an ISO 8601 UTC timestamp. Each section is a
-JSON array sorted by "id" with absent fields omitted, so the
-file can be diffed by \`hactl diff\`. Unlike \`hactl overview\`'s counts, this is a
+{ "schemaVersion": 2, "capturedAt", "targetFingerprint", "scope", "entities",
+"devices", "areas", "floors", "labels" }. "capturedAt" is an ISO 8601 UTC
+timestamp. Each section is a JSON array sorted by "id" with absent fields
+omitted, so the file can be diffed by \`hactl diff\`. Unlike \`hactl overview\`'s counts, this is a
 scoped comparison baseline: fields it does not record are never diffed.
+
+"targetFingerprint" is an opaque SHA-256 hash of the context name and its
+normalized URL — the file stores neither the URL nor credentials, and \`hactl diff\`
+checks it against the active context but never reports it as a change. It is not
+an anonymity guarantee: anyone who can guess the context name and URL can confirm
+the fingerprint.
 
 --domain, --area, --floor and --label scope the capture exactly like
 \`hactl get entities\`: they intersect, an unknown area, floor or label is
@@ -83,7 +91,8 @@ Replace the example scope IDs with ones from your instance.
     }
   },
   async func(this: HactlContext, flags) {
-    const { data, token } = await readInstance(this);
+    const active = await resolveActiveContext(this);
+    const { data, token } = await readInstance(this, active);
     const snapshot = buildSnapshot(
       data,
       {
@@ -94,7 +103,8 @@ Replace the example scope IDs with ones from your instance.
         all: flags.all,
         attributes: flags.attributes
       },
-      this.now().toISOString()
+      this.now().toISOString(),
+      targetFingerprint(active.context)
     );
     const safe = redactData(snapshot, token);
     if (flags.out === undefined) {
