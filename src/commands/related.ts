@@ -76,23 +76,25 @@ export async function relatedOf(
 
 export const relatedCommand = buildCommand<{}, [Kind, string], HactlContext>({
   docs: {
-    brief:
-      'List the resources related to an entity, device, area, floor, label, automation, script or scene',
-    fullDescription: `List the resources related to an entity, device, area, floor, label, automation, script or scene
+    brief: 'List resources related to a target',
+    fullDescription: `List resources related to a target
 
 Asks Home Assistant which resources relate to <kind> <id> and prints one JSON object
-mapping each kind to a sorted array of its related ids; kinds without related resources
-are omitted, and an item with no relations prints {}. automation, script and scene take
-an entity id like automation.evening_lights; the id's domain must match the kind. An
-unsupported kind fails with usage_error, an unknown id with not_found.
+mapping each kind to a sorted array of its related IDs. Kinds with no related resources
+are omitted, and an item with no relations prints {}. For automation, script and scene,
+give an entity ID whose domain matches the kind, such as automation.evening_lights.
+An unsupported kind or mismatched domain fails with usage_error; an unknown ID fails
+with not_found.
 
 Only reads: it changes nothing and needs no SSH.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
 
+Replace the example IDs with ones from your instance.
+
   hactl related entity light.kitchen
-  hactl related device 8f3c
+  hactl related device 3b85b62854284a0891d755d769367098
   hactl related automation automation.evening_lights`
   },
   parameters: {
@@ -100,17 +102,17 @@ caught.
       kind: 'tuple',
       parameters: [
         {
-          brief: 'entity, device, area, floor, label, automation, script or scene',
+          brief: 'Resource kind: entity, device, area, floor, label, automation, script or scene',
           placeholder: 'kind',
           parse: parseKind
         },
-        { brief: 'The resource id to inspect', placeholder: 'id', parse: String }
+        { brief: 'Resource ID to inspect', placeholder: 'id', parse: String }
       ]
     }
   },
   async func(_flags, kind, id) {
     if ((entityKinds as readonly string[]).includes(kind) && !id.startsWith(`${kind}.`)) {
-      throw new UsageError(`the id of a ${kind} is an entity id like ${kind}.name`);
+      throw new UsageError(`the ID for ${kind} must be an entity ID such as ${kind}.name`);
     }
     await withHa(this, async (session, token) => {
       if (!(await existing(session, kind, token)).has(id)) {

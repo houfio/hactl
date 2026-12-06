@@ -27,14 +27,14 @@ export const integrationsCommand = buildCommand<
     brief: 'List integration config entries and their states, or show one entry',
     fullDescription: `List integration config entries and their states, or show one entry
 
-Prints a JSON array sorted by config entry id. An integration can have multiple entries.
+Prints a JSON array sorted by config entry ID. An integration can have multiple entries.
 Fields: "id", "domain", "title", "state", "reason" and "disabled", when available.
-With an entry id, prints one object and adds "source", "supportsUnload" and
-"supportsReconfigure". An id not found after filtering fails with not_found.
+With an entry ID, prints one object and adds "source", "supportsUnload" and
+"supportsReconfigure". An ID not found after filtering fails with not_found.
 
 --domain and --status match exact values and can be combined. No matches give [] in
 list mode. --limit caps the sorted list; --count prints {"count": n} for all matches.
-Neither can be used with an id, and they cannot be combined.
+Neither can be used with an ID, and they cannot be combined.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
@@ -48,7 +48,7 @@ caught.
       status: filterFlag('Only entries in this state, e.g. loaded, setup_error', 'state'),
       ...listFlags
     },
-    positional: { kind: 'tuple', parameters: [idParameter('Config entry id')] }
+    positional: { kind: 'tuple', parameters: [idParameter('Config entry ID')] }
   },
   async func(flags, id) {
     checkListFlags(flags, id);

@@ -302,7 +302,7 @@ test('get services <domain> points to --domain', async () => {
   const { get } = await setup();
   assert.equal(
     (await get('services', 'light')).stderr,
-    'not_found: service "light" does not exist\nhint: "light" is a domain: use `--domain light`.\n'
+    'not_found: service "light" does not exist\nhint: List this domain with `hactl get services --domain light`.\n'
   );
 });
 

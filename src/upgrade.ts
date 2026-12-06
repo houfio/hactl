@@ -62,7 +62,7 @@ async function lookup(context: HactlContext, requested: string | undefined) {
     throw new UnreachableError(
       `GitHub answered HTTP ${response.status} for the release lookup`,
       response.status === 403 || response.status === 429
-        ? 'GitHub rate-limits anonymous requests.'
+        ? 'Wait for GitHub’s anonymous rate limit to reset before retrying.'
         : undefined
     );
   }
@@ -131,8 +131,8 @@ export async function upgrade(
     const check = await runTool(temp, ['--version'], context.env).catch(() => undefined);
     if (check?.code !== 0 || check.stdout.trim() !== version) {
       throw new DownloadFailedError(
-        `the downloaded binary does not report version ${version}`,
-        check?.stderr.trim() || undefined
+        `the downloaded binary did not report version ${version}` +
+          (check?.stderr.trim() ? `: ${check.stderr.trim()}` : '')
       );
     }
     await rename(temp, binary);

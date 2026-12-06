@@ -38,7 +38,7 @@ export function linuxKeychain(
         token.reveal()
       );
       if (result.code !== 0) {
-        throw toolFailed('secret-tool', 'store the token', result);
+        throw toolFailed('secret-tool', 'store the token', result, token);
       }
     },
 

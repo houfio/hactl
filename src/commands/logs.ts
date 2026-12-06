@@ -40,7 +40,7 @@ function parseLines(input: string): number {
 }
 
 const adminNeeded = () =>
-  new AdminRequiredError('Home Assistant refused the log: logs need the token of an admin user');
+  new AdminRequiredError('Home Assistant refused access to the log: it needs an admin token');
 
 function print(context: HactlContext, lines: readonly string[]): void {
   if (lines.length > 0) {
@@ -310,15 +310,15 @@ async function sourceLog(
 
 export const logsCommand = buildCommand<LogFlags, [string | undefined], HactlContext>({
   docs: {
-    brief: 'Print or follow the log of Home Assistant, Supervisor or an app',
-    fullDescription: `Print or follow the log of Home Assistant, Supervisor or an app
+    brief: 'Print or follow Home Assistant logs',
+    fullDescription: `Print or follow Home Assistant logs
 
 Sources:
   (none)      the Core log, on every install type
   supervisor  the Supervisor's log
-  <app slug>  that app's (add-on's) log, e.g. core_mosquitto
-supervisor and apps need an instance with Supervisor. An app that is not installed is not_found.
-Every source needs the token of an admin user. SSH is not used.
+  <source>    the slug of an app (add-on), e.g. core_mosquitto
+Supervisor and app logs need an instance with Supervisor. An app that is not installed
+fails with not_found. Every source needs a Home Assistant admin token. SSH is not used.
 
 Output is plain text, not JSON, oldest line first, without color codes. A record spanning
 several lines counts as that many. Which levels are logged is up to Home Assistant's logger
@@ -327,8 +327,9 @@ settings.
 Existing lines: Home Assistant offers the last 100 lines of the Core log, or up to 5000 with
 --integration, going back only to its last start; a larger --lines prints what there is.
 Other sources print 100 lines unless --lines says otherwise.
---lines accepts only digits, up to 9007199254740991. Core must send its initial tail
-within 10 seconds of accepting the subscription, even if the tail is empty.
+--lines accepts a whole number from 1 to 9007199254740991. Core must send its initial
+tail within 10 seconds of accepting the subscription, even if the tail is empty;
+otherwise the command fails with ha_error.
 Supervisor and app sources have a 10-second header deadline, but no body deadline.
 
 --follow keeps printing new lines and normally never ends by itself. Press Ctrl+C to exit
@@ -353,7 +354,7 @@ without a recognizable name or shape is printed.
         parse: parseLines,
         optional: true,
         brief: 'Print at most this many existing lines',
-        placeholder: 'n'
+        placeholder: 'lines'
       },
       follow: {
         kind: 'boolean',
@@ -371,7 +372,12 @@ without a recognizable name or shape is printed.
     positional: {
       kind: 'tuple',
       parameters: [
-        { brief: 'supervisor or an app slug', placeholder: 'source', parse: String, optional: true }
+        {
+          brief: 'Log source: supervisor or an app slug',
+          placeholder: 'source',
+          parse: String,
+          optional: true
+        }
       ]
     }
   },

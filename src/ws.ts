@@ -120,7 +120,7 @@ export function openHa(
             fail(
               new TimeoutError(
                 `the call was sent, but there was ${reason}`,
-                'It may still be running or have succeeded. Check with `hactl get`.'
+                'Use `hactl get entities` to check affected states; the service may still be running or have succeeded.'
               )
             );
           } else {

@@ -20,16 +20,16 @@ export const ctxRoutes = buildRouteMap<
     verify: verifyCommand
   },
   docs: {
-    brief: 'Manage contexts: the Home Assistant instances hactl can talk to',
-    fullDescription: `Manage contexts: the Home Assistant instances hactl can talk to
+    brief: 'Manage Home Assistant connection profiles',
+    fullDescription: `Manage Home Assistant connection profiles
 
 A context is a named connection profile for a Home Assistant instance: its URL, install type
-(haos or docker), and optionally an SSH target. Commands that talk to Home Assistant use the
-active context. Use \`hactl ctx verify\` to check its connection.
+and optionally an SSH target. The active context is the profile selected for the command.
+Use \`hactl ctx verify\` to check its connection.
 
 Install types:
-  haos    Home Assistant OS. Over SSH, the add-on must expose the config at /config.
-  docker  A container, named with --container. Over SSH, hactl reads /config inside it.
+  haos    Home Assistant OS. Over SSH, the app (add-on) must expose /config.
+  docker  Home Assistant Container, named with --container. SSH checks /config inside it.
 
 SSH is optional. If configured, \`hactl ctx verify\` checks it using noninteractive login
 and a known host key.
@@ -62,8 +62,8 @@ Empty values for either variable count as unset. Keep HACTL_TOKEN in your CI sec
 anything that can read the process environment can read it. hactl removes HACTL_TOKEN
 from the environment of subprocesses it starts.
 
-A context is printed as:
-  {"name", "url", "install": {"type", "container"}, "ssh", "token", "active": {"source", "path"}}
+Each context object has "name", "url", "install" and "token". "install" has "type"
+and, for "docker", "container". "ssh" is omitted when no SSH target is set.
 "token" is "set", "missing", "unknown" (keychain unavailable or failed) or "env"
 (HACTL_TOKEN applies). "active" is only on the active context: "source" is env, project or global,
 and "path" is the file that selects it, omitted for env.`

@@ -8,6 +8,7 @@ import { settingsSchema } from '../src/settings.ts';
 import { hactl, tempDir } from './helpers.ts';
 
 interface Target {
+  readonly brief: string;
   readonly fullDescription?: string | undefined;
   readonly getAllEntries?: () => readonly {
     readonly name: { readonly original: string };
@@ -33,6 +34,14 @@ test('every command and group explains itself beyond its one-line summary', () =
   }
 });
 
+test('every command and group starts its description with its exact brief', () => {
+  for (const [path, target] of commandPaths(app.root as unknown as Target)) {
+    const name = ['hactl', ...path].join(' ');
+    assert.match(target.brief, /^[A-Z][^\n]*[^.\n]$/, name);
+    assert.ok(target.fullDescription?.startsWith(`${target.brief}\n\n`), name);
+  }
+});
+
 test('the root help lists every error code', async () => {
   const text = await help();
   assert.match(text, /\binternal_error\b/);
@@ -55,7 +64,7 @@ test('help explains selection fallback, optional SSH checks and registry-only en
   ]);
   assert.match(ctx.replaceAll('\n', ' '), /falls back to the global selection/);
   assert.match(verify, /If no SSH target is set, those checks are skipped/);
-  assert.match(entities, /An exact entity id can find a registry-only entity without --all/);
+  assert.match(entities, /An exact entity ID can find a registry-only entity without --all/);
 });
 
 test('call help describes the observation window and its limits', async () => {
@@ -66,6 +75,7 @@ test('call help describes the observation window and its limits', async () => {
   );
   assert.match(text, /capped at about 24\.9 days/);
   assert.match(text, /Unrelated changes on targeted entities can appear/);
+  assert.match(text, /An empty "entities" array means hactl resolved no entity/);
 });
 
 test('the ctx help explains the environment variables and the env entry states', async () => {
@@ -180,6 +190,7 @@ test('the diagnose help names its targets, output and neighbors', async () => {
     assert.ok(text.includes(part), `missing ${part}`);
   }
   assert.doesNotMatch(text, /hactl traces/);
+  assert.match(text, /hactl diagnose --device [a-f0-9]{32}/);
 });
 
 test('the overview, search and related help name their behavior and output', async () => {
@@ -233,7 +244,7 @@ test('integration and repair help explains when to use counts, limits and ids', 
   for (const output of outputs) {
     const text = output.replaceAll('\n', ' ');
     assert.match(text, /--count prints \{"count": n\} for all matches/);
-    assert.match(text, /Neither can be used with an id, and they cannot be combined/);
+    assert.match(text, /Neither can be used with an ID, and they cannot be combined/);
   }
 });
 

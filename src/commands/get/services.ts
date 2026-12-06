@@ -45,19 +45,22 @@ export const servicesCommand = buildCommand<ServiceFlags, [string | undefined], 
     brief: 'List services, or show one with its fields',
     fullDescription: `List services, or show one with its fields
 
-The id is <domain>.<service>, as \`hactl call\` and \`hactl query\` take it. A list has "id"
-plus "name" and "description" when available. hactl requests English translations for
-missing names and descriptions. Use --domain to list services in a domain.
+The service ID is <domain>.<service>, as used by \`hactl call\` and \`hactl query\`.
+Prints a JSON array sorted by "id", or [] if none match. Each item has "id" plus "name"
+and "description" when available. With an ID, prints one object or fails with not_found.
+hactl requests English translations for missing names and descriptions.
+Use --domain to list services in a domain.
 
-An id adds:
-  "target"    true when the service takes --entity, --area or --device
+A service ID adds:
+  "target"    true when Home Assistant declares a target; omitted otherwise
   "response"  when it returns data: required (use \`hactl query\`) or optional
               (\`hactl call --response\`)
   "fields"    the keys --data takes: "id", "name", "description", "required", "example"
-              and "selector" (the type and limits of the value)
+              and "selector" (the type and limits of the value); sorted by field ID.
+              Missing field metadata is omitted. No fields gives [].
 
 --limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
-used with an id, and they cannot be combined.
+used with an ID, and they cannot be combined.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
@@ -70,7 +73,10 @@ caught.
       domain: filterFlag('Only services in this domain, e.g. light', 'domain'),
       ...listFlags
     },
-    positional: { kind: 'tuple', parameters: [idParameter('Service id, e.g. light.turn_on')] }
+    positional: {
+      kind: 'tuple',
+      parameters: [idParameter('Service ID in <domain>.<service> form')]
+    }
   },
   async func(flags, id) {
     checkListFlags(flags, id);
@@ -84,7 +90,7 @@ caught.
     if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
       throw new NotFoundError(
         `service "${id}" does not exist`,
-        `"${id}" is a domain: use \`--domain ${id}\`.`
+        `List this domain with \`hactl get services --domain ${id}\`.`
       );
     }
     const found = all.filter(

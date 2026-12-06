@@ -22,17 +22,19 @@ export const repairsCommand = buildCommand<RepairFlags, [string | undefined], Ha
     brief: 'List Repairs issues, or show one',
     fullDescription: `List Repairs issues, or show one
 
-Prints a JSON array of Repairs issues, including ignored ones, sorted by "id".
-With an id (<domain>/<issue_id>), prints one object with the same fields.
+Prints a JSON array of Repairs issues, including ignored ones, sorted by "id", or []
+if none match. With an ID (<domain>/<issue_id>), prints one object with the same fields.
 Fields: "id", "domain", "issueId", "severity", "isFixable",
 "ignored", "created", "translationKey", "translationPlaceholders" (absent fields omitted).
 
---domain and --severity can be combined. An id not found after filtering fails with
+--domain and --severity can be combined. An ID not found after filtering fails with
 not_found. --limit caps the sorted list; --count prints {"count": n} for all matches.
-Neither can be used with an id, and they cannot be combined.
+Neither can be used with an ID, and they cannot be combined.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
+
+Replace mqtt/broker_deprecated with an issue ID from your instance.
 
   hactl get repairs --severity critical
   hactl get repairs mqtt/broker_deprecated`
@@ -48,7 +50,7 @@ caught.
       },
       ...listFlags
     },
-    positional: { kind: 'tuple', parameters: [idParameter('Issue id, <domain>/<issue_id>')] }
+    positional: { kind: 'tuple', parameters: [idParameter('Issue ID in <domain>/<issue_id> form')] }
   },
   async func(flags, id) {
     checkListFlags(flags, id);

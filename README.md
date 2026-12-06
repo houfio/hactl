@@ -1,7 +1,7 @@
 # hactl
 
-Manage Home Assistant instances from the command line. Designed for AI agents and for
-running commands directly, with machine-readable results and built-in help.
+Manage Home Assistant instances from the command line. Read state and configuration,
+run services, and troubleshoot with built-in help and JSON output for most commands.
 
 ## Install
 
@@ -13,7 +13,8 @@ curl -fsSL https://raw.githubusercontent.com/houfio/hactl/main/install.sh | sh
 ```
 
 The installer checks the download against the SHA-256 digest published by GitHub and installs
-to `~/.local/bin` by default. Add that directory to your `PATH` if needed.
+to `~/.local/bin` by default. You need write access to the installation directory.
+Add that directory to your `PATH` if needed.
 Set `HACTL_INSTALL_DIR` on the `sh` side of the pipe to install elsewhere, or set
 `HACTL_VERSION` there to install a specific release (for example, `| HACTL_VERSION=0.9.0 sh`).
 To update the standalone binary, run `hactl upgrade`.
@@ -33,15 +34,16 @@ npm install -g hactl@latest
 
 ## Quick start
 
-Create a long-lived access token in your Home Assistant profile. Use an admin user's token
-if you want to read logs or check the YAML configuration. For the keychain setup below,
-Linux needs a running Secret Service and `secret-tool` (`libsecret-tools` on Debian and Ubuntu).
+Create a long-lived access token in your Home Assistant profile. Use a token from a Home
+Assistant administrator to read logs or check the YAML configuration. For the keychain
+setup below, Linux needs a running Secret Service and `secret-tool` (`libsecret-tools`
+on Debian and Ubuntu).
 
-Create a named connection profile (context), paste the token at the hidden prompt, then
-select and verify the context:
+Create a context (a named Home Assistant connection profile), paste the token at the
+hidden prompt, then select and verify the context:
 
 ```bash
-hactl ctx set home --url https://ha.example.ts.net --install haos
+hactl ctx set home --url https://ha.example.com --install haos
 hactl ctx token-set home
 hactl ctx use home
 hactl ctx verify
@@ -49,8 +51,10 @@ hactl ctx verify
 
 Replace the example URL with your own. For a Home Assistant Container installation, use
 `--install docker --container <name>` instead of `--install haos`.
-A non-empty `HACTL_CONTEXT` takes precedence over the nearest `.hactl.json`, which can override
-the global choice. Use `hactl ctx list` to see the active context and how it was selected.
+The active context is the profile selected for the command. A non-empty
+`HACTL_CONTEXT` takes precedence over the nearest `.hactl.json`, which can override the
+global choice. Use `hactl ctx list` to see the active context and how it was selected,
+or `hactl ctx --help` for the full selection rules.
 
 `ctx verify` checks the HTTP connection and install type, WebSocket authentication, and SSH
 if configured. Use `overview` for the instance's version, state, and resource counts.
@@ -69,7 +73,9 @@ hactl call light.turn_on --entity light.kitchen --dry-run
 Replace the example entity IDs with ones from your instance. `call --dry-run` previews
 targets without running the service. `query` runs only services that Home Assistant marks
 as requiring a response; whether a service makes changes depends on its integration.
-Results are JSON, except logs and string results from templates, which are plain text.
+Command results are JSON, except logs and string results from templates, which are
+plain text. For output fields and limits, run the relevant help, such as
+`hactl call --help` or `hactl get entities --help`.
 
 ### Troubleshoot
 
@@ -82,7 +88,8 @@ hactl check
 
 `get integrations` lists config entries; `get repairs` lists issues reported by Repairs.
 `diagnose` summarizes instance health, or accepts an entity ID, `--device` or `--integration`
-for a targeted bundle. `check` validates YAML without applying it. To stream Core logs,
+for a targeted bundle. `check` validates YAML without applying it and needs the
+`config` integration and an admin token. To stream Core logs with an admin token,
 run `hactl logs --follow` and press Ctrl+C to stop.
 
 ### Headless runs

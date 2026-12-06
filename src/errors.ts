@@ -23,22 +23,22 @@ type ErrorCode =
 export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string>> = {
   usage_error: 'Wrong command, flag or argument',
   config_error:
-    'A config file is invalid, or a settings file cannot be read; the message names its path',
+    'A context or settings file is invalid, or a settings file cannot be accessed; the message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
   token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
   keychain_unavailable:
     'The OS keychain is unsupported, its tool is missing, or an operation failed; HACTL_TOKEN bypasses it',
   unreachable:
-    'A connection failed or closed, or a URL did not answer as needed (including redirects)',
+    'A connection failed, closed or got no timely reply, or an HTTP request could not complete',
   timeout: 'A service call, template or configuration check took too long or got no answer',
   unauthorized: 'Home Assistant rejected the token',
   config_invalid: 'Home Assistant reported the YAML configuration invalid',
-  ha_error: 'Home Assistant returned an error or an unexpected response',
+  ha_error: 'A Home Assistant operation failed, was refused or returned an unexpected response',
   ssh_not_configured: 'An SSH target is missing (reserved; ctx verify skips SSH when none is set)',
   ssh_failed: 'The ssh executable is missing, or SSH failed to connect or authenticate',
   install_mismatch: "The context's install type does not match what Home Assistant reports",
-  container_not_running: 'The Docker container is not running, or the SSH user cannot run docker',
+  container_not_running: 'The Docker container is not running or could not be inspected',
   config_dir_missing: 'The config folder has no readable .HA_VERSION',
   not_found: 'A named thing does not exist, such as an entity, area, service, app or release',
   not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',

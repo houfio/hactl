@@ -12,6 +12,7 @@ import {
 import { contextEntry, tokenState } from '../../entry.ts';
 import { UsageError } from '../../errors.ts';
 import { configFolder } from '../../paths.ts';
+import { redactText } from '../../redact.ts';
 import { loadSelection } from '../../settings.ts';
 import { contextNameParameter } from '../flags.ts';
 
@@ -48,29 +49,33 @@ function buildInstall(
 
 export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
   docs: {
-    brief:
-      'Create a context, or update the given fields of an existing one (does not switch to it)',
-    fullDescription: `Create a context, or update the given fields of an existing one (does not switch to it)
+    brief: 'Create or update a context',
+    fullDescription: `Create or update a context
 
-Creating requires --url and --install, and --container for docker. Updating changes only
-the flags given. Context names use lowercase letters, digits and dashes, but cannot
-start with a dash.
+Creating requires --url and --install. Use haos for Home Assistant OS or docker for
+Home Assistant Container. A docker context needs --container unless it already has one.
+Updating keeps values you do not supply, except switching to haos drops the container
+name. This command does not select the context or verify its connection.
+Context names start with a lowercase letter or digit and can also contain dashes.
 --url must be an HTTP or HTTPS base URL, optionally with a path, but without credentials,
 a query, or a fragment.
 Use --no-ssh to remove an existing SSH target; it cannot be combined with --ssh.
-Prints the context as JSON. If the token is missing, prints a hint on standard error.
+Prints the saved context as JSON with its token status and, if active, what selected
+it (see \`hactl ctx list --help\`). If the token is missing, prints a hint on standard error.
 Store the token with \`hactl ctx token-set <name>\` and select it with \`hactl ctx use <name>\`.
 For a headless run, set HACTL_CONTEXT and HACTL_TOKEN instead.
 
-  hactl ctx set home --url https://ha.example.ts.net --install haos --ssh root@ha.local
-  hactl ctx set lab --url http://server:8123 --install docker --container homeassistant`
+Replace the example URL, SSH target and container name with your own.
+
+  hactl ctx set home --url https://ha.example.com --install haos --ssh operator@ha.example.com
+  hactl ctx set lab --url http://ha.example.com:8123 --install docker --container homeassistant`
   },
   parameters: {
     flags: {
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
       container: text('Home Assistant container name (docker only, required there)', 'name'),
-      ssh: text('Optional target for SSH verification, e.g. user@host', 'target'),
+      ssh: text('SSH target for verification, e.g. operator@ha.example.com', 'target'),
       noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
     },
     positional: {
@@ -104,7 +109,7 @@ For a headless run, set HACTL_CONTEXT and HACTL_TOKEN instead.
       ...(ssh === undefined ? {} : { ssh })
     });
     if (definition instanceof type.errors) {
-      throw new UsageError(`invalid context "${name}": ${definition.summary}`);
+      throw new UsageError(`invalid context "${name}": ${redactText(definition.summary)}`);
     }
 
     const selection = await loadSelection(this);

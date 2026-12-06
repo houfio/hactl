@@ -17,13 +17,17 @@ export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string
 
 Create a long-lived access token in your Home Assistant profile. This replaces the token
 for an existing context without checking it against Home Assistant.
-On a terminal it reads from a hidden prompt; with redirected input it reads to EOF:
+On a terminal it reads from a hidden prompt on standard error; otherwise it reads
+standard input to EOF and removes one trailing line ending. Empty input and the
+--token flag are rejected.
 
-  printf %s "$TOKEN" | hactl ctx token-set home
+Prints the context as JSON with its token status and, if active, what selected it
+(see \`hactl ctx list --help\`). Never prints the token. Use \`hactl ctx verify\` to test
+the token after selecting the context. If HACTL_TOKEN applies, verification still uses
+it instead of the token just stored. Unset HACTL_TOKEN to test the keychain token.
+Replace home with an existing context name.
 
-Prints the context as JSON, without the token. Use \`hactl ctx verify\` to test the token
-after selecting the context. If HACTL_TOKEN applies, verification still uses it instead
-of the token just stored. Unset HACTL_TOKEN to test the keychain token.`
+  hactl ctx token-set home`
   },
   parameters: {
     flags: {
@@ -39,7 +43,7 @@ of the token just stored. Unset HACTL_TOKEN to test the keychain token.`
     if (flags.token !== undefined) {
       throw new UsageError(
         'the token cannot be passed as a flag',
-        'Paste it at the prompt or pipe it on standard input.'
+        'Paste it at the prompt or pipe it to standard input.'
       );
     }
     const definition = requireContext(
@@ -51,7 +55,7 @@ of the token just stored. Unset HACTL_TOKEN to test the keychain token.`
     if (token === '') {
       throw new UsageError(
         'no token was given',
-        'Paste it at the prompt or pipe it on standard input.'
+        'Paste it at the prompt or pipe it to standard input.'
       );
     }
     const selection = await loadSelection(this);

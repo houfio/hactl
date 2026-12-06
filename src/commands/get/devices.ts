@@ -25,18 +25,26 @@ export const devicesCommand = buildCommand<DeviceFlags, [string | undefined], Ha
     brief: 'List devices, or show one',
     fullDescription: `List devices, or show one
 
-Fields: "id", "name" when available, "area", "manufacturer", "model", "integrations". An id adds
-"labels" and "disabled". An unknown --area is not_found. --limit caps the sorted list;
---count prints {"count": n} for all matches. Neither can be used with an id, and they
-cannot be combined.
+Prints a JSON array of devices sorted by "id", or [] if none match. With an ID, prints
+one object or fails with not_found. The list includes disabled devices.
+Fields: "id", "name", "area", "manufacturer", "model" and "integrations" (sorted domains
+from the device's identifiers). Unavailable fields are omitted. An ID adds "labels" when
+available and "disabled": true if the device is disabled.
+
+--area keeps devices assigned to that area. An unknown area fails with not_found.
+--limit caps the list; --count prints {"count": n} for all matches. Neither can be used
+with an ID, and they cannot be combined.
+
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.
+
+Replace kitchen with an area ID from your instance.
 
   hactl get devices --area kitchen`
   },
   parameters: {
     flags: { area: filterFlag('Only devices in this area', 'id'), ...listFlags },
-    positional: { kind: 'tuple', parameters: [idParameter('Device id')] }
+    positional: { kind: 'tuple', parameters: [idParameter('Device ID')] }
   },
   async func(flags, id) {
     checkListFlags(flags, id);

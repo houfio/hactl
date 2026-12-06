@@ -27,15 +27,15 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
     repairs: repairsCommand
   },
   docs: {
-    brief:
-      'Read entities, devices, areas, floors, labels, services, integrations and repairs from Home Assistant',
-    fullDescription: `Read entities, devices, areas, floors, labels, services, integrations and repairs from Home Assistant
+    brief: 'Read resources from Home Assistant',
+    fullDescription: `Read resources from Home Assistant
 
-Reads from the active context over the WebSocket API; SSH is not needed.
-Without an id, a command prints a JSON array of summaries sorted by "id". With an id, it
+Read entities, devices, areas, floors, labels, services, integrations and Repairs issues
+from the active context over the WebSocket API. SSH is not needed.
+Without an ID, a command prints a JSON array of summaries sorted by "id". With an ID, it
 prints one JSON object, or fails with not_found if no item matches. --limit caps a list;
---count prints {"count": n} instead. Neither combines with an id or each other.
-Items refer to each other by id, so an "area", "device", "floor" or an entry in "labels"
+--count prints {"count": n} instead. Neither works with an ID, and they cannot be combined.
+Items refer to each other by ID, so an "area", "device", "floor" or an entry in "labels"
 can be passed to another command. Zones are entities: \`hactl get entities --domain zone\`.`
   }
 });

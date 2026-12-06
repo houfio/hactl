@@ -34,7 +34,7 @@ export function createKeychain(
     if (backend === undefined) {
       throw new NoKeychainError(
         `storing tokens is not supported on ${platform}`,
-        'Or set HACTL_CONTEXT and HACTL_TOKEN to work without a keychain.'
+        'Set HACTL_CONTEXT and HACTL_TOKEN to work without a keychain.'
       );
     }
     const path = await findOnPath(backend.tool, env);

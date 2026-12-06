@@ -9,15 +9,19 @@ import { contextNameParameter } from '../flags.ts';
 
 export const useCommand = buildCommand<{ readonly project?: boolean }, [string], HactlContext>({
   docs: {
-    brief:
-      "Select a context globally (a project's .hactl.json or HACTL_CONTEXT still wins where it sets one)",
-    fullDescription: `Select a context globally (a project's .hactl.json or HACTL_CONTEXT still wins where it sets one)
+    brief: 'Select a context globally or for this project',
+    fullDescription: `Select a context globally or for this project
 
-With --project it writes ./.hactl.json, which applies here and in subfolders unless a
-nearer .hactl.json overrides it. This does not change the global selection.
-A non-empty HACTL_CONTEXT overrides both selection files for this process.
-Warns on standard error if a project file or HACTL_CONTEXT keeps another context active.
-Prints the named context as JSON, even if another one stays active.
+By default, writes the global selection. With --project it writes ./.hactl.json,
+which applies here and in subfolders unless a nearer .hactl.json overrides it.
+This does not change the global selection or overwrite an invalid ./.hactl.json.
+A non-empty HACTL_CONTEXT overrides both selection files for this process. Otherwise,
+the nearest project file's selection takes precedence over the global one.
+Warns on standard error if either override keeps another context active.
+
+Prints the named context as JSON with its token status. It includes "active" with
+the selection source (and path when a file selected it) only if that context is active.
+Replace home with an existing context name (see \`hactl ctx list --help\`).
 
   hactl ctx use home
   hactl ctx use home --project`
@@ -27,7 +31,7 @@ Prints the named context as JSON, even if another one stays active.
       project: {
         kind: 'boolean',
         optional: true,
-        brief: 'Select it for this folder instead, in ./.hactl.json'
+        brief: 'Write the selection to ./.hactl.json instead'
       }
     },
     positional: {
