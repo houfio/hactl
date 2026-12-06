@@ -152,3 +152,31 @@ hactl get entities --domain light
 ```
 
 Start with `hactl --help`, or add `--help` to any command or command group for details.
+
+## Local end-to-end tests
+
+Use Node.js 26 or later and a running local Docker Engine with access to `ghcr.io`.
+From a fresh checkout:
+
+```bash
+npm ci
+npm run e2e:ha:up
+npm run test:e2e
+```
+
+`e2e:ha:up` starts a pinned Home Assistant Container on an available loopback port,
+completes onboarding without a browser, and writes the connection settings to the
+gitignored `.e2e/ha.env`. It prints the URL and container name, not the token. Treat
+that file as a secret: `HACTL_E2E_TOKEN` is a long-lived admin token for this local
+fixture. `HACTL_E2E_URL` is the HTTP base URL and `HACTL_E2E_CONTAINER` is the
+Docker container name.
+
+`test:e2e` builds the CLI and loads `.e2e/ha.env` to run a real HTTP/WebSocket smoke
+test against the fixture, including toggling `input_boolean.hactl_test`. The normal
+`npm test` skips this smoke test unless the fixture URL and token are supplied in
+the environment. Seed configuration is in `tests/fixtures/local-ha/`.
+
+Run `npm run e2e:ha:down` to stop the container and keep the state. Running `up`
+again reuses the container and token. Run `npm run e2e:ha:reset` to remove the test
+container, its data volume, and its token, then start over from the checked-in
+configuration. Use `docker logs <container-name>` to inspect startup failures.
