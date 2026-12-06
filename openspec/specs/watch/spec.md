@@ -15,7 +15,7 @@ Lets a person or AI agent stream live Home Assistant state changes or events as 
 - **THEN** it prints one JSON line with `id: "light.kitchen"`, `from: "off"`, `state: "on"`, `attributes: { "brightness": 180 }`, and `context`, and exits with code 0
 
 ### Requirement: Target filters
-For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--device`, `--domain`, `--area`, `--floor` and `--label`. Unknown entity, device, area, floor or label ids SHALL fail with `not_found` before subscribing. Filters SHALL narrow matching events to entities covered by the given targets. Combining target filters with `--event` SHALL fail with `usage_error` without opening a connection.
+For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--device`, `--domain`, `--area`, `--floor` and `--label`. Unknown entity, device, area, floor or label ids, and a domain with no entities, SHALL fail with `not_found` before subscribing. Filters SHALL narrow events to the union of covered entities, groups and scenes expanding to their members, resolved once at start. Combining target filters with `--event` SHALL fail with `usage_error` without opening a connection.
 
 #### Scenario: Unknown area filter
 - **WHEN** the user runs `hactl watch --area nope`
@@ -33,7 +33,7 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **THEN** it prints one redacted JSON line with `event: "automation_triggered"` and `data`, then exits with code 0
 
 ### Requirement: Bounded waiting (`--count`, `--timeout`, `--until`)
-`hactl watch` SHALL stop successfully after `--count <n>` events or on reaching `--until <state>`, whichever comes first. `--until` requires a state filter: subscribe, then check current states. `--timeout` takes a positive whole number plus `s`, `m`, `h` or `d`; on expiry, fail with `timeout` if `--until` is unmet, otherwise exit 0. Invalid durations or `--until` with `--event` or no filter SHALL fail with `usage_error` before connecting.
+`hactl watch` SHALL stop successfully after `--count <n>` printed lines or when any covered entity reaches `--until <state>`, whichever comes first. `--until` requires a state filter, and SHALL subscribe before checking current states. `--timeout` takes a positive whole number plus `s`, `m`, `h` or `d`; on expiry, fail with `timeout` if `--until` is unmet, otherwise exit 0. Invalid durations or `--until` with `--event` or no filter SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Count is reached first
 - **WHEN** `hactl watch --entity cover.garage --count 1 --until open` sees a transition to `opening` before `open`
@@ -58,6 +58,14 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **WHEN** the user runs `hactl watch --entity cover.garage --until open --timeout 5s`
 - **THEN** it fails with `timeout`
 
+### Requirement: Already in the target state
+When the current-state check finds a covered entity already in the `--until` state, `hactl watch` SHALL print one line `{ time, id, state, context }` for it, `time` being its last change, and stop successfully. Events that arrive during the check SHALL be handled in order afterwards.
+
+#### Scenario: Line for the current state
+- **GIVEN** `cover.garage` has been `open` since `2026-01-01T08:00:00Z`
+- **WHEN** the user runs `hactl watch --entity cover.garage --until open`
+- **THEN** it prints `{ "time": "2026-01-01T08:00:00Z", "id": "cover.garage", "state": "open", "context": "..." }` and exits with code 0
+
 ### Requirement: State bounds use redacted values
 Both the initial state check and subsequent state-change events SHALL compare `--until <state>` exactly against the state as printed after redaction, matching `get entities --state`.
 
@@ -79,7 +87,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON, every flag, and read-only behavior. It SHALL explain that `--until` takes a state, not a time, compares the printed (redacted) state both initially and for events, and stops at the first of `--count` or `--until` when both are set. It SHALL explain unbounded runs and how to follow event `context` IDs with `hactl logbook --context` and `hactl traces --context` once available.
+`hactl watch --help` SHALL describe NDJSON, every flag, and read-only behavior. It SHALL explain that `--until` takes a state, not a time, compares the printed (redacted) state both initially and for events, and stops at the first of `--count` or `--until` when both are set. It SHALL explain unbounded runs and how to follow event `context` IDs with `hactl logbook --context` and `hactl traces --context`.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl watch --help`

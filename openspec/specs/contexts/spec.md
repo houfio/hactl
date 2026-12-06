@@ -39,12 +39,12 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 `hactl ctx set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
 
 #### Scenario: Create
-- **WHEN** the user runs `hactl ctx set home-b --url https://b.example --install docker --container ha --ssh lex@server`
-- **THEN** `home-b` is saved with `install` `{ "type": "docker", "container": "ha" }` and `ssh` `lex@server`, its entry is printed, and the selected context is unchanged
+- **WHEN** the user runs `hactl ctx set home-b --url https://b.example --install docker --container ha --ssh user@server`
+- **THEN** `home-b` is saved with `install` `{ "type": "docker", "container": "ha" }` and `ssh` `user@server`, its entry is printed, and the selected context is unchanged
 
 #### Scenario: Partial update
 - **GIVEN** `home-b` exists
-- **WHEN** the user runs `hactl ctx set home-b --ssh lex@other`
+- **WHEN** the user runs `hactl ctx set home-b --ssh user@other`
 - **THEN** only `ssh` changes
 
 #### Scenario: Switch to haos
@@ -182,13 +182,6 @@ Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKE
 - **WHEN** a command that talks to HA runs
 - **THEN** it fails with `token_missing`, naming `hactl ctx token-set home-b` and `HACTL_TOKEN`
 
-### Requirement: Errors
-Context commands SHALL follow the [shared CLI error contract](../cli-errors/spec.md).
-
-#### Scenario: Error shape
-- **WHEN** any command in this spec fails
-- **THEN** standard error starts with the code, and standard output is empty
-
 ### Requirement: Verify a context
 `hactl ctx verify` SHALL check the active context, and take no context name, by running the HTTP checks, then the WebSocket check, and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check.
 
@@ -218,6 +211,14 @@ Verify SHALL request `/api/config` with the context's token, failing with the co
 - **GIVEN** `home-b` has `install` `docker` and HA reports the `hassio` component, and `home-b` is active
 - **WHEN** the user runs `hactl ctx verify`
 - **THEN** it fails with `install_mismatch`, and the hint suggests `hactl ctx set home-b --install haos`
+
+### Requirement: Verify the WebSocket side
+After the HTTP checks pass, verify SHALL open a WebSocket connection to the context's URL and authenticate with its token, failing with the connection errors if it cannot, and close the connection before continuing.
+
+#### Scenario: WebSocket failure stops before SSH
+- **GIVEN** `home-b` has `ssh`, its HTTP check passes, and the WebSocket endpoint is unreachable
+- **WHEN** the user runs `hactl ctx verify`
+- **THEN** it fails with `unreachable` and makes no SSH call
 
 ### Requirement: Verify the SSH side
 After the HTTP and WebSocket checks pass, and only when the context has `ssh`, verify SHALL log in over SSH, and fail with `ssh_failed` if it cannot. On `docker` it SHALL then fail with `container_not_running` when the container is not running or the SSH user cannot query it. It SHALL then fail with `config_dir_missing` when `/config/.HA_VERSION` cannot be read: on the host for `haos`, inside the container for `docker`.
@@ -259,9 +260,9 @@ When every check passes, verify SHALL print a JSON object of boolean check resul
 A context entry SHALL be a JSON object with `name`, `url` without a trailing slash, `install`, `ssh` when set, `token`, and `active` on the active context. Absent values SHALL be left out, never `null`. Commands that print one entry SHALL print it as an object; `ctx list` SHALL use the same shape for each entry in its array.
 
 #### Scenario: docker with SSH
-- **GIVEN** `home-b` has url `https://b.example/`, install `{ "type": "docker", "container": "ha" }` and ssh `lex@server`
+- **GIVEN** `home-b` has url `https://b.example/`, install `{ "type": "docker", "container": "ha" }` and ssh `user@server`
 - **WHEN** a command prints `home-b`
-- **THEN** it has `url` `https://b.example`, `install` `{ "type": "docker", "container": "ha" }` and `ssh` `lex@server`
+- **THEN** it has `url` `https://b.example`, `install` `{ "type": "docker", "container": "ha" }` and `ssh` `user@server`
 
 #### Scenario: No SSH
 - **GIVEN** `home-c` has no `ssh`
@@ -303,12 +304,12 @@ The entry SHALL have `active` only when the context is the active one: an object
 `hactl ctx set <name> --no-ssh` SHALL remove `ssh` from the context. Combining `--no-ssh` with `--ssh` SHALL fail with `usage_error`.
 
 #### Scenario: Remove
-- **GIVEN** `home-b` has ssh `lex@server`
+- **GIVEN** `home-b` has ssh `user@server`
 - **WHEN** the user runs `hactl ctx set home-b --no-ssh`
 - **THEN** `home-b` is saved without `ssh`, and its other fields are unchanged
 
 #### Scenario: Conflicting flags
-- **WHEN** the user runs `hactl ctx set home-b --no-ssh --ssh lex@server`
+- **WHEN** the user runs `hactl ctx set home-b --no-ssh --ssh user@server`
 - **THEN** it fails with `usage_error`, and nothing is written
 
 ### Requirement: URL without credentials
@@ -324,7 +325,11 @@ A context `url` SHALL NOT contain a user name or password. `ctx set` SHALL rejec
 - **THEN** it fails with `config_error` naming the file and `url`, without the password
 
 ### Requirement: Error codes
-Expected failures from context commands SHALL use `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, the connection codes, `install_mismatch`, `container_not_running` or `config_dir_missing`, as applicable. Unexpected failures follow the [shared CLI error contract](../cli-errors/spec.md).
+Context commands SHALL follow the [shared CLI error contract](../cli-errors/spec.md). Their expected failures SHALL use `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, the connection codes, `install_mismatch`, `container_not_running` or `config_dir_missing`, as applicable.
+
+#### Scenario: Error shape
+- **WHEN** any command in this spec fails
+- **THEN** standard error starts with the code, and standard output is empty
 
 #### Scenario: Undefined context
 - **GIVEN** the selected context is not defined
@@ -371,11 +376,3 @@ Processes that `hactl` starts, such as `ssh`, `security`, `secret-tool` and a do
 - **GIVEN** `HACTL_TOKEN` is set and the active context has `ssh`
 - **WHEN** the user runs `hactl ctx verify`
 - **THEN** the environment of `ssh` has no `HACTL_TOKEN`
-
-### Requirement: Verify the WebSocket side
-After the HTTP checks pass, verify SHALL open a WebSocket connection to the context's URL and authenticate with its token, failing with the connection errors if it cannot, and close the connection before continuing.
-
-#### Scenario: WebSocket failure stops before SSH
-- **GIVEN** `home-b` has `ssh`, its HTTP check passes, and the WebSocket endpoint is unreachable
-- **WHEN** the user runs `hactl ctx verify`
-- **THEN** it fails with `unreachable` and makes no SSH call

@@ -56,7 +56,7 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Invalid configuration and check preconditions
-When HA reports the configuration invalid, `hactl check` SHALL fail with the new stable error code `config_invalid`, carrying HA's error text, empty stdout, and a hint to fix and check again. A non-admin refusal SHALL fail with `ha_error` saying an admin token is needed; a missing `config` integration SHALL fail with `ha_error` naming `config` without running the check; exceeding 60 seconds SHALL fail with `timeout` naming 60 seconds.
+When HA reports the configuration invalid, `hactl check` SHALL fail with `config_invalid`, carrying HA's error text, empty stdout, and a hint to fix and check again. A non-admin refusal SHALL fail with `ha_error` saying an admin token is needed; a missing `config` integration SHALL fail with `ha_error` naming `config` without running the check; exceeding 60 seconds SHALL fail with `timeout` naming 60 seconds.
 
 #### Scenario: Chained apply on invalid config
 - **GIVEN** `configuration.yaml` sets an unknown option under `http`

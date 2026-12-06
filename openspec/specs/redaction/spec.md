@@ -6,7 +6,7 @@ Keeps credentials held by a Home Assistant instance, and hactl's own token, out 
 ## Requirements
 
 ### Requirement: Everything from the instance is redacted
-Every value hactl prints that comes from the instance or its host SHALL be redacted: `get` and `call` output including names, labels, states and response data, log lines, rendered templates and their warnings, and error messages and hints carrying their text. A hidden part is replaced by `REDACTED`. There SHALL be no way to turn this off. Entity, device, area and service ids are never redacted, except where rendered text holds a secret value within one.
+Every value any hactl command prints, or writes to a file it is asked to write such as a snapshot, that comes from the instance or its host SHALL be redacted, including error messages and hints carrying its text. A hidden part is replaced by `REDACTED`. There SHALL be no way to turn this off. Entity, device, area and service ids are never redacted, except where rendered text holds a secret value within one. The backups `apply` keeps for `rollback` are the only unredacted copies.
 
 #### Scenario: Error message
 - **WHEN** HA rejects a call with a message containing `https://u:p@host/`
@@ -14,11 +14,30 @@ Every value hactl prints that comes from the instance or its host SHALL be redac
 
 #### Scenario: State
 - **WHEN** an entity's state is a URL with `?token=abc`
-- **THEN** `get entities` and `call` print it with `?token=REDACTED`
+- **THEN** `get entities`, `call` and `search` print it with `?token=REDACTED`
 
 #### Scenario: Id naming a credential
 - **WHEN** the user runs `hactl get entities lock.secret_door`
 - **THEN** its `id` is printed unchanged
+
+#### Scenario: Integration reason
+- **GIVEN** a config entry's `reason` contains `https://u:hunter2@broker.example/`
+- **WHEN** the user runs `hactl diagnose --integration mqtt`
+- **THEN** the printed `reason` shows `https://REDACTED@broker.example/`
+
+#### Scenario: Automation config
+- **GIVEN** an automation config contains a webhook URL with `?token=abc`
+- **WHEN** the user runs `hactl get automations evening_lights`
+- **THEN** stdout shows `?token=REDACTED`
+
+#### Scenario: Trace variable
+- **WHEN** a trace step's variables hold `api_key: "abc"`
+- **THEN** `hactl traces` prints it as `api_key: "REDACTED"`
+
+#### Scenario: Snapshot file
+- **GIVEN** `camera.door` has attribute `access_token: "secret123"`
+- **WHEN** the user runs `hactl snapshot --attributes --out /tmp/s.json`
+- **THEN** `/tmp/s.json` stores `access_token: "REDACTED"`
 
 ### Requirement: Credential names
 A name SHALL count as a credential name when, ignoring case, `_` and `-`, it ends in `token`, `apikey`, `accesskey`, `privatekey`, `networkkey` or `psk`; contains `password`, `passwd`, `secret`, `passcode`, `pairing` or `discriminator`; or is `pwd`, `pin`, `pincode`, `usercode`, `authorization`, `cookie`, `webhookid` or `authsig`. The plural of a name that these match only at its end or as a whole counts too, but a number under such a plural stays, as it is a count.
@@ -90,7 +109,7 @@ In every string, these SHALL be hidden wherever they appear: the value after `Be
 - **THEN** none of the key material is printed
 
 ### Requirement: Credentials named in text
-In log lines, rendered templates, their warnings and error messages, the value following a credential name SHALL also be hidden when written as `name=value`, `name: value` or with the name and value quoted, as in JSON or a Python dictionary. A quoted or bracketed value is hidden whole; an `Authorization` value includes its scheme; otherwise it ends at whitespace, a comma, `&` or a closing bracket.
+In log lines, rendered templates, their warnings, trace errors, logbook messages, configuration check output and error messages, the value following a credential name SHALL also be hidden when written as `name=value`, `name: value` or with the name and value quoted, as in JSON or a Python dictionary. A quoted or bracketed value is hidden whole; an `Authorization` value includes its scheme; otherwise it ends at whitespace, a comma, `&` or a closing bracket.
 
 #### Scenario: Assignment
 - **WHEN** a log line holds `password=hunter2, user=anna`
@@ -108,6 +127,10 @@ In log lines, rendered templates, their warnings and error messages, the value f
 - **WHEN** a log line holds `Authorization: Basic dXNlcjpwYXNz`
 - **THEN** neither `Basic` nor the encoded value is shown
 
+#### Scenario: Trace error
+- **WHEN** a trace step's `error` says `login failed for password=hunter2`
+- **THEN** `hactl traces` shows `password=REDACTED`
+
 #### Scenario: Mention without a value
 - **WHEN** a log line says `Invalid password for user anna`
 - **THEN** it is printed unchanged
@@ -124,13 +147,36 @@ An entity's state SHALL be hidden when its `mode` attribute is `password`, or wh
 - **WHEN** `call` changes `sensor.guest_wifi_password`
 - **THEN** its new state is printed as `REDACTED`
 
-### Requirement: Secret values in rendered text
-In a rendered template, its warnings and its error messages, every value that these rules hide in the instance's states and attributes SHALL be hidden wherever it appears. A value shorter than 4 characters SHALL be hidden only when it is a whole value of the result. When those values cannot be read, nothing SHALL be rendered.
+### Requirement: Nested and recorded states
+A state object with `entity_id`, `state` and `attributes` inside a trace or a streamed event SHALL have its state hidden as an entity's state is. A recorded state in the logbook or history (including a logbook cause's `state`) SHALL be hidden when the entity's state would be hidden now, judged by its current attributes, also when the recorded value differs from the current one.
+
+#### Scenario: Watched change
+- **GIVEN** `input_text.alarm` has `mode: "password"` and changes to `hunter2`
+- **WHEN** `hactl watch --entity input_text.alarm --count 1` observes the change
+- **THEN** the emitted line shows `state: "REDACTED"`
+
+#### Scenario: Old password value in logbook or history
+- **GIVEN** `input_text.alarm` has `mode` `password`
+- **WHEN** the logbook or history holds an earlier value of `input_text.alarm`
+- **THEN** `hactl logbook` and `hactl history` print that entry's `state` as `REDACTED`
+
+### Requirement: Known secret values wherever they appear
+In a rendered template, its warnings and its error messages, and in everything `traces`, `logbook`, `history` and `watch` print, every value that these rules hide in the instance's current states and attributes SHALL be hidden wherever it appears. A value shorter than 4 characters SHALL be hidden only when it is a whole value. When the current states cannot be read, the command SHALL fail before asking HA for anything else and print nothing.
 
 #### Scenario: Password helper
 - **GIVEN** `input_text.alarm` has `mode` `password` and state `hunter2`
 - **WHEN** the user runs `hactl template "code is {{ states('input_text.alarm') }}"`
 - **THEN** it prints `code is REDACTED`
+
+#### Scenario: Trace variable from a secret
+- **GIVEN** `input_text.alarm` has `mode` `password` and state `hunter2`
+- **WHEN** a trace step set a variable to `hunter2` from that helper
+- **THEN** `hactl traces` prints the variable as `REDACTED`
+
+#### Scenario: Logbook message from a secret
+- **GIVEN** `input_text.alarm` has `mode` `password` and state `hunter2`
+- **WHEN** a logbook message written by an automation says `alarm set to hunter2`
+- **THEN** `hactl logbook` prints `alarm set to REDACTED`
 
 #### Scenario: Attribute
 - **GIVEN** `camera.door` has the attribute `access_token` `abc123`
@@ -153,14 +199,6 @@ When a rendered template is a list or object, it SHALL also be redacted as struc
 - **WHEN** the template is `{{ {"password": "x1"} }}`
 - **THEN** the printed `password` is `REDACTED`
 
-### Requirement: Diagnostics outputs are redacted
-`hactl get integrations`, `hactl get repairs` and `hactl diagnose` SHALL redact all instance-derived values (entry titles, error reasons, repair placeholders, related data, log lines and error messages) under the shared redaction rules, with no way to turn redaction off.
-
-#### Scenario: Redacted reason in diagnostics
-- **GIVEN** a config entry's `reason` contains `https://u:hunter2@broker.example/`
-- **WHEN** the user runs `hactl diagnose --integration mqtt`
-- **THEN** the printed `reason` shows `https://REDACTED@broker.example/`
-
 ### Requirement: Configuration checks are redacted
 The errors and warnings of a configuration check SHALL be redacted as free text, wherever hactl prints them: in the `config_invalid` message and in the `warnings` output.
 
@@ -172,51 +210,6 @@ The errors and warnings of a configuration check SHALL be redacted as free text,
 - **WHEN** HA warns about an option and quotes `https://u:p@host/`
 - **THEN** `warnings` shows `https://REDACTED@host/`
 
-### Requirement: Discovery outputs are redacted
-`hactl overview`, `hactl search` and `hactl related` SHALL redact all instance-derived values (names, states, integration error reasons, repair placeholders and hints) under the shared redaction rules, with no way to turn redaction off.
-
-#### Scenario: Redacted state in search
-- **GIVEN** an entity's state is `https://u:p@host/feed`
-- **WHEN** the user runs `hactl search feed`
-- **THEN** the matching result shows `https://REDACTED@host/feed`
-
-### Requirement: Traces, logbook and history are redacted
-Every value printed by `hactl traces`, `hactl logbook` and `hactl history` SHALL be redacted under the shared redaction rules with no way to turn redaction off: credential patterns in trace errors, template errors and logbook messages; known secret values from current states and attributes (`hideSecrets`, aborting before querying if states cannot be read); and full `redactData` with the active token.
-
-#### Scenario: Trace variable
-- **WHEN** a trace step's variables hold `api_key: "abc"`
-- **THEN** `hactl traces` prints it as `api_key: "REDACTED"`
-
-#### Scenario: Trace error
-- **WHEN** a trace step's `error` says `login failed for password=hunter2`
-- **THEN** it shows `password=REDACTED`
-
-#### Scenario: Trace variable from a secret
-- **GIVEN** `input_text.alarm` has `mode` `password` and state `hunter2`
-- **WHEN** a trace step set a variable to `hunter2` from that helper
-- **THEN** `hactl traces` prints the variable as `REDACTED`
-
-#### Scenario: Logbook message from a secret
-- **GIVEN** `input_text.alarm` has `mode` `password` and state `hunter2`
-- **WHEN** a logbook message written by an automation says `alarm set to hunter2`
-- **THEN** `hactl logbook` prints `alarm set to REDACTED`
-
-#### Scenario: States cannot be read
-- **WHEN** reading `get_states` fails before querying traces, logbook or history
-- **THEN** the command fails and no trace, logbook or history entry is printed
-
-### Requirement: Secret states in traces, the logbook and history
-A state object in a trace, with `entity_id`, `state` and `attributes`, SHALL have its state hidden as an entity's state is. A logbook or history entry's `state` (and a logbook cause's `state`) SHALL be hidden when the entity's state would be hidden now, judged by its current attributes, also when the recorded value differs from the current one.
-
-#### Scenario: Old password value in logbook or history
-- **GIVEN** `input_text.alarm` has `mode` `password`
-- **WHEN** the logbook or history holds an earlier value of `input_text.alarm`
-- **THEN** `hactl logbook` and `hactl history` print that entry's `state` as `REDACTED`
-
-#### Scenario: Named sensor
-- **WHEN** the logbook or history holds a change of `sensor.guest_wifi_password`
-- **THEN** its `state` is printed as `REDACTED`
-
 ### Requirement: Service-call codes in traces
 In a trace, the value of a `code` key in the data of a service call that a step recorded SHALL be hidden, as such calls carry alarm and lock codes.
 
@@ -224,31 +217,10 @@ In a trace, the value of a `code` key in the data of a service call that a step 
 - **WHEN** a run called `alarm_control_panel.alarm_disarm` with `code` `1234`
 - **THEN** `hactl traces` prints that step's `code` as `REDACTED`
 
-### Requirement: Watch streams are redacted line by line
-Every NDJSON line printed by `hactl watch` (state values, changed attributes, event payloads, and error messages) SHALL be redacted under the shared redaction rules before writing, with no way to turn redaction off.
-
-#### Scenario: Redacted password state in watch
-- **GIVEN** `input_text.alarm` has `mode: "password"` and changes to `hunter2`
-- **WHEN** `hactl watch --entity input_text.alarm --count 1` observes the change
-- **THEN** the emitted NDJSON line shows `state: "REDACTED"`
-
-### Requirement: Config workflow outputs are redacted and backups exclude the active token
-`hactl get automations|scripts|scenes`, `hactl apply` and `hactl rollback` SHALL redact all instance-derived values printed to stdout or stderr under the shared redaction rules. Local backup files under `$XDG_STATE_HOME/hactl/backups/` store the raw pre-edit config with mode `0600` for lossless rollback and are never printed unredacted; if a pre-edit config contains the active `hactl` token literally, `apply` SHALL refuse to write the backup or mutate HA, failing with `ha_error`.
-
-#### Scenario: Redacted automation config output
-- **GIVEN** an automation config contains a webhook URL with `?token=abc`
-- **WHEN** the user runs `hactl get automations evening_lights`
-- **THEN** stdout shows `?token=REDACTED`
+### Requirement: Backups exclude the active token
+The backups `apply` writes in the state folder hold the raw pre-edit config, so `rollback` can restore it exactly, and are never printed unredacted. If a pre-edit config contains the active token literally, `apply` SHALL refuse to write the backup or change the instance, failing with `ha_error`.
 
 #### Scenario: Active token refused in backup
 - **GIVEN** an existing automation config literally contains the active `hactl` bearer token
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
 - **THEN** it fails with `ha_error`, writes no backup file, and does not modify HA
-
-### Requirement: Snapshot and diff outputs and files are redacted
-Every snapshot written to stdout or `--out <path>` and every diff printed by `hactl diff` SHALL be redacted under the shared redaction rules before writing, with no way to turn redaction off.
-
-#### Scenario: Redacted snapshot file
-- **GIVEN** `camera.door` has attribute `access_token: "secret123"`
-- **WHEN** the user runs `hactl snapshot --attributes --out /tmp/s.json`
-- **THEN** `/tmp/s.json` stores `access_token: "REDACTED"`

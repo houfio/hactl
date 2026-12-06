@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or script read data that Home Assistant exposes through services marked as requiring a response.
+Lets a person or script read data that Home Assistant exposes through services marked as requiring a response, and tells which commands can change the instance.
 
 ## Requirements
 
@@ -41,11 +41,11 @@ Lets a person or script read data that Home Assistant exposes through services m
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: The command tells whether the instance can change
-`get`, `overview`, `search`, `related`, `logs`, `template`, `check` and `diagnose` SHALL only read HA. Use `call` for service actions; `apply` and `rollback` can also change HA. `query` SHALL invoke only services HA marks as response-required; it does not verify that a service is free of side effects. `ctx` and `upgrade` make only local changes. Root help SHALL distinguish these behaviors without dropping other commands.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance. `call`, `apply` and `rollback` are the commands that can change it. `query` SHALL invoke only services HA marks as requiring a response; it does not verify that a service is free of side effects. `ctx` and `upgrade` change only this machine. Root help SHALL state which group every command belongs to.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it preserves existing read and write entries, identifies `call`, `apply`, and `rollback` as commands that can change HA, and explains the metadata-based limit on `query`
+- **THEN** it names every read-only command above, says that `snapshot --out` writes only a local file, identifies `call`, `apply` and `rollback` as the commands that can change the instance, and explains the metadata-based limit on `query`
 
 ### Requirement: Query help
 `hactl query --help` SHALL describe which services it accepts and how to find them with `hactl get services`, every flag, the output, that it relies on the integration's own claim that the service only returns data, and that the data can be private.
@@ -53,31 +53,3 @@ Lets a person or script read data that Home Assistant exposes through services m
 #### Scenario: Help
 - **WHEN** the user runs `hactl query --help`
 - **THEN** it names `hactl get services`, `"required"` and the reliance on the integration
-
-### Requirement: Overview, search and related are read-only
-`hactl overview`, `hactl search` and `hactl related` SHALL only read from the instance and SHALL NOT change it. Root `hactl --help` SHALL list `overview`, `search` and `related` among the commands that only read.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it names `overview`, `search` and `related` among the commands that only read
-
-### Requirement: History, logbook and traces are read-only
-`hactl history`, `hactl logbook` and `hactl traces` SHALL only read from the instance and SHALL NOT change it. Root `hactl --help` SHALL add them to the existing read-only list, preserving discovery and other entries.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it names `history`, `logbook` and `traces` among the commands that only read
-
-### Requirement: Watch is read-only
-`hactl watch` SHALL only read from the instance and SHALL NOT change it. Root `hactl --help` SHALL list `watch` among the commands that only read.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it names `watch` among the commands that only read
-
-### Requirement: Snapshot and diff are read-only against HA
-`hactl snapshot` and `hactl diff` SHALL never change the Home Assistant instance. `hactl snapshot --out <path>` writes only a local file on this machine (like `ctx` and `upgrade` act only locally). Root `hactl --help` SHALL list `snapshot` and `diff` among the commands that only read from the instance.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it names `snapshot` and `diff` among the commands that only read from the instance

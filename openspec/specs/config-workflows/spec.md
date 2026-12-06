@@ -7,7 +7,12 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 ## Requirements
 
 ### Requirement: Read automations, scripts and scenes
-`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Without an ID, print a sorted JSON array of summaries (`{ id, entity, name, state, lastTriggered, hash }`, absent fields omitted), following shared `--limit` and `--count` semantics. With an ID, print redacted `{ id, entity, hash, config }` or fail with `not_found`. `id` is the editor config ID; `entity` is the domain-qualified HA entity ID.
+`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Without an ID, print a JSON array of summaries sorted by `entity` (`{ id, entity, name, state, lastTriggered, hash }`, absent fields omitted), following shared `--limit` and `--count` semantics. With an ID, print redacted `{ id, entity, hash, config }` or fail with `not_found`. `id` is the editor config ID; `entity` is the domain-qualified HA entity ID.
+
+#### Scenario: YAML-defined automation in the list
+- **GIVEN** automation `automation.hall_motion` is defined in YAML with ID `hall_motion`
+- **WHEN** the user runs `hactl get automations`
+- **THEN** its summary has `id` and `entity` but no `hash`, as it has no editor-managed config
 
 #### Scenario: Inspect one automation
 - **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
@@ -19,7 +24,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **THEN** it fails with `not_found` naming `nope`
 
 ### Requirement: Pre-flight reference validation
-`hactl apply <kind> <id> --file <path|->` SHALL validate every literal `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`). On real writes (without `--dry-run`), unknown references SHALL fail with `not_found` naming the reference without modifying HA unless `--allow-unknown-refs` is passed.
+`hactl apply <kind> <id> --file <path|->` SHALL validate every literal `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`) and the `entity_id` values `all` and `none`. On real writes (without `--dry-run`), unknown references SHALL fail with `not_found` naming the reference without modifying HA unless `--allow-unknown-refs` is passed.
 
 #### Scenario: Hallucinated entity id rejected
 - **GIVEN** `light.nonexistent` does not exist on the active instance
@@ -31,19 +36,34 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **WHEN** the user runs `hactl apply automation dynamic --file auto.json`
 - **THEN** the template string is not treated as an unknown entity id
 
-### Requirement: Dry-run preview and delete mode
-`hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete` (else `usage_error` without connecting). With `--dry-run`, it SHALL NOT modify HA or write a backup, and SHALL exit 0 printing redacted `{ operation, kind, id, currentHash, nextHash, diff, issues }` (`create`, `update`, `delete`, `noop`), reporting unknown references in `issues`. With `--delete` (no `--dry-run`), it backs up and calls `DELETE /api/config/<kind>/config/<id>`.
-
-#### Scenario: Preview an update with unknown ref
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --dry-run`
-- **THEN** it exits 0 printing the redacted `diff`, `currentHash`, `nextHash`, and any `issues`, and HA is unchanged
+### Requirement: Config input
+`hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete`, else fail with `usage_error` without connecting. `--file` SHALL hold one JSON object (`-` reads standard input); anything else, including YAML, fails with `usage_error` before connecting.
 
 #### Scenario: Conflicting file and delete flags
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --delete`
 - **THEN** it fails with `usage_error` and opens no connection
 
+#### Scenario: YAML file
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml` and the file holds YAML
+- **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Dry-run preview
+With `--dry-run`, `hactl apply` SHALL NOT modify HA or write a backup, and SHALL exit 0 printing redacted `{ operation, kind, id, currentHash, nextHash, diff, issues }` (`create`, `update`, `delete`, `noop`), reporting unknown references in `issues`.
+
+#### Scenario: Preview an update with unknown ref
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --dry-run`
+- **THEN** it exits 0 printing the redacted `diff`, `currentHash`, `nextHash`, and any `issues`, and HA is unchanged
+
+### Requirement: Delete and no-op
+With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `DELETE /api/config/<kind>/config/<id>` and verify the config is gone; `--delete` on an ID with no editor-managed config fails with `not_found`. A submitted config that matches the stored one is a `noop`: nothing is written, no backup is made, and it prints `{ operation: "noop", kind, id, hash, verified: true }`.
+
+#### Scenario: Unchanged config
+- **GIVEN** `evening_lights` is stored exactly as `auto.json` describes it
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
+- **THEN** it prints `operation: "noop"`, writes nothing to HA and writes no backup
+
 ### Requirement: Optimistic concurrency with `--if-hash`
-When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>` against the live config's canonical SHA-256 hash before writing or deleting. If they differ (or the resource does not exist), `apply` SHALL fail with the new stable error code `conflict` (added to `src/errors.ts` and root `--help`) without modifying HA or creating a backup. This is a client-side pre-read check; HA's REST config API does not provide atomic `If-Match` locking.
+When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>` against the live config's canonical SHA-256 hash before writing or deleting. If they differ (or the resource does not exist), `apply` SHALL fail with `conflict` without modifying HA or creating a backup, also under `--dry-run`. This is a client-side pre-read check; HA's REST config API does not provide atomic `If-Match` locking.
 
 #### Scenario: Concurrent edit detected
 - **GIVEN** `automation` `evening_lights` was modified in the HA UI since its hash was read
@@ -59,12 +79,19 @@ HA accepts a write to an ID it has no editor-managed config for, even when a YAM
 - **THEN** it fails with `conflict` naming `automation.hall_motion`, and HA is unchanged
 
 ### Requirement: Automatic backup and read-back verification
-Before updating or deleting an existing resource, `hactl apply` SHALL atomically write a local backup `{ backupId, context, url, kind, id, createdAt, config }` under `$XDG_STATE_HOME/hactl/backups/<backup-id>.json` (or `~/.local/state/hactl/backups/`) with file mode `0600` and dir mode `0700`. After writing to HA, it SHALL read back to verify persistence and print `{ operation, kind, id, hash, backupId, verified: true }` (`backupId` omitted on `create`).
+Before updating or deleting an existing resource, `hactl apply` SHALL atomically write a local backup `{ backupId, context, url, kind, id, createdAt, config }` at `backups/<backup-id>.json` in the state folder with file mode `0600` and dir mode `0700`. After writing to HA, it SHALL read back to verify persistence and print `{ operation, kind, id, hash, backupId, verified: true }` with the read-back `hash` (`backupId` omitted on `create`, `hash` on `delete`). Backups are never pruned.
 
 #### Scenario: Verified update with backup
 - **GIVEN** `automation` `evening_lights` exists
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
 - **THEN** a backup file is written with mode `0600`, HA is updated, the saved config is read back, and stdout prints `{ "operation": "update", "kind": "automation", "id": "evening_lights", "hash": "...", "backupId": "...", "verified": true }`
+
+### Requirement: Read-back allows for how HA stores configs
+The read-back SHALL match when the saved config differs from the submitted one only in how HA stores it: an added `id` for automations and scenes, and an automation's `trigger`, `condition` and `action` renamed to `triggers`, `conditions` and `actions`. Any other difference SHALL fail with `ha_error` naming the backup to roll back with.
+
+#### Scenario: Singular automation keys
+- **WHEN** the user applies an automation written with `trigger` and `action`, and HA saves it with `id`, `triggers` and `actions`
+- **THEN** the read-back matches and the output has `verified: true`
 
 ### Requirement: Rollback from local backup
 `hactl rollback <backup-id>` SHALL read the local backup, verify both its `context` name and normalized instance `url` match the active context, and restore the saved config with read-back verification. It SHALL support `--dry-run`, fail with `not_found` if `<backup-id>` does not exist, and fail with `usage_error` without connecting if `context` or `url` mismatches.
@@ -80,7 +107,7 @@ Before updating or deleting an existing resource, `hactl apply` SHALL atomically
 - **THEN** it fails with `usage_error` naming the mismatch and makes no network call
 
 ### Requirement: Self-describing help
-The three config `get` commands, `apply` and `rollback` SHALL document their arguments, flags, outputs and whether they mutate HA. Where applicable, help SHALL explain pre-flight validation, the client-side `--if-hash` check, `conflict`, backups and read-back. Config `get` help SHALL explain that `related` and, for automations and scripts once available, `traces` take the returned `entity` value, not the config `id`.
+The three config `get` commands, `apply` and `rollback` SHALL document their arguments, flags, outputs and whether they mutate HA. Where applicable, help SHALL explain pre-flight validation, the client-side `--if-hash` check, `conflict`, backups and read-back. Config `get` help SHALL explain that `related` and, for automations and scripts, `traces` take the returned `entity` value, not the config `id`.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl apply --help`

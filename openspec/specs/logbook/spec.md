@@ -56,7 +56,7 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **THEN** the command accepts the window and queries HA with those endpoints
 
 ### Requirement: Filters
-`--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. `--context <id>` SHALL limit them to entries of that context, such as what one automation run caused. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.
+`--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. HA matches `--device` only against entries it records with that device, such as device events, not against state changes of the device's entities. `--context <id>` SHALL limit them to entries of that context, such as what one automation run caused. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.
 
 #### Scenario: Several entities
 - **WHEN** the user runs `hactl logbook --entity light.hall --entity light.kitchen`

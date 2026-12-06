@@ -3,8 +3,8 @@
 ## Purpose
 
 Lets a person or script read what a Home Assistant instance contains (its entities,
-devices, areas, floors, labels, services, integrations and repairs) as JSON that refers
-to related resources by ID.
+devices, areas, floors, labels, services, integrations, repairs, automations, scripts and
+scenes) as JSON that refers to related resources by ID.
 
 ## Requirements
 
@@ -13,7 +13,7 @@ to related resources by ID.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels`, `services`, `integrations` and `repairs`, and exits with code 0
+- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels`, `services`, `integrations`, `repairs`, `automations`, `scripts` and `scenes`, and exits with code 0
 
 ### Requirement: Read from the active context
 `hactl get` commands SHALL read from the active context, failing with the context and connection errors before printing anything. They SHALL NOT use SSH, so they work on contexts without `ssh`.
@@ -30,7 +30,8 @@ to related resources by ID.
 
 ### Requirement: Lists and single items
 Without an ID, a `get` command SHALL print a JSON array of the resource's summary objects,
-sorted by `id`, unless `--count` is used. With an ID, it SHALL print one object with the
+sorted by `id`, unless `--count` is used. Automations, scripts and scenes sort by `entity`
+instead, as a summary may have no config `id`. With an ID, it SHALL print one object with the
 full detail, or fail with `not_found` if no item matches the ID and filters. Absent fields
 SHALL be left out, never `null`.
 
@@ -221,10 +222,3 @@ without connecting.
 #### Scenario: Limit with ID
 - **WHEN** the user runs `hactl get entities light.kitchen --limit 5`
 - **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: Config resource types in get help
-`hactl get --help` SHALL list `automations`, `scripts` and `scenes` alongside the other read-only resource types.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl get --help`
-- **THEN** it lists `automations`, `scripts` and `scenes`

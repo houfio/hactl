@@ -24,7 +24,7 @@ Lets a person or AI agent see the recent runs of an automation or script, step t
 - **THEN** that run has `notTriggered` `true`
 
 ### Requirement: Read one run
-`hactl traces <id> <run>` SHALL print that run as a JSON object with the fields of a listed run, its `context` id, and `steps`: every step HA recorded, in the order they happened. `<run>` `last` SHALL mean the newest stored run. `--summary` SHALL omit verbose step variables and keep run metadata, `context`, `trigger`, `error`, and final/errored steps. The run's configuration and blueprint inputs SHALL be left out.
+`hactl traces <id> <run>` SHALL print that run as a JSON object with the fields of a listed run, its `context` id, and `steps`: every step HA recorded, in the order they happened. `<run>` `last` SHALL mean the newest stored run. `--summary` SHALL omit step variables and keep run metadata, `context`, `trigger`, `error`, and final/errored steps; without `<run>` or `--context` it fails with `usage_error`. The run's configuration and blueprint inputs SHALL be left out.
 
 #### Scenario: Steps
 - **GIVEN** a run of `automation.hall_light` passed a condition and called `light.turn_on`
