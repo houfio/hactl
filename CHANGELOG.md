@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.11.0](https://github.com/houfio/hactl/compare/v0.10.0...v0.11.0) (2026-12-06)
+
+
+### Features
+
+* add guarded config apply and rollback ([a46cd2d](https://github.com/houfio/hactl/commit/a46cd2db11bcbf694f04c8063bd3f38769e8c325))
+* add history, logbook and traces ([78db54a](https://github.com/houfio/hactl/commit/78db54afa6d223dec16ab9ea0d0d07ec1fa5aff1))
+* add snapshot and diff ([1b9c379](https://github.com/houfio/hactl/commit/1b9c379ca3b6960caf49681ae128c3e150b7de3d))
+* add watch ([badec08](https://github.com/houfio/hactl/commit/badec08afcbb751cd950f66f52695f29d04084fb))
+
+
+### Bug Fixes
+
+* align command behavior with OpenSpec ([#52](https://github.com/houfio/hactl/issues/52)) ([3d2ae71](https://github.com/houfio/hactl/commit/3d2ae71921733c0d6e56c1392a9847d6b894e39c))
+
 ## [0.10.0](https://github.com/houfio/hactl/compare/v0.9.0...v0.10.0) (2026-12-05)
 
 
