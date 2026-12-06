@@ -28,7 +28,8 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   no_context: 'No context is selected',
   token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
   keychain_unavailable:
-    'The OS keychain is unsupported, its tool is missing, or an operation failed; HACTL_TOKEN bypasses it',
+    'The OS keychain is unsupported, its tool is missing, or an operation failed; ' +
+    'HACTL_CONTEXT and HACTL_TOKEN bypass it for authentication only, not for storing or deleting tokens',
   unreachable:
     'A connection failed, closed or got no timely reply, or an HTTP request could not complete',
   timeout: 'A service call, template or configuration check took too long or got no answer',

@@ -15,6 +15,8 @@ export interface Keychain {
 /** No keychain at all on this machine (unsupported platform or tool missing), as opposed to a failing keychain. */
 export class NoKeychainError extends KeychainUnavailableError {}
 
+const environmentAuthHint = 'Set HACTL_CONTEXT and HACTL_TOKEN to authenticate without a keychain.';
+
 export function createKeychain(
   platform: NodeJS.Platform,
   env: Readonly<Record<string, string | undefined>>
@@ -34,7 +36,7 @@ export function createKeychain(
     if (backend === undefined) {
       throw new NoKeychainError(
         `storing tokens is not supported on ${platform}`,
-        'Set HACTL_CONTEXT and HACTL_TOKEN to work without a keychain.'
+        environmentAuthHint
       );
     }
     const path = await findOnPath(backend.tool, env);
@@ -42,8 +44,8 @@ export function createKeychain(
       throw new NoKeychainError(
         `\`${backend.tool}\` was not found on PATH`,
         backend.tool === 'secret-tool'
-          ? 'Install `libsecret-tools`, or set HACTL_CONTEXT and HACTL_TOKEN.'
-          : 'Set HACTL_CONTEXT and HACTL_TOKEN to work without a keychain.'
+          ? 'Install `libsecret-tools` to use the keychain, or set HACTL_CONTEXT and HACTL_TOKEN to authenticate without it.'
+          : environmentAuthHint
       );
     }
     return backend.build(path, env);

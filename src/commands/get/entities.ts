@@ -73,7 +73,7 @@ label themselves, not through their device or area. A \`hactl call\` targeting a
 label can therefore reach other entities than these filters list.
 
 --state keeps entities whose printed (redacted) state exactly matches the given value,
-e.g. unavailable. --search keeps entities whose ID, name, area or integration contains
+e.g. unavailable. --search keeps entities whose ID, name, area ID or integration contains
 the text, ignoring case.
 --limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
 used with an ID, and they cannot be combined.
@@ -99,7 +99,10 @@ Replace the example area and entity IDs with your own.
       floor: filterFlag('Only entities in an area on this floor', 'id'),
       label: filterFlag('Only entities with this label', 'id'),
       state: filterFlag('Only entities in this exact state, e.g. unavailable', 'state'),
-      search: filterFlag('Only entities whose ID, name, area or integration contains this', 'text'),
+      search: filterFlag(
+        'Only entities whose ID, name, area ID or integration contains this',
+        'text'
+      ),
       all: { kind: 'boolean', optional: true, brief: 'Also list registry-only entities' },
       ...listFlags
     },
