@@ -46,10 +46,16 @@ for (const [platform, tool, script] of [
   ['darwin', 'security', fakeSecurity],
   ['linux', 'secret-tool', fakeSecretTool]
 ] as const) {
-  test(`${platform}: set, get and delete through \`${tool}\`; the token never appears in its arguments`, async () => {
+  test(`${platform}: token lifecycle through \`${tool}\` keeps the token out of arguments`, async () => {
     const { keychain, store } = await setup(platform, tool, script);
+    assert.equal(await keychain.has('home'), false);
+    if (platform === 'darwin') {
+      const lookup = await readFile(join(store, 'args.log'), 'utf8');
+      assert.equal(lookup.trim(), 'find-generic-password -s hactl -a home');
+    }
     assert.equal(await keychain.get('home'), undefined);
     await keychain.set('home', new Secret(token));
+    assert.equal(await keychain.has('home'), true);
     assert.equal((await keychain.get('home'))?.reveal(), token);
     await keychain.delete('home');
     assert.equal(await keychain.get('home'), undefined);
@@ -60,28 +66,10 @@ for (const [platform, tool, script] of [
   });
 }
 
-for (const [platform, tool, script] of [
-  ['darwin', 'security', fakeSecurity],
-  ['linux', 'secret-tool', fakeSecretTool]
-] as const) {
-  test(`${platform}: has reports whether a token is stored, returning no value`, async () => {
-    const { keychain } = await setup(platform, tool, script);
-    assert.equal(await keychain.has('home'), false);
-    await keychain.set('home', new Secret(token));
-    assert.equal(await keychain.has('home'), true);
-  });
-}
-
-test('darwin: has asks `security` without -w, so the token is not printed', async () => {
-  const { keychain, store } = await setup('darwin', 'security', fakeSecurity);
-  await keychain.has('home');
-  const log = await readFile(join(store, 'args.log'), 'utf8');
-  assert.equal(log.trim(), 'find-generic-password -s hactl -a home');
-});
-
-test('has on a failing tool surfaces as keychain_unavailable', async () => {
+test('has and get surface a failed lookup as keychain_unavailable', async () => {
   const { keychain } = await setup('darwin', 'security', `echo "keychain is locked" >&2; exit 51`);
   await assert.rejects(keychain.has('home'), KeychainUnavailableError);
+  await assert.rejects(keychain.get('home'), /locked/);
 });
 
 test("darwin: tokens with characters outside a JWT's are rejected before reaching `security`", async () => {
@@ -112,11 +100,6 @@ test('an unsupported platform fails with keychain_unavailable', async () => {
     createKeychain('win32', { PATH: '/usr/bin' }).get('home'),
     /not supported on win32/
   );
-});
-
-test('a failing tool surfaces as keychain_unavailable', async () => {
-  const { keychain } = await setup('darwin', 'security', `echo "keychain is locked" >&2; exit 51`);
-  await assert.rejects(keychain.get('home'), /locked/);
 });
 
 for (const [platform, tool] of [
