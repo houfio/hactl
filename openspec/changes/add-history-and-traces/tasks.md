@@ -4,7 +4,7 @@
 
 - [ ] 1.1 In `src/ws.ts`, make missing replies to `trace/list`, `trace/get`, `trace/contexts`, `logbook/get_events` and `history/history_during_period` fail with `timeout` alongside `call_service` and `render_template` (only `call_service` keeps the "may still be running" hint); verify in `tests/ws.test.ts`
 - [ ] 1.2 Add `unique_id` to the entity registry schema in `src/resources.ts` and add fixtures for an automation, a script, and an automation without a registry entry; verify existing `get` tests pass
-- [ ] 1.3 Add `now()` to `HactlContext` and test helpers; add shared time-window parser (`--since`/`--until` for durations, local dates, ISO date-times, rejecting invalid/future/reversed windows) with unit tests in `tests/window.test.ts`
+- [ ] 1.3 Add `now()` to `HactlContext` and test helpers; add shared time-window parser (`--since`/`--until` for durations, local dates, and ISO date-times); test invalid values, future starts, reversed windows, and a past start with a future end in `tests/window.test.ts`
 - [ ] 1.4 Widen `timeout` and `not_found` meanings in `src/errors.ts`; verify `tests/help.test.ts`
 
 ## 2. Redaction

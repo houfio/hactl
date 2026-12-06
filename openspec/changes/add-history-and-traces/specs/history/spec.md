@@ -23,7 +23,7 @@ Lets a person or AI agent read compact, redacted state history for one or more e
 - **THEN** it prints at most 5 redacted state entries including attributes
 
 ### Requirement: Time window and timeout
-`hactl history` SHALL accept the same `--since` and `--until` time-window flags as `hactl logbook` (durations `s|m|h|d`, local `YYYY-MM-DD`, ISO 8601, defaulting to the last hour). Invalid, future, or reversed windows SHALL fail with `usage_error` without opening a connection. When HA does not answer within 10 seconds, it SHALL fail with `timeout` with a hint to narrow the window or entity list.
+`hactl history` SHALL follow the [logbook time-window rules](../logbook/spec.md#requirement-time-window) for `--since` and `--until`, including validation and defaults. When HA does not answer within 10 seconds, it SHALL fail with `timeout` with a hint to narrow the window or entity list.
 
 #### Scenario: Reversed window
 - **WHEN** the user runs `hactl history sensor.kitchen_temp --since 1h --until 2h`

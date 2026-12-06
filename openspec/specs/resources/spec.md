@@ -166,11 +166,16 @@ An area SHALL have `id`, `name`, and `floor` when set. A single area SHALL add `
 - **THEN** it prints an empty array
 
 ### Requirement: Errors
-Failures SHALL follow the shared error shape, with codes from the context and connection errors plus `not_found` for an id or filter value that does not exist.
+Failures SHALL follow the shared error shape. A positional id with no match or an unknown reference for a filter that validates ids against a registry SHALL fail with `not_found`. Other filters that match nothing SHALL return an empty list or `{ "count": 0 }` with `--count` when no positional id is given.
 
 #### Scenario: Error shape
 - **WHEN** any `get` command fails
 - **THEN** standard error starts with the code, and standard output is empty
+
+#### Scenario: Unmatched domain filter
+- **GIVEN** no services belong to the domain `nonexistent`
+- **WHEN** the user runs `hactl get services --domain nonexistent`
+- **THEN** it prints an empty array and exits successfully
 
 ### Requirement: Entity state and text filters
 `hactl get entities` SHALL accept `--state <state>` (exact match against the entity's current state as printed after redaction, e.g. `unavailable`, `on` or `REDACTED`) and `--search <text>` (case-insensitive substring match against entity `id`, `name`, `area` and `integration`). Both SHALL combine with existing filters.
@@ -185,7 +190,7 @@ Failures SHALL follow the shared error shape, with codes from the context and co
 - **THEN** it prints only entities matching `kitchen` in id, name, area or integration
 
 ### Requirement: Bounded lists and counts
-Every `hactl get` list command (`entities`, `devices`, `areas`, `floors`, `labels`, and any added list resource) SHALL accept `--limit <n>` (whole number >= 1, truncating the sorted filtered array to the first `n` items) and `--count` (printing `{ "count": <n> }` for the total matching filtered items). Combining `--limit` with `--count`, combining either with a positional `<id>`, or passing a non-positive `--limit` SHALL fail with `usage_error` without connecting.
+Every `hactl get` list command SHALL accept `--limit <n>` (decimal digits only, from 1 through `Number.MAX_SAFE_INTEGER`, keeping the first `n` sorted matches) and `--count` (printing `{ "count": <n> }` for the total matching items). An invalid limit, combining both flags, or combining either with a positional id SHALL fail with `usage_error` without connecting.
 
 #### Scenario: Count only
 - **GIVEN** 12 lights exist
