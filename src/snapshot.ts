@@ -6,7 +6,7 @@ const item = type({ id: 'string', '[string]': 'unknown' });
 const sections = ['entities', 'devices', 'areas', 'floors', 'labels'] as const;
 type Section = (typeof sections)[number];
 
-export const snapshotScope = type({
+const snapshotScope = type({
   'domain?': 'string',
   'area?': 'string',
   'floor?': 'string',
@@ -14,7 +14,6 @@ export const snapshotScope = type({
   'all?': 'boolean',
   'attributes?': 'boolean'
 });
-export type SnapshotScope = typeof snapshotScope.infer;
 
 export const snapshotFile = type({
   schemaVersion: '1',
@@ -46,7 +45,7 @@ interface SectionDiff {
   readonly changed?: readonly ItemChange[];
 }
 
-export interface SnapshotDiff {
+interface SnapshotDiff {
   readonly changed: true;
   readonly entities?: SectionDiff;
   readonly devices?: SectionDiff;
