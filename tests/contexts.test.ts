@@ -9,11 +9,8 @@ import { writeJsonFile } from '../src/json-file.ts';
 import { configFolder } from '../src/paths.ts';
 import { hactl, tempDir } from './helpers.ts';
 
-test('config folder honors XDG_CONFIG_HOME', () => {
+test('config folder honors XDG_CONFIG_HOME, falling back to ~/.config when unset or empty', () => {
   assert.equal(configFolder({ XDG_CONFIG_HOME: '/tmp/x' }, '/home/me'), '/tmp/x/hactl');
-});
-
-test('config folder falls back to ~/.config/hactl when XDG_CONFIG_HOME is unset or empty', () => {
   assert.equal(configFolder({}, '/home/me'), '/home/me/.config/hactl');
   assert.equal(configFolder({ XDG_CONFIG_HOME: '' }, '/home/me'), '/home/me/.config/hactl');
 });
@@ -60,17 +57,17 @@ const invalid: readonly (readonly [string, unknown])[] = [
   ['missing url', { name: 'a', install: haos }]
 ];
 
-for (const fixture of valid) {
-  test(`valid context ${JSON.stringify(fixture)}`, () => {
-    assert.equal(contextDefinition(fixture) instanceof type.errors, false);
-  });
-}
+test('the schema accepts valid contexts', () => {
+  for (const fixture of valid) {
+    assert.equal(contextDefinition(fixture) instanceof type.errors, false, JSON.stringify(fixture));
+  }
+});
 
-for (const [label, fixture] of invalid) {
-  test(`invalid context: ${label}`, () => {
-    assert.equal(contextDefinition(fixture) instanceof type.errors, true);
-  });
-}
+test('the schema rejects invalid contexts', () => {
+  for (const [label, fixture] of invalid) {
+    assert.equal(contextDefinition(fixture) instanceof type.errors, true, label);
+  }
+});
 
 test('a docker context without a container fails with config_error naming the file and container', async () => {
   const folder = await tempDir();
