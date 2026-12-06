@@ -5,7 +5,6 @@ dist/
 
 # Secrets
 .env
-/.e2e/
 
 # Editor and OS
 .idea/

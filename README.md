@@ -158,13 +158,14 @@ Start with `hactl --help`, or add `--help` to any command or command group for d
 With Node.js 26+ and a running local Docker Engine that can pull from `ghcr.io`:
 
 ```bash
-npm run e2e:ha:up
+npm run dev:up
 ```
 
 This starts Home Assistant 2026.12.0 on a loopback port and completes onboarding.
-The gitignored `.e2e/ha.env` holds `HACTL_E2E_URL`, `HACTL_E2E_CONTAINER`, and
-`HACTL_E2E_TOKEN`. Keep the file private: the token grants admin access to the instance.
-Use the URL and container name with `hactl ctx set --install docker`, then pass
-the token as `HACTL_TOKEN` and the context name as `HACTL_CONTEXT` for headless commands.
+It prints the current URL, container name, and a new long-lived admin token; it does
+not write a credentials file. Use the printed URL and container name with
+`hactl ctx set --install docker`, then pass the token as `HACTL_TOKEN` and the
+context name as `HACTL_CONTEXT` for headless commands. Don't share the token or
+run this in a terminal that publishes its output.
 
-`npm run e2e:ha:down` removes the container, its state, and the token file.
+`npm run dev:down` removes the container and its state, invalidating its tokens.

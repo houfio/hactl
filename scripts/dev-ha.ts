@@ -1,17 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { parseEnv } from 'node:util';
 
 const image = 'ghcr.io/home-assistant/home-assistant:2026.12.0';
 const root = fileURLToPath(new URL('../', import.meta.url));
-const name = `hactl-e2e-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
-const runtime = join(root, '.e2e');
-const envFile = join(runtime, 'ha.env');
+const name = `hactl-dev-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
+const username = 'hactl-dev';
 
 function docker(...args: string[]): string {
   return execFileSync('docker', args, {
@@ -20,20 +16,21 @@ function docker(...args: string[]): string {
   }).trim();
 }
 
-async function waitForOnboarding(url: URL): Promise<void> {
+async function needsOnboarding(url: URL): Promise<boolean> {
   const end = Date.now() + 180_000;
-  const endpoint = new URL('/api/onboarding', url);
   /* eslint-disable no-await-in-loop -- The next readiness probe waits for the last to finish. */
   while (Date.now() < end) {
-    const response = await fetch(endpoint, { signal: AbortSignal.timeout(5000) }).catch(
-      () => undefined
-    );
+    const response = await fetch(url, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000)
+    }).catch(() => undefined);
     await response?.body?.cancel();
-    if (response?.ok === true) return;
+    if (response?.ok) return false;
+    if (response?.headers.get('location') === '/onboarding.html') return true;
     await delay(1000);
   }
   /* eslint-enable no-await-in-loop */
-  throw new Error('Timed out waiting for Home Assistant onboarding.');
+  throw new Error('Timed out waiting for Home Assistant.');
 }
 
 async function post(url: URL, path: string, body: object, token?: string): Promise<unknown> {
@@ -55,34 +52,57 @@ async function post(url: URL, path: string, body: object, token?: string): Promi
   return response.json();
 }
 
-async function onboard(url: URL): Promise<string> {
-  const clientId = `${url.origin}/`;
-  await waitForOnboarding(url);
+async function onboard(url: URL, clientId: string, password: string): Promise<string> {
   const user = (await post(url, '/api/onboarding/users', {
-    name: 'hactl E2E',
-    username: 'hactl-e2e',
-    password: randomBytes(24).toString('base64url'),
+    name: 'hactl Dev',
+    username,
+    password,
     client_id: clientId,
     language: 'en'
   })) as { auth_code: string };
+  return user.auth_code;
+}
+
+async function login(url: URL, clientId: string, password: string): Promise<string> {
+  const flow = (await post(url, '/auth/login_flow', {
+    client_id: clientId,
+    redirect_uri: clientId,
+    handler: ['homeassistant', null]
+  })) as { flow_id: string };
+  const result = (await post(url, `/auth/login_flow/${flow.flow_id}`, {
+    client_id: clientId,
+    username,
+    password
+  })) as { result?: string };
+  if (!result.result)
+    throw new Error('Could not log in to the fixture. Run npm run dev:down to reset it.');
+  return result.result;
+}
+
+async function authenticate(url: URL, password: string): Promise<string> {
+  const clientId = url.href;
+  const fresh = await needsOnboarding(url);
+  const code = await (fresh ? onboard(url, clientId, password) : login(url, clientId, password));
   const session = (await post(
     url,
     '/auth/token',
     new URLSearchParams({
       grant_type: 'authorization_code',
-      code: user.auth_code,
+      code,
       client_id: clientId
     })
   )) as { access_token: string };
   const token = session.access_token;
-  await post(url, '/api/onboarding/core_config', {}, token);
-  await post(url, '/api/onboarding/analytics', {}, token);
-  await post(
-    url,
-    '/api/onboarding/integration',
-    { client_id: clientId, redirect_uri: clientId },
-    token
-  );
+  if (fresh) {
+    await post(url, '/api/onboarding/core_config', {}, token);
+    await post(url, '/api/onboarding/analytics', {}, token);
+    await post(
+      url,
+      '/api/onboarding/integration',
+      { client_id: clientId, redirect_uri: clientId },
+      token
+    );
+  }
   return longLivedToken(url, token);
 }
 
@@ -113,7 +133,7 @@ async function longLivedToken(url: URL, token: string): Promise<string> {
               JSON.stringify({
                 id: 1,
                 type: 'auth/long_lived_access_token',
-                client_name: 'hactl-e2e',
+                client_name: `hactl-dev-${randomUUID()}`,
                 lifespan: 365
               })
             );
@@ -137,40 +157,35 @@ async function longLivedToken(url: URL, token: string): Promise<string> {
 
 async function main(action: string | undefined): Promise<void> {
   if (action !== 'up' && action !== 'down') {
-    throw new Error('Usage: node scripts/e2e-ha.ts <up|down>');
+    throw new Error('Usage: node scripts/dev-ha.ts <up|down>');
   }
-  const state = docker(
+  const [currentImage, state] = docker(
     'ps',
     '-a',
     '--filter',
     `name=^/${name}$`,
     '--format',
     '{{.Image}} {{.State}}'
-  );
-  const savedToken =
-    action === 'up' && state === `${image} running` && existsSync(envFile)
-      ? parseEnv(await readFile(envFile, 'utf8'))['HACTL_E2E_TOKEN']
-      : undefined;
-  if (!savedToken) {
-    if (state !== '') docker('rm', '-fv', name);
-    await rm(envFile, { force: true });
-    if (action === 'down') {
-      console.log('Local Home Assistant removed.');
-      return;
-    }
-    docker('create', '--name', name, '--publish', '127.0.0.1::8123', '--volume', '/config', image);
-    docker('cp', join(root, 'scripts/e2e-ha.yaml'), `${name}:/config/configuration.yaml`);
-    docker('start', name);
+  ).split(' ');
+  if (action === 'down' || currentImage !== image) {
+    if (currentImage) docker('rm', '-fv', name);
   }
+  if (action === 'down') {
+    console.log('Local Home Assistant removed.');
+    return;
+  }
+  if (currentImage !== image) {
+    docker('create', '--name', name, '--publish', '127.0.0.1::8123', '--volume', '/config', image);
+    docker('cp', join(root, 'scripts/dev-ha.yaml'), `${name}:/config/configuration.yaml`);
+  }
+  if (currentImage !== image || state !== 'running') docker('start', name);
   const url = new URL(`http://${docker('port', name, '8123/tcp')}`);
-  const token = savedToken || (await onboard(url));
-  await mkdir(runtime, { recursive: true, mode: 0o700 });
-  await writeFile(
-    envFile,
-    `HACTL_E2E_URL=${url.origin}\nHACTL_E2E_TOKEN=${token}\nHACTL_E2E_CONTAINER=${name}\n`,
-    { mode: 0o600 }
-  );
-  console.log(`Local Home Assistant is ready at ${url.origin} (${name}). Credentials: .e2e/ha.env`);
+  // The Docker ID is stable for this fixture across restarts and needs no credentials file.
+  const password = createHash('sha256')
+    .update(docker('inspect', '-f', '{{.Id}}', name))
+    .digest('base64url');
+  const token = await authenticate(url, password);
+  console.log(`HA_URL=${url.origin}\nHA_CONTAINER=${name}\nHACTL_TOKEN=${token}`);
 }
 
 try {
