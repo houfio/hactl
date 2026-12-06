@@ -8,6 +8,8 @@ import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
 import { getConfig, getJson } from './ha.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { stateFolder } from './paths.ts';
+import { redactData, redactField, redactText } from './redact.ts';
+import type { Secret } from './secret.ts';
 
 const strings = (value: unknown): string[] =>
   [value].flat().filter((item): item is string => typeof item === 'string');
@@ -149,27 +151,34 @@ interface DiffEntry {
 }
 
 /** Paths of added, removed and changed values between two configs. */
-export function configDiff(before: unknown, after: unknown, path = ''): DiffEntry[] {
-  if (isDeepStrictEqual(before, after)) {
-    return [];
-  }
-  if (isObject(before) && isObject(after)) {
-    return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) =>
-      configDiff(before[key], after[key], path === '' ? key : `${path}.${key}`)
-    );
-  }
-  if (Array.isArray(before) && Array.isArray(after)) {
-    return Array.from({ length: Math.max(before.length, after.length) }, (_, index) =>
-      configDiff(before[index], after[index], `${path}[${index}]`)
-    ).flat();
-  }
-  return [
-    {
-      path,
-      ...(before === undefined ? {} : { before }),
-      ...(after === undefined ? {} : { after })
+export function configDiff(before: unknown, after: unknown, token?: Secret): DiffEntry[] {
+  const walk = (previous: unknown, next: unknown, path: string, field?: string): DiffEntry[] => {
+    if (isDeepStrictEqual(previous, next)) {
+      return [];
     }
-  ];
+    const beforeValue =
+      token === undefined || field === undefined ? previous : redactField(field, previous);
+    const afterValue = token === undefined || field === undefined ? next : redactField(field, next);
+    if (isObject(beforeValue) && isObject(afterValue)) {
+      return [...new Set([...Object.keys(beforeValue), ...Object.keys(afterValue)])].flatMap(
+        (key) => walk(beforeValue[key], afterValue[key], path === '' ? key : `${path}.${key}`, key)
+      );
+    }
+    if (Array.isArray(beforeValue) && Array.isArray(afterValue)) {
+      return Array.from({ length: Math.max(beforeValue.length, afterValue.length) }, (_, index) =>
+        walk(beforeValue[index], afterValue[index], `${path}[${index}]`)
+      ).flat();
+    }
+    const present = (value: unknown) => (token === undefined ? value : redactData(value, token));
+    return [
+      {
+        path: token === undefined ? path : redactText(path, token),
+        ...(beforeValue === undefined ? {} : { before: present(beforeValue) }),
+        ...(afterValue === undefined ? {} : { after: present(afterValue) })
+      }
+    ];
+  };
+  return walk(before, after, '');
 }
 
 const backupSchema = type({

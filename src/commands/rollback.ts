@@ -57,10 +57,11 @@ mismatch fails with ha_error after the write. Success prints JSON
 "currentHash" is the exact canonical hash of the stored config. If the editor API
 confirms the config is missing, the preview shows "currentAbsent": true instead.
 An unavailable read fails rather than previewing a missing config.
-"nextHash" hashes the backup config. "diff" lists visible changes as
+"nextHash" hashes the backup config. "diff" lists changes as
 {path, before, after} with an absent side omitted; "issues" lists unknown references
 as {path, kind, reference}. Empty lists are []. Recognizable secrets and the active
-token are replaced with REDACTED; review the output before sharing it.
+token are replaced with REDACTED, even if both sides of a change were redacted.
+Review the output before sharing it.
 
 Replace the example ID and <sha256> with values from your instance and preview.
 
@@ -143,7 +144,7 @@ Replace the example ID and <sha256> with values from your instance and preview.
               currentHash: current === null ? undefined : configHash(current),
               currentAbsent: current === null ? true : undefined,
               nextHash: configHash(config),
-              diff: configDiff(redactData(before, token), redactData(after, token)),
+              diff: configDiff(before, after, token),
               issues: issues.map((issue) =>
                 compact({ path: issue.path, kind: issue.kind, reference: issue.id })
               )

@@ -237,6 +237,10 @@ function secretUnder(key: string, item: unknown): boolean {
   );
 }
 
+export function redactField(key: string, value: unknown): unknown {
+  return secretUnder(key, value) ? hidden : value;
+}
+
 /** Redacts structured data from HA: whole values under credential keys, and every string. */
 export function redactData(value: unknown, token?: Secret): unknown {
   if (typeof value === 'string') {
@@ -251,7 +255,7 @@ export function redactData(value: unknown, token?: Secret): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, item]: [string, unknown]) => [
       redactString(key, token),
-      secretUnder(key, item) ? hidden : redactData(item, token)
+      redactData(redactField(key, item), token)
     ])
   );
 }

@@ -717,6 +717,25 @@ test('rollback refuses to overwrite an edit newer than the preview', async () =>
   assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
 });
 
+test('rollback preview shows webhook ID changes without exposing either ID', async () => {
+  const withWebhook = (webhookId: string) => ({
+    ...automationConfig,
+    trigger: [{ trigger: 'webhook', webhook_id: webhookId }]
+  });
+  const current = withWebhook('private-current-webhook');
+  const configs = new Map<string, unknown>([['automation:a1', current]]);
+  const { run, state } = await setup(configs);
+  const backup = await backupForRollback(state, {
+    config: withWebhook('private-backup-webhook')
+  });
+  const result = await run(['rollback', backup, '--dry-run']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual((result.json() as { diff: unknown }).diff, [
+    { path: 'triggers[0].webhook_id', before: 'REDACTED', after: 'REDACTED' }
+  ]);
+  assert.doesNotMatch(result.stdout, /private-(current|backup)-webhook/);
+});
+
 test('rollback previews confirmed absence and restores only with --if-absent', async () => {
   const { run, state, fetch } = await setup();
   const backup = await backupForRollback(state);
