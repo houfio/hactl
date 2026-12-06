@@ -273,7 +273,7 @@ Replace the example entity and device IDs and integration domain with your own.
       integration: filterFlag('Integration domain to diagnose, e.g. mqtt', 'domain'),
       limit: {
         ...listFlags.limit,
-        brief: `Cap log lines for a target or each list for the instance (default ${defaultLimit})`
+        brief: `Cap log lines for a target or each list for the instance (positive whole number, default ${defaultLimit})`
       }
     },
     positional: { kind: 'tuple', parameters: [idParameter('Entity ID to diagnose')] }

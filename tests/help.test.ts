@@ -48,12 +48,17 @@ test('the root help lists every error code', async () => {
   for (const code of Object.keys(errorMeanings)) {
     assert.ok(text.includes(`  ${code} `), `missing ${code}`);
   }
+  assert.match(text, /bypass it for authentication only, not for storing or deleting tokens/);
 });
 
 test("the ctx help's example .hactl.json passes the settings schema", async () => {
   const example = /^ *(\{"context".*\})$/m.exec(await help('ctx'))?.[1];
   assert.ok(example !== undefined, 'no .hactl.json example');
   assert.equal(settingsSchema(JSON.parse(example)) instanceof type.errors, false);
+});
+
+test('ctx set help explains when a container name is required', async () => {
+  assert.match(await help('ctx', 'set'), /Container name for Docker; required if none is saved/);
 });
 
 test('help explains selection fallback, optional SSH checks and registry-only entity lookup', async () => {
@@ -197,6 +202,7 @@ test('the diagnose help names its targets, output and neighbors', async () => {
     'hactl traces',
     '"unhealthyIntegrations"',
     '--limit caps only "logs"',
+    'positive whole number',
     'admin',
     'REDACTED'
   ]) {
@@ -212,6 +218,8 @@ test('the overview, search and related help name their behavior and output', asy
     'counts',
     '"unhealthyIntegrations"',
     '"unavailable"',
+    'missing or unsupported',
+    'Any other read error stops the command.',
     'no SSH',
     'Only reads',
     'REDACTED'
@@ -249,6 +257,8 @@ test('get help describes the limit and redacted state filter', async () => {
   const entities = (await help('get', 'entities')).replaceAll('\n', ' ');
   assert.match(entities, /printed \(redacted\) state exactly matches/);
   assert.match(entities, /positive whole number/);
+  assert.match(entities, /keeps entities whose ID, name, area ID or integration contains/);
+  assert.match(entities, /Only entities whose ID, name, area ID or integration contains this/);
 });
 
 test('integration and repair help explains when to use counts, limits and ids', async () => {
@@ -267,6 +277,7 @@ test('the help says which commands only read and what query accepts', async () =
     /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
   );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
+  assert.match(root, /`hactl related` shows resources related to one/);
   const text = (await help('query')).replaceAll('\n', ' ');
   for (const part of ['hactl get services', '"required"', "integration's own claim", 'private']) {
     assert.ok(text.includes(part), part);

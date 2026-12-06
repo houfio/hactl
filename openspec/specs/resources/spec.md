@@ -2,7 +2,9 @@
 
 ## Purpose
 
-Lets a person or script read what a Home Assistant instance contains (its entities, devices, areas, floors, labels, services, integrations and repairs) as JSON that refers to related resources by id.
+Lets a person or script read what a Home Assistant instance contains (its entities,
+devices, areas, floors, labels, services, integrations and repairs) as JSON that refers
+to related resources by ID.
 
 ## Requirements
 
@@ -27,19 +29,23 @@ Lets a person or script read what a Home Assistant instance contains (its entiti
 - **THEN** it fails with `token_missing` and makes no request
 
 ### Requirement: Lists and single items
-Without an id, a `get` command SHALL print a JSON array of the resource's summary objects, sorted by `id`, unless `--count` is used. With an id, it SHALL print one object with the full detail, or fail with `not_found` if no item matches the id and filters. Absent fields SHALL be left out, never `null`.
+Without an ID, a `get` command SHALL print a JSON array of the resource's summary objects,
+sorted by `id`, unless `--count` is used. With an ID, it SHALL print one object with the
+full detail, or fail with `not_found` if no item matches the ID and filters. Absent fields
+SHALL be left out, never `null`.
 
 #### Scenario: List
 - **GIVEN** areas `living` and `kitchen`
 - **WHEN** the user runs `hactl get areas`
 - **THEN** it prints an array with `kitchen` first, then `living`
 
-#### Scenario: Unknown id
+#### Scenario: Unknown ID
 - **WHEN** the user runs `hactl get entities light.nope`
 - **THEN** it fails with `not_found` naming the entity, and standard output is empty
 
-### Requirement: References by id
-Resources SHALL refer to related resources by their ids: an entity's `area`, `device` and `labels`, a device's `area` and `labels`, and an area's `floor` and `labels`.
+### Requirement: References by ID
+Resources SHALL refer to related resources by their IDs: an entity's `area`, `device` and
+`labels`, a device's `area` and `labels`, and an area's `floor` and `labels`.
 
 #### Scenario: Entity on a device
 - **GIVEN** entity `light.kitchen` belongs to device `8f3c` in area `kitchen`
@@ -101,7 +107,11 @@ An entity summary SHALL have `id` and, when available, `name`, `state`, `area`, 
 - **THEN** it prints `sensor.unused` with `disabled: true`
 
 ### Requirement: Entity filters
-`hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor` and `--label`, each keeping only entities that match; combined filters SHALL all apply. An `--area`, `--device`, `--floor` or `--label` id that is not registered SHALL fail with `not_found`. Valid filters that match no entities SHALL print an empty list or `{ "count": 0 }` with `--count`, or fail with `not_found` for a positional id.
+`hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor` and `--label`,
+each keeping only entities that match; combined filters SHALL all apply. An `--area`,
+`--device`, `--floor` or `--label` ID that is not registered SHALL fail with `not_found`.
+Valid filters that match no entities SHALL print an empty list or `{ "count": 0 }` with
+`--count`, or fail with `not_found` for a positional ID.
 
 #### Scenario: Lights in the kitchen
 - **WHEN** the user runs `hactl get entities --domain light --area kitchen`
@@ -166,7 +176,10 @@ An area SHALL have `id`, `name`, and `floor` when set. A single area SHALL add `
 - **THEN** it prints an empty array
 
 ### Requirement: Errors
-Failures SHALL follow the shared error shape. A positional id with no match or an unknown reference for a filter that validates ids against a registry SHALL fail with `not_found`. Other filters that match nothing SHALL return an empty list or `{ "count": 0 }` with `--count` when no positional id is given.
+Failures SHALL follow the shared error shape. A positional ID with no match or an unknown
+reference for a filter that validates IDs against a registry SHALL fail with `not_found`.
+Other filters that match nothing SHALL return an empty list or `{ "count": 0 }` with
+`--count` when no positional ID is given.
 
 #### Scenario: Error shape
 - **WHEN** any `get` command fails
@@ -187,10 +200,14 @@ Failures SHALL follow the shared error shape. A positional id with no match or a
 
 #### Scenario: Substring filter
 - **WHEN** the user runs `hactl get entities --search kitchen`
-- **THEN** it prints only entities matching `kitchen` in id, name, area or integration
+- **THEN** it prints only entities matching `kitchen` in ID, name, area ID or integration
 
 ### Requirement: Bounded lists and counts
-Every `hactl get` list command SHALL accept `--limit <n>` (decimal digits only, from 1 through `Number.MAX_SAFE_INTEGER`, keeping the first `n` sorted matches) and `--count` (printing `{ "count": <n> }` for the total matching items). An invalid limit, combining both flags, or combining either with a positional id SHALL fail with `usage_error` without connecting.
+Every `hactl get` list command SHALL accept `--limit <n>` (decimal digits only, from 1
+through `Number.MAX_SAFE_INTEGER`, keeping the first `n` sorted matches) and `--count`
+(printing `{ "count": <n> }` for the total matching items). An invalid limit, combining
+both flags, or combining either with a positional ID SHALL fail with `usage_error`
+without connecting.
 
 #### Scenario: Count only
 - **GIVEN** 12 lights exist
@@ -201,6 +218,6 @@ Every `hactl get` list command SHALL accept `--limit <n>` (decimal digits only, 
 - **WHEN** the user runs `hactl get entities --limit 5 --count`
 - **THEN** it fails with `usage_error` and opens no connection
 
-#### Scenario: Limit with id
+#### Scenario: Limit with ID
 - **WHEN** the user runs `hactl get entities light.kitchen --limit 5`
 - **THEN** it fails with `usage_error` and opens no connection

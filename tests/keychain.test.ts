@@ -95,6 +95,10 @@ test('a missing tool fails with keychain_unavailable naming it', async () => {
   await assert.rejects(keychain.set('home', new Secret(token)), (error: unknown) => {
     assert.ok(error instanceof KeychainUnavailableError);
     assert.match(error.message, /secret-tool/);
+    assert.match(
+      error.hint ?? '',
+      /set HACTL_CONTEXT and HACTL_TOKEN to authenticate without it\./
+    );
     return true;
   });
 });

@@ -74,7 +74,7 @@ Replace the example URL, SSH target and container name with your own.
     flags: {
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
-      container: text('Home Assistant container name (docker only, required there)', 'name'),
+      container: text('Container name for Docker; required if none is saved', 'name'),
       ssh: text('SSH target for verification, e.g. operator@ha.example.com', 'target'),
       noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
     },

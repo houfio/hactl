@@ -41,9 +41,10 @@ ID, with "id", "domain", "title", "state" and "reason" when available), and "rep
 ("total" non-ignored issues plus "bySeverity" when any exist; unstated severity counts
 as warning).
 
-Only reads: it changes nothing and needs no SSH. If reading config entries or repairs is
-denied or unsupported, that section is omitted and "unavailable" lists "integrations"
-and/or "repairs". Use \`hactl diagnose\` for details of one entity, device or integration.
+Only reads: it changes nothing and needs no SSH. If Home Assistant refuses the config
+entries or repairs read, or reports it missing or unsupported, that section is omitted.
+"unavailable" lists "integrations" and/or "repairs" when omitted. Any other read error
+stops the command. Use \`hactl diagnose\` for details of one entity, device or integration.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.`
