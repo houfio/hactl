@@ -161,6 +161,62 @@ export async function checkTargets(read: Read, flags: ServiceFlags, token: Secre
   }
 }
 
+export const strings = (value: unknown): string[] =>
+  [value].flat().filter((item): item is string => typeof item === 'string');
+
+const extractResult = type({ referenced_entities: 'string[]' });
+const memberStates = type({ entity_id: 'string', attributes: 'Record<string, unknown>' }).array();
+const targetKeys = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id'] as const;
+
+/** Entities covered by a target: named ids, extract_from_target references, and group/scene members. */
+export async function targetedEntities(
+  session: HaSession,
+  read: Read,
+  domain: string,
+  data: Readonly<Record<string, unknown>>,
+  token: Secret
+): Promise<Set<string>> {
+  const named = strings(data['entity_id']);
+  const everything = named.includes('all');
+  const ids = named.filter((id) => id !== 'all' && id !== 'none');
+  const target = Object.fromEntries(
+    targetKeys
+      .map((key) => [key, key === 'entity_id' ? ids : strings(data[key])] as const)
+      .filter(([, values]) => values.length > 0)
+  );
+  if (Object.keys(target).length === 0 && !everything) {
+    return new Set();
+  }
+  const [extracted, states] = await Promise.all([
+    Object.keys(target).length === 0
+      ? { referenced_entities: [] }
+      : session.send('extract_from_target', { target }),
+    read('get_states')
+  ]);
+  const members = new Map(
+    parseResult(memberStates, states, 'get_states', token).map((state) => [
+      state.entity_id,
+      strings(state.attributes['entity_id'])
+    ])
+  );
+  const inDomain = (id: string) => domain === 'homeassistant' || id.startsWith(`${domain}.`);
+  const targeted = new Set([
+    ...ids,
+    ...parseResult(
+      extractResult,
+      extracted,
+      'extract_from_target',
+      token
+    ).referenced_entities.filter(inDomain),
+    ...(everything ? [...members.keys()].filter(inDomain) : [])
+  ]);
+  // A set visits what is added while iterating, and adds nothing twice, so nesting and cycles end.
+  for (const id of targeted) {
+    members.get(id)?.forEach((member) => targeted.add(member));
+  }
+  return targeted;
+}
+
 export async function callForResponse(
   session: HaSession,
   { domain, service }: ServiceId,

@@ -62,7 +62,11 @@ export function buildProcessContext(): HactlContext {
       }),
     onInterrupt(listener) {
       process.on('SIGINT', listener);
-      return () => process.off('SIGINT', listener);
+      process.on('SIGTERM', listener);
+      return () => {
+        process.off('SIGINT', listener);
+        process.off('SIGTERM', listener);
+      };
     },
     binary: isSea() ? process.execPath : undefined,
     platform: `${process.platform}-${process.arch}`,

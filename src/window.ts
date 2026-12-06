@@ -77,6 +77,16 @@ function parseWhen(flag: string, input: string, now: Date): Date {
   throw invalid(flag, input);
 }
 
+/** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */
+export function parseDuration(flag: string, input: string): number {
+  const span = durationPattern.exec(input);
+  const ms = span === null ? 0 : Number(span[1]) * (durations[span[2] as string] ?? 0);
+  if (ms < 1) {
+    throw new UsageError(`${flag} "${input}" is not a duration such as 30s, 5m or 1h`);
+  }
+  return ms;
+}
+
 /**
  * The `--since`/`--until` window, both UTC instants: default one hour ending `now`.
  * A future start or an empty or reversed window fails before any connection is opened.

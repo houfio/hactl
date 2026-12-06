@@ -137,7 +137,8 @@ test('help says what is redacted and where redaction stops', async () => {
       ['related'],
       ['traces'],
       ['logbook'],
-      ['history']
+      ['history'],
+      ['watch']
     ].map(async (path) => {
       assert.match(
         (await help(...path)).replaceAll('\n', ' '),
@@ -263,7 +264,7 @@ test('the help says which commands only read and what query accepts', async () =
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(
     root,
-    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
+    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
   );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   const text = (await help('query')).replaceAll('\n', ' ');
@@ -320,6 +321,37 @@ test('the traces, logbook and history help name their behavior and output', asyn
   ]) {
     assert.ok(history.includes(part), `history missing ${part}`);
   }
+});
+
+test('the watch help names its output, bounds and redacted-state matching', async () => {
+  const text = (await help('watch')).replaceAll('\n', ' ');
+  for (const part of [
+    'NDJSON',
+    '--event',
+    '--entity',
+    '--device',
+    '--domain',
+    '--area',
+    '--floor',
+    '--label',
+    '--count',
+    '--timeout',
+    '--until',
+    'state (not a time)',
+    'REDACTED',
+    'usage_error',
+    'hactl logbook --context',
+    'hactl traces --context',
+    'Only reads'
+  ]) {
+    assert.ok(text.includes(part), `missing ${part}`);
+  }
+  assert.match(text, /first bound ends the stream/);
+  assert.match(text, /entities created later are not matched/);
+  const root = (await help()).replaceAll('\n', ' ');
+  assert.match(root, /`hactl watch` streams live events/);
+  assert.match(root, /`hactl watch` streams one JSON object per line \(NDJSON\)/);
+  assert.match(root, /`hactl watch` stream fails after the lines it already printed/);
 });
 
 test('the template help names its input, output, limits and testing aids', async () => {
