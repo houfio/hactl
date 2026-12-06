@@ -91,6 +91,28 @@ test('logbook prints entries oldest first with mapped fields and causes', async 
   });
 });
 
+test('a null source is omitted from the entry and its cause', async () => {
+  const { logbook, ha } = await setup();
+  ha.results['logbook/get_events'] = [
+    {
+      when: 1_767_261_100,
+      name: 'Test automation',
+      entity_id: 'automation.hactl_test_automation',
+      domain: 'automation',
+      source: null,
+      context_id: '01CTXRUN',
+      context_event_type: 'automation_triggered',
+      context_source: null
+    }
+  ];
+  const result = await logbook();
+  assert.equal(result.exitCode, 0, result.stderr);
+  const [entry] = result.json() as { cause?: Record<string, unknown> }[];
+  assert.ok(!('source' in (entry as Record<string, unknown>)));
+  assert.ok(!('source' in (entry?.cause ?? {})));
+  assert.equal(entry?.cause?.['event'], 'automation_triggered');
+});
+
 test('an empty window prints []', async () => {
   const { logbook } = await setup();
   assert.deepEqual((await logbook()).json(), []);

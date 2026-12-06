@@ -18,7 +18,7 @@ const logbookEntry = type({
   'entity_id?': 'string',
   'state?': nullableText,
   'domain?': 'string',
-  'source?': 'string',
+  'source?': nullableText,
   'context_id?': 'string',
   'context_user_id?': 'string',
   'context_event_type?': 'string',
@@ -28,7 +28,7 @@ const logbookEntry = type({
   'context_name?': nullableText,
   'context_message?': nullableText,
   'context_state?': nullableText,
-  'context_source?': 'string',
+  'context_source?': nullableText,
   'run_id?': 'string'
 });
 
@@ -75,7 +75,7 @@ function causeOf(
     name: text(entry.context_name),
     message: text(entry.context_message),
     state,
-    source: entry.context_source,
+    source: text(entry.context_source),
     user: entry.context_user_id
   });
   return Object.keys(cause).length === 0 ? undefined : cause;
@@ -97,7 +97,7 @@ function mapEntry(
     entity,
     state,
     domain: entry.domain,
-    source: entry.source,
+    source: text(entry.source),
     context: entry.context_id,
     run: entry.run_id,
     cause: causeOf(entry, attributes)
