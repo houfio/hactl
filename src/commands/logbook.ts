@@ -5,7 +5,7 @@ import { TimeoutError } from '../errors.ts';
 import { hideSecrets, redactData, redactFields, redactState } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { parseWindow } from '../window.ts';
-import { parseResult } from './get/read.ts';
+import { listFlags, parseResult } from './get/read.ts';
 import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
 
@@ -40,6 +40,7 @@ interface LogbookFlags {
   readonly entity?: readonly string[];
   readonly device?: readonly string[];
   readonly context?: string;
+  readonly limit?: number;
 }
 
 type Attributes = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
@@ -136,6 +137,11 @@ automation run caused: read the run's "context" with \`hactl traces <id> last\`,
 then pass it here. This is an HA event context, not a hactl connection profile.
 Home Assistant applies the supplied filters.
 
+--limit <n> keeps at most the newest n matching entries, still printed oldest
+first; without it every entry in the window is printed. It bounds only the
+output — Home Assistant still reads the whole window, so narrow --since/--until
+or filter for large windows.
+
 Sensors with a unit of measurement do not appear in the logbook; read their
 values with \`hactl history\`. How far back the logbook reaches depends on the
 recorder (purge_keep_days, 10 days by default). A window Home Assistant cannot
@@ -149,6 +155,7 @@ Replace the example IDs and context with ones from your instance.
 
   hactl logbook
   hactl logbook --since 2h --entity light.kitchen
+  hactl logbook --since 1d --limit 20
   hactl logbook --since 2026-01-01T08:00 --until 2026-01-01T09:00
   hactl logbook --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
   },
@@ -190,6 +197,11 @@ Replace the example IDs and context with ones from your instance.
         optional: true,
         brief: 'Home Assistant event context ID to filter by',
         placeholder: 'id'
+      },
+      limit: {
+        ...listFlags.limit,
+        brief: 'Keep this many of the newest entries (positive whole number)',
+        placeholder: 'n'
       }
     }
   },
@@ -233,7 +245,8 @@ Replace the example IDs and context with ones from your instance.
       }
       const output = parseResult(logbookEvents, result, 'logbook/get_events', token)
         .map((entry) => mapEntry(entry, attributes))
-        .sort((a, b) => String(a['time']).localeCompare(String(b['time'])));
+        .sort((a, b) => String(a['time']).localeCompare(String(b['time'])))
+        .slice(flags.limit === undefined ? 0 : -flags.limit);
       printJson(
         this,
         redactData(

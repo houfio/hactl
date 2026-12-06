@@ -304,6 +304,7 @@ test('the traces, logbook and history help name their behavior and output', asyn
     '--entity',
     '--device',
     '--context',
+    '--limit',
     'last hour',
     'one hour before the end',
     'when Home Assistant returns no entries',

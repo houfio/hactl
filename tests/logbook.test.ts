@@ -173,6 +173,53 @@ test('--context limits entries to one HA event context', async () => {
   assert.equal(sent?.['context_id'], '01CTXHALL');
 });
 
+const third = { when: 1_767_261_300, entity_id: 'light.hall', state: 'on' };
+
+test('--limit keeps the newest matching entries, oldest first, and applies with filters', async () => {
+  const { logbook, ha } = await setup();
+  ha.results['logbook/get_events'] = [entries[1], third, entries[0]];
+  const limited = await logbook('--limit', '2');
+  assert.equal(limited.exitCode, 0, limited.stderr);
+  assert.deepEqual(
+    (limited.json() as { entity?: string }[]).map((entry) => entry.entity),
+    ['light.kitchen', 'light.hall']
+  );
+  const filtered = await logbook('--entity', 'light.kitchen', '--limit', '2');
+  assert.equal(filtered.exitCode, 0, filtered.stderr);
+  assert.deepEqual(
+    (filtered.json() as { entity?: string }[]).map((entry) => entry.entity),
+    ['light.kitchen', 'light.hall']
+  );
+  const sent = ha.sent.filter((message) => message['type'] === 'logbook/get_events').at(-1);
+  assert.deepEqual(sent?.['entity_ids'], ['light.kitchen']);
+});
+
+test('--limit larger than the count returns all entries, and no --limit keeps all', async () => {
+  const { logbook, ha } = await setup();
+  ha.results['logbook/get_events'] = [entries[1], third, entries[0]];
+  const capped = await logbook('--limit', '50');
+  assert.equal(capped.exitCode, 0, capped.stderr);
+  assert.equal((capped.json() as unknown[]).length, 3);
+  const all = await logbook();
+  assert.equal(all.exitCode, 0, all.stderr);
+  assert.deepEqual(
+    (all.json() as { entity?: string }[]).map((entry) => entry.entity),
+    ['automation.hall_light', 'light.kitchen', 'light.hall']
+  );
+});
+
+test('--limit rejects bad numbers without connecting', async () => {
+  const { logbook, ha } = await setup();
+  await Promise.all(
+    ['0', '-1', '1.5', 'x', '9007199254740992'].map(async (n) => {
+      const result = await logbook('--limit', n);
+      assert.equal(result.stdout, '', n);
+      assert.match(result.stderr, /usage_error.*limit/, n);
+    })
+  );
+  assert.deepEqual(ha.urls, []);
+});
+
 test('secrets and password-helper states are redacted, including in causes', async () => {
   const { logbook, ha } = await setup();
   ha.results['get_states'] = [
