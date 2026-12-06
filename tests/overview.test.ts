@@ -59,9 +59,11 @@ test('overview snapshots a healthy instance without any SSH call', async () => {
   assert.deepEqual(result.json(), {
     version: '2026.12.0',
     state: 'RUNNING',
-    counts: { entities: 4, devices: 2, areas: 3, floors: 2, labels: 2, services: 3 },
+    counts: { entities: 7, devices: 2, areas: 3, floors: 2, labels: 2, services: 3 },
     domains: [
+      { domain: 'automation', total: 2 },
       { domain: 'light', total: 1 },
+      { domain: 'script', total: 1 },
       { domain: 'sensor', total: 2 },
       { domain: 'switch', total: 1 }
     ],
@@ -120,9 +122,11 @@ test('overview prints repairs total 0 without bySeverity', async () => {
   assert.deepEqual((await overview()).json(), {
     version: '2026.12.0',
     state: 'RUNNING',
-    counts: { entities: 4, devices: 2, areas: 3, floors: 2, labels: 2, services: 3 },
+    counts: { entities: 7, devices: 2, areas: 3, floors: 2, labels: 2, services: 3 },
     domains: [
+      { domain: 'automation', total: 2 },
       { domain: 'light', total: 1 },
+      { domain: 'script', total: 1 },
       { domain: 'sensor', total: 2 },
       { domain: 'switch', total: 1 }
     ],

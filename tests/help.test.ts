@@ -110,6 +110,13 @@ test('the README shows headless use through the environment', async () => {
   assert.match(readme, /only to the context/);
 });
 
+test('the README names the history, logbook and traces commands', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  for (const part of ['hactl logbook', 'hactl history', 'hactl traces', '--since']) {
+    assert.ok(readme.includes(part), `missing ${part}`);
+  }
+});
+
 test('help says what is redacted and where redaction stops', async () => {
   await Promise.all(
     [
@@ -127,7 +134,10 @@ test('help says what is redacted and where redaction stops', async () => {
       ['diagnose'],
       ['overview'],
       ['search'],
-      ['related']
+      ['related'],
+      ['traces'],
+      ['logbook'],
+      ['history']
     ].map(async (path) => {
       assert.match(
         (await help(...path)).replaceAll('\n', ' '),
@@ -182,6 +192,8 @@ test('the diagnose help names its targets, output and neighbors', async () => {
     'mutually exclusive',
     'Only reads',
     'hactl check',
+    'hactl related',
+    'hactl traces',
     '"unhealthyIntegrations"',
     '--limit caps only "logs"',
     'admin',
@@ -189,7 +201,6 @@ test('the diagnose help names its targets, output and neighbors', async () => {
   ]) {
     assert.ok(text.includes(part), `missing ${part}`);
   }
-  assert.doesNotMatch(text, /hactl traces/);
   assert.match(text, /hactl diagnose --device [a-f0-9]{32}/);
 });
 
@@ -252,12 +263,62 @@ test('the help says which commands only read and what query accepts', async () =
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(
     root,
-    /`get`, `overview`, `search`, `related`, `logs`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
+    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
   );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   const text = (await help('query')).replaceAll('\n', ' ');
   for (const part of ['hactl get services', '"required"', "integration's own claim", 'private']) {
     assert.ok(text.includes(part), part);
+  }
+});
+
+test('the traces, logbook and history help name their behavior and output', async () => {
+  const traces = (await help('traces')).replaceAll('\n', ' ');
+  for (const part of [
+    'last',
+    '--summary',
+    '--context',
+    'child',
+    'hactl logbook --context',
+    'admin',
+    'without an `id`',
+    'not_found',
+    'REDACTED'
+  ]) {
+    assert.ok(traces.includes(part), `traces missing ${part}`);
+  }
+  const logbook = (await help('logbook')).replaceAll('\n', ' ');
+  for (const part of [
+    '--since',
+    '--until',
+    '--entity',
+    '--device',
+    '--context',
+    'last hour',
+    'hactl traces',
+    'hactl history',
+    'recorder',
+    'unit of measurement',
+    'not a hactl connection profile',
+    'REDACTED'
+  ]) {
+    assert.ok(logbook.includes(part), `logbook missing ${part}`);
+  }
+  const history = (await help('history')).replaceAll('\n', ' ');
+  for (const part of [
+    '<entity-id>',
+    '--since',
+    '--until',
+    '--all-changes',
+    '--attributes',
+    '--limit',
+    'last hour',
+    'hactl logbook',
+    'unit of measurement',
+    'Only reads',
+    'REDACTED'
+  ]) {
+    assert.ok(history.includes(part), `history missing ${part}`);
   }
 });
 

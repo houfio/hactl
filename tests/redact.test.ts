@@ -3,10 +3,13 @@ import { test } from 'node:test';
 import {
   createLineRedactor,
   redactData,
+  redactFields,
   redactState,
   redactText,
   collectSecrets,
-  hideSecrets
+  hideSecrets,
+  hideServiceCodes,
+  hideStates
 } from '../src/redact.ts';
 import { Secret } from '../src/secret.ts';
 
@@ -239,5 +242,161 @@ test('hides known secrets inside text, numbers, keys and structures', () => {
   assert.equal(hideSecrets('at 12:00', secrets), 'at 12:00');
   assert.deepEqual(hideSecrets({ hunter2: [98_765, 5, true, null] }, secrets), {
     REDACTED: ['REDACTED', 5, true, null]
+  });
+});
+
+test('hideStates hides the state of every state object, nested or listed', () => {
+  const trigger = {
+    trigger: {
+      to_state: {
+        entity_id: 'input_text.alarm',
+        state: 'hunter2',
+        attributes: { mode: 'password' }
+      }
+    },
+    steps: [
+      {
+        entity_id: 'sensor.guest_wifi_password',
+        state: 'letmein',
+        attributes: {}
+      }
+    ]
+  };
+  assert.deepEqual(hideStates(trigger), {
+    trigger: {
+      to_state: {
+        entity_id: 'input_text.alarm',
+        state: 'REDACTED',
+        attributes: { mode: 'password' }
+      }
+    },
+    steps: [
+      {
+        entity_id: 'sensor.guest_wifi_password',
+        state: 'REDACTED',
+        attributes: {}
+      }
+    ]
+  });
+});
+
+test('hideStates leaves other objects and empty states alone', () => {
+  const value = {
+    entity_id: 'input_text.alarm',
+    state: 'hunter2'
+  };
+  assert.deepEqual(hideStates(value), value);
+  const unavailable = {
+    entity_id: 'input_text.alarm',
+    state: 'unavailable',
+    attributes: { mode: 'password' }
+  };
+  assert.deepEqual(hideStates(unavailable), unavailable);
+});
+
+test('hideServiceCodes hides code in recorded service-call data only', () => {
+  const step = {
+    result: {
+      params: {
+        domain: 'alarm_control_panel',
+        service: 'alarm_disarm',
+        service_data: { code: '1234', entity_id: 'alarm_control_panel.home' }
+      }
+    }
+  };
+  assert.deepEqual(hideServiceCodes(step), {
+    result: {
+      params: {
+        domain: 'alarm_control_panel',
+        service: 'alarm_disarm',
+        service_data: { code: 'REDACTED', entity_id: 'alarm_control_panel.home' }
+      }
+    }
+  });
+  const elsewhere = { code: '1234', service_data: { code: '1234' } };
+  assert.deepEqual(hideServiceCodes(elsewhere), elsewhere);
+});
+
+test('redactFields applies redactText to the named string fields', () => {
+  const value = {
+    error: 'login failed for password=hunter2',
+    templateErrors: ['key api_key=abc123 missing'],
+    path: 'action/0'
+  };
+  assert.deepEqual(redactFields(value, new Set(['error', 'templateErrors'])), {
+    error: 'login failed for password=REDACTED',
+    templateErrors: ['key api_key=REDACTED missing'],
+    path: 'action/0'
+  });
+});
+
+test('the trace pipeline hides states, codes, secrets and credential text', () => {
+  const secrets = collectSecrets([stateOf('input_text.alarm', 'hunter2', { mode: 'password' })]);
+  const token = new Secret('tok-own');
+  const run = {
+    steps: [
+      {
+        path: 'action/0',
+        result: {
+          params: { service_data: { code: '1234', message: 'armed with hunter2' } }
+        },
+        variables: {
+          trigger: {
+            to_state: {
+              entity_id: 'input_text.alarm',
+              state: 'hunter2',
+              attributes: { mode: 'password' }
+            }
+          }
+        },
+        error: 'login failed for password=hunter2 with tok-own'
+      }
+    ]
+  };
+  const output = redactData(
+    redactFields(
+      hideSecrets(hideStates(hideServiceCodes(run)), secrets, token),
+      new Set(['error']),
+      token
+    ),
+    token
+  );
+  assert.deepEqual(output, {
+    steps: [
+      {
+        path: 'action/0',
+        result: {
+          params: { service_data: { code: 'REDACTED', message: 'armed with REDACTED' } }
+        },
+        variables: {
+          trigger: {
+            to_state: {
+              entity_id: 'input_text.alarm',
+              state: 'REDACTED',
+              attributes: { mode: 'password' }
+            }
+          }
+        },
+        error: 'login failed for password=REDACTED with REDACTED'
+      }
+    ]
+  });
+});
+
+test('the logbook pipeline hides messages and states judged by current attributes', () => {
+  const secrets = collectSecrets([stateOf('input_text.alarm', 'hunter2', { mode: 'password' })]);
+  const entry = {
+    entity: 'input_text.alarm',
+    state: redactState('input_text.alarm', 'earlier-value', { mode: 'password' }),
+    message: 'alarm set to hunter2'
+  };
+  const output = redactData(
+    redactFields(hideSecrets(entry, secrets), new Set(['message'])),
+    undefined
+  );
+  assert.deepEqual(output, {
+    entity: 'input_text.alarm',
+    state: 'REDACTED',
+    message: 'alarm set to REDACTED'
   });
 });

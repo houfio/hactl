@@ -1,0 +1,98 @@
+import { UsageError } from './errors.ts';
+
+export interface TimeWindow {
+  readonly start: Date;
+  readonly end: Date;
+}
+
+const defaultMs = 3_600_000;
+const durationPattern = /^(\d+)([smhd])$/;
+const durations: Readonly<Record<string, number>> = {
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+  d: 86_400_000
+};
+const dayPattern = /^(\d{4})-(\d{2})-(\d{2})$/;
+const stampPattern =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?$/;
+
+const invalid = (flag: string, input: string) =>
+  new UsageError(
+    `${flag} "${input}" is not a duration such as 30m, a date such as 2026-01-01, or a date and time such as 2026-01-01T08:00`
+  );
+
+/** A duration ends that far before `now`; dates and offset-less times are this machine's local time. */
+function parseWhen(flag: string, input: string, now: Date): Date {
+  const span = durationPattern.exec(input);
+  if (span !== null) {
+    return new Date(now.getTime() - Number(span[1]) * (durations[span[2] as string] ?? 0));
+  }
+  const day = dayPattern.exec(input);
+  if (day !== null) {
+    const [year, month, date] = [Number(day[1]), Number(day[2]), Number(day[3])];
+    const local = new Date(year, month - 1, date);
+    if (
+      local.getFullYear() !== year ||
+      local.getMonth() !== month - 1 ||
+      local.getDate() !== date
+    ) {
+      throw invalid(flag, input);
+    }
+    return local;
+  }
+  const stamp = stampPattern.exec(input);
+  if (stamp !== null) {
+    if (stamp[8] !== undefined) {
+      const parsed = new Date(input);
+      if (Number.isNaN(parsed.getTime())) {
+        throw invalid(flag, input);
+      }
+      return parsed;
+    }
+    const [year, month, date, hour, minute, second] = [
+      Number(stamp[1]),
+      Number(stamp[2]),
+      Number(stamp[3]),
+      Number(stamp[4]),
+      Number(stamp[5]),
+      Number(stamp[6] ?? '0')
+    ];
+    const millis = Number((stamp[7]?.slice(1) ?? '').padEnd(3, '0').slice(0, 3) || '0');
+    // Built from parts, not parsed: a date without an offset is local time, so
+    // an overflow (February 31, 25:00) must be rejected rather than normalized.
+    const local = new Date(year, month - 1, date, hour, minute, second, millis);
+    if (
+      local.getFullYear() !== year ||
+      local.getMonth() !== month - 1 ||
+      local.getDate() !== date ||
+      local.getHours() !== hour ||
+      local.getMinutes() !== minute ||
+      local.getSeconds() !== second
+    ) {
+      throw invalid(flag, input);
+    }
+    return local;
+  }
+  throw invalid(flag, input);
+}
+
+/**
+ * The `--since`/`--until` window, both UTC instants: default one hour ending `now`.
+ * A future start or an empty or reversed window fails before any connection is opened.
+ */
+export function parseWindow(
+  now: Date,
+  { since, until }: { readonly since?: string; readonly until?: string }
+): TimeWindow {
+  const end = until === undefined ? now : parseWhen('--until', until, now);
+  const start =
+    since === undefined ? new Date(end.getTime() - defaultMs) : parseWhen('--since', since, now);
+  if (start.getTime() > now.getTime()) {
+    throw new UsageError('--since is in the future');
+  }
+  if (start.getTime() >= end.getTime()) {
+    throw new UsageError('--since must be before --until');
+  }
+  return { start, end };
+}

@@ -33,6 +33,8 @@ export interface HactlContext extends CommandContext {
   readonly binary: string | undefined;
   /** `<os>-<arch>`, as in the release asset names. */
   readonly platform: string;
+  /** The current time; faked in tests for deterministic windows. */
+  readonly now: () => Date;
 }
 
 export function buildProcessContext(): HactlContext {
@@ -63,7 +65,8 @@ export function buildProcessContext(): HactlContext {
       return () => process.off('SIGINT', listener);
     },
     binary: isSea() ? process.execPath : undefined,
-    platform: `${process.platform}-${process.arch}`
+    platform: `${process.platform}-${process.arch}`,
+    now: () => new Date()
   };
 }
 

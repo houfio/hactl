@@ -117,7 +117,16 @@ test('hidden entities are listed and marked; disabled ones only with all', () =>
 test('entities are sorted by id', () => {
   assert.deepEqual(
     toEntities(current, entities, devices, { all: true }).map((item) => item.id),
-    ['light.kitchen', 'sensor.hall_temp', 'sensor.unused', 'sensor.yaml_only', 'switch.hidden_plug']
+    [
+      'automation.hall_light',
+      'automation.legacy',
+      'light.kitchen',
+      'script.notify_all',
+      'sensor.hall_temp',
+      'sensor.unused',
+      'sensor.yaml_only',
+      'switch.hidden_plug'
+    ]
   );
 });
 

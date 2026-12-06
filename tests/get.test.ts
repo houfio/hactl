@@ -122,6 +122,8 @@ test('get entities lists entities with a state as summaries', async () => {
   const result = await get('entities');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [
+    { id: 'automation.hall_light', name: 'Hall light', state: 'on', integration: 'automation' },
+    { id: 'automation.legacy', name: 'Legacy', state: 'on' },
     {
       id: 'light.kitchen',
       name: 'Ceiling',
@@ -131,6 +133,7 @@ test('get entities lists entities with a state as summaries', async () => {
       device: 'dev-kitchen',
       integration: 'hue'
     },
+    { id: 'script.notify_all', name: 'Notify all', state: 'off', integration: 'script' },
     {
       id: 'sensor.hall_temp',
       name: 'Hall temperature',
@@ -389,9 +392,15 @@ test('get entities filters by floor through the area, and by own labels only', a
 
 test('get entities filters by --state and --search, combined with other filters', async () => {
   const { get } = await setup();
-  assert.deepEqual(ids(await get('entities', '--state', 'off')), ['switch.hidden_plug']);
+  assert.deepEqual(ids(await get('entities', '--state', 'off')), [
+    'script.notify_all',
+    'switch.hidden_plug'
+  ]);
   assert.deepEqual(ids(await get('entities', '--state', 'nope')), []);
-  assert.deepEqual(ids(await get('entities', '--search', 'hall')), ['sensor.hall_temp']);
+  assert.deepEqual(ids(await get('entities', '--search', 'hall')), [
+    'automation.hall_light',
+    'sensor.hall_temp'
+  ]);
   assert.deepEqual(ids(await get('entities', '--search', 'HUE')), [
     'light.kitchen',
     'sensor.hall_temp'
@@ -433,8 +442,8 @@ test('--state matches the printed state without matching raw credential values',
 test('--limit truncates and --count counts the filtered list', async () => {
   const { get } = await setup();
   assert.deepEqual(ids(await get('entities', '--limit', '2')), [
-    'light.kitchen',
-    'sensor.hall_temp'
+    'automation.hall_light',
+    'automation.legacy'
   ]);
   assert.deepEqual(ids(await get('areas', '--limit', '1')), ['hall']);
   assert.deepEqual((await get('entities', '--domain', 'sensor', '--count')).json(), { count: 2 });

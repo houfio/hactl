@@ -102,6 +102,40 @@ test('a template without an answer fails with timeout', async () => {
   await assert.rejects(session.send('render_template'), TimeoutError);
 });
 
+for (const command of [
+  'trace/list',
+  'trace/get',
+  'trace/contexts',
+  'logbook/get_events',
+  'history/history_during_period'
+]) {
+  test(`a missing reply to ${command} fails with timeout`, async () => {
+    const ha = new FakeHa();
+    const connect: typeof ha.connect = (url, events) => {
+      const socket = ha.connect(url, events);
+      return {
+        ...socket,
+        send: (data) => void (data.includes(command) || socket.send(data))
+      };
+    };
+    const session = await openHa(connect, active(), 20);
+    await assert.rejects(session.send(command), TimeoutError);
+  });
+}
+
+test('a missing reply to another command fails with unreachable', async () => {
+  const ha = new FakeHa();
+  const connect: typeof ha.connect = (url, events) => {
+    const socket = ha.connect(url, events);
+    return {
+      ...socket,
+      send: (data) => void (data.includes('get_states') || socket.send(data))
+    };
+  };
+  const session = await openHa(connect, active(), 20);
+  await assert.rejects(session.send('get_states'), UnreachableError);
+});
+
 test('a rejected token fails with unauthorized and a token-set hint', async () => {
   const ha = new FakeHa();
   ha.token = 'other';
