@@ -14,14 +14,14 @@ The canonical current workspace directory SHALL contain `hactl-sync.json`, a str
 - **THEN** planning fails without an HA write
 
 ### Requirement: Explicit target enrollment
-`hactl sync enroll <context> <url>` SHALL confirm the context and normalized URL selected by trusted local settings without overriding them. Private enrollment SHALL bind the canonical workspace path, enrollment ID, context and normalized URL, and a reliable HA instance ID when available. No workspace input SHALL provide endpoints, credentials, SSH settings, remote paths or executable hooks.
+`hactl sync enroll <context> <url>` SHALL confirm the context and normalized URL selected by trusted local settings without overriding them. Private enrollment SHALL bind the canonical workspace path, enrollment ID, context and normalized URL. No workspace input SHALL provide endpoints, credentials, SSH settings, remote paths or executable hooks.
 
 #### Scenario: Separate checkout
 - **WHEN** a user runs sync from another checkout of the same Git revision
 - **THEN** it requires its own enrollment and does not reuse the first checkout's baseline
 
 ### Requirement: Target changes invalidate enrollment
-Sync SHALL refuse a changed local target before contacting HA and a changed reliable instance ID before resource operations. Switching or replacing a target SHALL require `sync enroll --replace` without carrying baselines or plans into the new enrollment. If HA lacks a reliable instance ID, same-URL replacement SHALL require operator re-enrollment.
+Sync SHALL refuse a changed context name or normalized URL before contacting HA. Switching or replacing a target SHALL require `sync enroll --replace` without carrying baselines or plans into the new enrollment. HA exposes no stable instance ID, so help SHALL state that a different instance at the same URL is not detected.
 
 #### Scenario: Repository selects a different existing profile
 - **GIVEN** an enrolled workspace's project settings select a different locally defined context
@@ -29,10 +29,10 @@ Sync SHALL refuse a changed local target before contacting HA and a changed reli
 - **THEN** sync refuses before contacting HA and neither enrollment nor baseline changes
 
 ### Requirement: Supported editor resources and confirmed absence
-Sync SHALL support automations, scripts and scenes through the editor REST API, without SSH or host file fallback. Live reads SHALL distinguish present, confirmed absent and unavailable. Generic 404, unsupported routes, read errors and permission refusals SHALL NOT establish absence.
+Sync SHALL support automations, scripts and scenes through the editor REST API, without SSH or host file fallback. Live reads SHALL distinguish present, confirmed absent and unavailable. Only HA's JSON `Resource not found` 404 for an editor config SHALL establish absence; other 404s, read errors and permission refusals SHALL NOT.
 
 #### Scenario: Endpoint capability is unknown
-- **WHEN** a 404 cannot be distinguished from a missing or unsupported editor route
+- **WHEN** the editor route answers a plain-text 404 instead of HA's JSON `Resource not found`
 - **THEN** the resource is unavailable and no create is proposed
 
 ### Requirement: Editor creates shall not shadow live YAML IDs
@@ -119,10 +119,29 @@ Apply SHALL persist required preimages and in-flight records before dispatch and
 - **THEN** JSON distinguishes verified, failed, unknown and unattempted operations without contacting the instance
 
 ### Requirement: Persistence is not runtime activation
-Sync SHALL neither reload nor restart HA explicitly. It SHALL describe API persistence separately from asynchronous reload, runtime activation and health, and distinguish API-visible backing-file drift from arbitrary host edits.
-
-Sync command help SHALL document workspace scope, arguments, effects, target confirmation, approval, redacted output and journal recovery. It SHALL explain that the last live check is client-side, not an atomic compare-and-swap.
+Sync SHALL neither reload nor restart HA explicitly. It SHALL describe API persistence separately from asynchronous reload, runtime activation and health, state that the editor API persists to its files even when the configuration does not load them, and distinguish API-visible backing-file drift from arbitrary host edits.
 
 #### Scenario: Read-back succeeds before automatic reload
 - **WHEN** the editor API reflects the newly stored body before runtime activation
 - **THEN** the result reports persistence verification only
+
+### Requirement: Sync help
+Sync command help SHALL document workspace scope, arguments, effects, target confirmation, approval, redacted output and journal recovery. It SHALL explain that the last live check is client-side, not an atomic compare-and-swap.
+
+#### Scenario: Help
+- **WHEN** the user runs `hactl sync --help`
+- **THEN** it describes each route, its effect, plan approval and that the live check is not atomic
+
+### Requirement: Sync state and effects
+Enrollments, baselines, plans, journals and preimages SHALL live in the `sync/` state subfolder. `sync apply` can change HA; `sync enroll`, `adopt`, `plan` and `pull` SHALL NOT change HA but can write local files; `sync journal` only reads local state. Root help SHALL classify each route accordingly.
+
+#### Scenario: Root help
+- **WHEN** the user runs `hactl --help`
+- **THEN** it lists `sync apply` among the commands that can change the instance and the other sync routes as local-only or read-only
+
+### Requirement: Sync preimages exclude the active token
+A sync preimage SHALL follow the shared rule for private recovery data. If the config to back up contains the active token literally, the operation SHALL write neither the preimage nor the HA change, and record the failure without the token.
+
+#### Scenario: Active token refused in sync preimage
+- **WHEN** an approved sync operation would back up a config containing the active token
+- **THEN** it writes neither that preimage nor the HA change, and records failure without the token

@@ -1,12 +1,18 @@
 # Design
 
+## Context
+
+SSH reaches the HA config either directly (the HAOS SSH app, where `/config` is a symlink to `/homeassistant`) or through `docker exec <container>` on the Docker host. Both provide `tar`, `find`, `stat`, `sha256sum`, `mktemp` and `mv`. Python writes `__pycache__/*.pyc` next to loaded component code.
+
 ## Decisions
 
-- Use the existing context, SSH authentication and container selection. Add a per-context allowlist managed through trusted local context settings, never through project configuration. Derive the destination from the validated literal domain and the platform's existing `/config` view. No remote path, endpoint, container or command comes from a source tree.
-- Fingerprint a sorted component-relative manifest of regular file names and SHA-256 byte digests; include a distinct missing-tree expectation. Compare the complete captured source and destination manifests, not file times or a guessed version. Stage and validate an immutable input before dispatch, bound file count, bytes and path depth, and use a target-scoped lock among hactl operations. Constrain path resolution during staging and replacement as well as during discovery.
-- Do not stage or interpret repository-provided shell commands; transfer ordinary files only, without preserving special filesystem metadata. The runtime may later load trusted component code after an operator restarts it; hactl does not certify code or compatibility.
-- Journal enough to distinguish a verified result from a failed or unknown transfer. Make per-file replacement atomic where supported, not the entire directory transaction. Keep manifest-bound backups outside Git, private and usable as a reviewed source for a later guarded push. Restoring overwritten files is not an automatic reversal of newly added files.
+- **Trusted scope.** The allowlist lives in the context (`components: [domain, …]`, set with `ctx set --component` and cleared with `--no-components`), never in project files. Domains must match HA's `^[a-z0-9_]+$`. The destination is always `<config>/custom_components/<domain>`, where `<config>` is `/config` resolved once with `realpath`; confinement checks are against that resolved root.
+- **Manifest.** A sorted list of component-relative regular file paths with SHA-256 digests, excluding any `__pycache__` folder and `*.pyc` file. Symlinks, hard links (`stat` link count above 1), special files and paths escaping the tree are refused on either side. Bound file count, total bytes and depth. A missing tree is confirmed only by a successful `test ! -e` on the resolved path; any other failure is unavailable.
+- **Transfer.** Stream a `tar` archive of regular files over SSH stdin or stdout through a new runner that handles bytes; never send commands from the source tree. Pull extracts into a temporary local directory, verifies it against the remote manifest, then renames it to the new `--out` directory. Push stages files in a temporary remote directory inside the component's parent, then replaces each changed file with `mv` (atomic per file, not per tree).
+- **Guards.** Push requires `--if-hash` or, for a confirmed missing tree, `--if-absent`, rechecked immediately before replacing files, with a local lock per target among hactl processes. A desired tree that omits a live file is refused. A no-op writes nothing.
+- **Preimages and results.** Before replacing files, save their bytes and the live manifest under `components/` in the state folder, refusing content that holds the active token. Verify the final remote manifest; report `restartRequired: true` for a verified change and `false` for a no-op. On a failed or ambiguous transfer, report which files are verified, unknown or untouched and never retry.
+- **Local verification.** `npm run dev:up` gains an opt-in SSH sidecar with a `docker` CLI talking to the container engine, so the Docker route runs against the local test instance.
 
 ## Risks / Trade-offs
 
-An external editor can race a client-side guard. Abort remaining writes on detected interference, report partial or unknown outcomes and never retry an ambiguous write automatically.
+An external editor can race the client-side guard. Restoring replaced files does not remove files a push added. hactl does not certify component code or compatibility.

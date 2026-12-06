@@ -1,31 +1,57 @@
 # Spec Delta
 
+## Purpose
+
+Lets a person or agent reload a config entry or remove it after reviewing its registry impact, without SSH and without implying that removal can be undone.
+
 ## ADDED Requirements
 
 ### Requirement: Reload an exact config entry
-`hactl integration reload <entry-id>` SHALL locate the exact entry from the active context and invoke the supported HA reload operation without SSH. Missing or unsupported entries SHALL fail without a lifecycle request. The result SHALL distinguish the request's acceptance, observed entry state and unverified outcome; acceptance alone SHALL NOT be reported as successful loading. The command SHALL NOT restart HA.
+`hactl integration reload <entry-id>` SHALL read that exact entry and ask HA to reload it, without SSH. It SHALL fail with `not_found` for a missing entry and with `conflict` for an entry HA reports as not supporting unload or as disabled, sending no reload. After HA answers, it SHALL reread the entry and print `{ id, requireRestart, state }` when it is `loaded`, or otherwise fail with `ha_error` naming the observed state and reason.
 
-#### Scenario: Accepted reload still loading
-- **WHEN** HA accepts a reload but the observed entry is still loading
-- **THEN** the command reports the separately observed state without claiming a healthy reload
+#### Scenario: Entry without unload support
+- **GIVEN** an entry reports `supports_unload: false`
+- **WHEN** the user runs `hactl integration reload` for it
+- **THEN** it fails with `conflict` and sends no reload request
 
-### Requirement: Review and approve config-entry removal
-`hactl integration delete <entry-id> --dry-run` SHALL show a redacted preview of the exact entry, known affected devices and entities, available setting references and HA removal constraints without changing HA. It SHALL state the inventory limits and distinguish unavailable inputs from an empty result. Only a preview with required impact data available SHALL provide an approval hash.
+#### Scenario: Reload that does not load
+- **WHEN** HA accepts a reload but the reread entry is not `loaded`
+- **THEN** the command fails with `ha_error` naming the observed state and reason, and prints nothing on standard output
 
-#### Scenario: Partial impact data
-- **WHEN** HA refuses a relationship read necessary to establish the removal impact
-- **THEN** the preview names the unavailable data and cannot authorize deletion
+### Requirement: Unknown reload outcome
+When the reload request fails after it may have been sent, the command SHALL reread the entry, fail with `ha_error` stating that the outcome is unknown and the observed state, and SHALL NOT resend the request.
 
-### Requirement: Guard and verify config-entry removal
-Delete SHALL require a preview's `--approve <hash>` bound to the active target, entry, observable entry state and reviewed impact. It SHALL reread those inputs before dispatch and refuse stale approval with `conflict`. It SHALL verify removal through the entry API, not treat an unavailable read as proof of removal, and SHALL NOT promise rollback.
+#### Scenario: Connection lost after sending
+- **WHEN** the connection fails while HA processes a reload
+- **THEN** the command reports the outcome as unknown without retrying
 
-#### Scenario: Impact changes after approval
-- **WHEN** a new device appears in the removal impact after review
-- **THEN** the old approval fails without invoking delete
+### Requirement: Preview config-entry removal
+`hactl integration delete <entry-id> --dry-run` SHALL print, without changing HA, the redacted entry metadata, its subentry count, the entities it owns, the devices that would be removed because it is their only entry, and the devices that would only be unlinked. When the impact is complete it SHALL include an approval `hash`; if a registry read fails, it SHALL name the unavailable data and give no hash.
+
+#### Scenario: Shared device
+- **GIVEN** a device belongs to the entry and to another entry
+- **WHEN** the user previews deleting the entry
+- **THEN** the device is listed as unlinked, not removed
+
+#### Scenario: Entities placed on another entry's device
+- **GIVEN** the entry owns an entity attached to a device of another entry
+- **WHEN** the user previews deleting the entry
+- **THEN** the entity is listed as removed and the device is not listed
+
+### Requirement: Guarded config-entry removal
+Without `--dry-run`, delete SHALL require `--approve <hash>`. The hash SHALL cover the active target, entry ID, modification time, state, disabled state and impact. The command SHALL recompute it immediately before deleting and fail with `conflict` on a mismatch. It SHALL verify removal by a `not_found` entry read, print `{ id, requireRestart, verified: true }`, and keep no backup.
+
+#### Scenario: Impact changes after the preview
+- **WHEN** a new device joins the entry after the preview
+- **THEN** the old hash fails with `conflict` and nothing is deleted
+
+#### Scenario: Removal cannot be verified
+- **WHEN** HA accepts the delete but the entry read fails other than with `not_found`
+- **THEN** the command fails with `ha_error` and does not report verified removal
 
 ### Requirement: Integration lifecycle effects and help
-In addition to the routes classified in `queries`, delete preview SHALL NOT change HA; reload and approved delete can change it. Help SHALL cover exact entry IDs, preview scope, approval, uncertainty in reload and impact, and irreversible removal.
+`integration reload` and `integration delete` without `--dry-run` can change HA; the preview SHALL NOT. Help SHALL cover exact entry IDs, the refused entries, the meaning of `requireRestart`, the preview's registry scope, approval, that removal cannot be undone with `rollback`, and that references in automations, scripts and dashboards are not updated.
 
-#### Scenario: Discover lifecycle actions
-- **WHEN** the user asks for root or integration command help
-- **THEN** it distinguishes integration lifecycle actions from read-only integration inspection.
+#### Scenario: Group help
+- **WHEN** the user runs `hactl integration --help`
+- **THEN** it distinguishes reload and delete from read-only `hactl get integrations`

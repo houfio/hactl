@@ -1,12 +1,13 @@
 # Tasks
 
-## 1. Standalone dashboard adapter
+## 1. Dashboard reads
 
-- [ ] 1.1 Add exact-path dashboard lookup and standalone reads; exercise storage, named-empty, default, YAML, missing and refused cases on supported disposable HA versions.
-- [ ] 1.2 Implement bounded body/patch decoding and canonical comparison. Test ambiguous YAML, ordered arrays, custom keys, invalid patch paths and comment-only changes.
+- [ ] 1.1 Add `get dashboards` with list-first lookup, mode, confirmed missing body and recovery-mode refusal. Test storage, YAML-mode, unlisted, no-body, string-body and refused reads, and that the default dashboard is never targeted.
+- [ ] 1.2 Add the `yaml` dependency and bounded body and patch decoding with canonical hashing and semantic diff. Test duplicate keys, custom tags, alias bombs, non-JSON values, invalid patch paths, card moves and comment-only changes.
 
 ## 2. Guarded writes and recovery
 
-- [ ] 2.1 Wire apply and preview through shared reference checks, live guards and verifiable read-back; test stale hashes, indeterminate absence, no-ops, first saves and unknown outcomes.
-- [ ] 2.2 Extend standalone backups and rollback; test private file mode, cross-target refusal, intervening edits and refusal of sync preimages.
-- [ ] 2.3 Document routes, flags, effects and rendering limits in CLI help. Run `npm run check` and `openspec validate add-dashboard-commands --strict`.
+- [ ] 2.1 Add `apply dashboard` with preview, reference checks, `--if-hash` or `--if-absent`, recheck before saving and read-back. Test stale hashes, YAML-mode refusal, recovery mode at dispatch, no-ops, first saves, redaction placeholders and a mismatched read-back.
+- [ ] 2.2 Add dashboard backups and `rollback` support. Test private file modes, cross-target refusal, an intervening edit, and that a first save offers no rollback.
+- [ ] 2.3 Generalize the redaction and state-folder wording in code comments and help where it names only apply backups. Document routes, inputs, guards, backups and rendering limits in CLI help.
+- [ ] 2.4 Exercise reads and saves on a disposable instance with storage and YAML-mode dashboards. Run `npm run check` and `openspec validate add-dashboard-commands --strict`.

@@ -3,7 +3,7 @@
 ## 1. Workspace and enrollment
 
 - [ ] 1.1 Parse the strict versioned workspace, JSON bodies and safe in-workspace paths; test duplicate IDs/paths, malformed inputs, symlink escape and missing files.
-- [ ] 1.2 Add explicit enrollment and replacement, private versioned state and target coordination. Test changed project selectors, changed URLs, same-URL replacement handling, and independent checkouts.
+- [ ] 1.2 Add explicit enrollment and replacement, private versioned state and target coordination. Test changed project selectors, changed URLs, `--replace`, and independent checkouts.
 
 ## 2. Editor adapter and three-way planning
 
@@ -14,9 +14,9 @@
 
 - [ ] 3.1 Require plan-bound approval and verify target, input and whole-plan preflight. Recheck each operation before dispatch; test stale inputs/live state, failed validation, create races, and verified read-back.
 - [ ] 3.2 Persist local intents, private preimages and apply outcomes with crash-ordering tests. Add journal inspection and stderr IDs; test preflight refusal vs partial completion, interruption before and after dispatch, ambiguous read-back, and verified-only baseline advancement.
-- [ ] 3.3 Document sync effects, flags and output via CLI help; cover local-only journal inspection, transport limits and read-back versus runtime activation.
+- [ ] 3.3 Document sync effects, flags and output via CLI help and classify the sync routes in root help; cover local-only journal inspection, the missing instance ID, transport limits and read-back versus runtime activation.
 
 ## 4. Verification
 
-- [ ] 4.1 Exercise supported disposable HA versions: API-level absence vs unavailable, adopt/edit/apply/pull, YAML collision, API-visible backing-file drift, stale plans and reconnect/read-back.
+- [ ] 4.1 Exercise a disposable instance whose configuration includes the editor files, and one that does not: JSON versus plain-text 404, adopt/edit/apply/pull, YAML collision, API-visible backing-file drift, stale plans and reconnect/read-back.
 - [ ] 4.2 Run `npm run check` and `openspec validate add-git-sync-workflow --strict`.

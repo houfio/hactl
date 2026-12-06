@@ -1,11 +1,13 @@
 # Tasks
 
-## 1. Target and transfer boundaries
+## 1. Scope and test route
 
-- [ ] 1.1 Add trusted context allowlisting and reuse the HAOS/Docker SSH routing. Test missing SSH, unlisted domains, untrusted workspace settings and refusal before transfer.
-- [ ] 1.2 Build manifest hashing and bounded staging; test unsafe paths, unsafe file types, byte changes without timestamp changes, and confirmed absence versus unreadable paths.
+- [ ] 1.1 Add the `components` allowlist to the context shape and `ctx set --component` / `--no-components`. Test invalid domains, updates and that project settings cannot set it.
+- [ ] 1.2 Extend `scripts/dev-ha.ts` with an opt-in SSH sidecar whose `docker` CLI reaches the test container, and document it in the README's local testing section.
+- [ ] 1.3 Add a byte-capable SSH runner and the remote manifest read with the `/config` realpath, cache exclusions and bounds. Test missing SSH, unlisted domains, symlinks, hard links, special files, oversized trees and confirmed absence versus unreadable paths.
 
-## 2. Standalone transfer and verification
+## 2. Transfer and verification
 
-- [ ] 2.1 Add standalone pull and push with read-only previews, exact live guards, private backups and read-back. Test stale state, no-op and no-delete behavior, interrupted and unverifiable writes, and restart signals.
-- [ ] 2.2 Exercise both supported installations over SSH. Document arguments, effects, local output and recovery limits in CLI help. Run `npm run check` and `openspec validate add-custom-component-commands --strict`.
+- [ ] 2.1 Add `components pull` with `--dry-run`, verified export to a new directory and refusal of exports that redaction would change. Test interrupted transfers and a source changing during export.
+- [ ] 2.2 Add `components push` with `--dry-run`, `--if-hash` / `--if-absent`, the target lock, private preimages, per-file replacement and manifest read-back. Test stale hashes, omitted live files, no-ops, interrupted and unverifiable writes, and restart reporting.
+- [ ] 2.3 Exercise pull and push over the Docker route on the local test instance and read-only pulls over the HAOS route. Document the allowlist, flags, output, backups and restart in CLI help, and add `components push` to the commands that can change HA in root help. Run `npm run check` and `openspec validate add-custom-component-commands --strict`.

@@ -1,56 +1,68 @@
 # Spec Delta
 
+## Purpose
+
+Lets a person or agent read and safely replace or patch the body of a named Home Assistant dashboard, and restore it from a private backup, without a Git workspace.
+
 ## ADDED Requirements
 
-### Requirement: Read an explicitly named storage dashboard
-`hactl get dashboards <url-path>` SHALL resolve that exact path using authenticated HA metadata, without SSH, and return the redacted body and its canonical SHA-256, or identify a confirmed named storage dashboard without a saved body. It SHALL NOT fall back to a default or use an unsupported, generated, YAML-mode or missing dashboard. A refused, failed or ambiguous read SHALL NOT establish absence.
+### Requirement: Read named dashboards
+`hactl get dashboards` SHALL list HA's named dashboards as `{ id, title, mode }` sorted by `id` (the URL path), without SSH. `hactl get dashboards <url-path>` SHALL resolve that exact path in HA's dashboard list, failing with `not_found` if it is absent, and print `{ id, title, mode, hash, config }` with the redacted body, or `bodyAbsent: true` for a storage dashboard HA confirms has no saved body.
 
 #### Scenario: Named dashboard without a body
-- **WHEN** HA confirms the selected storage dashboard exists but has no saved body
-- **THEN** the command reports confirmed absence of the body without reporting absence of the dashboard
+- **WHEN** HA lists a storage dashboard and reports no saved body for it
+- **THEN** the command prints `bodyAbsent: true` instead of failing with `not_found`
 
-### Requirement: Dashboard input and comparison
-`hactl apply dashboard <url-path>` SHALL require either `--file <path|->` (one YAML 1.2 mapping of JSON-compatible values) or `--patch <path|->` (one JSON Patch array against an existing body), not `--delete`. Input size, nesting, patch size and alias expansion SHALL be bounded. Duplicate keys, custom tags, non-JSON values, failed patch operations and non-mapping results SHALL be refused.
+#### Scenario: Default dashboard
+- **WHEN** the user names a path that is not in HA's dashboard list
+- **THEN** it fails with `not_found` and never reads the default dashboard instead
 
-#### Scenario: Unsupported tag
+### Requirement: Dashboard evidence
+Only HA's "No config found." answer for a listed storage dashboard SHALL establish a missing body; other read failures SHALL be reported as errors, not absence. In HA's recovery mode, reads and writes of dashboard bodies SHALL fail with `ha_error`, since HA hides stored bodies there.
+
+#### Scenario: Recovery mode
+- **GIVEN** HA runs in recovery mode
+- **WHEN** the user reads a storage dashboard
+- **THEN** it fails with `ha_error` rather than reporting a missing body
+
+### Requirement: Dashboard input
+`hactl apply dashboard <url-path>` SHALL take exactly one of `--file <path|->` (one YAML 1.2 mapping of JSON-compatible values) or `--patch <path|->` (one JSON Patch array applied to the existing object body); `--delete` SHALL fail with `usage_error`. Input size, nesting, patch length and alias expansion SHALL be bounded. Duplicate keys, custom tags, non-JSON values, failed patch operations, non-mapping results and redaction placeholders SHALL be refused before connecting or saving.
+
+#### Scenario: Include tag
 - **WHEN** a dashboard file contains an HA YAML include tag
-- **THEN** apply refuses it without saving
+- **THEN** apply fails with `usage_error` without saving
 
-### Requirement: Compare and validate the complete dashboard body
-Semantic comparison SHALL ignore mapping key order and preserve sequence order and unknown card keys. The complete desired body SHALL undergo the existing check for known literal configuration references. Redaction placeholders SHALL NOT be sent to HA.
+### Requirement: Compare and check the complete body
+The body hash SHALL be the SHA-256 of its canonical JSON. The diff SHALL ignore mapping key order, keep sequence order and keep unknown card keys. The complete desired body SHALL pass the existing check for literal configuration references.
 
 #### Scenario: Patch moves a card
-- **WHEN** a valid patch moves an entry in a cards array
-- **THEN** the move is shown as a semantic change, and applying it saves the complete resulting body
+- **WHEN** a valid patch moves a card within a cards array
+- **THEN** the move is shown as a change and the complete resulting body is saved
 
 ### Requirement: Dashboard preview and guarded save
-`--dry-run` SHALL report the redacted operation, exact live hash or confirmed absence, desired hash, diff and reference issues without saving or writing a backup. A mutating apply SHALL require exactly one of `--if-hash <sha256>` or `--if-absent`. The latter is only for a first whole-body save to a confirmed named writable storage dashboard. Before saving, apply SHALL recheck writability and live state and refuse stale expectations with `conflict`.
+`--dry-run` SHALL print the redacted operation, live hash or `bodyAbsent`, desired hash, diff and reference issues without saving or writing a backup. A save SHALL require exactly one of `--if-hash <sha256>` or `--if-absent`, the latter only for a confirmed missing body. Immediately before saving, apply SHALL recheck the mode, recovery mode and live state, failing with `conflict` on a mismatch. YAML-mode dashboards SHALL be refused with `conflict`.
 
-#### Scenario: Another editor changes the dashboard
-- **WHEN** the body hash no longer matches the reviewed hash
-- **THEN** apply refuses without saving or overwriting the newer body
+#### Scenario: Another editor changed the dashboard
+- **WHEN** the live body hash no longer matches `--if-hash`
+- **THEN** apply fails with `conflict` and saves nothing
 
-#### Scenario: First save
-- **WHEN** a whole-body save is explicitly guarded by confirmed absence
-- **THEN** it can save an eligible dashboard without a preimage and does not offer rollback to an empty body
+### Requirement: Dashboard backup and read-back
+Before saving over an existing body, apply SHALL write a private standalone backup holding the raw body, URL path, context and normalized URL. A matching no-op SHALL save nothing and write no backup. After saving, apply SHALL read the body back and report verified persistence only on a match, without claiming the frontend renders it.
 
-### Requirement: Preserve the dashboard preimage and verify persistence
-Before saving over an existing dashboard body, apply SHALL persist a private atomic `0600` standalone backup bound to the active context and normalized URL. It SHALL NOT save or back up a matching no-op. It SHALL verify the body by read-back before reporting persistence, without claiming runtime activation or correct rendering.
-
-#### Scenario: Save is not verified
-- **WHEN** HA acknowledges the write but read-back does not match the desired body
-- **THEN** apply does not report verified persistence and retains the backup
+#### Scenario: Read-back differs
+- **WHEN** HA acknowledges the save but the read-back body differs
+- **THEN** apply fails with `ha_error` naming the backup
 
 ### Requirement: Guarded dashboard rollback
-`hactl rollback <backup-id>` SHALL recognize standalone dashboard backups only, bind the restore to the original context name, normalized URL and exact dashboard path, and support read-only `--dry-run` with a redacted diff and current hash. A restore SHALL require and recheck `--if-hash <sha256>`, use the dashboard save safeguards and verify the restored body by read-back. It SHALL NOT clear a body or create or delete dashboard metadata.
+`hactl rollback <backup-id>` SHALL accept dashboard backups, bound to their context name, normalized URL and URL path, with a read-only `--dry-run` showing the redacted diff and live hash. A restore SHALL require and recheck `--if-hash <sha256>`, use the save guards and verify by read-back. It SHALL NOT clear a body or change dashboard metadata.
 
-#### Scenario: Change after rollback preview
-- **WHEN** HA has a different body hash or no longer confirms the target as writable
-- **THEN** rollback does not restore the backup
+#### Scenario: Change after the rollback preview
+- **WHEN** the live body hash differs from `--if-hash` at restore time
+- **THEN** rollback fails with `conflict` and restores nothing
 
 ### Requirement: Dashboard command help
-Help SHALL explain standalone inputs, preview, body and backup limits, concurrency guards, output, effects and the distinction between persistence and rendering.
+Help SHALL explain the dashboard list lookup, storage and YAML modes, the excluded default dashboard, both inputs, the preview, guards, backups, recovery mode and that persistence is not rendering. `apply` remains among the commands that can change HA; `get dashboards` only reads.
 
-#### Scenario: Discover the standalone edit
-- **WHEN** the user asks for help for the dashboard apply route
-- **THEN** it describes full-body and patch inputs, the read-only preview and the required live precondition.
+#### Scenario: Discover the dashboard edit
+- **WHEN** the user runs `hactl apply --help`
+- **THEN** it describes the dashboard kind, both inputs, the preview and the required live precondition

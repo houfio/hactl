@@ -2,13 +2,15 @@
 
 ## Why
 
-The CLI can inspect the HA registries but cannot maintain the organization or metadata it finds there. Operators need to review and guard those edits without touching HA storage files.
+The CLI can inspect HA's registries but cannot maintain the organization and metadata it finds there. Operators need to review those edits and guard them against concurrent changes, without touching HA's storage files.
 
 ## What Changes
 
-- Add create, update and delete for areas, floors and labels, and update for entity and device metadata.
-- Include HA-supported main-entity selection and automatic entity ID assignment, with proposed ID and impact visible before approval.
-- Require redacted previews, versioned live preconditions and verification after each write. Do not manage entity/device lifecycles or rewrite dependent configs.
+- Add `hactl registry <area|floor|label> <create|update|delete>` and `hactl registry <entity|device> update` over HA's registry WebSocket commands.
+- Check every referenced floor, area and label before writing: HA stores an unknown floor on an area and silently drops unknown labels.
+- Preview automatic entity IDs with HA's read-only `get_automatic_entity_ids`, and show the records a delete clears.
+- Require a reviewed `--approve <hash>` bound to the records' modification times, verify by read-back, and print the before and after state instead of keeping local preimage files.
+- Out of scope: creating or removing entities and devices, entity options, categories, and rewriting configs that refer to a changed entity ID.
 
 ## Capabilities
 
@@ -18,4 +20,4 @@ The CLI can inspect the HA registries but cannot maintain the organization or me
 
 ## Impact
 
-Adds `registry` routes over the same authenticated HA registry APIs used by the existing read commands. No SSH or instance storage-file edits.
+Adds a `registry` route group over the authenticated registry APIs that `get` already reads (admin token for writes). No SSH and no local state.

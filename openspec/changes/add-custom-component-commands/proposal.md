@@ -2,14 +2,16 @@
 
 ## Why
 
-Operators need to inspect and deploy explicitly selected custom components without tying file transfer to Git or giving a checkout general SSH access.
+Operators need to inspect and deploy explicitly allowed custom components without tying file transfer to Git or giving a checkout general SSH access.
 
 ## What Changes
 
-- Add standalone SSH pull and guarded push for a single allowlisted `custom_components` domain.
-- Add read-only previews, a remote file-hash precondition, verified read-back and private preimages.
-- Report that a restart is required after a verified change; never check, reload or restart HA implicitly.
-- Do not remove live files, install packages, manage dependencies, or support arbitrary remote paths or commands.
+- Add `hactl components pull <domain>` and guarded `hactl components push <domain>` over the context's existing SSH route (the HAOS SSH app's `/config`, or `docker exec` into the container).
+- Add a per-context allowlist of component domains to `contexts.json`, managed with `hactl ctx set`.
+- Fingerprint trees by a manifest of regular files and SHA-256 digests, excluding the `__pycache__` folders and `.pyc` files Python writes at runtime, which otherwise make every live tree differ from its source.
+- Add read-only previews, a remote manifest-hash precondition, verified read-back and private preimages. Report that a restart is required after a verified change, without restarting.
+- Make the local test instance reachable over SSH through the Docker route, so pushes can be exercised on it.
+- Out of scope: removing live files, installing dependencies, arbitrary remote paths or commands, and checking or restarting HA.
 
 ## Capabilities
 
@@ -19,8 +21,8 @@ Operators need to inspect and deploy explicitly selected custom components witho
 
 ### Modified Capabilities
 
-- `redaction`: Private component preimages and deployable export boundary.
+- `contexts`: The component allowlist in the context shape and `ctx set`.
 
 ## Impact
 
-Extends the existing trusted SSH context with a local allowlist; adds a bounded file-transfer adapter for the existing HAOS and Docker context routes.
+Adds a binary-capable SSH runner (`src/run.ts` only handles text today), a bounded tree transfer over `tar`, and remote checks with `find`, `stat` and `sha256sum`, which both routes provide. Extends `scripts/dev-ha.ts` with an SSH sidecar.
