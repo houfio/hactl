@@ -1,10 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parseEnv } from 'node:util';
 
 const image = 'ghcr.io/home-assistant/home-assistant:2026.12.0';
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -146,23 +147,23 @@ async function main(action: string | undefined): Promise<void> {
     '--format',
     '{{.Image}} {{.State}}'
   );
-  if (action === 'up' && state === `${image} running` && existsSync(envFile)) {
-    console.log(`Local Home Assistant is already running (${name}). Credentials: .e2e/ha.env`);
-    return;
+  const savedToken =
+    action === 'up' && state === `${image} running` && existsSync(envFile)
+      ? parseEnv(await readFile(envFile, 'utf8'))['HACTL_E2E_TOKEN']
+      : undefined;
+  if (!savedToken) {
+    if (state !== '') docker('rm', '-fv', name);
+    await rm(envFile, { force: true });
+    if (action === 'down') {
+      console.log('Local Home Assistant removed.');
+      return;
+    }
+    docker('create', '--name', name, '--publish', '127.0.0.1::8123', '--volume', '/config', image);
+    docker('cp', join(root, 'scripts/e2e-ha.yaml'), `${name}:/config/configuration.yaml`);
+    docker('start', name);
   }
-
-  if (state !== '') docker('rm', '-fv', name);
-  await rm(envFile, { force: true });
-  if (action === 'down') {
-    console.log('Local Home Assistant removed.');
-    return;
-  }
-
-  docker('create', '--name', name, '--publish', '127.0.0.1::8123', '--volume', '/config', image);
-  docker('cp', join(root, 'scripts/e2e-ha.yaml'), `${name}:/config/configuration.yaml`);
-  docker('start', name);
   const url = new URL(`http://${docker('port', name, '8123/tcp')}`);
-  const token = await onboard(url);
+  const token = savedToken || (await onboard(url));
   await mkdir(runtime, { recursive: true, mode: 0o700 });
   await writeFile(
     envFile,
