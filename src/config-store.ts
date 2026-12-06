@@ -127,7 +127,7 @@ export function referencesOf(config: unknown, path = ''): Reference[] {
   return refs;
 }
 
-export interface DiffEntry {
+interface DiffEntry {
   readonly path: string;
   readonly before?: unknown;
   readonly after?: unknown;
@@ -167,7 +167,7 @@ const backupSchema = type({
   config: 'unknown'
 });
 
-export type Backup = typeof backupSchema.infer;
+type Backup = typeof backupSchema.infer;
 
 const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
 
@@ -177,7 +177,7 @@ export function newBackupId(now: Date): string {
   return `${stamp}-${randomBytes(3).toString('hex')}`;
 }
 
-export const safeBackupId = (id: string): boolean => /^[A-Za-z0-9._-]+$/.test(id);
+const safeBackupId = (id: string): boolean => /^[A-Za-z0-9._-]+$/.test(id);
 
 export async function writeBackup(folder: string, backup: Backup): Promise<void> {
   await writeJsonFile(backupPath(folder, backup.backupId), backup);
@@ -194,7 +194,7 @@ export async function readBackup(folder: string, backupId: string): Promise<Back
 export const backupsFolder = (context: HactlContext): string =>
   join(stateFolder(context.env, context.homedir), 'backups');
 
-export const configApiPath = (kind: ConfigKind, id: string): string =>
+const configApiPath = (kind: ConfigKind, id: string): string =>
   `/api/config/${kind}/config/${encodeURIComponent(id)}`;
 
 /** /api/config accepts read-only tokens, so a 401 here means the token is not an admin's. */

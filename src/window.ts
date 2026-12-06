@@ -1,6 +1,6 @@
 import { UsageError } from './errors.ts';
 
-export interface TimeWindow {
+interface TimeWindow {
   readonly start: Date;
   readonly end: Date;
 }

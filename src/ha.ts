@@ -11,7 +11,7 @@ const timeoutMs = 10_000;
 export const haConfig = type({ version: 'string', state: 'string', components: 'string[]' });
 export type HaConfig = typeof haConfig.infer;
 
-export interface JsonRequest {
+interface JsonRequest {
   readonly method?: 'GET' | 'POST' | 'DELETE';
   readonly body?: unknown;
   readonly timeoutMs?: number;

@@ -32,7 +32,7 @@ const commands = [
 ] as const;
 
 /** The six reads entity lists, snapshots and diffs all need. */
-export interface InstanceData {
+interface InstanceData {
   readonly current: typeof states.infer;
   readonly registry: typeof entityRegistry.infer;
   readonly deviceRegistry: typeof deviceRegistry.infer;
@@ -63,7 +63,7 @@ export async function readInstance(
 }
 
 /** Entity filters `snapshot`/`diff` scope records share with `get entities`. */
-export interface EntityScope {
+interface EntityScope {
   readonly domain?: string | undefined;
   readonly area?: string | undefined;
   readonly floor?: string | undefined;
@@ -72,7 +72,7 @@ export interface EntityScope {
 }
 
 /** An entity scope plus whether entity attributes are recorded. */
-export interface SnapshotInput extends EntityScope {
+interface SnapshotInput extends EntityScope {
   readonly attributes?: boolean | undefined;
 }
 
