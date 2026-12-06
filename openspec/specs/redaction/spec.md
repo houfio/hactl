@@ -244,3 +244,11 @@ Every NDJSON line printed by `hactl watch` (state values, changed attributes, ev
 - **GIVEN** an existing automation config literally contains the active `hactl` bearer token
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
 - **THEN** it fails with `ha_error`, writes no backup file, and does not modify HA
+
+### Requirement: Snapshot and diff outputs and files are redacted
+Every snapshot written to stdout or `--out <path>` and every diff printed by `hactl diff` SHALL be redacted under the shared redaction rules before writing, with no way to turn redaction off.
+
+#### Scenario: Redacted snapshot file
+- **GIVEN** `camera.door` has attribute `access_token: "secret123"`
+- **WHEN** the user runs `hactl snapshot --attributes --out /tmp/s.json`
+- **THEN** `/tmp/s.json` stores `access_token: "REDACTED"`
