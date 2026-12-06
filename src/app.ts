@@ -12,6 +12,7 @@ import { callCommand } from './commands/call.ts';
 import { checkCommand } from './commands/check.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { diagnoseCommand } from './commands/diagnose.ts';
+import { diffCommand } from './commands/diff.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { historyCommand } from './commands/history.ts';
 import { logbookCommand } from './commands/logbook.ts';
@@ -21,6 +22,7 @@ import { queryCommand } from './commands/query.ts';
 import { relatedCommand } from './commands/related.ts';
 import { rollbackCommand } from './commands/rollback.ts';
 import { searchCommand } from './commands/search.ts';
+import { snapshotCommand } from './commands/snapshot.ts';
 import { templateCommand } from './commands/template.ts';
 import { tracesCommand } from './commands/traces.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
@@ -67,6 +69,8 @@ const root = buildRouteMap({
     overview: overviewCommand,
     search: searchCommand,
     related: relatedCommand,
+    snapshot: snapshotCommand,
+    diff: diffCommand,
     traces: tracesCommand,
     logbook: logbookCommand,
     history: historyCommand,
@@ -94,11 +98,13 @@ Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and se
 and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
 applying it, and \`hactl diagnose\` summarizes instance health or collects details
 about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
-automation, script and scene configs.
+automation, script and scene configs. \`hactl snapshot\` records a scoped baseline
+and \`hactl diff\` compares the live instance against one.
 
 \`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
-\`watch\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\`, \`apply\` and
-\`rollback\` for actions that change the instance.
+\`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\` and \`diff\` only read —
+\`snapshot --out\` writes only a local file. Use \`call\`, \`apply\` and \`rollback\`
+for actions that change the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.
 \`ctx\` and \`upgrade\` change only this machine.

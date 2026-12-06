@@ -14,7 +14,12 @@ export interface Output {
 
 /** Injected so tests can fake everything outside a command's arguments. */
 export interface HactlContext extends CommandContext {
-  readonly process: { readonly stdout: Output; readonly stderr: Output };
+  readonly process: {
+    readonly stdout: Output;
+    readonly stderr: Output;
+    /** Stricli only assigns this when unset, so a command's success code (e.g. drift) survives. */
+    exitCode?: number | string | null;
+  };
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly homedir: string;

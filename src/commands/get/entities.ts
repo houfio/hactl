@@ -1,30 +1,16 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { redactData } from '../../redact.ts';
-import {
-  areaRegistry,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  states,
-  toAreas,
-  toDevices,
-  toEntities,
-  toFloors,
-  toLabels,
-  type Entity
-} from '../../resources.ts';
+import type { Entity } from '../../resources.ts';
+import { checkScope, entitiesInScope, readInstance } from '../instance.ts';
 import {
   checkListFlags,
   filterFlag,
   findById,
   idParameter,
   listFlags,
-  parseResult,
   pick,
   printItems,
-  readHa,
   type ListFlags
 } from './read.ts';
 
@@ -38,15 +24,6 @@ interface EntityFlags extends ListFlags {
   readonly search?: string;
   readonly all?: boolean;
 }
-
-const commands = [
-  'get_states',
-  'config/entity_registry/list',
-  'config/device_registry/list',
-  'config/area_registry/list',
-  'config/floor_registry/list',
-  'config/label_registry/list'
-] as const;
 
 function matchesSearch(entity: Entity, search: string): boolean {
   const needle = search.toLowerCase();
@@ -110,46 +87,22 @@ Replace the example area and entity IDs with your own.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    const { value: results, token } = await readHa(this, commands);
-    const current = parseResult(states, results[0], commands[0], token);
-    const registry = parseResult(entityRegistry, results[1], commands[1], token);
-    const devices = parseResult(deviceRegistry, results[2], commands[2], token);
-    const areas = toAreas(parseResult(areaRegistry, results[3], commands[3], token));
-    const { area, device, floor, label } = flags;
-    if (area !== undefined) {
-      findById(areas, area, 'area');
-    }
+    const { data, token } = await readInstance(this);
+    const { device } = flags;
     if (device !== undefined) {
-      findById(toDevices(devices), device, 'device');
+      findById(data.devices, device, 'device');
     }
-    if (floor !== undefined) {
-      findById(
-        toFloors(parseResult(floorRegistry, results[4], commands[4], token)),
-        floor,
-        'floor'
-      );
-    }
-    if (label !== undefined) {
-      findById(
-        toLabels(parseResult(labelRegistry, results[5], commands[5], token)),
-        label,
-        'label'
-      );
-    }
-    const onFloor = new Set(areas.filter((item) => item.floor === floor).map((item) => item.id));
-    const entities = toEntities(
-      current,
-      registry,
-      devices,
+    checkScope(data, flags);
+    const entities = entitiesInScope(data, {
+      domain: flags.domain,
+      area: flags.area,
+      floor: flags.floor,
+      label: flags.label,
       // A single id is found whether or not it is disabled.
-      { all: flags.all === true || id !== undefined }
-    ).filter(
+      all: flags.all === true || id !== undefined
+    }).filter(
       (entity) =>
-        (flags.domain === undefined || entity.id.startsWith(`${flags.domain}.`)) &&
-        (area === undefined || entity.area === area) &&
         (device === undefined || entity.device === device) &&
-        (floor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
-        (label === undefined || entity.labels?.includes(label) === true) &&
         (flags.state === undefined || redactData(entity.state, token) === flags.state) &&
         (flags.search === undefined || matchesSearch(entity, flags.search))
     );

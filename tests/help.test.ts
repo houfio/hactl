@@ -281,8 +281,10 @@ test('the help says which commands only read and what query accepts', async () =
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(
     root,
-    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `diagnose` only read\. Use `call`, `apply` and `rollback` for actions that change/
+    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` only read/
   );
+  assert.match(root, /`snapshot --out` writes only a local file/);
+  assert.match(root, /Use `call`, `apply` and `rollback` for actions that change/);
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   assert.match(root, /`hactl related` shows resources related to one/);
   const text = (await help('query')).replaceAll('\n', ' ');
@@ -388,6 +390,45 @@ test('the apply, rollback and config get help name their guards and outputs', as
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(root, /`hactl apply` and `hactl rollback` manage editor-managed/);
   assert.match(root, /\bconflict\b +.*stale --if-hash/);
+});
+
+test('the snapshot and diff help name their schema, scope and outputs', async () => {
+  const snapshot = (await help('snapshot')).replaceAll('\n', ' ');
+  for (const part of [
+    '--domain',
+    '--area',
+    '--floor',
+    '--label',
+    '--all',
+    '--attributes',
+    '--out',
+    'schemaVersion',
+    'scope',
+    'hactl diff',
+    'hactl overview',
+    'atomically',
+    'REDACTED',
+    'only reads'
+  ]) {
+    assert.ok(snapshot.includes(part), `snapshot missing ${part}`);
+  }
+  const diff = (await help('diff')).replaceAll('\n', ' ');
+  for (const part of [
+    '--exit-code',
+    'standard input',
+    'changed',
+    'before',
+    'after',
+    'attributes.',
+    'scope',
+    'usage_error',
+    'not_found',
+    'exit status is 2',
+    'REDACTED',
+    'only reads'
+  ]) {
+    assert.ok(diff.includes(part), `diff missing ${part}`);
+  }
 });
 
 test('the watch help names its output, bounds and redacted-state matching', async () => {

@@ -1,0 +1,112 @@
+import { resolve } from 'node:path';
+import { buildCommand } from '@stricli/core';
+import { printJson, type HactlContext } from '../context.ts';
+import { writeJsonFile } from '../json-file.ts';
+import { redactData } from '../redact.ts';
+import { filterFlag } from './get/read.ts';
+import { buildSnapshot, readInstance } from './instance.ts';
+
+interface SnapshotFlags {
+  readonly domain?: string;
+  readonly area?: string;
+  readonly floor?: string;
+  readonly label?: string;
+  readonly all?: boolean;
+  readonly attributes?: boolean;
+  readonly out?: string;
+}
+
+export const snapshotCommand = buildCommand<SnapshotFlags, [], HactlContext>({
+  docs: {
+    brief: 'Capture a redacted point-in-time snapshot of the instance',
+    fullDescription: `Capture a redacted point-in-time snapshot of the instance
+
+Prints a JSON snapshot of the active context, or writes it with --out:
+{ "schemaVersion": 1, "capturedAt", "scope", "entities", "devices", "areas",
+"floors", "labels" }. Items are sorted by "id" with absent fields omitted, so the
+file can be diffed by \`hactl diff\`. Unlike \`hactl overview\`'s counts, this is a
+scoped comparison baseline: fields it does not record are never diffed.
+
+--domain, --area, --floor and --label scope the capture exactly like
+\`hactl get entities\`: they intersect, an unknown area, floor or label is
+not_found, and an unknown domain just matches nothing. --all also captures
+registry-only entities, which have no "state". With a scope, "entities" holds the
+filtered entities and the other sections hold what they reference: devices the
+entities sit on, areas of entities and devices plus their floors, labels on any
+of them, plus the scope's own area, floor or label. Without a scope, every
+device, area, floor and label is captured.
+The given flags are recorded in "scope"; \`hactl diff\` applies them automatically.
+
+Entities carry { "id", "name", "state", "area", "areaFrom", "device",
+"integration", "disabled" }, devices/areas/floors/labels their \`hactl get\` list
+fields. --attributes adds each entity's attributes — left out by default to keep
+the snapshot compact and quiet, since attribute values change often.
+
+--out <path> writes the file atomically, mode 0600, and prints
+{ "path", "counts" } instead of the snapshot.
+
+Credentials are printed as REDACTED in output and files, including states of
+password helpers and recognizable secret fields in attributes; a secret without
+a recognizable name or shape cannot be caught — review a file before sharing it.
+This command only reads; nothing on the instance changes.
+
+Replace the example scope IDs with ones from your instance.
+
+  hactl snapshot
+  hactl snapshot --area kitchen --out /tmp/before.json
+  hactl snapshot --domain light --attributes
+  hactl snapshot --all --out /tmp/baseline.json`
+  },
+  parameters: {
+    flags: {
+      domain: filterFlag('Only entities in this domain, e.g. light', 'domain'),
+      area: filterFlag('Only entities in this area', 'id'),
+      floor: filterFlag('Only entities in an area on this floor', 'id'),
+      label: filterFlag('Only entities with this label', 'id'),
+      all: { kind: 'boolean', optional: true, brief: 'Also capture registry-only entities' },
+      attributes: {
+        kind: 'boolean',
+        optional: true,
+        brief: "Capture each entity's attributes (redacted) for attribute-level diffs"
+      },
+      out: {
+        kind: 'parsed',
+        parse: String,
+        optional: true,
+        brief: 'Write the snapshot to this file atomically instead of printing it',
+        placeholder: 'path'
+      }
+    }
+  },
+  async func(this: HactlContext, flags) {
+    const { data, token } = await readInstance(this);
+    const snapshot = buildSnapshot(
+      data,
+      {
+        domain: flags.domain,
+        area: flags.area,
+        floor: flags.floor,
+        label: flags.label,
+        all: flags.all,
+        attributes: flags.attributes
+      },
+      this.now().toISOString()
+    );
+    const safe = redactData(snapshot, token);
+    if (flags.out === undefined) {
+      printJson(this, safe);
+      return;
+    }
+    await writeJsonFile(resolve(this.cwd, flags.out), safe);
+    printJson(this, {
+      path: flags.out,
+      counts: {
+        entities: snapshot.entities.length,
+        devices: snapshot.devices.length,
+        areas: snapshot.areas.length,
+        floors: snapshot.floors.length,
+        labels: snapshot.labels.length
+      }
+    });
+  }
+});
