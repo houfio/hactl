@@ -13,6 +13,7 @@ export const states = type({
 
 export const entityRegistry = type({
   entity_id: 'string',
+  'unique_id?': 'string',
   'name?': nullableText,
   'original_name?': nullableText,
   'platform?': 'string',
@@ -210,7 +211,7 @@ type Compact<T> = {
 } & { [K in keyof T as undefined extends T[K] ? K : never]?: Exclude<T[K], undefined> };
 
 /** Drops `undefined` and `null` fields, so absent values never reach the output. */
-function compact<T extends object>(value: T): Compact<T> {
+export function compact<T extends object>(value: T): Compact<T> {
   return Object.fromEntries(
     Object.entries(value).filter(([, field]) => field !== undefined && field !== null)
   ) as Compact<T>;

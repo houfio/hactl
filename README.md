@@ -92,6 +92,18 @@ for a targeted bundle. `check` validates YAML without applying it and needs the
 `config` integration and an admin token. To stream Core logs with an admin token,
 run `hactl logs --follow` and press Ctrl+C to stop.
 
+To look back at what happened, `logbook` prints the logbook over a `--since`/`--until`
+window with `--entity`, `--device` and `--context` filters; `history` reads recorded
+state changes of entities, covering the continuous sensors the logbook omits; and
+`traces` lists and reads stored automation and script runs (`last`, `--summary`,
+`--context`), which needs an admin token.
+
+```bash
+hactl logbook --since 2h --entity light.kitchen
+hactl history sensor.kitchen_temp --attributes
+hactl traces automation.evening_lights last
+```
+
 ### Headless runs
 
 Create the context with `hactl ctx set` first. Instead of `ctx token-set` and `ctx use`,

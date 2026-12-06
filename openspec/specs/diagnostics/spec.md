@@ -101,7 +101,7 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with the new
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Self-describing help
-`hactl get integrations --help`, `hactl get repairs --help`, `hactl check --help` and `hactl diagnose --help` SHALL describe every argument, flag, output shape and read-only guarantee. `check --help` SHALL also name YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED`, and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`); `diagnose --help` SHALL describe `unavailable` sub-reads and point to `hactl check`.
+`get integrations`, `get repairs`, `check` and `diagnose` help SHALL describe all arguments, flags, outputs and read-only behavior. `check` help SHALL cover YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED` and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`). `diagnose` help SHALL cover `unavailable` sub-reads and point to `hactl check`, `hactl related` and `hactl traces`.
 
 #### Scenario: Check help
 - **WHEN** the user runs `hactl check --help`
@@ -109,4 +109,4 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with the new
 
 #### Scenario: Diagnose help
 - **WHEN** the user runs `hactl diagnose --help`
-- **THEN** it describes `<entity-id>`, `--device`, `--integration`, `--limit`, `unavailable`, and that it only reads
+- **THEN** it describes `<entity-id>`, `--device`, `--integration`, `--limit`, `unavailable`, that it only reads, and points to `hactl check`, `hactl related` and `hactl traces`

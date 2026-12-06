@@ -12,13 +12,17 @@ import { checkCommand } from './commands/check.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { diagnoseCommand } from './commands/diagnose.ts';
 import { getRoutes } from './commands/get/index.ts';
+import { historyCommand } from './commands/history.ts';
+import { logbookCommand } from './commands/logbook.ts';
 import { logsCommand } from './commands/logs.ts';
 import { overviewCommand } from './commands/overview.ts';
 import { queryCommand } from './commands/query.ts';
 import { relatedCommand } from './commands/related.ts';
 import { searchCommand } from './commands/search.ts';
 import { templateCommand } from './commands/template.ts';
+import { tracesCommand } from './commands/traces.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
+import { watchCommand } from './commands/watch.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
 import { redactText } from './redact.ts';
@@ -61,6 +65,10 @@ const root = buildRouteMap({
     overview: overviewCommand,
     search: searchCommand,
     related: relatedCommand,
+    traces: tracesCommand,
+    logbook: logbookCommand,
+    history: historyCommand,
+    watch: watchCommand,
     template: templateCommand,
     logs: logsCommand,
     check: checkCommand,
@@ -76,25 +84,30 @@ profile selected for the command. Create a long-lived access token in your Home
 Assistant profile, then set up a context (see \`hactl ctx --help\`).
 
 Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`. Try Jinja with \`hactl template\`. \`hactl overview\` summarizes the instance,
-\`hactl search\` finds resources by text and \`hactl related\` shows resources related to one.
-\`hactl check\` validates YAML without applying it, and \`hactl diagnose\` summarizes instance
-health or collects details about one target.
+\`hactl logs\`, \`hactl logbook\` and \`hactl history\`. Try Jinja with \`hactl template\`.
+\`hactl overview\` summarizes the instance, \`hactl search\` finds resources by text,
+\`hactl related\` shows resources related to one and \`hactl traces\` follows automation
+and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
+applying it, and \`hactl diagnose\` summarizes instance health or collects details
+about one target.
 
-\`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`template\`, \`check\` and \`diagnose\`
-only read. Use \`call\` for actions that change the instance.
+\`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
+\`watch\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\` for actions that change
+the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.
 \`ctx\` and \`upgrade\` change only this machine.
 Every command and group has its own \`--help\` with usage, behavior and output.
 
-Command results go to standard output as JSON, except that \`hactl logs\` prints plain text
-and \`hactl template\` prints string results as text. Help and version information are text.
+Command results go to standard output as JSON, except that \`hactl logs\` prints plain
+text, \`hactl watch\` streams one JSON object per line (NDJSON), and \`hactl template\`
+prints string results as text. Help and version information are text.
 
-A failure prints nothing on standard output, except that a lost \`hactl logs --follow\` fails
-after the lines it already printed. Standard error starts with a stable code and
-a message, sometimes followed by a \`hint:\` line. In the shell, the exit status is 252
-for bad flags or arguments, 251 for an unknown command, and 1 for other failures.
+A failure prints nothing on standard output, except that a lost \`hactl logs --follow\`
+or \`hactl watch\` stream fails after the lines it already printed. Standard error
+starts with a stable code and a message, sometimes followed by a \`hint:\` line. In the
+shell, the exit status is 252 for bad flags or arguments, 251 for an unknown command,
+and 1 for other failures.
 
 For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
 replaces the keychain token for that context only. See \`hactl ctx --help\`.

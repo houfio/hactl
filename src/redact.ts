@@ -382,6 +382,94 @@ export function hideSecrets(value: unknown, secrets: ReadonlySet<string>, token?
   );
 }
 
+function isStateObject(value: Readonly<Record<string, unknown>>): value is Readonly<
+  Record<string, unknown>
+> & {
+  entity_id: string;
+  state: string;
+  attributes: Readonly<Record<string, unknown>>;
+} {
+  return (
+    typeof value['entity_id'] === 'string' &&
+    typeof value['state'] === 'string' &&
+    typeof value['attributes'] === 'object' &&
+    value['attributes'] !== null &&
+    !Array.isArray(value['attributes'])
+  );
+}
+
+/** Replaces the state of every `{ entity_id, state, attributes }` object, as states are printed. */
+export function hideStates(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(hideStates);
+  }
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  const object = value as Readonly<Record<string, unknown>>;
+  const mapped = Object.fromEntries(
+    Object.entries(object).map(([key, item]) => [key, hideStates(item)])
+  );
+  if (isStateObject(object)) {
+    mapped['state'] = redactState(object.entity_id, object.state, object.attributes);
+  }
+  return mapped;
+}
+
+const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+/** Hides `code` in recorded service-call data (`result.params.service_data`), which carries alarm and lock codes. */
+export function hideServiceCodes(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(hideServiceCodes);
+  }
+  if (!isObject(value)) {
+    return value;
+  }
+  const mapped = Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, hideServiceCodes(item)])
+  );
+  const result = isObject(mapped['result']) ? mapped['result'] : undefined;
+  const params = isObject(result?.['params']) ? result['params'] : undefined;
+  const data = isObject(params?.['service_data']) ? params['service_data'] : undefined;
+  if (data !== undefined && 'code' in data && data['code'] !== undefined && data['code'] !== null) {
+    return {
+      ...mapped,
+      result: { ...result, params: { ...params, service_data: { ...data, code: hidden } } }
+    };
+  }
+  return mapped;
+}
+
+/** Applies `redactText` to the string leaves under each of `keys`, recursively. */
+export function redactFields(value: unknown, keys: ReadonlySet<string>, token?: Secret): unknown {
+  const deep = (item: unknown): unknown => {
+    if (typeof item === 'string') {
+      return redactText(item, token);
+    }
+    if (Array.isArray(item)) {
+      return item.map(deep);
+    }
+    if (isObject(item)) {
+      return Object.fromEntries(Object.entries(item).map(([key, inner]) => [key, deep(inner)]));
+    }
+    return item;
+  };
+  if (Array.isArray(value)) {
+    return value.map((item) => redactFields(item, keys, token));
+  }
+  if (!isObject(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [
+      key,
+      keys.has(key) ? deep(item) : redactFields(item, keys, token)
+    ])
+  );
+}
+
 const keyBody = /^\s*[A-Za-z0-9+/=]+\s*$/;
 // A full line of a PEM body, told apart from hashes by having both cases and a digit.
 const fullKeyLine = /^\s*(?=.*[a-z])(?=.*[A-Z])(?=.*\d)[A-Za-z0-9+/]{60,}={0,2}\s*$/;

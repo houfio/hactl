@@ -35,6 +35,33 @@
     "context": { "id": "01L", "parent_id": null, "user_id": null }
   },
   {
+    "entity_id": "automation.hall_light",
+    "state": "on",
+    "attributes": { "friendly_name": "Hall light", "current": 0, "max": 10 },
+    "last_changed": "2026-12-01T10:00:00.000000+00:00",
+    "last_reported": "2026-12-01T10:00:00.000000+00:00",
+    "last_updated": "2026-12-01T10:00:00.000000+00:00",
+    "context": { "id": "01N", "parent_id": null, "user_id": null }
+  },
+  {
+    "entity_id": "automation.legacy",
+    "state": "on",
+    "attributes": { "friendly_name": "Legacy", "current": 0, "max": 10 },
+    "last_changed": "2026-12-01T10:00:00.000000+00:00",
+    "last_reported": "2026-12-01T10:00:00.000000+00:00",
+    "last_updated": "2026-12-01T10:00:00.000000+00:00",
+    "context": { "id": "01O", "parent_id": null, "user_id": null }
+  },
+  {
+    "entity_id": "script.notify_all",
+    "state": "off",
+    "attributes": { "friendly_name": "Notify all" },
+    "last_changed": "2026-12-01T10:00:00.000000+00:00",
+    "last_reported": "2026-12-01T10:00:00.000000+00:00",
+    "last_updated": "2026-12-01T10:00:00.000000+00:00",
+    "context": { "id": "01P", "parent_id": null, "user_id": null }
+  },
+  {
     "entity_id": "switch.hidden_plug",
     "state": "off",
     "attributes": { "friendly_name": "Hidden plug" },

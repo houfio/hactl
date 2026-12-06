@@ -12,6 +12,16 @@ import { redactText } from './redact.ts';
 import type { Connect, Socket } from './socket.ts';
 
 const message = type({ type: 'string' });
+
+// A reply to one of these may legitimately take a while, so silence is a timeout, not a lost connection.
+const timedCommands = new Set([
+  'render_template',
+  'trace/list',
+  'trace/get',
+  'trace/contexts',
+  'logbook/get_events',
+  'history/history_during_period'
+]);
 const eventMessage = type({ id: 'number', event: 'unknown' });
 const replyMessage = type({ type: "'pong'", id: 'number' })
   .or({ type: "'result'", id: 'number', success: 'true', result: 'unknown' })
@@ -125,7 +135,7 @@ export function openHa(
             );
           } else {
             fail(
-              command === 'render_template'
+              timedCommands.has(command)
                 ? new TimeoutError(`there was ${reason}`)
                 : unreachable(reason)
             );

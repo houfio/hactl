@@ -49,6 +49,7 @@ interface RunOptions {
   readonly onInterrupt?: HactlContext['onInterrupt'];
   readonly binary?: string;
   readonly platform?: string;
+  readonly now?: Date;
 }
 
 export interface RunResult {
@@ -215,7 +216,8 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     stdoutClosed: options.stdoutClosed ?? (() => new Promise(() => undefined)),
     onInterrupt: options.onInterrupt ?? (() => () => undefined),
     binary: options.binary,
-    platform: options.platform ?? 'linux-x64'
+    platform: options.platform ?? 'linux-x64',
+    now: options.now === undefined ? () => new Date() : () => options.now as Date
   };
   await run(app, args, { ...context, process: proc });
   return { stdout, stderr, exitCode: Number(proc.exitCode ?? 0), json: () => JSON.parse(stdout) };
