@@ -3,7 +3,13 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { changedAttributes } from '../attributes.ts';
 import type { HactlContext } from '../context.ts';
-import { NotFoundError, TimeoutError, UsageError } from '../errors.ts';
+import {
+  AdminRequiredError,
+  HaCommandError,
+  NotFoundError,
+  TimeoutError,
+  UsageError
+} from '../errors.ts';
 import {
   collectSecrets,
   hideSecrets,
@@ -102,6 +108,8 @@ subscribing. These filters apply to state_changed only; combining them with
 --event <type> streams one event type instead; each line is
 { "time", "event", "data", "context", "parentContext" }, omitting fields with no
 value. "data" contains the event payload with recognizable secrets redacted.
+Event types other than state_changed and Home Assistant's registry update
+events may need an admin user's token.
 
 The stream runs until interrupted (Ctrl+C), the reader closes standard output,
 or a bound ends it:
@@ -387,13 +395,26 @@ Replace the example IDs with ones from your instance.
       };
       const buffered: unknown[] = [];
       let live = false;
-      await session.subscribe(flags.event ?? 'state_changed', (event) => {
-        if (live) {
-          handleEvent(event);
-        } else {
-          buffered.push(event);
+      try {
+        await session.subscribe(flags.event ?? 'state_changed', (event) => {
+          if (live) {
+            handleEvent(event);
+          } else {
+            buffered.push(event);
+          }
+        });
+      } catch (error) {
+        if (
+          flags.event !== undefined &&
+          error instanceof HaCommandError &&
+          error.haCode === 'unauthorized'
+        ) {
+          throw new AdminRequiredError(
+            `Home Assistant refused to stream "${flags.event}" events: event types outside its allowlist need an admin token`
+          );
         }
-      });
+        throw error;
+      }
       session.keepAlive(30_000);
       const timeout = flags.timeout;
       if (timeout !== undefined) {

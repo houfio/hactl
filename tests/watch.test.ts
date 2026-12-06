@@ -199,6 +199,16 @@ test('--event prints the event line with its data', async () => {
   ]);
 });
 
+test('a refused event subscription names the admin token requirement', async () => {
+  const { watch, ha } = await setup();
+  ha.failures['subscribe_events'] = { code: 'unauthorized', message: 'Unauthorized' };
+  const result = await watch('--event', 'automation_triggered', '--count', '1');
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: /);
+  assert.match(result.stderr, /admin/);
+});
+
 test('--event hides state objects inside the event data', async () => {
   const { watch, ha, lines, afterSubscribe } = await setup();
   ha.results['get_states'] = [password('hunter2')];

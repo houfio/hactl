@@ -455,6 +455,7 @@ test('the watch help names its output, bounds and redacted-state matching', asyn
     '--timeout',
     '--until',
     'state (not a time)',
+    'admin',
     'REDACTED',
     'usage_error',
     'hactl logbook --context',
