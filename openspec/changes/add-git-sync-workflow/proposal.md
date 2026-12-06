@@ -9,7 +9,7 @@ People and agents need to review what a Git revision would change on one Home As
 - Add `hactl sync enroll|adopt|plan|pull|apply|journal` for editor-managed automations, scripts and scenes in an explicitly owned JSON workspace.
 - Bind enrollment and private baselines to one checkout and trusted target; bind approval to an exact private plan. Refuse ambiguous absence, implicit deletions and divergent writes.
 - Verify persisted changes, record partial outcomes and expose redacted journal inspection. Keep sync preimages private and out of standalone rollback.
-- Leave Git commands, SSH/filesystem deployment, Lovelace, automatic rollback, and runtime activation out of scope. Dashboard sync is a separate dependent change.
+- Leave Git commands, SSH/filesystem deployment, Lovelace, automatic rollback, and runtime activation out of scope. Dashboard and custom-component sync are separate dependent changes built on standalone adapters.
 
 ## Capabilities
 

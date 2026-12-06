@@ -6,8 +6,8 @@ Git review of dashboard layouts is useful, but a dashboard save replaces the who
 
 ## What Changes
 
-- After `add-git-sync-workflow` lands, extend its workspace and guarded sync workflow to existing, explicitly named storage-mode Lovelace dashboards.
-- Author local bodies in YAML 1.2; compare and save JSON-compatible data without claiming to preserve formatting or validate rendering.
+- After `add-git-sync-workflow` and `add-dashboard-commands` land, extend enrolled workspaces to existing, explicitly named storage-mode Lovelace dashboards.
+- Reuse standalone dashboard reads, YAML body handling and guarded saves. Add workspace ownership, three-way comparison and plan-bound deployment of whole bodies.
 - Do not manage dashboard metadata, frontend resources, YAML-mode dashboards, generated defaults, or dashboard deletion.
 
 ## Capabilities
@@ -18,4 +18,4 @@ Git review of dashboard layouts is useful, but a dashboard save replaces the who
 
 ## Impact
 
-Adds a bounded YAML parser and a Lovelace adapter over `src/ws.ts`; reuses the planner, approval and recovery from `add-git-sync-workflow`.
+Connects the standalone Lovelace adapter to the workflow's planner, approval, and recovery. Dashboard editing itself does not require a workspace.
