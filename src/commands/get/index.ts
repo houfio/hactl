@@ -38,8 +38,9 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
 Read entities, devices, areas, floors, labels, services, integrations, Repairs issues
 and the stored automation, script and scene configs from the active context.
 SSH is not needed.
-Without an ID, a command prints a JSON array of summaries sorted by "id". With an ID, it
-prints one JSON object, or fails with not_found if no item matches. --limit caps a list;
+Without an ID, a command prints a JSON array of summaries sorted by "id" — automations,
+scripts and scenes sort by "entity" instead, as a summary may have no config "id". With an
+ID, it prints one JSON object, or fails with not_found if no item matches. --limit caps a list;
 --count prints {"count": n} instead. Neither works with an ID, and they cannot be combined.
 Items refer to each other by ID, so an "area", "device", "floor" or an entry in "labels"
 can be passed to another command. Zones are entities: \`hactl get entities --domain zone\`.`

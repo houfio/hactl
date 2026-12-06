@@ -330,6 +330,7 @@ test('the traces, logbook and history help name their behavior and output', asyn
   ]) {
     assert.ok(logbook.includes(part), `logbook missing ${part}`);
   }
+  assert.match(logbook, /--device only against entries it records with that device/);
   const history = (await help('history')).replaceAll('\n', ' ');
   for (const part of [
     '<entity-id>',
@@ -368,6 +369,8 @@ test('the apply, rollback and config get help name their guards and outputs', as
   ]) {
     assert.ok(apply.includes(part), `apply missing ${part}`);
   }
+  assert.match(apply, /renamed to triggers, conditions and actions/);
+  assert.match(apply, /still checks --if-hash/);
   const rollback = (await help('rollback')).replaceAll('\n', ' ');
   for (const part of [
     '--dry-run',
@@ -383,6 +386,7 @@ test('the apply, rollback and config get help name their guards and outputs', as
   for (const part of ['automations', 'scripts', 'scenes']) {
     assert.ok(get.includes(part), `get missing ${part}`);
   }
+  assert.match(get, /scenes sort by "entity"/);
   const automations = (await help('get', 'automations')).replaceAll('\n', ' ');
   for (const part of ['hactl related', 'hactl traces', 'config "id"', 'entity']) {
     assert.ok(automations.includes(part), `get automations missing ${part}`);

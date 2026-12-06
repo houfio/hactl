@@ -126,7 +126,10 @@ start not before the end fails with usage_error before connecting; the end may
 be in the future.
 
 --entity and --device are repeatable and limit the entries to those IDs; an
-unknown one fails with not_found before the logbook is read. --context <id>
+unknown one fails with not_found before the logbook is read. Home Assistant
+matches --device only against entries it records with that device, such as
+device events — not state changes of the device's entities; use --entity for
+those. --context <id>
 limits the entries to one Home Assistant event context, such as what one
 automation run caused: read the run's "context" with \`hactl traces <id> last\`,
 then pass it here. This is an HA event context, not a hactl connection profile.

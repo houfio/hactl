@@ -102,12 +102,16 @@ An existing config is backed up before it is replaced or deleted:
 ~/.local/state/hactl/backups/<backupId>.json (XDG_STATE_HOME overrides the folder).
 Backups are never pruned. A backup storing the raw config is refused when it would
 contain the active token.
-After writing, the config is read back and compared; a mismatch fails ha_error naming
-the backup to roll back with. A config already identical prints
-{"operation": "noop", "hash", "verified": true} without writing.
+After writing, the config is read back and compared, allowing for how Home
+Assistant stores it: an added "id" for automations and scenes, and an
+automation's trigger, condition and action renamed to triggers, conditions and
+actions. Any other difference fails ha_error naming the backup to roll back with.
+A config already identical prints {"operation": "noop", "hash", "verified": true}
+without writing.
 
 --dry-run prints {operation, currentHash, nextHash, diff, issues} — what would
-change and unknown references — and writes nothing, no backup either.
+change and unknown references — and writes nothing, no backup either; it still
+checks --if-hash.
 
 Success prints {operation, kind, id, hash, backupId, verified: true}; hash is the
 read-back hash. This changes the instance.
