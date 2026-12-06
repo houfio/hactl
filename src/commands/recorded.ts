@@ -1,5 +1,5 @@
 import type { HactlContext } from '../context.ts';
-import { collectSecrets } from '../redact.ts';
+import { collectSecrets, redactKnownError } from '../redact.ts';
 import { states } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
@@ -21,6 +21,11 @@ export async function withRecordedSession(
   await withHa(context, async (session, token) => {
     const read = readOnce(session);
     const current = parseResult(states, await read('get_states'), 'get_states', token);
-    await use({ session, token, read, current, secrets: collectSecrets(current) });
+    const secrets = collectSecrets(current);
+    try {
+      await use({ session, token, read, current, secrets });
+    } catch (error) {
+      throw redactKnownError(error, secrets, token);
+    }
   });
 }

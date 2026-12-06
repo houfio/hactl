@@ -14,6 +14,9 @@ import {
 } from './helpers.ts';
 
 const fixtures = await haFixtures();
+const apiConfig = JSON.parse(
+  await readFile(new URL('fixtures/api-config.json', import.meta.url), 'utf8')
+);
 const now = new Date('2026-01-01T09:00:00.000Z');
 
 const automationConfig = {
@@ -197,6 +200,14 @@ test('get scripts takes the config id from the entity object id', async () => {
     fetch.requests.map((request) => request.url),
     ['https://ha.example/api/config/script/config/notify_all']
   );
+});
+
+test('get scripts returns a stored config without a corresponding live entity', async () => {
+  const config = { alias: 'Unloaded script', sequence: [] };
+  const { run } = await setup(new Map([['script:unloaded', config]]));
+  const result = await run(['get', 'scripts', 'unloaded']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { id: 'unloaded', hash: configHash(config), config });
 });
 
 test('apply needs exactly one of --file and --delete, before connecting', async () => {
@@ -462,6 +473,19 @@ test('apply --delete backs up, deletes and verifies the config is gone', async (
   assert.match(missing.stderr, /not_found/);
 });
 
+test('apply --delete checks --if-hash before reporting a missing config', async () => {
+  const { run, fetch, state } = await setup();
+  const args = ['apply', 'automation', 'missing', '--delete', '--if-hash', 'deadbeef'];
+  const results = await Promise.all([run(args), run([...args, '--dry-run'])]);
+  for (const result of results) {
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stderr, /^conflict:/);
+    assert.equal(result.stdout, '');
+  }
+  assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
+  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
+});
+
 test('apply refuses to back up a config containing the active token', async () => {
   const existing = { ...saveAsHa('automation', 'a1', automationConfig), note: 'abc.def.ghi' };
   const { run, fetch, state } = await setup(new Map([['automation:a1', existing]]));
@@ -492,13 +516,73 @@ test('a refused write fails ha_error hinting at YAML-managed configs', async () 
 
 test('a non-admin 401 on the config API fails ha_error naming admin', async () => {
   const { run, fetch } = await setup();
-  fetch.respond = () => jsonResponse({ message: 'unauthorized' }, 401);
+  fetch.respond = ({ url, init }) => {
+    if (url.endsWith('/api/config')) {
+      return jsonResponse(apiConfig);
+    }
+    return init?.method === 'POST'
+      ? jsonResponse({ message: 'unauthorized' }, 401)
+      : jsonResponse({ message: 'not found' }, 404);
+  };
   const result = await run(
     ['apply', 'automation', 'a1', '--file', '-'],
     JSON.stringify(automationConfig)
   );
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /ha_error.*admin token/);
+  assert.deepEqual(
+    fetch.requests.map((request) => request.init?.method),
+    ['GET', 'POST', 'GET']
+  );
+  assert.ok(fetch.requests.at(-1)?.url.endsWith('/api/config'));
+});
+
+test('a token rejected by the config API and /api/config fails unauthorized', async () => {
+  const { run, fetch } = await setup();
+  fetch.respond = () => jsonResponse({ message: 'unauthorized' }, 401);
+  const result = await run(['apply', 'automation', 'a1', '--delete']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^unauthorized: .*token .*was rejected/);
+  assert.match(result.stderr, /hint: .*hactl ctx token-set home/);
+  assert.deepEqual(
+    fetch.requests.map((request) => request.url),
+    ['https://ha.example/api/config/automation/config/a1', 'https://ha.example/api/config']
+  );
+  assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
+});
+
+test('read-back rejects a changed script ID and names an existing backup only', async () => {
+  const verify = async (existing?: { id: string; alias: string; sequence: unknown[] }) => {
+    const path = '/api/config/script/config/check_script';
+    const { run, fetch, state } = await setup();
+    let saved = existing;
+    fetch.respond = ({ url, init }) => {
+      assert.ok(url.endsWith(path));
+      if (init?.method === 'POST') {
+        saved = { ...JSON.parse(String(init.body)), id: 'different' };
+        return jsonResponse({ result: 'ok' });
+      }
+      return saved === undefined
+        ? jsonResponse({ message: 'not found' }, 404)
+        : jsonResponse(saved);
+    };
+    const result = await run(
+      ['apply', 'script', 'check_script', '--file', '-'],
+      JSON.stringify({ id: 'script-id', alias: 'After', sequence: [] })
+    );
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^ha_error: .*does not match what was sent/);
+    if (existing === undefined) {
+      assert.doesNotMatch(result.stderr, /hactl rollback/);
+      await assert.rejects(readdir(join(state, 'hactl', 'backups')));
+    } else {
+      const [backup] = await readdir(join(state, 'hactl', 'backups'));
+      assert.ok(backup);
+      assert.ok(result.stderr.includes(`hactl rollback ${backup.slice(0, -5)}`));
+    }
+  };
+  await Promise.all([verify(), verify({ id: 'script-id', alias: 'Before', sequence: [] })]);
 });
 
 test('rollback restores a backup with read-back verification', async () => {
@@ -587,11 +671,16 @@ test('configHash ignores key order; sameConfig tolerates HA save normalization',
   assert.match(configHash(a), /^[0-9a-f]{64}$/);
   const saved = saveAsHa('automation', 'a1', automationConfig);
   assert.equal(sameConfig('automation', saved, automationConfig), true);
+  assert.equal(sameConfig('scene', { id: 'scene-id', entities: {} }, { entities: {} }), true);
+  assert.equal(sameConfig('scene', { id: 'scene-id' }, { id: 'other' }), false);
+  assert.equal(sameConfig('automation', saved, { ...automationConfig, id: 'other' }), false);
+  assert.equal(sameConfig('automation', automationConfig, saved), false);
+  assert.equal(sameConfig('automation', { triggers: [] }, { trigger: [1], triggers: [] }), false);
   assert.equal(
     sameConfig('script', { id: 's1', sequence: [] }, { id: 'other', sequence: [] }),
-    true
+    false
   );
-  assert.equal(sameConfig('script', { id: 's1', sequence: [] }, { sequence: [] }), true);
+  assert.equal(sameConfig('script', { id: 's1', sequence: [] }, { sequence: [] }), false);
   assert.equal(sameConfig('automation', saved, { ...automationConfig, alias: 'changed' }), false);
 });
 

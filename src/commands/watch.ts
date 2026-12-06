@@ -4,9 +4,16 @@ import { resolveActiveContext } from '../active.ts';
 import { changedAttributes } from '../attributes.ts';
 import type { HactlContext } from '../context.ts';
 import { NotFoundError, TimeoutError, UsageError } from '../errors.ts';
-import { collectSecrets, hideSecrets, hideStates, redactData, redactState } from '../redact.ts';
+import {
+  collectSecrets,
+  hideSecrets,
+  hideStates,
+  redactData,
+  redactKnownError,
+  redactState
+} from '../redact.ts';
 import { compact, states as stateList } from '../resources.ts';
-import { parseDuration } from '../window.ts';
+import { parseDuration, startDurationTimer } from '../window.ts';
 import { openHa } from '../ws.ts';
 import { parseResult } from './get/read.ts';
 import { checkTargets, readOnce, targetedEntities, type ServiceFlags } from './service.ts';
@@ -53,7 +60,7 @@ interface WatchFlags {
   readonly floor?: readonly string[];
   readonly label?: readonly string[];
   readonly count?: number;
-  readonly timeout?: { readonly ms: number; readonly text: string };
+  readonly timeout?: { readonly ms: bigint; readonly text: string };
   readonly until?: string;
 }
 
@@ -264,9 +271,12 @@ Replace the example IDs with ones from your instance.
       offInterrupt();
       return;
     }
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancelTimer: (() => void) | undefined;
+    let secrets: ReadonlySet<string> = new Set();
     try {
       const read = readOnce(session);
+      const current = parseResult(stateList, await read('get_states'), 'get_states', token);
+      secrets = collectSecrets(current);
       const targets: ServiceFlags = {
         ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
         ...(flags.area !== undefined ? { area: flags.area } : {}),
@@ -275,8 +285,6 @@ Replace the example IDs with ones from your instance.
         ...(flags.label !== undefined ? { label: flags.label } : {})
       };
       await checkTargets(read, targets, token);
-      const current = parseResult(stateList, await read('get_states'), 'get_states', token);
-      const secrets = collectSecrets(current);
       let covered: Set<string> | undefined;
       if (filtered) {
         const data: Record<string, readonly string[]> = {};
@@ -304,14 +312,12 @@ Replace the example IDs with ones from your instance.
           }
         }
       }
-      const emitLine = (line: Record<string, unknown>) => {
+      const renderLine = (line: Record<string, unknown>) =>
+        redactData(hideSecrets(hideStates(line), secrets, token), token) as Record<string, unknown>;
+      const emitLine = (printed: Record<string, unknown>) => {
         if (ended) {
           return;
         }
-        const printed = redactData(hideSecrets(hideStates(line), secrets, token), token) as Record<
-          string,
-          unknown
-        >;
         try {
           this.process.stdout.write(`${JSON.stringify(printed)}\n`);
         } catch {
@@ -333,13 +339,15 @@ Replace the example IDs with ones from your instance.
             return;
           }
           emitLine(
-            compact({
-              time: e['time_fired'],
-              event: e['event_type'] ?? flags.event,
-              data: e['data'],
-              context: e.context?.id,
-              parentContext: e.context?.parent_id ?? undefined
-            })
+            renderLine(
+              compact({
+                time: e['time_fired'],
+                event: e['event_type'] ?? flags.event,
+                data: e['data'],
+                context: e.context?.id,
+                parentContext: e.context?.parent_id ?? undefined
+              })
+            )
           );
           return;
         }
@@ -358,17 +366,23 @@ Replace the example IDs with ones from your instance.
             ? changedAttributes(oldState.attributes ?? {}, newState.attributes ?? {})
             : undefined;
         emitLine(
-          compact({
-            time: e.time_fired ?? newState?.['last_updated'],
-            id,
-            from:
-              oldState === null ? undefined : redactState(id, oldState.state, oldState.attributes),
-            state:
-              newState === null ? undefined : redactState(id, newState.state, newState.attributes),
-            attributes: diff !== undefined && Object.keys(diff).length > 0 ? diff : undefined,
-            context: e.context?.id,
-            parentContext: e.context?.parent_id ?? undefined
-          })
+          renderLine(
+            compact({
+              time: e.time_fired ?? newState?.['last_updated'],
+              id,
+              from:
+                oldState === null
+                  ? undefined
+                  : redactState(id, oldState.state, oldState.attributes),
+              state:
+                newState === null
+                  ? undefined
+                  : redactState(id, newState.state, newState.attributes),
+              attributes: diff !== undefined && Object.keys(diff).length > 0 ? diff : undefined,
+              context: e.context?.id,
+              parentContext: e.context?.parent_id ?? undefined
+            })
+          )
         );
       };
       const buffered: unknown[] = [];
@@ -383,7 +397,7 @@ Replace the example IDs with ones from your instance.
       session.keepAlive(30_000);
       const timeout = flags.timeout;
       if (timeout !== undefined) {
-        timer = setTimeout(() => {
+        cancelTimer = startDurationTimer(timeout.ms, () => {
           if (flags.until !== undefined) {
             fail(
               new TimeoutError(
@@ -394,7 +408,7 @@ Replace the example IDs with ones from your instance.
           } else {
             finish();
           }
-        }, timeout.ms);
+        });
       }
       // Buffer events until the initial state check completes.
       if (flags.until !== undefined) {
@@ -408,15 +422,16 @@ Replace the example IDs with ones from your instance.
           if (covered === undefined || !covered.has(state.entity_id)) {
             continue;
           }
-          if (redactState(state.entity_id, state.state, state.attributes) === flags.until) {
-            emitLine(
-              compact({
-                time: state.last_changed,
-                id: state.entity_id,
-                state: flags.until,
-                context: state.context?.['id']
-              })
-            );
+          const printed = renderLine(
+            compact({
+              time: state.last_changed,
+              id: state.entity_id,
+              state: redactState(state.entity_id, state.state, state.attributes),
+              context: state.context?.['id']
+            })
+          );
+          if (printed['state'] === flags.until) {
+            emitLine(printed);
             break;
           }
         }
@@ -427,10 +442,10 @@ Replace the example IDs with ones from your instance.
       }
       buffered.length = 0;
       await Promise.race([done.promise, closed, session.lost()]);
+    } catch (error) {
+      throw redactKnownError(error, secrets, token);
     } finally {
-      if (timer !== undefined) {
-        clearTimeout(timer);
-      }
+      cancelTimer?.();
       ended = true;
       offInterrupt();
       session.close();

@@ -4,6 +4,7 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
   backupsFolder,
+  comparableConfigs,
   configDiff,
   configHash,
   configKinds,
@@ -13,7 +14,6 @@ import {
   newBackupId,
   referencesOf,
   sameConfig,
-  shaped,
   writeBackup,
   writeConfig,
   type ConfigKind
@@ -176,9 +176,6 @@ Replace the example IDs with ones from your instance.
     const active = await resolveActiveContext(this);
     const { token } = active;
     const current = await fetchConfig(this.fetch, active, kind, id);
-    if (deleting && current === null) {
-      throw new NotFoundError(`${kind} "${id}" does not exist`);
-    }
     if (flags.ifHash !== undefined && (current === null || configHash(current) !== flags.ifHash)) {
       throw new ConflictError(
         current === null
@@ -186,6 +183,9 @@ Replace the example IDs with ones from your instance.
           : `${kind} "${id}" changed since the --if-hash hash was read`,
         `Read the current hash with \`hactl get ${kind}s ${id}\` and retry.`
       );
+    }
+    if (deleting && current === null) {
+      throw new NotFoundError(`${kind} "${id}" does not exist`);
     }
     let issues: readonly { path: string; kind: string; id: string }[] = [];
     if (body !== undefined) {
@@ -239,10 +239,7 @@ Replace the example IDs with ones from your instance.
             id,
             currentHash: current === null ? undefined : configHash(current),
             nextHash: body === undefined ? undefined : configHash(body),
-            diff: configDiff(
-              current === null ? {} : shaped(kind, current),
-              deleting ? {} : shaped(kind, body)
-            ),
+            diff: configDiff(...comparableConfigs(kind, current ?? {}, deleting ? {} : body)),
             issues: issues.map((issue) =>
               compact({ path: issue.path, kind: issue.kind, reference: issue.id })
             )

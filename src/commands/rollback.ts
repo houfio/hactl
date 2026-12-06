@@ -2,13 +2,13 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
   backupsFolder,
+  comparableConfigs,
   configDiff,
   configHash,
   fetchConfig,
   readBackup,
   referencesOf,
   sameConfig,
-  shaped,
   writeConfig
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
@@ -98,7 +98,7 @@ Replace the example IDs with ones from your instance.
               id,
               currentHash: current === null ? undefined : configHash(current),
               nextHash: configHash(config),
-              diff: configDiff(current === null ? {} : shaped(kind, current), shaped(kind, config)),
+              diff: configDiff(...comparableConfigs(kind, current ?? {}, config)),
               issues: issues.map((issue) =>
                 compact({ path: issue.path, kind: issue.kind, reference: issue.id })
               )

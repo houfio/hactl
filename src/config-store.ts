@@ -5,7 +5,7 @@ import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
 import type { HactlContext } from './context.ts';
 import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
-import { getJson } from './ha.ts';
+import { getConfig, getJson } from './ha.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { stateFolder } from './paths.ts';
 
@@ -60,25 +60,40 @@ const sectionKeys: Readonly<Record<string, string>> = {
  * a script is stored verbatim. Shaping both sides alike makes a read-back comparable
  * to the submitted body.
  */
-export const shaped = (kind: ConfigKind, config: unknown): unknown => {
-  if (!isObject(config)) {
+const shaped = (kind: ConfigKind, config: unknown): unknown => {
+  if (kind !== 'automation' || !isObject(config)) {
     return config;
   }
-  const rest = { ...config };
-  delete rest['id'];
-  if (kind !== 'automation') {
-    return rest;
-  }
   return Object.fromEntries(
-    Object.entries(rest).map(([key, value]) => [sectionKeys[key] ?? key, value])
+    Object.entries(config).map(([key, value]) => {
+      const plural = Object.hasOwn(sectionKeys, key) ? sectionKeys[key] : undefined;
+      return [plural === undefined || Object.hasOwn(config, plural) ? key : plural, value];
+    })
   );
 };
 
+export function comparableConfigs(
+  kind: ConfigKind,
+  saved: unknown,
+  submitted: unknown
+): readonly [unknown, unknown] {
+  if (
+    kind !== 'script' &&
+    isObject(saved) &&
+    isObject(submitted) &&
+    Object.hasOwn(saved, 'id') &&
+    !Object.hasOwn(submitted, 'id')
+  ) {
+    const withoutAddedId = { ...saved };
+    delete withoutAddedId['id'];
+    saved = withoutAddedId;
+  }
+  return [shaped(kind, saved), shaped(kind, submitted)];
+}
+
 export function sameConfig(kind: ConfigKind, saved: unknown, submitted: unknown): boolean {
-  return (
-    JSON.stringify(canonicalize(shaped(kind, saved))) ===
-    JSON.stringify(canonicalize(shaped(kind, submitted)))
-  );
+  const [before, after] = comparableConfigs(kind, saved, submitted);
+  return JSON.stringify(canonicalize(before)) === JSON.stringify(canonicalize(after));
 }
 
 export interface Reference {
@@ -197,18 +212,6 @@ export const backupsFolder = (context: HactlContext): string =>
 export const configApiPath = (kind: ConfigKind, id: string): string =>
   `/api/config/${kind}/config/${encodeURIComponent(id)}`;
 
-/** /api/config accepts read-only tokens, so a 401 here means the token is not an admin's. */
-function adminFailure(error: unknown, active: ActiveContext): unknown {
-  return error instanceof UnauthorizedError
-    ? new AdminRequiredError(
-        'Home Assistant refused the config request: it needs an admin token',
-        active.source === 'env'
-          ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
-          : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`
-      )
-    : error;
-}
-
 const editorHint =
   'hactl apply manages editor-managed (UI/storage) configs, not YAML packages; `hactl check` validates YAML.';
 
@@ -229,7 +232,16 @@ async function configRequest(
     ) {
       throw new HaError(error.message, editorHint);
     }
-    throw adminFailure(error, active);
+    if (error instanceof UnauthorizedError) {
+      await getConfig(fetchFn, active);
+      throw new AdminRequiredError(
+        'Home Assistant refused the config request: it needs an admin token',
+        active.source === 'env'
+          ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
+          : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`
+      );
+    }
+    throw error;
   }
 }
 
