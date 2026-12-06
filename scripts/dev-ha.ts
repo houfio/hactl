@@ -16,7 +16,7 @@ function docker(...args: string[]): string {
   }).trim();
 }
 
-async function needsOnboarding(url: URL): Promise<boolean> {
+async function pendingOnboarding(url: URL): Promise<Set<string>> {
   const end = Date.now() + 180_000;
   /* eslint-disable no-await-in-loop -- The next readiness probe waits for the last to finish. */
   while (Date.now() < end) {
@@ -25,8 +25,16 @@ async function needsOnboarding(url: URL): Promise<boolean> {
       signal: AbortSignal.timeout(5000)
     }).catch(() => undefined);
     await response?.body?.cancel();
-    if (response?.ok) return false;
-    if (response?.headers.get('location') === '/onboarding.html') return true;
+    if (response?.ok) return new Set();
+    if (response?.headers.get('location') === '/onboarding.html') {
+      const status = await fetch(new URL('/api/onboarding', url), {
+        redirect: 'error',
+        signal: AbortSignal.timeout(5000)
+      });
+      if (!status.ok) throw new Error(`/api/onboarding returned HTTP ${status.status}.`);
+      const steps = (await status.json()) as { step: string; done: boolean }[];
+      return new Set(steps.filter(({ done }) => !done).map(({ step }) => step));
+    }
     await delay(1000);
   }
   /* eslint-enable no-await-in-loop */
@@ -52,7 +60,7 @@ async function post(url: URL, path: string, body: object, token?: string): Promi
   return response.json();
 }
 
-async function onboard(url: URL, clientId: string, password: string): Promise<string> {
+async function createOwner(url: URL, clientId: string, password: string): Promise<string> {
   const user = (await post(url, '/api/onboarding/users', {
     name: 'hactl Dev',
     username,
@@ -81,8 +89,10 @@ async function login(url: URL, clientId: string, password: string): Promise<stri
 
 async function authenticate(url: URL, password: string): Promise<string> {
   const clientId = url.href;
-  const fresh = await needsOnboarding(url);
-  const code = await (fresh ? onboard(url, clientId, password) : login(url, clientId, password));
+  const pending = await pendingOnboarding(url);
+  const code = await (pending.has('user')
+    ? createOwner(url, clientId, password)
+    : login(url, clientId, password));
   const session = (await post(
     url,
     '/auth/token',
@@ -93,9 +103,13 @@ async function authenticate(url: URL, password: string): Promise<string> {
     })
   )) as { access_token: string };
   const token = session.access_token;
-  if (fresh) {
+  if (pending.has('core_config')) {
     await post(url, '/api/onboarding/core_config', {}, token);
+  }
+  if (pending.has('analytics')) {
     await post(url, '/api/onboarding/analytics', {}, token);
+  }
+  if (pending.has('integration')) {
     await post(
       url,
       '/api/onboarding/integration',
