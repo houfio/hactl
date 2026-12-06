@@ -70,14 +70,17 @@ export function openHa(
   let socket: Socket | undefined;
 
   return new Promise((resolveSession, rejectSession) => {
+    const close = () => {
+      finished = true;
+      timers.forEach(clearTimeout);
+      socket?.close();
+    };
     const fail = (error: Error) => {
       if (finished) {
         return;
       }
-      finished = true;
       lost = error;
-      timers.forEach(clearTimeout);
-      socket?.close();
+      close();
       rejectSession(error);
       waiting.forEach((reject) => reject(error));
       pending.forEach((request) => request.reject(error));
@@ -191,11 +194,7 @@ export function openHa(
             }, ms)
           );
         }),
-      close: () => {
-        finished = true;
-        timers.forEach(clearTimeout);
-        socket?.close();
-      }
+      close
     };
 
     const authTimer = timeout(() =>
