@@ -1,10 +1,10 @@
 # Spec Delta
 
-## ADDED Requirements
+## MODIFIED Requirements
 
-### Requirement: Sync distinguishes HA reads from writes
-`hactl sync adopt`, `hactl sync plan` and `hactl sync pull` SHALL only read HA, although they can write local files. Only explicit approved `hactl sync apply` can mutate HA in this command group. Root help SHALL identify these behaviors alongside the guarded config commands.
+### Requirement: The command tells whether the instance can change
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot`, `diff` and `sync adopt|plan|pull` SHALL only read the instance. `call`, `apply`, `rollback` and `sync apply` can change it. `query` SHALL invoke only services HA marks as requiring a response; it does not verify that a service is free of side effects. `ctx` and `upgrade` change only this machine. Root help SHALL say which group each command is in.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it distinguishes read-only sync commands from `sync apply`, which can change the instance
+- **THEN** it names every read-only command above, says that `snapshot --out` and the read-only sync commands write only local files, identifies `call`, `apply`, `rollback` and `sync apply` as the commands that can change the instance, and explains the metadata-based limit on `query`

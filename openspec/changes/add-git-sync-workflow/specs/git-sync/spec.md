@@ -36,7 +36,7 @@ Sync SHALL store last accepted canonical config hashes or confirmed absence in p
 - **THEN** sync writes its manifest entry and deployable local body and records the live baseline without changing the automation
 
 ### Requirement: Three-way plan
-`hactl sync plan` SHALL compare the target baseline, workspace desired state and live API state by stable ID, including confirmed absence. It SHALL report unchanged, local-only, HA-only, converged, divergent and unavailable results. Only an explicit managed scope SHALL be examined for writes; an unavailable resource SHALL NOT be treated as absent.
+`hactl sync plan` SHALL compare the target baseline, workspace desired state and live API state by stable ID, including confirmed absence. It SHALL report unchanged, local-only, HA-only, converged, divergent and unavailable results. Comparisons SHALL use the form HA stores configs in, as guarded apply's read-back does. Only an explicit managed scope SHALL be examined for writes; an unavailable resource SHALL NOT be treated as absent, nor SHALL an ID that a YAML-defined resource uses.
 
 #### Scenario: HA host edit visible in the editor API
 - **GIVEN** the workspace body still matches the baseline
@@ -47,6 +47,16 @@ Sync SHALL store last accepted canonical config hashes or confirmed absence in p
 - **GIVEN** Git and HA each changed an owned resource from its accepted baseline to different values
 - **WHEN** the user plans and tries to apply the revision
 - **THEN** sync reports a conflict, refuses to apply the plan, and does not automatically merge or overwrite either version
+
+#### Scenario: Body in singular form
+- **GIVEN** the workspace body of an owned automation uses `trigger` and `action` and has no `id`
+- **WHEN** HA stores the same automation with `id`, `triggers` and `actions`
+- **THEN** the plan reports it unchanged rather than drifted
+
+#### Scenario: ID held by a YAML-defined automation
+- **GIVEN** a new owned automation's ID is already used by a YAML-defined automation
+- **WHEN** the user plans
+- **THEN** the plan reports a conflict naming that entity and proposes no create
 
 #### Scenario: New resource or independent convergence
 - **WHEN** a new, explicitly owned automation is absent on the target, or both sides changed an existing resource to the same semantic value
@@ -64,11 +74,11 @@ Sync SHALL store last accepted canonical config hashes or confirmed absence in p
 
 #### Scenario: An approved plan is stale
 - **WHEN** a resource changes on HA after planning or the workspace content differs from the plan
-- **THEN** apply reports a conflict and refuses to overwrite a newer value
+- **THEN** apply fails with `conflict` and refuses to overwrite a newer value
 
 #### Scenario: An expected create already exists
 - **WHEN** an ID found absent during planning is found present before its write
-- **THEN** apply reports a conflict and does not replace it
+- **THEN** apply fails with `conflict` and does not replace it
 
 ### Requirement: Deletes are explicit
 Sync SHALL delete a supported resource only when a deletion is explicitly declared for an already owned ID, shown in the plan, and approved for that target. The first Lovelace adapter SHALL NOT create or delete dashboard metadata or clear a dashboard body.

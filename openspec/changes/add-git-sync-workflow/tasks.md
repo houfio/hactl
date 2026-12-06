@@ -3,18 +3,18 @@
 ## 1. Workspace and target state
 
 - [ ] 1.1 Add strict manifest parsing, supported resource identity and workspace path checks. Test duplicate IDs/paths, symlink escape, missing bodies, unsupported fields, and untracked entries.
-- [ ] 1.2 Add explicit workspace enrollment and private target-bound baselines, and cover confirmed absence, context/URL changes, and no cross-target reuse in state tests.
+- [ ] 1.2 Add explicit workspace enrollment and private target-bound baselines in the state folder's `sync/`, and cover confirmed absence, context/URL changes, and no cross-target reuse in state tests.
 
 ## 2. Editor-managed resources and drift
 
 - [ ] 2.1 Reuse guarded config adapters for automation, script and scene reads, and add adopt/pull with help. Test successful adoption, an API-visible host edit, HA-only pull, explicit acceptance of HA deletion, local edit protection, and secret-bearing export refusal.
-- [ ] 2.2 Add three-way planning, digest binding and redacted review output with help. Cover each drift outcome, confirmed absence versus unavailable, explicit deletions, ephemeral plan data safety, and no HA writes.
+- [ ] 2.2 Add three-way planning, digest binding and redacted review output with help, comparing in guarded apply's storage form. Cover each drift outcome, a singular-key body matching its stored form, confirmed absence versus unavailable, an ID held by a YAML-defined resource reported as a conflict, explicit deletions, ephemeral plan data safety, and no HA writes.
 
 ## 3. Applying a plan and recovering from failures
 
-- [ ] 3.1 Add explicit approval, target/input/live preconditions, reference validation, guarded writes and read-back; document the client-side race and verify stale plans, wrong targets, create collisions, redaction placeholders and missing permissions fail closed.
+- [ ] 3.1 Add explicit approval, target/input/live preconditions, reference validation, guarded writes and read-back; document the client-side race and verify stale plans and create collisions fail with `conflict`, and wrong targets, redaction placeholders and missing permissions fail closed.
 - [ ] 3.2 Add a private recovery journal and per-target coordination. Test partial failure, ambiguous write reread, verified-only baseline advancement, and backup refusal if the active token would be persisted.
-- [ ] 3.3 Update root and sync help; verify help names all read and mutating routes, their local effects, and the difference between API persistence and runtime activation.
+- [ ] 3.3 Update root and sync help, adding the sync routes to root help's read/write classification; verify help names all read and mutating routes, their local effects, and the difference between API persistence and runtime activation.
 
 ## 4. Storage-mode dashboards
 

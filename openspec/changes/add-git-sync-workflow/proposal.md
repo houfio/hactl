@@ -20,11 +20,12 @@ People and agents can review Home Assistant configuration in Git, but need a way
 
 ### Modified Capabilities
 
-- `queries`: identify the mutating sync command and distinguish it from sync commands that only read HA.
+- `queries`: add the sync commands to the read/write classification, with only `sync apply` able to change the instance.
 - `redaction`: cover sync output and distinguish redacted review artifacts from deployable exports.
+- `config`: the state folder also holds sync baselines, plans and journals.
 
 ## Impact
 
-- Depends on `add-guarded-config-apply` for resource adapters, canonical hashes, reference checks, backups and read-back. `add-snapshot-and-diff` remains an independent runtime observation workflow, not a deployment baseline.
+- Builds on guarded config apply (`config-workflows`): its config API access, canonical hashes, storage-form comparison, reference checks, YAML-defined ID refusal, backups and read-back. `hactl snapshot` and `hactl diff` remain an independent runtime observation workflow, not a deployment baseline.
 - Adds routes in `src/app.ts`, a workspace planner and journal using the private state folder, and a Lovelace adapter over `src/ws.ts`. Adds a YAML parser for local dashboard authoring; no Git or SSH integration needed.
 - Adds command help and unit/CLI coverage for scope, drift, redaction, partial failure, and dashboard mode and parsing.
