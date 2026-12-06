@@ -1,5 +1,3 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
@@ -21,12 +19,12 @@ import {
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import { isNotFound } from '../json-file.ts';
 import { redactData } from '../redact.ts';
 import { compact, states as stateList } from '../resources.ts';
 import { openHa } from '../ws.ts';
 import { liveReferences, unknownRefs } from './config-refs.ts';
 import { parseResult } from './get/read.ts';
+import { readJsonInput } from './json-input.ts';
 
 interface ApplyFlags {
   readonly file?: string;
@@ -43,26 +41,8 @@ const parseKind = (input: string): ConfigKind => {
   return input as ConfigKind;
 };
 
-/** Reads --file (a path, or - for stdin) as a JSON object, else a usage_error before connecting. */
 async function readConfigInput(context: HactlContext, file: string): Promise<unknown> {
-  let text: string;
-  try {
-    text =
-      file === '-' ? await context.readStdin() : await readFile(resolve(context.cwd, file), 'utf8');
-  } catch (exc) {
-    throw new UsageError(
-      isNotFound(exc)
-        ? `file "${file}" does not exist`
-        : `cannot read "${file}": ${exc instanceof Error ? exc.message : String(exc)}`
-    );
-  }
-  const source = file === '-' ? 'standard input' : `"${file}"`;
-  let body: unknown;
-  try {
-    body = JSON.parse(text);
-  } catch {
-    throw new UsageError(`${source} is not valid JSON; YAML is not accepted`);
-  }
+  const { data: body, source } = await readJsonInput(context, file, 'YAML is not accepted');
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new UsageError(
       `${source} must contain a JSON object, the kind HA stores for this config`

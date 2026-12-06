@@ -1,40 +1,22 @@
-import { readFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { UsageError } from '../errors.ts';
-import { isNotFound } from '../json-file.ts';
 import { redactData, redactText } from '../redact.ts';
 import { diffSnapshots, snapshotFile, type SnapshotFile } from '../snapshot.ts';
 import { buildSnapshot, readInstance } from './instance.ts';
+import { readJsonInput } from './json-input.ts';
 
 interface DiffFlags {
   readonly exitCode?: boolean;
 }
 
-/** Reads the snapshot file (`-` for stdin) and validates it before any connection. */
 async function readSnapshot(context: HactlContext, path: string): Promise<SnapshotFile> {
-  let text: string;
-  try {
-    text =
-      path === '-' ? await context.readStdin() : await readFile(resolve(context.cwd, path), 'utf8');
-  } catch (exc) {
-    throw new UsageError(
-      isNotFound(exc)
-        ? `file "${path}" does not exist`
-        : `cannot read "${path}": ${exc instanceof Error ? exc.message : String(exc)}`
-    );
-  }
-  const source = path === '-' ? 'standard input' : `"${path}"`;
-  let data: unknown;
-  try {
-    data = JSON.parse(text);
-  } catch {
-    throw new UsageError(
-      `${source} is not valid JSON; \`hactl snapshot\` writes the file hactl diff reads`
-    );
-  }
+  const { data, source } = await readJsonInput(
+    context,
+    path,
+    '`hactl snapshot` writes the file hactl diff reads'
+  );
   const snapshot = snapshotFile(data);
   if (snapshot instanceof type.errors) {
     throw new UsageError(
