@@ -5,22 +5,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { SshFailedError, SshNotConfiguredError } from '../src/errors.ts';
-import { createSshRunner, requireSshTarget, runRemote, shellQuote, sshArgs } from '../src/ssh.ts';
+import { createSshRunner, requireSshTarget, runRemote, shellQuote } from '../src/ssh.ts';
 import { FakeSsh, fakeTool, tempDir } from './helpers.ts';
-
-test('ssh runs non-interactively with a connect timeout, and -- before the target', () => {
-  assert.deepEqual(sshArgs('lex@server', 'true'), [
-    '-o',
-    'BatchMode=yes',
-    '-o',
-    'StrictHostKeyChecking=yes',
-    '-o',
-    'ConnectTimeout=10',
-    '--',
-    'lex@server',
-    'true'
-  ]);
-});
 
 test('shellQuote survives spaces and single quotes in a remote shell', async () => {
   const value = "/opt/my ha/it's config";
@@ -90,7 +76,7 @@ test('a missing ssh binary fails with ssh_failed', async () => {
   });
 });
 
-test('the real runner passes the expected arguments to ssh', async () => {
+test('ssh runs non-interactively with a connect timeout and -- before the target', async () => {
   const log = join(await tempDir(), 'args');
   const folder = await fakeTool(
     'ssh',
@@ -99,7 +85,15 @@ test('the real runner passes the expected arguments to ssh', async () => {
   const result = await createSshRunner({ PATH: folder })('lex@server', "cat '/config/.HA_VERSION'");
   assert.deepEqual(result, { code: 3, stdout: 'remote-out\n', stderr: '' });
   assert.deepEqual((await readFile(log, 'utf8')).trimEnd().split('\n'), [
-    ...sshArgs('lex@server', "cat '/config/.HA_VERSION'")
+    '-o',
+    'BatchMode=yes',
+    '-o',
+    'StrictHostKeyChecking=yes',
+    '-o',
+    'ConnectTimeout=10',
+    '--',
+    'lex@server',
+    "cat '/config/.HA_VERSION'"
   ]);
 });
 
