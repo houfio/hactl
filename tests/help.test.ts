@@ -122,6 +122,13 @@ test('the README names the history, logbook and traces commands', async () => {
   }
 });
 
+test('the README shows a bounded live watch and links to its help', async () => {
+  const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /hactl watch --entity light\.kitchen --count 3/);
+  assert.match(readme, /hactl watch --help/);
+  assert.match(readme, /one JSON object per line \(NDJSON\)/);
+});
+
 test('help says what is redacted and where redaction stops', async () => {
   await Promise.all(
     [
@@ -288,6 +295,9 @@ test('the traces, logbook and history help name their behavior and output', asyn
   const traces = (await help('traces')).replaceAll('\n', ' ');
   for (const part of [
     'last',
+    'if none are stored',
+    'a token rejected at sign-in fails with unauthorized',
+    'within 10 seconds fails with timeout',
     '--summary',
     '--context',
     'child',
@@ -307,6 +317,8 @@ test('the traces, logbook and history help name their behavior and output', asyn
     '--device',
     '--context',
     'last hour',
+    'one hour before the end',
+    'when Home Assistant returns no entries',
     'hactl traces',
     'hactl history',
     'recorder',
@@ -325,6 +337,9 @@ test('the traces, logbook and history help name their behavior and output', asyn
     '--attributes',
     '--limit',
     'last hour',
+    'one hour before the end',
+    'An entity can be absent even if its ID exists',
+    'positive whole number',
     'hactl logbook',
     'unit of measurement',
     'Only reads',
@@ -359,10 +374,15 @@ test('the watch help names its output, bounds and redacted-state matching', asyn
   }
   assert.match(text, /first bound ends the stream/);
   assert.match(text, /entities created later are not matched/);
+  assert.match(text, /--timeout starts after subscribing/);
+  assert.match(text, /Without --until, expiry exits successfully/);
+  assert.match(text, /If a current state already matches, watch prints one line/);
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(root, /`hactl watch` streams live events/);
   assert.match(root, /`hactl watch` streams one JSON object per line \(NDJSON\)/);
   assert.match(root, /`hactl watch` stream fails after the lines it already printed/);
+  assert.match(root, /timeout while waiting for a state also leaves earlier lines/);
+  assert.match(root, /\btimeout\b +.*`hactl watch` timed out waiting for a state/);
 });
 
 test('the template help names its input, output, limits and testing aids', async () => {

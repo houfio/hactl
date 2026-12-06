@@ -68,47 +68,59 @@ const parseCount = (input: string): number => {
 export const watchCommand = buildCommand<WatchFlags, [], HactlContext>({
   docs: {
     brief: 'Stream live events as one JSON line each',
-    customUsage: ['--entity <entity> [--until <state>]', '--event <type> [--count <n>]'],
+    customUsage: [
+      '[target filters] [--until <state>] [--count <n>] [--timeout <duration>]',
+      '--event <type> [--count <n>] [--timeout <duration>]'
+    ],
     fullDescription: `Stream live events as one JSON line each
 
 \`hactl watch\` streams events from Home Assistant, one JSON object per line on
-standard output (NDJSON), redacted like \`hactl get\`.
+standard output (NDJSON).
 
 Without --event it streams state_changed; each line is
 { "time", "id", "from", "state", "attributes", "context", "parentContext" },
-omitting a field with no value. "from" is the previous state, "attributes" only
-the keys that changed (a removed key is null), "parentContext" the context that
-caused it.
+omitting fields with no value. "from" is the previous state. When both states
+exist, "attributes" contains only the keys that changed (a removed key is
+null). "parentContext" is the parent of this event's context.
 
 --entity, --device, --domain, --area, --floor and --label restrict the stream
 and may be repeated; together they cover the union of matching entities. They
 resolve once when the command starts, so entities created later are not
-matched. --domain watches every <domain>.* entity, and an id, domain, area,
-device, floor or label that exists nowhere fails not_found before subscribing.
-Groups and scenes expand to their members. These filters apply to state_changed
-only; combining them with --event is a usage_error.
+matched. --domain matches entities with a current state in that domain. The
+other target filters also include members of targeted groups and scenes. An
+unknown target or a domain with no current entities fails with not_found before
+subscribing. These filters apply to state_changed only; combining them with
+--event is a usage_error.
 
 --event <type> streams one event type instead; each line is
-{ "time", "event", "data", "context", "parentContext" } with the raw event data.
+{ "time", "event", "data", "context", "parentContext" }, omitting fields with no
+value. "data" contains the event payload with recognizable secrets redacted.
 
-The stream runs until interrupted (Ctrl+C) or until a bound ends it:
+The stream runs until interrupted (Ctrl+C), the reader closes standard output,
+or a bound ends it:
 --count <n> stops after n printed lines, --timeout <duration> stops after that
 long, and --until <state> stops successfully when a covered entity's printed
 state equals <state> — checked once against the current state when the stream
-starts and then against every event line. The first bound ends the stream:
+starts and then against every event line. If a current state already matches,
+watch prints one line with "id", "state" and, when available, "time" and
+"context", then exits. The first bound ends the stream:
 --count 1 --until on exits after one line, and --count 5 --until on exits at
-the fifth line or when the state turns on. A --timeout that expires while
---until is unmet fails timeout; already printed lines stay on standard output.
---until needs a target filter, takes a state (not a time), and compares the
-state as printed — REDACTED for an entity whose state can hold a credential,
-the same value \`hactl get entities --state\` would filter by.
+the fifth line or when the state turns on. --until needs a target filter, takes
+a state (not a time), and matches redacted states, such as REDACTED for a password
+helper.
 
-A busy Home Assistant fires many events; watch a filter or bound, or expect a
-long stream. A lost connection fails unreachable and keeps what was printed;
+--timeout starts after subscribing. Use a positive whole number followed by
+s, m, h or d; durations over 2,147,483 seconds (about 24.9 days) can expire
+immediately. Without --until, expiry exits successfully. If --until is unmet,
+expiry fails with timeout; already printed lines stay on standard output.
+
+A busy Home Assistant fires many events; use filters or bounds to limit the
+stream. A lost connection fails with unreachable and keeps what was printed;
 watch does not reconnect.
 
-A line's "context" joins to \`hactl logbook --context\` and
-\`hactl traces --context\` to see what caused a change. Only reads.
+Pass a line's "context" to \`hactl logbook --context\` to look up recorded
+entries or to \`hactl traces --context\` to look for a stored run. Only reads:
+nothing on the instance changes and SSH is not used.
 
 Credentials are printed as REDACTED, including states of password helpers; a
 secret without a recognizable name or shape cannot be caught.
@@ -134,7 +146,7 @@ Replace the example IDs with ones from your instance.
       entity: {
         kind: 'parsed',
         variadic: true,
-        brief: 'Watch only this entity (repeatable)',
+        brief: 'Entity ID to watch (repeatable)',
         parse: String,
         placeholder: 'entity_id',
         optional: true
@@ -150,7 +162,7 @@ Replace the example IDs with ones from your instance.
       domain: {
         kind: 'parsed',
         variadic: true,
-        brief: 'Watch every entity whose id starts with <domain>. (repeatable)',
+        brief: 'Domain of entities to watch (repeatable)',
         parse: String,
         placeholder: 'domain',
         optional: true
@@ -181,14 +193,14 @@ Replace the example IDs with ones from your instance.
       },
       count: {
         kind: 'parsed',
-        brief: 'Stop after this many printed lines',
+        brief: 'Stop after this many printed lines (positive whole number)',
         parse: parseCount,
         placeholder: 'n',
         optional: true
       },
       timeout: {
         kind: 'parsed',
-        brief: 'Stop after this long, such as 30s, 5m or 1h',
+        brief: 'Stop after a positive duration in s, m, h or d, such as 30s',
         parse: (input: string) => ({ ms: parseDuration('--timeout', input), text: input }),
         placeholder: 'duration',
         optional: true
@@ -377,7 +389,7 @@ Replace the example IDs with ones from your instance.
             fail(
               new TimeoutError(
                 `"${flags.until}" was not reached within ${timeout.text}`,
-                'Already printed lines stay on standard output.'
+                'Check the target with `hactl get entities` or try a longer --timeout.'
               )
             );
           } else {

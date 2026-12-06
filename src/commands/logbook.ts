@@ -109,18 +109,20 @@ export const logbookCommand = buildCommand<LogbookFlags, [], HactlContext>({
     brief: 'Read logbook entries over a time window',
     fullDescription: `Read logbook entries over a time window
 
-Prints the logbook entries of the active context as a JSON array, oldest first.
+Prints the logbook entries of the active context as a JSON array, oldest first,
+or [] when Home Assistant returns no entries.
 Each entry has "time" (ISO 8601 UTC) and, when Home Assistant gives them,
 "name", "message", "entity", "state", "domain", "source", "context" and "run".
 When Home Assistant names what caused the entry, "cause" holds "event",
 "service" (<domain>.<service>), "entity", "name", "message", "state", "source"
-and the causing "user" id, as given.
+and the causing "user" ID, as given.
 
 --since and --until bound the window. Each accepts a duration (a whole number
 with s, m, h or d, such as 30m or 7d) that far before now, a date like
 2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00 —
-local time unless it carries Z or an offset. Without them the window is the
-last hour ending now. A value that cannot be read, a start in the future, or a
+local time unless it carries Z or an offset. The end defaults to now. Without
+--since, the start is one hour before the end, so the default window is the
+last hour. A value that cannot be read, a start in the future, or a
 start not before the end fails with usage_error before connecting; the end may
 be in the future.
 
@@ -129,7 +131,7 @@ unknown one fails with not_found before the logbook is read. --context <id>
 limits the entries to one Home Assistant event context, such as what one
 automation run caused: read the run's "context" with \`hactl traces <id> last\`,
 then pass it here. This is an HA event context, not a hactl connection profile.
-Combine filters cautiously: an entry must match them all.
+Home Assistant applies the supplied filters.
 
 Sensors with a unit of measurement do not appear in the logbook; read their
 values with \`hactl history\`. How far back the logbook reaches depends on the
@@ -153,7 +155,7 @@ Replace the example IDs and context with ones from your instance.
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Window start: duration, date or date-time (default one hour back)',
+        brief: 'Window start: duration, date or date-time (default one hour before the end)',
         placeholder: 'time'
       },
       until: {
@@ -168,7 +170,7 @@ Replace the example IDs and context with ones from your instance.
         parse: String,
         variadic: true,
         optional: true,
-        brief: 'Only entries of this entity ID; repeatable',
+        brief: 'Entity ID to filter by (repeatable)',
         placeholder: 'id'
       },
       device: {
@@ -176,14 +178,14 @@ Replace the example IDs and context with ones from your instance.
         parse: String,
         variadic: true,
         optional: true,
-        brief: 'Only entries of entities of this device ID; repeatable',
+        brief: 'Device ID to filter by (repeatable)',
         placeholder: 'id'
       },
       context: {
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Only entries of this Home Assistant event context id',
+        brief: 'Home Assistant event context ID to filter by',
         placeholder: 'id'
       }
     }

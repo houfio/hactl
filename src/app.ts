@@ -104,10 +104,11 @@ text, \`hactl watch\` streams one JSON object per line (NDJSON), and \`hactl tem
 prints string results as text. Help and version information are text.
 
 A failure prints nothing on standard output, except that a lost \`hactl logs --follow\`
-or \`hactl watch\` stream fails after the lines it already printed. Standard error
-starts with a stable code and a message, sometimes followed by a \`hint:\` line. In the
-shell, the exit status is 252 for bad flags or arguments, 251 for an unknown command,
-and 1 for other failures.
+or \`hactl watch\` stream fails after the lines it already printed. A \`hactl watch\`
+timeout while waiting for a state also leaves earlier lines on standard output.
+Standard error starts with a stable code and a message, sometimes followed by a
+\`hint:\` line. In the shell, the exit status is 252 for bad flags or arguments,
+251 for an unknown command, and 1 for other failures.
 
 For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
 replaces the keychain token for that context only. See \`hactl ctx --help\`.
