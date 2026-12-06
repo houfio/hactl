@@ -106,10 +106,7 @@ export async function upgrade(
     throw new UpgradeNotWritableError(`${folder} is not writable`, writableHint);
   });
 
-  const { version, asset } = await lookup(
-    context,
-    requested === undefined ? undefined : parseVersion(requested)
-  );
+  const { version, asset } = await lookup(context, requested);
   const from = pkg.version;
   if (version === from) {
     return { from, to: version };
