@@ -221,3 +221,10 @@ without connecting.
 #### Scenario: Limit with ID
 - **WHEN** the user runs `hactl get entities light.kitchen --limit 5`
 - **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Config resource types in get help
+`hactl get --help` SHALL list `automations`, `scripts` and `scenes` alongside the other read-only resource types.
+
+#### Scenario: Help
+- **WHEN** the user runs `hactl get --help`
+- **THEN** it lists `automations`, `scripts` and `scenes`

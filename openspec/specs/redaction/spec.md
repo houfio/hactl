@@ -231,3 +231,16 @@ Every NDJSON line printed by `hactl watch` (state values, changed attributes, ev
 - **GIVEN** `input_text.alarm` has `mode: "password"` and changes to `hunter2`
 - **WHEN** `hactl watch --entity input_text.alarm --count 1` observes the change
 - **THEN** the emitted NDJSON line shows `state: "REDACTED"`
+
+### Requirement: Config workflow outputs are redacted and backups exclude the active token
+`hactl get automations|scripts|scenes`, `hactl apply` and `hactl rollback` SHALL redact all instance-derived values printed to stdout or stderr under the shared redaction rules. Local backup files under `$XDG_STATE_HOME/hactl/backups/` store the raw pre-edit config with mode `0600` for lossless rollback and are never printed unredacted; if a pre-edit config contains the active `hactl` token literally, `apply` SHALL refuse to write the backup or mutate HA, failing with `ha_error`.
+
+#### Scenario: Redacted automation config output
+- **GIVEN** an automation config contains a webhook URL with `?token=abc`
+- **WHEN** the user runs `hactl get automations evening_lights`
+- **THEN** stdout shows `?token=REDACTED`
+
+#### Scenario: Active token refused in backup
+- **GIVEN** an existing automation config literally contains the active `hactl` bearer token
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
+- **THEN** it fails with `ha_error`, writes no backup file, and does not modify HA
