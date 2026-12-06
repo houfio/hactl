@@ -152,3 +152,20 @@ hactl get entities --domain light
 ```
 
 Start with `hactl --help`, or add `--help` to any command or command group for details.
+
+## Local Home Assistant for manual testing
+
+With Node.js 26+ and a running local Docker Engine that can pull from `ghcr.io`:
+
+```bash
+npm run dev:up
+```
+
+This starts Home Assistant 2026.12.0 on a loopback port and completes onboarding.
+It prints the current URL, container name, and a new long-lived admin token; it does
+not write a credentials file. Use the printed URL and container name with
+`hactl ctx set --install docker`, then pass the token as `HACTL_TOKEN` and the
+context name as `HACTL_CONTEXT` for headless commands. Don't share the token or
+run this in a terminal that publishes its output.
+
+`npm run dev:down` removes the container and its state, invalidating its tokens.

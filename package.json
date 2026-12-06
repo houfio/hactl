@@ -19,6 +19,8 @@
     "lint": "oxlint --fix",
     "format": "oxfmt",
     "test": "node --import ./scripts/register-ark.ts --test \"tests/**/*.test.ts\"",
+    "dev:up": "node scripts/dev-ha.ts up",
+    "dev:down": "node scripts/dev-ha.ts down",
     "build": "node scripts/build.ts",
     "check": "npm run typecheck && npm run lint && npm run format && npm test && npm run build",
     "build:sea": "npm run build && node scripts/build-sea.ts",
