@@ -2,119 +2,127 @@
 
 ## Purpose
 
-Lets people and agents review Home Assistant configuration in Git and reconcile selected resources with a specific instance without silently overwriting edits made on either side.
+Lets agents and people reconcile explicitly owned editor-managed resources with a selected HA instance without silently overwriting changes on either side.
 
 ## ADDED Requirements
 
 ### Requirement: Versioned workspace ownership
-The workspace SHALL contain a versioned manifest mapping explicitly owned resource kinds and stable config IDs to local files or explicit deletion entries. It SHALL reject duplicate identities or file paths, unknown manifest versions and files outside the workspace, including via symlinks. A missing file or removed manifest entry SHALL NOT delete a live resource.
+The canonical current workspace directory SHALL contain `hactl-sync.json`, a strict versioned manifest mapping owned supported resource IDs to relative body files or explicit deletion entries. Automation, script and scene body files SHALL contain JSON objects. Sync SHALL reject duplicate identities or paths, unknown kinds, fields or versions and paths outside the workspace, including symlink escapes. Missing bodies and removed entries SHALL NOT cause HA deletes.
 
-#### Scenario: Missing owned file
-- **WHEN** a tracked resource's body is missing without an explicit deletion entry
-- **THEN** planning fails without mutating HA or interpreting the missing file as a deletion
+#### Scenario: Missing owned body
+- **WHEN** a manifest entry names a body that is missing
+- **THEN** planning fails without an HA write
 
-### Requirement: Sync target is locally trusted
-Sync SHALL resolve its named context through hactl's existing settings and require explicit confirmation of the resolved target at enrollment and approval at apply. Workspace files SHALL NOT supply host definitions, URLs to connect to, SSH settings, credentials, remote filesystem paths or executable hooks.
+### Requirement: Explicit target enrollment
+`hactl sync enroll <context> <url>` SHALL confirm the context and normalized URL selected by trusted local settings without overriding them. Private enrollment SHALL bind the canonical workspace path, enrollment ID, context and normalized URL, and a reliable HA instance ID when available. No workspace input SHALL provide endpoints, credentials, SSH settings, remote paths or executable hooks.
 
-#### Scenario: Repository supplies an endpoint or hook
-- **WHEN** a manifest contains a target URL or a deployment hook
-- **THEN** sync rejects it without contacting that URL or running the hook
+#### Scenario: Separate checkout
+- **WHEN** a user runs sync from another checkout of the same Git revision
+- **THEN** it requires its own enrollment and does not reuse the first checkout's baseline
 
-### Requirement: Target-bound baseline
-Sync SHALL store last accepted canonical config hashes or confirmed absence in private state outside the workspace, bound to the workspace enrollment, context and normalized instance identity. It SHALL NOT reuse a baseline across contexts or target changes. A new or replaced target requires explicit enrollment; sync SHALL NOT silently treat unknown state as absence.
+### Requirement: Target changes invalidate enrollment
+Sync SHALL refuse a changed local target before contacting HA and a changed reliable instance ID before resource operations. Switching or replacing a target SHALL require `sync enroll --replace` without carrying baselines or plans into the new enrollment. If HA lacks a reliable instance ID, same-URL replacement SHALL require operator re-enrollment.
 
-#### Scenario: Context is repointed
-- **GIVEN** a workspace has an accepted baseline for a context
-- **WHEN** that context's normalized URL changes
-- **THEN** the baseline cannot be used to produce an applicable plan for the new destination
+#### Scenario: Repository selects a different existing profile
+- **GIVEN** an enrolled workspace's project settings select a different locally defined context
+- **WHEN** the user applies an old plan
+- **THEN** sync refuses before contacting HA and neither enrollment nor baseline changes
 
-### Requirement: Adopt an existing resource
-`hactl sync adopt <kind> <id>` SHALL export an explicitly selected supported live resource to a local workspace and record its initial baseline for the enrolled target. It SHALL NOT overwrite an existing workspace entry or body, or mutate HA.
+### Requirement: Supported editor resources and confirmed absence
+Sync SHALL support automations, scripts and scenes through the editor REST API, without SSH or host file fallback. Live reads SHALL distinguish present, confirmed absent and unavailable. Generic 404, unsupported routes, read errors and permission refusals SHALL NOT establish absence.
 
-#### Scenario: First adoption
-- **WHEN** a user adopts an existing editor-managed automation with no workspace entry or destination file
-- **THEN** sync writes its manifest entry and deployable local body and records the live baseline without changing the automation
+#### Scenario: Endpoint capability is unknown
+- **WHEN** a 404 cannot be distinguished from a missing or unsupported editor route
+- **THEN** the resource is unavailable and no create is proposed
 
-### Requirement: Three-way plan
-`hactl sync plan` SHALL compare the target baseline, workspace desired state and live API state by stable ID, including confirmed absence. It SHALL report unchanged, local-only, HA-only, converged, divergent and unavailable results. Comparisons SHALL use the form HA stores configs in, as guarded apply's read-back does. Only an explicit managed scope SHALL be examined for writes; an unavailable resource SHALL NOT be treated as absent, nor SHALL an ID that a YAML-defined resource uses.
-
-#### Scenario: HA host edit visible in the editor API
-- **GIVEN** the workspace body still matches the baseline
-- **WHEN** a direct edit to the editor-managed backing file changes the config returned by the HA API
-- **THEN** the plan reports HA-only drift and does not propose overwriting it
-
-#### Scenario: Conflicting changes
-- **GIVEN** Git and HA each changed an owned resource from its accepted baseline to different values
-- **WHEN** the user plans and tries to apply the revision
-- **THEN** sync reports a conflict, refuses to apply the plan, and does not automatically merge or overwrite either version
-
-#### Scenario: Body in singular form
-- **GIVEN** the workspace body of an owned automation uses `trigger` and `action` and has no `id`
-- **WHEN** HA stores the same automation with `id`, `triggers` and `actions`
-- **THEN** the plan reports it unchanged rather than drifted
+### Requirement: Editor creates shall not shadow live YAML IDs
+An editor-managed create SHALL require API evidence the item is missing and a successful live ID check showing no matching YAML-defined resource, both at plan and immediately before write.
 
 #### Scenario: ID held by a YAML-defined automation
-- **GIVEN** a new owned automation's ID is already used by a YAML-defined automation
-- **WHEN** the user plans
-- **THEN** the plan reports a conflict naming that entity and proposes no create
+- **WHEN** an owned proposed create has an ID used by a visible YAML-defined automation
+- **THEN** the plan reports a conflict naming it and proposes no create
 
-#### Scenario: New resource or independent convergence
-- **WHEN** a new, explicitly owned automation is absent on the target, or both sides changed an existing resource to the same semantic value
-- **THEN** the plan proposes a create guarded by expected absence in the first case and no HA write in the second
+### Requirement: Adopt and pull explicit resources
+`hactl sync adopt <kind> <id>` SHALL add a selected live body without overwriting a local entry or file. `hactl sync pull <kind> <id>` SHALL reread and import only selected HA-only drift without replacing local edits or adopting implicitly. Pulling an HA deletion SHALL require `--accept-deletion`. Neither command SHALL mutate HA or invoke Git.
 
-### Requirement: Pull HA-only drift explicitly
-`hactl sync pull <kind> <id>` SHALL recheck the live and local versions, update only a selected HA-only change, and record a new baseline only after the local change succeeds. It SHALL NOT overwrite differing local edits, automatically adopt unmanaged resources, mutate HA or invoke Git. Pulling an HA-side deletion SHALL require explicit acknowledgement.
+#### Scenario: API-visible host edit
+- **GIVEN** an enrolled resource's local body matches its baseline
+- **WHEN** a backing-file edit changes the editor API result and the user pulls it
+- **THEN** the intended local body and accepted baseline are updated without changing HA
 
-#### Scenario: Pull an edit made on HA
-- **WHEN** the user pulls a selected resource whose local body still matches the baseline and whose live body has changed
-- **THEN** the local change is available for Git review and the HA instance is unchanged
+### Requirement: Local exports are recoverable
+Adopt and pull SHALL record a baseline only after verifying the intended local state is complete. After interruption, sync SHALL complete only safe bookkeeping or block affected operations for local repair without overwriting unrelated edits.
+
+#### Scenario: Local body changed during interruption
+- **WHEN** an interrupted pull is found and its intended result cannot be verified
+- **THEN** sync requires local repair without overwriting the body or advancing its baseline
+
+### Requirement: Three-way plan
+`hactl sync plan` SHALL report unchanged, local-only, HA-only, converged, divergent and unavailable outcomes for explicitly owned IDs. It SHALL compare baseline, desired and live state with versioned semantic fingerprints in storage-normalized form and explicit absence. Existing bodies without baselines SHALL require adoption. New owned IDs with confirmed absence MAY propose a create if supported.
+
+#### Scenario: Singular automation body
+- **GIVEN** the local body uses `trigger` and `action` without an `id`
+- **WHEN** HA adds `id` and stores semantically matching plural fields
+- **THEN** the planner does not report drift
+
+#### Scenario: Independent convergence
+- **WHEN** local and HA changes produce the same semantic value
+- **THEN** the plan reports convergence and proposes no HA write
+
+### Requirement: Review plans without storing raw bodies
+Plan review SHALL print redacted JSON with plan ID, context and normalized URL, and ordered outcomes, operations and field changes. The private plan SHALL bind enrollment, input digest, normalization version, desired fingerprints and exact live hashes or confirmed absence. It SHALL NOT store raw bodies.
+
+#### Scenario: Preview a credential-bearing update
+- **WHEN** an owned resource has changed fields that shared redaction would hide
+- **THEN** plan review reports the proposed write with those values redacted
 
 ### Requirement: Plan-bound guarded apply
-`hactl sync apply <plan>` SHALL require explicit approval bound to the enrolled target, input digest and planned live state. Before any write it SHALL check the plan, target, input, references and live preconditions, rechecking each resource just before its write. The shared client-side guard SHALL accept either an expected hash or confirmed absence; unavailable is not absent. Apply SHALL reuse guarded config validation, private backups for overwrites or deletes, and read-back verification.
+`hactl sync apply <plan-id> --approve <plan-id>` SHALL require matching IDs. Before writes, apply SHALL check enrollment, target, input digest, references and all write preconditions. Divergent, unavailable or unbaselined existing entries SHALL block apply; HA-only entries SHALL remain untouched. An approved converged entry MAY advance its baseline after rechecking both sides without a write.
 
-#### Scenario: An approved plan is stale
-- **WHEN** a resource changes on HA after planning or the workspace content differs from the plan
-- **THEN** apply fails with `conflict` and refuses to overwrite a newer value
+#### Scenario: Approval for another plan
+- **WHEN** the supplied approval ID does not match the plan ID
+- **THEN** apply refuses without an HA write
 
-#### Scenario: An expected create already exists
-- **WHEN** an ID found absent during planning is found present before its write
-- **THEN** apply fails with `conflict` and does not replace it
+### Requirement: Dispatch requires a fresh live precondition
+Each sync write SHALL recheck the exact stored hash or confirmed absence just before dispatch, persist a private preimage for updates or deletes, and verify persistence by read-back. Stale input or live expectations SHALL fail with `conflict`. Standalone `apply --if-hash` semantics SHALL remain unchanged.
 
-### Requirement: Deletes are explicit
-Sync SHALL delete a supported resource only when a deletion is explicitly declared for an already owned ID, shown in the plan, and approved for that target. The first Lovelace adapter SHALL NOT create or delete dashboard metadata or clear a dashboard body.
+#### Scenario: A create plan becomes stale
+- **WHEN** HA has a config or colliding live ID that was absent at planning
+- **THEN** sync fails with `conflict` and does not write to that ID
 
-#### Scenario: Removing a workspace entry
-- **WHEN** a user removes an owned automation from the manifest
-- **THEN** sync does not issue a DELETE even if the automation is still present on HA
+### Requirement: Deletes require prior enrolled ownership
+Sync SHALL delete only an ID with accepted ownership in the current enrollment, when an explicit tombstone is present in the digest-bound manifest and the delete is shown and approved in the plan. A tombstone alone SHALL NOT grant ownership.
+
+#### Scenario: New tombstone
+- **WHEN** a workspace adds a deletion entry for a resource never owned under this enrollment
+- **THEN** sync refuses and sends no DELETE
 
 ### Requirement: Recoverable non-atomic apply
-Sync SHALL journal each apply in private state and report which operations verified, failed, have an unknown outcome or were not attempted. It SHALL stop further writes on failure, update baselines only for verified outcomes, and reread the affected live resource after an ambiguous write before deciding its outcome. It SHALL NOT blindly retry or automatically undo writes across resources.
+Once approval and enrollment are identified, apply SHALL journal before preflight. It SHALL distinguish refusal before dispatch, completion and halted apply after dispatch, recording verified, failed, unknown and unattempted operations. It SHALL return a journal ID on success or in the stderr hint on failure once a journal exists. Failure stdout SHALL remain empty.
 
-#### Scenario: Connection drops during an update
-- **WHEN** a write may have committed but its response was lost
-- **THEN** sync rereads that resource before classifying the result, records an unknown outcome if it cannot establish one, and does not blindly retry or continue after a failure
+#### Scenario: Late conflict after a verified write
+- **WHEN** the next resource changes after preflight and a preceding operation already verified
+- **THEN** apply fails with `conflict`, empty stdout and a journal ID in the stderr hint, preserving the preceding verified result
 
-### Requirement: Editor-managed resource scope
-Sync SHALL support automations, scripts and scenes exposed by HA's editor config REST API and existing writable storage-mode Lovelace dashboards addressed via `url_path`. It SHALL NOT use SSH, write files on the HA host directly, or fall back to a different dashboard. Permission errors and unsupported modes SHALL prevent writes.
+### Requirement: Persist progress before proceeding
+Apply SHALL persist required preimages and in-flight records before dispatch and verified outcomes before baseline updates. It SHALL stop after failed or unresolved operations. After ambiguous dispatch or interruption, it SHALL reread, keep unresolved outcomes unknown, and complete only verified bookkeeping. It SHALL NOT replay writes or automatically undo them. Standalone rollback SHALL NOT accept sync preimages.
 
-#### Scenario: Dashboard mode cannot be written
-- **WHEN** a selected dashboard is YAML-mode, an autogenerated default, nonexistent, or cannot be confirmed writable
-- **THEN** sync identifies the reason it is unavailable and sends no save request
+#### Scenario: Process exits during dispatch
+- **WHEN** an approved apply finds an interrupted operation for its enrolled target
+- **THEN** it rereads it, records verified or unresolved state, requires a fresh plan and sends no further writes
 
-#### Scenario: Empty storage dashboard
-- **WHEN** HA confirms that a named dashboard is storage-mode but has no saved body
-- **THEN** sync distinguishes it from a nonexistent dashboard and allows an explicitly planned first body save guarded by expected absence
+### Requirement: Local journal inspection
+`hactl sync journal <journal-id>` SHALL read only private local journal state. It SHALL print redacted JSON with the journal and plan IDs, target, phase and per-operation kind, ID, operation and outcome. It SHALL NOT print raw preimages, contact HA or change state.
 
-### Requirement: Dashboard YAML authoring
-Sync SHALL accept a single local YAML 1.2 mapping for an owned dashboard, parse it to JSON-compatible data, and compare it semantically before sending it to the Lovelace API. It SHALL preserve sequences and unknown custom card keys, reject duplicate keys, unsupported tags (including `!include` and `!secret`) and non-JSON values, and SHALL NOT promise to round-trip formatting or comments.
+#### Scenario: Inspect after a failed apply
+- **WHEN** a user supplies the journal ID from a failed apply
+- **THEN** JSON distinguishes verified, failed, unknown and unattempted operations without contacting the instance
 
-#### Scenario: Reformatting versus moving a card
-- **WHEN** only YAML formatting, comments or mapping key order change
-- **THEN** the dashboard is a no-op, while a change to view or card sequence is reported as a change
+### Requirement: Persistence is not runtime activation
+Sync SHALL neither reload nor restart HA explicitly. It SHALL describe API persistence separately from asynchronous reload, runtime activation and health, and distinguish API-visible backing-file drift from arbitrary host edits.
 
-### Requirement: Discoverable behavior and verification limits
-Root and sync help SHALL document command scope, flags, outputs, target approvals, drift, errors, and local writes. Help SHALL distinguish API persistence, asynchronous reload, and runtime health; explain that API reads do not necessarily reflect arbitrary or un-reloaded host edits; and state that sync neither reloads nor restarts HA explicitly.
+Sync command help SHALL document workspace scope, arguments, effects, target confirmation, approval, redacted output and journal recovery. It SHALL explain that the last live check is client-side, not an atomic compare-and-swap.
 
-#### Scenario: Persistence is verified before reload
-- **WHEN** an editor API read-back matches the saved automation but the asynchronous HA hook has not finished
-- **THEN** the result reports persistence verification only, not that the automation ran successfully or that the new config is active
+#### Scenario: Read-back succeeds before automatic reload
+- **WHEN** the editor API reflects the newly stored body before runtime activation
+- **THEN** the result reports persistence verification only
