@@ -134,6 +134,7 @@ test('snapshot prints sorted sections with scope and schemaVersion', async () =>
   assert.equal(snap.areas.length, 3);
   assert.equal(snap.floors.length, 2);
   assert.equal(snap.labels.length, 2);
+  assert.ok(snap.entities.every((item) => item['attributes'] === undefined));
 });
 
 test('snapshot --area records the scope and keeps transitively referenced records', async () => {
@@ -184,26 +185,11 @@ test('snapshot --attributes --out writes a redacted file and prints counts', asy
   assert.equal(door['state'], 'https://x/p?token=REDACTED');
 });
 
-test('snapshot without --attributes omits entity attributes', async () => {
-  const { run } = await setup();
-  const snap = (await run(['snapshot'])).json() as SnapshotFile;
-  assert.ok(snap.entities.every((item) => item['attributes'] === undefined));
-});
-
 test('snapshot fails not_found on an unknown area', async () => {
   const { run } = await setup();
   const result = await run(['snapshot', '--area', 'nope']);
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /not_found.*area "nope"/);
-});
-
-test('diff prints {"changed": false} when nothing moved', async () => {
-  const { home, run } = await setup();
-  const path = join(home, 'before.json');
-  await run(['snapshot', '--out', path]);
-  const result = await run(['diff', path]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { changed: false });
 });
 
 test('diff reports state and attribute changes against an --attributes snapshot', async () => {
@@ -283,7 +269,7 @@ test('diff fails usage_error on invalid files without connecting', async () => {
   assert.equal(ha.urls.length, 0);
 });
 
-test('diff --exit-code exits 2 on drift and 0 without', async () => {
+test('diff reports no changes on identical snapshots and --exit-code exits 2 on drift', async () => {
   const { home, ha, run } = await setup();
   const path = join(home, 'before.json');
   await run(['snapshot', '--out', path]);
@@ -293,6 +279,9 @@ test('diff --exit-code exits 2 on drift and 0 without', async () => {
   assert.equal(drift.stderr, '');
   assert.equal((drift.json() as { changed: boolean }).changed, true);
   ha.results['get_states'] = states;
-  const same = await run(['diff', path, '--exit-code']);
-  assert.equal(same.exitCode, 0);
+  const unchanged = [await run(['diff', path]), await run(['diff', path, '--exit-code'])];
+  for (const same of unchanged) {
+    assert.equal(same.exitCode, 0, same.stderr);
+    assert.deepEqual(same.json(), { changed: false });
+  }
 });
