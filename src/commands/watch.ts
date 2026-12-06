@@ -226,7 +226,6 @@ Replace the example IDs with ones from your instance.
     const { token } = active;
     let ended = false;
     let lines = 0;
-    let met = false;
     const done = Promise.withResolvers<void>();
     const finish = () => {
       if (!ended) {
@@ -267,7 +266,7 @@ Replace the example IDs with ones from your instance.
       const current = parseResult(stateList, await read('get_states'), 'get_states', token);
       const secrets = collectSecrets(current);
       let covered: Set<string> | undefined;
-      if (!eventMode && filtered) {
+      if (filtered) {
         const data: Record<string, readonly string[]> = {};
         for (const [given, key] of [
           [flags.entity, 'entity_id'],
@@ -288,7 +287,9 @@ Replace the example IDs with ones from your instance.
           if (ids.length === 0) {
             throw new NotFoundError(`domain "${domain}" does not exist`);
           }
-          ids.forEach((id) => covered?.add(id));
+          for (const id of ids) {
+            covered.add(id);
+          }
         }
       }
       const emitLine = (line: Record<string, unknown>) => {
@@ -306,12 +307,10 @@ Replace the example IDs with ones from your instance.
           return;
         }
         lines += 1;
-        if (flags.until !== undefined && printed['state'] === flags.until) {
-          met = true;
-          finish();
-          return;
-        }
-        if (flags.count !== undefined && lines >= flags.count) {
+        if (
+          (flags.until !== undefined && printed['state'] === flags.until) ||
+          (flags.count !== undefined && lines >= flags.count)
+        ) {
           finish();
         }
       };
@@ -373,7 +372,7 @@ Replace the example IDs with ones from your instance.
       const timeout = flags.timeout;
       if (timeout !== undefined) {
         timer = setTimeout(() => {
-          if (flags.until !== undefined && !met) {
+          if (flags.until !== undefined) {
             fail(
               new TimeoutError(
                 `"${flags.until}" was not reached within ${timeout.text}`,
@@ -385,7 +384,7 @@ Replace the example IDs with ones from your instance.
           }
         }, timeout.ms);
       }
-      // Events that arrive while get_states runs are replayed in order afterwards.
+      // Buffer events until the initial state check completes.
       if (flags.until !== undefined) {
         const fresh = parseResult(
           currentStates,
