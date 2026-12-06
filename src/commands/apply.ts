@@ -2,6 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
   backupsFolder,
+  comparableConfigs,
   configDiff,
   configHash,
   configKinds,
@@ -11,7 +12,6 @@ import {
   newBackupId,
   referencesOf,
   sameConfig,
-  shaped,
   writeBackup,
   writeConfig,
   type ConfigKind
@@ -229,10 +229,7 @@ Replace the example IDs with ones from your instance.
             id,
             currentHash: current === null ? undefined : configHash(current),
             nextHash: body === undefined ? undefined : configHash(body),
-            diff: configDiff(
-              current === null ? {} : shaped(kind, current),
-              deleting ? {} : shaped(kind, body)
-            ),
+            diff: configDiff(...comparableConfigs(kind, current ?? {}, deleting ? {} : body)),
             issues: issues.map((issue) =>
               compact({ path: issue.path, kind: issue.kind, reference: issue.id })
             )

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { UsageError } from '../src/errors.ts';
-import { parseWindow } from '../src/window.ts';
+import { parseDuration, parseWindow, startDurationTimer } from '../src/window.ts';
 
 const now = new Date('2026-01-01T09:00:00.000Z');
 
@@ -55,6 +55,8 @@ test('unreadable values fail with usage_error', () => {
     '2.5h',
     'abc',
     '2026-02-31',
+    '2026-02-31T08:00Z',
+    '2026-02-31T08:00+02:00',
     '2026-13-01',
     '2026-01-01 08:00',
     '2026-01-01T25:00',
@@ -63,6 +65,30 @@ test('unreadable values fail with usage_error', () => {
   ]) {
     assert.throws(() => parseWindow(now, { since: value }), UsageError, value);
   }
+});
+
+test('long watch durations fire only after the final timer chunk', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const duration = parseDuration('--timeout', '25d');
+  assert.equal(duration, 2_160_000_000n);
+  let completed = 0;
+  startDurationTimer(duration, () => {
+    completed += 1;
+  });
+  t.mock.timers.tick(2_147_483_647);
+  assert.equal(completed, 0);
+  t.mock.timers.tick(12_516_352);
+  assert.equal(completed, 0);
+  t.mock.timers.tick(1);
+  assert.equal(completed, 1);
+
+  const cancel = startDurationTimer(duration, () => {
+    completed += 1;
+  });
+  t.mock.timers.tick(2_147_483_647);
+  cancel();
+  t.mock.timers.tick(12_516_353);
+  assert.equal(completed, 1);
 });
 
 test('a start in the future fails with usage_error', () => {

@@ -26,7 +26,11 @@ const invalid = (flag: string, input: string) =>
 function parseWhen(flag: string, input: string, now: Date): Date {
   const span = durationPattern.exec(input);
   if (span !== null) {
-    return new Date(now.getTime() - Number(span[1]) * (durations[span[2] as string] ?? 0));
+    const date = new Date(now.getTime() - Number(span[1]) * (durations[span[2] as string] ?? 0));
+    if (Number.isNaN(date.getTime())) {
+      throw invalid(flag, input);
+    }
+    return date;
   }
   const day = dayPattern.exec(input);
   if (day !== null) {
@@ -44,8 +48,15 @@ function parseWhen(flag: string, input: string, now: Date): Date {
   const stamp = stampPattern.exec(input);
   if (stamp !== null) {
     if (stamp[8] !== undefined) {
+      const dateText = input.slice(0, 10);
+      const midnight = new Date(`${dateText}T00:00:00Z`);
       const parsed = new Date(input);
-      if (Number.isNaN(parsed.getTime())) {
+      if (
+        Number.isNaN(parsed.getTime()) ||
+        Number.isNaN(midnight.getTime()) ||
+        !midnight.toISOString().startsWith(dateText) ||
+        Number(stamp[4]) > 23
+      ) {
         throw invalid(flag, input);
       }
       return parsed;
@@ -78,13 +89,27 @@ function parseWhen(flag: string, input: string, now: Date): Date {
 }
 
 /** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */
-export function parseDuration(flag: string, input: string): number {
+export function parseDuration(flag: string, input: string): bigint {
   const span = durationPattern.exec(input);
-  const ms = span === null ? 0 : Number(span[1]) * (durations[span[2] as string] ?? 0);
-  if (ms < 1) {
+  const ms = span === null ? 0n : BigInt(span[1] ?? 0) * BigInt(durations[span[2] ?? ''] ?? 0);
+  if (ms === 0n) {
     throw new UsageError(`${flag} "${input}" is not a duration such as 30s, 5m or 1h`);
   }
   return ms;
+}
+
+export function startDurationTimer(ms: bigint, complete: () => void): () => void {
+  const maxDelay = 2_147_483_647n;
+  let timer: ReturnType<typeof setTimeout>;
+  const schedule = (remaining: bigint) => {
+    const delay = remaining > maxDelay ? maxDelay : remaining;
+    timer = setTimeout(
+      () => (remaining > delay ? schedule(remaining - delay) : complete()),
+      Number(delay)
+    );
+  };
+  schedule(ms);
+  return () => clearTimeout(timer);
 }
 
 /**

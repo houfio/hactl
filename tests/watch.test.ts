@@ -259,6 +259,18 @@ test('--until needs a target filter and --timeout a duration', async () => {
   assert.equal(ha.urls.length, 0);
 });
 
+test('a states read failure precedes target registry reads and subscription', async () => {
+  const { watch, ha } = await setup();
+  ha.failures['get_states'] = 'cannot read states';
+  const result = await watch('--device', 'any-device');
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: get_states failed/);
+  assert.deepEqual(
+    ha.sent.map((message) => message['type']),
+    ['auth', 'get_states']
+  );
+});
+
 test('--count ends the stream after that many lines', async () => {
   const { watch, lines, afterSubscribe } = await setup();
   afterSubscribe(
@@ -366,6 +378,23 @@ test('--until matches the redacted state, initially and for events', async () =>
   assert.equal(streamed.exitCode, 0, streamed.stderr);
   assert.equal(lines(streamed)[0]?.['state'], 'REDACTED');
   assert.equal(lines(streamed)[0]?.['from'], '');
+});
+
+test('--until uses URL redaction in the initial and event checks', async () => {
+  const key = 'https://example.test/?token=sample';
+  const redacted = 'https://example.test/?token=REDACTED';
+  const initial = await setup();
+  initial.ha.results['get_states'] = [stateBody('light.kitchen', key)];
+  const flags = ['--entity', 'light.kitchen', '--until', redacted, '--timeout', '1s'];
+  const result = await initial.watch(...flags);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(initial.lines(result)[0]?.['state'], redacted);
+
+  const live = await setup();
+  live.afterSubscribe(change('light.kitchen', key));
+  const streamed = await live.watch(...flags);
+  assert.equal(streamed.exitCode, 0, streamed.stderr);
+  assert.equal(live.lines(streamed)[0]?.['state'], redacted);
 });
 
 test('the first of --count and --until ends the stream', async () => {

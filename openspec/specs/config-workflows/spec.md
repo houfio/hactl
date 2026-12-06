@@ -7,7 +7,12 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 ## Requirements
 
 ### Requirement: Read automations, scripts and scenes
-`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Without an ID, print a JSON array of summaries sorted by `entity` (`{ id, entity, name, state, lastTriggered, hash }`, absent fields omitted), following shared `--limit` and `--count` semantics. With an ID, print redacted `{ id, entity, hash, config }` or fail with `not_found`. `id` is the editor config ID; `entity` is the domain-qualified HA entity ID.
+`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Lists contain `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields and honoring `--limit` and `--count`. For an editor config ID, print redacted `{ id, entity, hash, config }` or fail with `not_found` if the config is absent. Omit `entity` (the domain-qualified HA entity ID) if no live entity matches.
+
+#### Scenario: Stored config without a live entity
+- **GIVEN** the editor API returns a config for script `example` and there is no matching live entity
+- **WHEN** the user runs `hactl get scripts example`
+- **THEN** it prints the redacted config, ID and hash without an `entity` field
 
 #### Scenario: YAML-defined automation in the list
 - **GIVEN** automation `automation.hall_motion` is defined in YAML with ID `hall_motion`
@@ -55,7 +60,7 @@ With `--dry-run`, `hactl apply` SHALL NOT modify HA or write a backup, and SHALL
 - **THEN** it exits 0 printing the redacted `diff`, `currentHash`, `nextHash`, and any `issues`, and HA is unchanged
 
 ### Requirement: Delete and no-op
-With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `DELETE /api/config/<kind>/config/<id>` and verify the config is gone; `--delete` on an ID with no editor-managed config fails with `not_found`. A submitted config that matches the stored one is a `noop`: nothing is written, no backup is made, and it prints `{ operation: "noop", kind, id, hash, verified: true }`.
+With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `DELETE /api/config/<kind>/config/<id>` and verify the config is gone. A missing editor-managed config SHALL fail with `not_found` in delete mode, even with `--if-hash` or `--dry-run`. A submitted config that matches the stored one is a `noop`: nothing is written, no backup is made, and it prints `{ operation: "noop", kind, id, hash, verified: true }`.
 
 #### Scenario: Unchanged config
 - **GIVEN** `evening_lights` is stored exactly as `auto.json` describes it
@@ -63,12 +68,17 @@ With `--delete` (no `--dry-run`), `hactl apply` SHALL back up the config, call `
 - **THEN** it prints `operation: "noop"`, writes nothing to HA and writes no backup
 
 ### Requirement: Optimistic concurrency with `--if-hash`
-When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>` against the live config's canonical SHA-256 hash before writing or deleting. If they differ (or the resource does not exist), `apply` SHALL fail with `conflict` without modifying HA or creating a backup, also under `--dry-run`. This is a client-side pre-read check; HA's REST config API does not provide atomic `If-Match` locking.
+With `--if-hash <sha256>`, `hactl apply` SHALL compare the supplied hash to the live config's canonical SHA-256 before writing or deleting. A mismatch for an existing config or an absent config in file mode SHALL fail with `conflict`. An absent config in delete mode SHALL fail with `not_found`. Both failures leave HA and backups unchanged, including under `--dry-run`. This is a client-side check, not atomic `If-Match` locking.
 
 #### Scenario: Concurrent edit detected
 - **GIVEN** `automation` `evening_lights` was modified in the HA UI since its hash was read
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --if-hash <old-hash>`
 - **THEN** it fails with `conflict` and HA is unchanged
+
+#### Scenario: Guarded delete of a missing config
+- **GIVEN** no editor-managed config exists for `evening_lights`
+- **WHEN** the user runs `hactl apply automation evening_lights --delete --if-hash <old-hash>`
+- **THEN** it fails with `not_found` without modifying HA or creating a backup
 
 ### Requirement: YAML-defined IDs are not shadowed
 HA accepts a write to an ID it has no editor-managed config for, even when a YAML-defined resource of that kind already uses the ID, and then stores a second definition with the same ID. When no editor-managed config exists for `<id>` but a live entity of that kind carries `<id>` as its config ID, `hactl apply` (including `--dry-run`) SHALL fail with `conflict` naming that entity, without modifying HA or writing a backup.
@@ -87,7 +97,7 @@ Before updating or deleting an existing resource, `hactl apply` SHALL atomically
 - **THEN** a backup file is written with mode `0600`, HA is updated, the saved config is read back, and stdout prints `{ "operation": "update", "kind": "automation", "id": "evening_lights", "hash": "...", "backupId": "...", "verified": true }`
 
 ### Requirement: Read-back allows for how HA stores configs
-The read-back SHALL match when the saved config differs from the submitted one only in how HA stores it: an added `id` for automations and scenes, and an automation's `trigger`, `condition` and `action` renamed to `triggers`, `conditions` and `actions`. Any other difference SHALL fail with `ha_error` naming the backup to roll back with.
+The read-back SHALL match when the saved config differs from the submitted one only in how HA stores it: an added `id` for automations and scenes, and an automation's `trigger`, `condition` and `action` renamed to `triggers`, `conditions` and `actions`. Any other difference SHALL fail with `ha_error`, naming the backup to roll back with if a backup was made.
 
 #### Scenario: Singular automation keys
 - **WHEN** the user applies an automation written with `trigger` and `action`, and HA saves it with `id`, `triggers` and `actions`

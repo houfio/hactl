@@ -189,6 +189,23 @@ test('password-helper states and attribute secrets are redacted', async () => {
   ]);
 });
 
+test('a history request error redacts secrets from current states', async () => {
+  const { history, ha } = await setup();
+  ha.results['get_states'] = [
+    {
+      entity_id: 'input_text.alarm',
+      state: 'synthetic-marker',
+      attributes: { mode: 'password' },
+      last_changed: '2026'
+    }
+  ];
+  ha.failures['history/history_during_period'] = 'unexpected value synthetic-marker';
+  const result = await history('input_text.alarm');
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: .*unexpected value REDACTED/);
+  assert.doesNotMatch(result.stderr, /synthetic-marker/);
+});
+
 test('a states read failure aborts before history is queried', async () => {
   const { history, ha } = await setup();
   ha.failures['get_states'] = 'broken';

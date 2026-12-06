@@ -1,4 +1,5 @@
 import { stripVTControlCharacters } from 'node:util';
+import { HactlError } from './errors.ts';
 import type { Secret } from './secret.ts';
 
 const hidden = 'REDACTED';
@@ -380,6 +381,22 @@ export function hideSecrets(value: unknown, secrets: ReadonlySet<string>, token?
       hideSecrets(item, secrets, token)
     ])
   );
+}
+
+export function redactKnownError(
+  error: unknown,
+  secrets: ReadonlySet<string>,
+  token: Secret
+): unknown {
+  const clean = (text: string) => redactText(hideIn(text, secrets, token.reveal()), token);
+  if (!(error instanceof Error)) {
+    return clean(String(error));
+  }
+  if (error instanceof HactlError && error.hint !== undefined) {
+    Object.assign(error, { hint: clean(error.hint) });
+  }
+  error.message = clean(error.message);
+  return error;
 }
 
 function isStateObject(value: Readonly<Record<string, unknown>>): value is Readonly<
