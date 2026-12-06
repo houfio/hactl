@@ -1,22 +1,13 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { AdminRequiredError, HaCommandError, NotFoundError, UsageError } from '../errors.ts';
-import {
-  collectSecrets,
-  hideSecrets,
-  hideServiceCodes,
-  hideStates,
-  redactData,
-  redactFields
-} from '../redact.ts';
-import { compact, entityRegistry, states as stateList } from '../resources.ts';
+import { hideSecrets, hideServiceCodes, hideStates, redactData, redactFields } from '../redact.ts';
+import { compact, entityRegistry, type states as stateList } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { openHa } from '../ws.ts';
 import { parseResult } from './get/read.ts';
-import { readOnce } from './service.ts';
+import { withRecordedSession } from './recorded.ts';
 
 const nullableText = 'string | null';
 
@@ -340,14 +331,7 @@ Replace the example IDs with ones from your instance.
         `"${id}" is not an automation or script entity ID such as automation.evening_lights`
       );
     }
-    const active = await resolveActiveContext(this);
-    const { token } = active;
-    const session = await openHa(this.connect, active);
-    try {
-      const read = readOnce(session);
-      // Read first so collectSecrets has every current secret before traces are queried.
-      const current = parseResult(stateList, await read('get_states'), 'get_states', token);
-      const secrets = collectSecrets(current);
+    await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
       const registry = parseResult(
         entityRegistry,
         await read('config/entity_registry/list'),
@@ -411,8 +395,6 @@ Replace the example IDs with ones from your instance.
         );
       }
       printJson(this, await showRun(session, target, runId, flags, entityOf, secrets, token));
-    } finally {
-      session.close();
-    }
+    });
   }
 });
