@@ -1,0 +1,263 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
+import { type } from 'arktype';
+import type { ActiveContext } from './active.ts';
+import type { HactlContext } from './context.ts';
+import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
+import { getJson } from './ha.ts';
+import { readJsonFile, writeJsonFile } from './json-file.ts';
+import { stateFolder } from './paths.ts';
+
+const strings = (value: unknown): string[] =>
+  [value].flat().filter((item): item is string => typeof item === 'string');
+
+export const configKinds = ['automation', 'script', 'scene'] as const;
+export type ConfigKind = (typeof configKinds)[number];
+
+/** Where an entity of `kind` carries its editor config id: the `id` attribute, except scripts use the object id. */
+export function entityConfigId(
+  kind: ConfigKind,
+  entityId: string,
+  attributes: Readonly<Record<string, unknown>>
+): string | undefined {
+  if (kind === 'script') {
+    return entityId.split('.')[1];
+  }
+  return typeof attributes['id'] === 'string' ? attributes['id'] : undefined;
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const canonicalize = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(canonicalize)
+    : isObject(value)
+      ? Object.fromEntries(
+          Object.keys(value)
+            .sort()
+            .map((key) => [key, canonicalize(value[key])])
+        )
+      : value;
+
+/** SHA-256 hex of the config's canonical JSON: recursively sorted keys, so order never matters. */
+export function configHash(config: unknown): string {
+  return createHash('sha256')
+    .update(JSON.stringify(canonicalize(config)))
+    .digest('hex');
+}
+
+const sectionKeys: Readonly<Record<string, string>> = {
+  trigger: 'triggers',
+  condition: 'conditions',
+  action: 'actions'
+};
+
+/**
+ * Verified on HA 2026.12: a posted automation is stored with a top-level "id" and its
+ * singular trigger/condition/action keys renamed to plural; a scene gains "id" too;
+ * a script is stored verbatim. Shaping both sides alike makes a read-back comparable
+ * to the submitted body.
+ */
+export const shaped = (kind: ConfigKind, config: unknown): unknown => {
+  if (!isObject(config)) {
+    return config;
+  }
+  const rest = { ...config };
+  delete rest['id'];
+  if (kind !== 'automation') {
+    return rest;
+  }
+  return Object.fromEntries(
+    Object.entries(rest).map(([key, value]) => [sectionKeys[key] ?? key, value])
+  );
+};
+
+export function sameConfig(kind: ConfigKind, saved: unknown, submitted: unknown): boolean {
+  return (
+    JSON.stringify(canonicalize(shaped(kind, saved))) ===
+    JSON.stringify(canonicalize(shaped(kind, submitted)))
+  );
+}
+
+export interface Reference {
+  readonly path: string;
+  readonly kind: 'entity' | 'area' | 'device' | 'floor' | 'label' | 'service';
+  readonly id: string;
+}
+
+const referenceKeys: Readonly<Record<string, Reference['kind']>> = {
+  entity_id: 'entity',
+  area_id: 'area',
+  device_id: 'device',
+  floor_id: 'floor',
+  label_id: 'label',
+  action: 'service',
+  service: 'service'
+};
+
+const template = /\{\{|\{%/;
+
+/** Every literal reference in a config; Jinja templates and HA's `all`/`none` entity_id keywords are skipped. */
+export function referencesOf(config: unknown, path = ''): Reference[] {
+  const refs: Reference[] = [];
+  const walk = (value: unknown, at: string): void => {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => walk(item, `${at}[${index}]`));
+      return;
+    }
+    if (!isObject(value)) {
+      return;
+    }
+    for (const [key, item] of Object.entries(value)) {
+      const here = at === '' ? key : `${at}.${key}`;
+      const kind = referenceKeys[key];
+      if (kind !== undefined) {
+        for (const id of strings(item)) {
+          if (!template.test(id) && !(kind === 'entity' && (id === 'all' || id === 'none'))) {
+            refs.push({ path: here, kind, id });
+          }
+        }
+      }
+      walk(item, here);
+    }
+  };
+  walk(config, path);
+  return refs;
+}
+
+export interface DiffEntry {
+  readonly path: string;
+  readonly before?: unknown;
+  readonly after?: unknown;
+}
+
+/** Paths of added, removed and changed values between two configs. */
+export function configDiff(before: unknown, after: unknown, path = ''): DiffEntry[] {
+  if (isDeepStrictEqual(before, after)) {
+    return [];
+  }
+  if (isObject(before) && isObject(after)) {
+    return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((key) =>
+      configDiff(before[key], after[key], path === '' ? key : `${path}.${key}`)
+    );
+  }
+  if (Array.isArray(before) && Array.isArray(after)) {
+    return Array.from({ length: Math.max(before.length, after.length) }, (_, index) =>
+      configDiff(before[index], after[index], `${path}[${index}]`)
+    ).flat();
+  }
+  return [
+    {
+      path,
+      ...(before === undefined ? {} : { before }),
+      ...(after === undefined ? {} : { after })
+    }
+  ];
+}
+
+const backupSchema = type({
+  backupId: 'string',
+  context: 'string',
+  url: 'string',
+  kind: `'automation' | 'script' | 'scene'`,
+  id: 'string',
+  createdAt: 'string',
+  config: 'unknown'
+});
+
+export type Backup = typeof backupSchema.infer;
+
+const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
+
+/** `<UTC yyyyMMddTHHmmssZ>-<6 random hex>`. */
+export function newBackupId(now: Date): string {
+  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  return `${stamp}-${randomBytes(3).toString('hex')}`;
+}
+
+export const safeBackupId = (id: string): boolean => /^[A-Za-z0-9._-]+$/.test(id);
+
+export async function writeBackup(folder: string, backup: Backup): Promise<void> {
+  await writeJsonFile(backupPath(folder, backup.backupId), backup);
+}
+
+/** `undefined` when no such backup file exists; rejects ids that could escape the folder. */
+export async function readBackup(folder: string, backupId: string): Promise<Backup | undefined> {
+  if (!safeBackupId(backupId)) {
+    return undefined;
+  }
+  return readJsonFile(backupPath(folder, backupId), backupSchema);
+}
+
+export const backupsFolder = (context: HactlContext): string =>
+  join(stateFolder(context.env, context.homedir), 'backups');
+
+export const configApiPath = (kind: ConfigKind, id: string): string =>
+  `/api/config/${kind}/config/${encodeURIComponent(id)}`;
+
+/** /api/config accepts read-only tokens, so a 401 here means the token is not an admin's. */
+function adminFailure(error: unknown, active: ActiveContext): unknown {
+  return error instanceof UnauthorizedError
+    ? new AdminRequiredError(
+        'Home Assistant refused the config request: it needs an admin token',
+        active.source === 'env'
+          ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
+          : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`
+      )
+    : error;
+}
+
+const editorHint =
+  'hactl apply manages editor-managed (UI/storage) configs, not YAML packages; `hactl check` validates YAML.';
+
+async function configRequest(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  kind: ConfigKind,
+  id: string,
+  request: Parameters<typeof getJson>[3]
+): Promise<unknown> {
+  try {
+    return await getJson(fetchFn, active, configApiPath(kind, id), request);
+  } catch (error) {
+    if (
+      (request?.method ?? 'GET') !== 'GET' &&
+      error instanceof HaError &&
+      / returned HTTP (404|405)$/.test(error.message)
+    ) {
+      throw new HaError(error.message, editorHint);
+    }
+    throw adminFailure(error, active);
+  }
+}
+
+/** `null` when no editor-managed config with this id exists. */
+export function fetchConfig(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  kind: ConfigKind,
+  id: string
+): Promise<unknown | null> {
+  return configRequest(fetchFn, active, kind, id, { nullOn404: true });
+}
+
+export function writeConfig(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  kind: ConfigKind,
+  id: string,
+  body: unknown
+): Promise<unknown> {
+  return configRequest(fetchFn, active, kind, id, { method: 'POST', body });
+}
+
+export function deleteConfig(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  kind: ConfigKind,
+  id: string
+): Promise<unknown> {
+  return configRequest(fetchFn, active, kind, id, { method: 'DELETE' });
+}

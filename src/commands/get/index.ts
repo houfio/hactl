@@ -1,5 +1,6 @@
 import { buildRouteMap } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
+import { configRoutes } from './configs.ts';
 import { devicesCommand } from './devices.ts';
 import { entitiesCommand } from './entities.ts';
 import { integrationsCommand } from './integrations.ts';
@@ -15,7 +16,10 @@ type Resource =
   | 'labels'
   | 'services'
   | 'integrations'
-  | 'repairs';
+  | 'repairs'
+  | 'automations'
+  | 'scripts'
+  | 'scenes';
 
 export const getRoutes = buildRouteMap<Resource, HactlContext>({
   routes: {
@@ -24,14 +28,16 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
     ...registryRoutes,
     services: servicesCommand,
     integrations: integrationsCommand,
-    repairs: repairsCommand
+    repairs: repairsCommand,
+    ...configRoutes
   },
   docs: {
     brief: 'Read resources from Home Assistant',
     fullDescription: `Read resources from Home Assistant
 
-Read entities, devices, areas, floors, labels, services, integrations and Repairs issues
-from the active context over the WebSocket API. SSH is not needed.
+Read entities, devices, areas, floors, labels, services, integrations, Repairs issues
+and the stored automation, script and scene configs from the active context.
+SSH is not needed.
 Without an ID, a command prints a JSON array of summaries sorted by "id". With an ID, it
 prints one JSON object, or fails with not_found if no item matches. --limit caps a list;
 --count prints {"count": n} instead. Neither works with an ID, and they cannot be combined.

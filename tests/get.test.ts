@@ -43,7 +43,10 @@ test('get alone prints help listing the resources', async () => {
     'labels',
     'services',
     'integrations',
-    'repairs'
+    'repairs',
+    'automations',
+    'scripts',
+    'scenes'
   ]);
 });
 

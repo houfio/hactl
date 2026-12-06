@@ -7,6 +7,7 @@ import {
   type ApplicationText
 } from '@stricli/core';
 import pkg from '../package.json' with { type: 'json' };
+import { applyCommand } from './commands/apply.ts';
 import { callCommand } from './commands/call.ts';
 import { checkCommand } from './commands/check.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
@@ -18,6 +19,7 @@ import { logsCommand } from './commands/logs.ts';
 import { overviewCommand } from './commands/overview.ts';
 import { queryCommand } from './commands/query.ts';
 import { relatedCommand } from './commands/related.ts';
+import { rollbackCommand } from './commands/rollback.ts';
 import { searchCommand } from './commands/search.ts';
 import { templateCommand } from './commands/template.ts';
 import { tracesCommand } from './commands/traces.ts';
@@ -73,6 +75,8 @@ const root = buildRouteMap({
     logs: logsCommand,
     check: checkCommand,
     diagnose: diagnoseCommand,
+    apply: applyCommand,
+    rollback: rollbackCommand,
     upgrade: upgradeCommand
   },
   docs: {
@@ -89,11 +93,12 @@ Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and se
 \`hactl related\` shows resources related to one and \`hactl traces\` follows automation
 and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
 applying it, and \`hactl diagnose\` summarizes instance health or collects details
-about one target.
+about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
+automation, script and scene configs.
 
 \`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
-\`watch\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\` for actions that change
-the instance.
+\`watch\`, \`template\`, \`check\` and \`diagnose\` only read. Use \`call\`, \`apply\` and
+\`rollback\` for actions that change the instance.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.
 \`ctx\` and \`upgrade\` change only this machine.

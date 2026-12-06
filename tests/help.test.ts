@@ -281,7 +281,7 @@ test('the help says which commands only read and what query accepts', async () =
   const root = (await help()).replaceAll('\n', ' ');
   assert.match(
     root,
-    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `diagnose` only read\. Use `call` for actions that change/
+    /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `diagnose` only read\. Use `call`, `apply` and `rollback` for actions that change/
   );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   assert.match(root, /`hactl related` shows resources related to one/);
@@ -347,6 +347,47 @@ test('the traces, logbook and history help name their behavior and output', asyn
   ]) {
     assert.ok(history.includes(part), `history missing ${part}`);
   }
+});
+
+test('the apply, rollback and config get help name their guards and outputs', async () => {
+  const apply = (await help('apply')).replaceAll('\n', ' ');
+  for (const part of [
+    '--file',
+    '--delete',
+    '--dry-run',
+    '--if-hash',
+    '--allow-unknown-refs',
+    'conflict',
+    'backup',
+    'read back',
+    'not_found',
+    'YAML',
+    'changes the instance'
+  ]) {
+    assert.ok(apply.includes(part), `apply missing ${part}`);
+  }
+  const rollback = (await help('rollback')).replaceAll('\n', ' ');
+  for (const part of [
+    '--dry-run',
+    'backup',
+    'not_found',
+    'usage_error',
+    'read back',
+    'changes the instance'
+  ]) {
+    assert.ok(rollback.includes(part), `rollback missing ${part}`);
+  }
+  const get = (await help('get')).replaceAll('\n', ' ');
+  for (const part of ['automations', 'scripts', 'scenes']) {
+    assert.ok(get.includes(part), `get missing ${part}`);
+  }
+  const automations = (await help('get', 'automations')).replaceAll('\n', ' ');
+  for (const part of ['hactl related', 'hactl traces', 'config "id"', 'entity']) {
+    assert.ok(automations.includes(part), `get automations missing ${part}`);
+  }
+  const root = (await help()).replaceAll('\n', ' ');
+  assert.match(root, /`hactl apply` and `hactl rollback` manage editor-managed/);
+  assert.match(root, /\bconflict\b +.*stale --if-hash/);
 });
 
 test('the watch help names its output, bounds and redacted-state matching', async () => {

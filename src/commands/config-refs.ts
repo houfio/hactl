@@ -1,0 +1,75 @@
+import type { Reference } from '../config-store.ts';
+import {
+  areaRegistry,
+  deviceRegistry,
+  entityRegistry,
+  floorRegistry,
+  labelRegistry,
+  services as serviceList,
+  states as stateList
+} from '../resources.ts';
+import type { Secret } from '../secret.ts';
+import type { HaSession } from '../ws.ts';
+import { parseResult } from './get/read.ts';
+
+export interface ReferenceSets {
+  readonly entity: ReadonlySet<string>;
+  readonly area: ReadonlySet<string>;
+  readonly device: ReadonlySet<string>;
+  readonly floor: ReadonlySet<string>;
+  readonly label: ReadonlySet<string>;
+  readonly service: ReadonlySet<string>;
+}
+
+const registryReads = [
+  'get_states',
+  'config/entity_registry/list',
+  'config/device_registry/list',
+  'config/area_registry/list',
+  'config/floor_registry/list',
+  'config/label_registry/list',
+  'get_services'
+] as const;
+
+/** The ids a config may refer to: live entities and registry entries, plus `domain.service` names. */
+export async function liveReferences(session: HaSession, token: Secret): Promise<ReferenceSets> {
+  const [current, entities, devices, areas, floors, labels, services] = await Promise.all(
+    registryReads.map((command) => session.send(command))
+  );
+  return {
+    entity: new Set([
+      ...parseResult(stateList, current, 'get_states', token).map((state) => state.entity_id),
+      ...parseResult(entityRegistry, entities, 'config/entity_registry/list', token).map(
+        (entry) => entry.entity_id
+      )
+    ]),
+    area: new Set(
+      parseResult(areaRegistry, areas, 'config/area_registry/list', token).map(
+        (area) => area.area_id
+      )
+    ),
+    device: new Set(
+      parseResult(deviceRegistry, devices, 'config/device_registry/list', token).map(
+        (device) => device.id
+      )
+    ),
+    floor: new Set(
+      parseResult(floorRegistry, floors, 'config/floor_registry/list', token).map(
+        (floor) => floor.floor_id
+      )
+    ),
+    label: new Set(
+      parseResult(labelRegistry, labels, 'config/label_registry/list', token).map(
+        (label) => label.label_id
+      )
+    ),
+    service: new Set(
+      Object.entries(parseResult(serviceList, services, 'get_services', token)).flatMap(
+        ([domain, definitions]) => Object.keys(definitions).map((name) => `${domain}.${name}`)
+      )
+    )
+  };
+}
+
+export const unknownRefs = (refs: readonly Reference[], sets: ReferenceSets): Reference[] =>
+  refs.filter((ref) => !sets[ref.kind].has(ref.id));

@@ -50,6 +50,14 @@ When `--if-hash <sha256>` is passed to `hactl apply`, it SHALL compare `<sha256>
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --if-hash <old-hash>`
 - **THEN** it fails with `conflict` and HA is unchanged
 
+### Requirement: YAML-defined IDs are not shadowed
+HA accepts a write to an ID it has no editor-managed config for, even when a YAML-defined resource of that kind already uses the ID, and then stores a second definition with the same ID. When no editor-managed config exists for `<id>` but a live entity of that kind carries `<id>` as its config ID, `hactl apply` (including `--dry-run`) SHALL fail with `conflict` naming that entity, without modifying HA or writing a backup.
+
+#### Scenario: YAML automation with the same ID
+- **GIVEN** automation `hall_motion` is defined in YAML and has no editor-managed config
+- **WHEN** the user runs `hactl apply automation hall_motion --file auto.json`
+- **THEN** it fails with `conflict` naming `automation.hall_motion`, and HA is unchanged
+
 ### Requirement: Automatic backup and read-back verification
 Before updating or deleting an existing resource, `hactl apply` SHALL atomically write a local backup `{ backupId, context, url, kind, id, createdAt, config }` under `$XDG_STATE_HOME/hactl/backups/<backup-id>.json` (or `~/.local/state/hactl/backups/`) with file mode `0600` and dir mode `0700`. After writing to HA, it SHALL read back to verify persistence and print `{ operation, kind, id, hash, backupId, verified: true }` (`backupId` omitted on `create`).
 

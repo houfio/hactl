@@ -18,7 +18,8 @@ type ErrorCode =
   | 'not_found'
   | 'not_a_binary'
   | 'upgrade_not_writable'
-  | 'download_failed';
+  | 'download_failed'
+  | 'conflict';
 
 export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string>> = {
   usage_error: 'Wrong command, flag or argument',
@@ -47,6 +48,7 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
   download_failed: 'The binary could not be downloaded or failed its digest or version check',
+  conflict: 'A precondition failed, such as a stale --if-hash, so nothing was written',
   internal_error: 'An unexpected error occurred; the hint links to the issue tracker'
 };
 
@@ -159,6 +161,10 @@ export class UpgradeNotWritableError extends HactlError {
 
 export class DownloadFailedError extends HactlError {
   readonly code = 'download_failed';
+}
+
+export class ConflictError extends HactlError {
+  readonly code = 'conflict';
 }
 
 export function definedNamesHint(names: readonly string[]): string {

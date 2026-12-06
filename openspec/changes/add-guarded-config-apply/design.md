@@ -27,5 +27,5 @@
 ## Risks / Trade-offs
 
 - [`--if-hash` is client-side optimistic concurrency, not atomic server locking] → HA's REST config API does not support `If-Match` headers; document this narrow race window in `--help` while still catching stale agent edits cleanly via `conflict`.
-- [Automations defined in hand-edited YAML files cannot be updated via `/api/config/automation/config/<id>`] → Surface HA's 404/405 error with a clear `hint:` explaining that `apply` manages UI/storage-backed configs (while `hactl check` validates YAML on disk).
+- [HA accepts a write to an ID a YAML-defined automation, script or scene already uses and stores a duplicate definition] → `apply` refuses with `conflict` when a live entity of that kind carries the ID but no editor-managed config exists. Where HA does refuse a write with 404/405, surface it with a `hint:` explaining that `apply` manages UI/storage-backed configs (while `hactl check` validates YAML on disk).
 - [Backup files contain the raw pre-edit config so rollback is lossless] → Written strictly with `0700` dir / `0600` file permissions, refused if the active token appears in the raw config, and never printed unredacted to stdout.

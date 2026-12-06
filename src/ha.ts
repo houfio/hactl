@@ -12,11 +12,13 @@ export const haConfig = type({ version: 'string', state: 'string', components: '
 export type HaConfig = typeof haConfig.infer;
 
 export interface JsonRequest {
-  readonly method?: 'GET' | 'POST';
+  readonly method?: 'GET' | 'POST' | 'DELETE';
   readonly body?: unknown;
   readonly timeoutMs?: number;
   /** `timeout` for slow work, e.g. the config check. */
   readonly onTimeout?: 'unreachable' | 'timeout';
+  /** Resolve `null` on HTTP 404 instead of failing. */
+  readonly nullOn404?: boolean;
 }
 
 function describeCause(exc: unknown, ms: number): string {
@@ -29,7 +31,7 @@ function describeCause(exc: unknown, ms: number): string {
 function transportError(
   exc: unknown,
   active: ActiveContext,
-  method: 'GET' | 'POST',
+  method: 'GET' | 'POST' | 'DELETE',
   path: string,
   url: string,
   ms: number,
@@ -71,6 +73,9 @@ export async function getJson(
     });
   } catch (exc) {
     throw transportError(exc, active, method, path, url, ms, onTimeout);
+  }
+  if (response.status === 404 && request.nullOn404 === true) {
+    return null;
   }
   if (response.status === 401) {
     throw new UnauthorizedError(
