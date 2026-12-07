@@ -44,10 +44,3 @@ A matching no-op SHALL send no write. After a write, the command SHALL read the 
 #### Scenario: Read-back differs
 - **WHEN** HA accepts an update but a requested field reads back differently
 - **THEN** the command fails with `ha_error` and does not report verified persistence
-
-### Requirement: Registry command effects and help
-`registry` routes without `--dry-run` can change HA; previews SHALL NOT. Help SHALL explain exact IDs, the updatable fields per kind, reference checks, entity ID changes and their limits, approval, delete impact and that output is the only record of the previous state.
-
-#### Scenario: Discover the write safeguards
-- **WHEN** the user runs `hactl registry --help`
-- **THEN** it documents the preview and approval separately from the write

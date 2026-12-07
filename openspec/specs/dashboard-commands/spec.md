@@ -59,10 +59,3 @@ Before saving over an existing body, apply SHALL write a private standalone back
 #### Scenario: Change after the rollback preview
 - **WHEN** the live body hash differs from `--if-hash` at restore time
 - **THEN** rollback fails with `conflict` and restores nothing
-
-### Requirement: Dashboard command help
-Help SHALL explain the dashboard list lookup, storage and YAML modes, the excluded default dashboard, both inputs, the preview, guards, backups, recovery mode and that persistence is not rendering. `apply` remains among the commands that can change HA; `get dashboards` only reads.
-
-#### Scenario: Discover the dashboard edit
-- **WHEN** the user runs `hactl apply --help`
-- **THEN** it describes the dashboard kind, both inputs, the preview and the required live precondition

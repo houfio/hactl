@@ -52,10 +52,3 @@ Push SHALL verify the final remote manifest before reporting success, with `rest
 #### Scenario: Changed files verify
 - **WHEN** the final remote manifest matches the desired tree after a write
 - **THEN** push reports `restartRequired: true` without restarting HA
-
-### Requirement: Component command effects and help
-`components push` without `--dry-run` can change HA's files; pull and previews SHALL NOT. Help SHALL state the allowlist, the cache exclusion, flags, output, local effects, the client-side guard, preimages and that a restart is a separate action.
-
-#### Scenario: Discover component command effects
-- **WHEN** the user runs `hactl components --help`
-- **THEN** it distinguishes pull and previews from push and says a restart is separate

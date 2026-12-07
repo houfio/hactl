@@ -32,10 +32,3 @@ Lets a person or AI agent read compact, redacted state history for one or more e
 #### Scenario: Slow history query
 - **WHEN** HA does not answer `history/history_during_period` within 10 seconds
 - **THEN** it fails with `timeout` and the hint suggests narrowing the window or entities
-
-### Requirement: History help
-`hactl history --help` SHALL describe `<entity-id>...`, `--since`, `--until`, `--all-changes`, `--attributes`, `--limit`, the 1-hour default, that it covers continuous sensors omitted from `hactl logbook`, that it only reads, and what redaction cannot catch.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl history --help`
-- **THEN** it names `--since`, `--until`, `--all-changes`, `--attributes`, `--limit`, `hactl logbook`, and the redaction limit

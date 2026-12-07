@@ -61,7 +61,7 @@ Each step SHALL have `path` and `time`, and when HA recorded them `result`, `err
 - **THEN** that step has `error` with HA's message, and the run has `error`
 
 ### Requirement: Reverse context lookup
-`hactl traces --context <context-id>` SHALL call `trace/contexts` to find the automation or script run that produced `<context-id>` and print that run (respecting `--summary`). Combining `--context` with positional `<id>` or `<run>` SHALL fail with `usage_error` without connecting; an unknown context SHALL fail with `not_found`.
+`hactl traces --context <context-id>` SHALL call `trace/contexts` to find the automation or script run that produced `<context-id>` and print that run (respecting `--summary`). Combining `--context` with positional `<id>` or `<run>` SHALL fail with `usage_error` without connecting; an unknown context SHALL fail with `not_found`. The value is an HA event context, not a hactl profile.
 
 #### Scenario: Correlate from logbook or watch
 - **GIVEN** `trace/contexts` maps `01ABC` to a run of `automation.hall_light`
@@ -99,10 +99,3 @@ When HA refuses traces to a token it otherwise accepts, the command SHALL fail w
 - **GIVEN** the context's token belongs to a user who is not an admin
 - **WHEN** the user runs `hactl traces automation.hall_light`
 - **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
-
-### Requirement: Traces help
-`hactl traces --help` SHALL describe listing, single-run reading, `last`, `--summary`, run retention, missing automation `id`, the admin token requirement, how to follow `child` and `hactl logbook --context`, and redaction limits. It SHALL explain that `--context` selects an HA event context, not a hactl connection profile.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl traces --help`
-- **THEN** it names `last`, `--summary`, `--context`, `child`, `hactl logbook --context`, the admin token, the missing `id` case and the redaction limit

@@ -14,7 +14,7 @@ Lets a person or script read data that Home Assistant exposes through services m
 - **THEN** it prints an object keyed by `weather.home` holding its `forecast`
 
 ### Requirement: Only services that require a response
-`hactl query` SHALL call a service only when HA says it requires a response. For any other service it SHALL fail with `usage_error` and a hint naming `hactl call`, without calling it. An unknown service SHALL fail with `not_found`. When HA's service list cannot be read, no service SHALL be called.
+`hactl query` SHALL call a service only when HA says it requires a response. It relies on the integration's own claim that the service only returns data; it does not verify that a service is free of side effects. For any other service it SHALL fail with `usage_error` and a hint naming `hactl call`, without calling it. An unknown service SHALL fail with `not_found`. When HA's service list cannot be read, no service SHALL be called.
 
 #### Scenario: Action
 - **WHEN** the user runs `hactl query light.turn_off --entity all`
@@ -39,17 +39,3 @@ Lets a person or script read data that Home Assistant exposes through services m
 #### Scenario: Call flag
 - **WHEN** the user runs `hactl query calendar.get_events --wait 5`
 - **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: The command tells whether the instance can change
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance. `call`, `apply`, `rollback` and the commands whose own capability says so can change it. `query` SHALL invoke only services HA marks as requiring a response; it does not verify that a service is free of side effects. `ctx` and `upgrade` change only this machine. Root help SHALL state which group every command belongs to.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it names every read-only command, says that `snapshot --out` writes only a local file, names every command that can change the instance, and explains the metadata-based limit on `query`
-
-### Requirement: Query help
-`hactl query --help` SHALL describe which services it accepts and how to find them with `hactl get services`, every flag, the output, that it relies on the integration's own claim that the service only returns data, and that the data can be private.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl query --help`
-- **THEN** it names `hactl get services`, `"required"` and the reliance on the integration

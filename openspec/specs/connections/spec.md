@@ -76,13 +76,6 @@ An SSH connection or login failure SHALL fail with `ssh_failed`, naming the targ
 - **WHEN** a command makes an SSH call
 - **THEN** it fails with `ssh_failed`, naming the target and saying `ssh` was not found
 
-### Requirement: Connection errors
-Connection failures SHALL follow the [shared CLI error contract](../cli-errors/spec.md) and use the applicable code: `unreachable`, `timeout`, `unauthorized`, `ha_error`, `ssh_not_configured` or `ssh_failed`.
-
-#### Scenario: Error shape
-- **WHEN** a command fails to reach HA
-- **THEN** standard error starts with one of these codes, and standard output is empty
-
 ### Requirement: WebSocket uses the context's URL and token
 WebSocket connections SHALL go only to the normalized context base URL, using `ws` for `http` and `wss` for `https` and appending `/api/websocket` to any path prefix. They SHALL authenticate by sending the token in the auth message. The token SHALL NOT appear in any URL, process argument list or output.
 

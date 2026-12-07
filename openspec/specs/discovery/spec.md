@@ -47,7 +47,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Search filters and bounds
-`hactl search` SHALL accept repeatable `--type <entity|device|area|floor|label|service|integration>` to narrow searched resource kinds, `--limit <n>` (default 20, decimal digits only, from 1 to `Number.MAX_SAFE_INTEGER` inclusive) to cap results, and `--all` to include every registry-only entity (matching `get entities --all`) and disabled devices. Invalid `--type` or `--limit` values SHALL fail with `usage_error` without opening a connection.
+`hactl search` SHALL accept repeatable `--type <entity|device|area|floor|label|service|integration>` to narrow searched resource kinds, `--limit <n>` (default 20) to cap results, and `--all` to include every registry-only entity (matching `get entities --all`) and disabled devices. Invalid `--type` values SHALL fail with `usage_error` without opening a connection.
 
 #### Scenario: Type filter and limit
 - **WHEN** the user runs `hactl search light --type entity --type service --limit 5`
@@ -73,10 +73,3 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 #### Scenario: Unsupported kind
 - **WHEN** the user runs `hactl related widget foo`
 - **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: Self-describing help
-`hactl overview --help`, `hactl search --help` and `hactl related --help` SHALL document every flag, argument, output shape, default limit, and that the command only reads.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl search --help`
-- **THEN** it describes `<query>`, `--type`, `--limit`, `--all`, the output fields, and that it only reads

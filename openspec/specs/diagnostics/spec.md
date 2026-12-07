@@ -55,6 +55,10 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **WHEN** the user runs `hactl check automation`
 - **THEN** it fails with `usage_error` and opens no connection
 
+#### Scenario: Check help names follow-on actions
+- **WHEN** the user runs `hactl check --help`
+- **THEN** it names `hactl call homeassistant.reload_all`, `hactl call automation.reload` and `hactl call homeassistant.restart`
+
 ### Requirement: Invalid configuration and check preconditions
 When HA reports the configuration invalid, `hactl check` SHALL fail with `config_invalid`, carrying HA's error text, empty stdout, and a hint to fix and check again. A non-admin refusal SHALL fail with `ha_error` saying an admin token is needed; a missing `config` integration SHALL fail with `ha_error` naming `config` without running the check; exceeding 60 seconds SHALL fail with `timeout` naming 60 seconds.
 
@@ -99,14 +103,3 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 #### Scenario: Conflicting targets
 - **WHEN** the user runs `hactl diagnose sensor.kitchen_temp --device 8f3c`
 - **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: Self-describing help
-`get integrations`, `get repairs`, `check` and `diagnose` help SHALL describe all arguments, flags, outputs and read-only behavior. `check` help SHALL cover YAML-only scope, `config_invalid`, admin token, 60 seconds, `REDACTED` and apply examples (`homeassistant.reload_all`, `automation.reload`, `homeassistant.restart`). `diagnose` help SHALL cover `unavailable` sub-reads and point to `hactl check`, `hactl related` and `hactl traces`.
-
-#### Scenario: Check help
-- **WHEN** the user runs `hactl check --help`
-- **THEN** it names `config_invalid`, admin, 60 seconds, `REDACTED`, `homeassistant.reload_all`, `automation.reload` and `homeassistant.restart`
-
-#### Scenario: Diagnose help
-- **WHEN** the user runs `hactl diagnose --help`
-- **THEN** it describes `<entity-id>`, `--device`, `--integration`, `--limit`, `unavailable`, that it only reads, and points to `hactl check`, `hactl related` and `hactl traces`

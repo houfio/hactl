@@ -65,13 +65,6 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **WHEN** the name is invalid, `--url` or `--install` is missing on create, `--container` is missing for `docker`, `--container` is given for `haos`, or `--component` is combined with `--no-components`
 - **THEN** it fails with `usage_error` naming the problem, and nothing is written
 
-### Requirement: ctx without a subcommand shows help
-`hactl ctx` on its own SHALL print the help for the `ctx` commands and change nothing.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl ctx`
-- **THEN** it prints the `ctx` help, listing every subcommand, and exits with code 0
-
 ### Requirement: List contexts
 `hactl ctx list` SHALL print the entries of all contexts as a JSON array, in the order of `contexts.json`; an empty array when there are none.
 
@@ -332,18 +325,6 @@ A context `url` SHALL NOT contain a user name or password. `ctx set` SHALL rejec
 - **GIVEN** `contexts.json` holds such a URL
 - **WHEN** the user runs `hactl ctx list`
 - **THEN** it fails with `config_error` naming the file and `url`, without the password
-
-### Requirement: Error codes
-Context commands SHALL follow the [shared CLI error contract](../cli-errors/spec.md). Their expected failures SHALL use `usage_error`, `config_error`, `context_not_found`, `no_context`, `token_missing`, `keychain_unavailable`, the connection codes, `install_mismatch`, `container_not_running` or `config_dir_missing`, as applicable.
-
-#### Scenario: Error shape
-- **WHEN** any command in this spec fails
-- **THEN** standard error starts with the code, and standard output is empty
-
-#### Scenario: Undefined context
-- **GIVEN** the selected context is not defined
-- **WHEN** a command that talks to Home Assistant runs
-- **THEN** it fails with `context_not_found` and makes no network or SSH call
 
 ### Requirement: Token from the environment
 A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONTEXT`, with one trailing newline removed. For that context, HA authentication and token status lookups SHALL NOT use the keychain. `HACTL_TOKEN` SHALL NOT apply to any other context, nor when the context is selected by a file. An empty `HACTL_TOKEN` SHALL count as unset. Explicit credential changes in `ctx token-set` and `ctx delete` SHALL still operate on the keychain and leave the environment unchanged.

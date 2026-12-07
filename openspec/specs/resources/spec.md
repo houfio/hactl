@@ -8,13 +8,6 @@ scenes) as JSON that refers to related resources by ID.
 
 ## Requirements
 
-### Requirement: get without a resource shows help
-`hactl get` on its own SHALL print the help for the `get` commands and change nothing.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl get`
-- **THEN** it prints the help listing `entities`, `devices`, `areas`, `floors`, `labels`, `services`, `integrations`, `repairs`, `automations`, `scripts` and `scenes`, and exits with code 0
-
 ### Requirement: Read from the active context
 `hactl get` commands SHALL read from the active context, failing with the context and connection errors before printing anything. They SHALL NOT use SSH, so they work on contexts without `ssh`.
 
@@ -204,11 +197,10 @@ Other filters that match nothing SHALL return an empty list or `{ "count": 0 }` 
 - **THEN** it prints only entities matching `kitchen` in ID, name, area ID or integration
 
 ### Requirement: Bounded lists and counts
-Every `hactl get` list command SHALL accept `--limit <n>` (decimal digits only, from 1
-through `Number.MAX_SAFE_INTEGER`, keeping the first `n` sorted matches) and `--count`
-(printing `{ "count": <n> }` for the total matching items). An invalid limit, combining
-both flags, or combining either with a positional ID SHALL fail with `usage_error`
-without connecting.
+Every `hactl get` list command SHALL accept `--limit <n>` (keeping the first `n` sorted
+matches) and `--count` (printing `{ "count": <n> }` for the total matching items).
+Combining both flags, or combining either with a positional ID, SHALL fail with
+`usage_error` before connecting.
 
 #### Scenario: Count only
 - **GIVEN** 12 lights exist

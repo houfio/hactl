@@ -63,6 +63,10 @@ With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and p
 - **WHEN** the user runs `hactl watch --entity cover.garage --until open --timeout 5s`
 - **THEN** it fails with `timeout`
 
+#### Scenario: Until takes a state
+- **WHEN** the user runs `hactl watch --help`
+- **THEN** it explains that `--until` takes a state, not a time
+
 ### Requirement: Already in the target state
 When the current-state check finds a covered entity already in the `--until` state, `hactl watch` SHALL print one line `{ time, id, state, context }` for it, `time` being its last change, and stop successfully. Events that arrive during the check SHALL be handled in order afterwards.
 
@@ -90,10 +94,3 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 #### Scenario: Closed pipe
 - **WHEN** the reader of standard output closes the pipe
 - **THEN** `hactl watch` exits with code 0 without printing an error
-
-### Requirement: Self-describing help
-`hactl watch --help` SHALL describe NDJSON, every flag, and read-only behavior. It SHALL explain that `--until` takes a state, not a time, compares the printed (redacted) state both initially and for events, and stops at the first of `--count` or `--until` when both are set. It SHALL explain unbounded runs and how to follow event `context` IDs with `hactl logbook --context` and `hactl traces --context`. It SHALL say that event types outside HA's allowlist need an admin token.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl watch --help`
-- **THEN** it documents NDJSON, read-only behavior, `--event`, `--timeout`, and that the first of the count and state conditions reached ends the stream

@@ -39,7 +39,7 @@ When the reload request fails after it may have been sent, the command SHALL rer
 - **THEN** the entity is listed as removed and the device is not listed
 
 ### Requirement: Guarded config-entry removal
-Without `--dry-run`, delete SHALL require `--approve <hash>`. The hash SHALL cover the active target, entry ID, modification time, state, disabled state and impact. The command SHALL recompute it immediately before deleting and fail with `conflict` on a mismatch. It SHALL verify removal by a `not_found` entry read, print `{ id, requireRestart, verified: true }`, and keep no backup.
+Without `--dry-run`, delete SHALL require `--approve <hash>`. The hash SHALL cover the active target, entry ID, modification time, state, disabled state and impact. The command SHALL recompute it immediately before deleting and fail with `conflict` on a mismatch. It SHALL verify removal by a `not_found` entry read, print `{ id, requireRestart, verified: true }`, and keep no backup — a removal cannot be undone with `rollback`, and references in automations, scripts and dashboards are not updated.
 
 #### Scenario: Impact changes after the preview
 - **WHEN** a new device joins the entry after the preview
@@ -48,10 +48,3 @@ Without `--dry-run`, delete SHALL require `--approve <hash>`. The hash SHALL cov
 #### Scenario: Removal cannot be verified
 - **WHEN** HA accepts the delete but the entry read fails other than with `not_found`
 - **THEN** the command fails with `ha_error` and does not report verified removal
-
-### Requirement: Integration lifecycle effects and help
-`integration reload` and `integration delete` without `--dry-run` can change HA; the preview SHALL NOT. Help SHALL cover exact entry IDs, the refused entries, the meaning of `requireRestart`, the preview's registry scope, approval, that removal cannot be undone with `rollback`, and that references in automations, scripts and dashboards are not updated.
-
-#### Scenario: Group help
-- **WHEN** the user runs `hactl integration --help`
-- **THEN** it distinguishes reload and delete from read-only `hactl get integrations`

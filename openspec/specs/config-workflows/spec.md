@@ -28,6 +28,10 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **WHEN** the user runs `hactl get automations nope`
 - **THEN** it fails with `not_found` naming `nope`
 
+#### Scenario: Follow an automation's relationships
+- **WHEN** the user runs `hactl get automations --help`
+- **THEN** it explains that `related` and `traces` take the returned `entity` value, not the config `id`
+
 ### Requirement: Pre-flight reference validation
 `hactl apply <kind> <id> --file <path|->` SHALL validate every literal `entity_id`, `area_id`, `device_id`, `floor_id`, `label_id` and `action`/`service` reference in the config against live registries and services, skipping Jinja templates (`{{` or `{%`) and the `entity_id` values `all` and `none`. On real writes (without `--dry-run`), unknown references SHALL fail with `not_found` naming the reference without modifying HA unless `--allow-unknown-refs` is passed.
 
@@ -135,14 +139,3 @@ A mutating rollback SHALL require exactly one of `--if-hash <sha256>` or `--if-a
 - **GIVEN** a live YAML-defined script has the backup's config key and a renamed entity ID
 - **WHEN** the editor config is absent and the user attempts rollback with `--if-absent`
 - **THEN** rollback fails with `conflict` without writing
-
-### Requirement: Self-describing help
-The three config `get` commands, `apply` and `rollback` SHALL document their arguments, flags, outputs and whether they mutate HA. Where applicable, help SHALL explain pre-flight validation, the client-side `--if-hash` check, `conflict`, backups and read-back. Config `get` help SHALL explain that `related` and, for automations and scripts, `traces` take the returned `entity` value, not the config `id`.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl apply --help`
-- **THEN** it documents `--file`, `--delete`, `--dry-run`, `--if-hash`, `--allow-unknown-refs`, `conflict`, backup location, and that it modifies the instance
-
-#### Scenario: Follow an automation's relationships
-- **WHEN** the user runs `hactl get automations --help`
-- **THEN** it distinguishes the config `id` from the `entity` value to pass to `hactl related automation`

@@ -7,7 +7,7 @@ Lets a person or script try a Jinja template against an instance and see what it
 ## Requirements
 
 ### Requirement: Render a template
-`hactl template <template>` SHALL render the template on the active context's HA and print the result to standard output. It SHALL NOT call a service, use SSH, need an admin token or ask for confirmation.
+`hactl template <template>` SHALL render the template on the active context's HA and print the result to standard output. It SHALL NOT call a service, use SSH, need an admin token or ask for confirmation. Help SHALL say that variables an automation or script would supply, such as `trigger`, are not defined, and SHALL show standing in for a variable with `{% set %}`.
 
 #### Scenario: Expression
 - **GIVEN** `light.kitchen` is on
@@ -65,17 +65,3 @@ When HA cannot render the template, the command SHALL fail with `ha_error` carry
 #### Scenario: Too slow
 - **WHEN** HA reports that the template exceeded the maximum execution time
 - **THEN** the command fails with `timeout`
-
-### Requirement: Template help
-`hactl template --help` SHALL describe the argument and `-`, the output, warnings, that nothing on the instance can be changed, the time limit, and what redaction cannot catch.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl template --help`
-- **THEN** it names `-`, JSON output, warnings, the time limit and the redaction limit
-
-### Requirement: Testing help
-`hactl template --help` SHALL say that variables an automation or script would supply, such as `trigger`, are not defined. It SHALL give examples for an expression, a list, a template from a file and standing in for a variable with `{% set %}`.
-
-#### Scenario: Variables
-- **WHEN** the user runs `hactl template --help`
-- **THEN** it names `trigger` and `{% set %}`, and shows the examples

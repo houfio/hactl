@@ -7,7 +7,7 @@ Lets a person or script see what happened on an instance over a time window, and
 ## Requirements
 
 ### Requirement: Read the logbook
-`hactl logbook` SHALL print the logbook entries of the active context for a time window as a JSON array, oldest first. It SHALL NOT use SSH, call a service, need an admin token or change the instance.
+`hactl logbook` SHALL print the logbook entries of the active context for a time window as a JSON array, oldest first. It SHALL NOT use SSH, call a service, need an admin token or change the instance. Help SHALL send readers to `hactl history` for sensors with a unit of measurement.
 
 #### Scenario: Entries
 - **GIVEN** `light.kitchen` was turned on 10 minutes ago
@@ -56,7 +56,7 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **THEN** the command accepts the window and queries HA with those endpoints
 
 ### Requirement: Filters
-`--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. HA matches `--device` only against entries it records with that device, such as device events, not against state changes of the device's entities. `--context <id>` SHALL limit them to entries of that context, such as what one automation run caused. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.
+`--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. HA matches `--device` only against entries it records with that device, such as device events, not against state changes of the device's entities. `--context <id>` SHALL limit them to entries of that HA event context, such as what one automation run caused; it is not a hactl profile. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.
 
 #### Scenario: Several entities
 - **WHEN** the user runs `hactl logbook --entity light.hall --entity light.kitchen`
@@ -77,7 +77,7 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **THEN** it prints `[]`, as HA keeps such sensors out of the logbook
 
 ### Requirement: Bound logbook result rows
-`hactl logbook --limit <n>` SHALL accept a positive decimal integer no greater than `Number.MAX_SAFE_INTEGER`. It SHALL return at most the newest `n` matching entries in their existing oldest-first order. Invalid bounds SHALL fail with `usage_error` without a network call. Omitting the flag SHALL preserve the existing result.
+`hactl logbook --limit <n>` SHALL return at most the newest `n` matching entries in their existing oldest-first order.
 
 #### Scenario: Keep newest results in chronological order
 - **GIVEN** three matching entries ordered from oldest to newest
@@ -94,10 +94,3 @@ When HA does not answer within 10 seconds, the command SHALL fail with `timeout`
 #### Scenario: Large window
 - **WHEN** the user runs `hactl logbook --since 30d` and HA does not answer within 10 seconds
 - **THEN** it fails with `timeout`, and the hint suggests a shorter window or a filter
-
-### Requirement: Logbook help
-`hactl logbook --help` SHALL describe every flag, time forms, the default window, output, recorder retention and redaction limits. It SHALL send users to `hactl history` for sensors with a unit of measurement. It SHALL explain that `--context` selects an HA event context, not a hactl connection profile, and show how to use it with `hactl traces`.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl logbook --help`
-- **THEN** it names `--since`, `--until`, `--entity`, `--device`, `--context`, the default of one hour, `hactl traces`, `hactl history`, the recorder and the redaction limit

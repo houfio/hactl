@@ -7,7 +7,7 @@ Lets a person or AI agent capture a redacted point-in-time baseline of a Home As
 ## Requirements
 
 ### Requirement: Capture an instance snapshot
-`hactl snapshot` SHALL read the active context over WebSocket without SSH and produce redacted JSON `{ schemaVersion: 2, capturedAt, targetFingerprint, scope, entities, devices, areas, floors, labels }` with lists sorted by ID. It SHALL print the snapshot to stdout unless `--out <path>` is supplied, in which case it SHALL write atomically and print `{ path, counts }`.
+`hactl snapshot` SHALL read the active context over WebSocket without SSH and produce redacted JSON `{ schemaVersion: 2, capturedAt, targetFingerprint, scope, entities, devices, areas, floors, labels }` with lists sorted by ID. It SHALL print the snapshot to stdout unless `--out <path>` is supplied, in which case it SHALL write atomically and print `{ path, counts }`. Help SHALL distinguish this scoped comparison baseline from `hactl overview`'s summary.
 
 #### Scenario: Snapshot to stdout
 - **WHEN** the user runs `hactl snapshot`
@@ -74,10 +74,3 @@ With `--exit-code`, `hactl diff` SHALL print diff JSON to stdout and exit 0 for 
 - **GIVEN** an entity changed since the snapshot
 - **WHEN** the user runs `hactl diff /tmp/before.json --exit-code`
 - **THEN** it prints the diff JSON to stdout, leaves stderr empty, and exits with code 2
-
-### Requirement: Self-describing help
-`hactl snapshot --help` and `hactl diff --help` SHALL describe all flags, `-` stdin support, the snapshot schema, default attribute omission, `--exit-code`, shared redaction and its limits, and that neither command changes HA. Snapshot help SHALL distinguish the scoped comparison baseline from `hactl overview`'s summary.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl diff --help`
-- **THEN** it describes `<path>`, `-`, `--exit-code`, the diff JSON shape, and that it only reads from HA

@@ -21,7 +21,7 @@ The canonical current workspace directory SHALL contain `hactl-sync.json`, a str
 - **THEN** it requires its own enrollment and does not reuse the first checkout's baseline
 
 ### Requirement: Target changes invalidate enrollment
-Sync SHALL refuse a changed context name or normalized URL before contacting HA. Switching or replacing a target SHALL require `sync enroll --replace` without carrying baselines or plans into the new enrollment. HA exposes no stable instance ID, so help SHALL state that a different instance at the same URL is not detected.
+Sync SHALL refuse a changed context name or normalized URL before contacting HA. Switching or replacing a target SHALL require `sync enroll --replace` without carrying baselines or plans into the new enrollment. HA exposes no stable instance ID, so a different instance at the same URL is not detected.
 
 #### Scenario: Repository selects a different existing profile
 - **GIVEN** an enrolled workspace's project settings select a different locally defined context
@@ -84,7 +84,7 @@ Plan review SHALL print redacted JSON with plan ID, context and normalized URL, 
 - **THEN** apply refuses without an HA write
 
 ### Requirement: Dispatch requires a fresh live precondition
-Each sync write SHALL recheck the exact stored hash or confirmed absence just before dispatch, persist a private preimage for updates or deletes, and verify persistence by read-back. Stale input or live expectations SHALL fail with `conflict`. Standalone `apply --if-hash` semantics SHALL remain unchanged.
+Each sync write SHALL recheck the exact stored hash or confirmed absence just before dispatch, persist a private preimage for updates or deletes, and verify persistence by read-back. The recheck is client-side, not an atomic compare-and-swap. Stale input or live expectations SHALL fail with `conflict`. Standalone `apply --if-hash` semantics SHALL remain unchanged.
 
 #### Scenario: A create plan becomes stale
 - **WHEN** HA has a config or colliding live ID that was absent at planning
@@ -125,19 +125,12 @@ Sync SHALL neither reload nor restart HA explicitly. It SHALL describe API persi
 - **WHEN** the editor API reflects the newly stored body before runtime activation
 - **THEN** the result reports persistence verification only
 
-### Requirement: Sync help
-Sync command help SHALL document workspace scope, arguments, effects, target confirmation, approval, redacted output and journal recovery. It SHALL explain that the last live check is client-side, not an atomic compare-and-swap.
+### Requirement: Sync state
+Enrollments, baselines, plans, journals and preimages SHALL live in the `sync/` state subfolder.
 
-#### Scenario: Help
-- **WHEN** the user runs `hactl sync --help`
-- **THEN** it describes each route, its effect, plan approval and that the live check is not atomic
-
-### Requirement: Sync state and effects
-Enrollments, baselines, plans, journals and preimages SHALL live in the `sync/` state subfolder. `sync apply` can change HA; `sync enroll`, `adopt`, `plan` and `pull` SHALL NOT change HA but can write local files; `sync journal` only reads local state. Root help SHALL classify each route accordingly.
-
-#### Scenario: Root help
-- **WHEN** the user runs `hactl --help`
-- **THEN** it lists `sync apply` among the commands that can change the instance and the other sync routes as local-only or read-only
+#### Scenario: Sync writes under the state folder
+- **WHEN** `hactl sync` records an enrollment, baseline, plan, journal or preimage
+- **THEN** it lives in the `sync/` state subfolder
 
 ### Requirement: Sync preimages exclude the active token
 A sync preimage SHALL follow the shared rule for private recovery data. If the config to back up contains the active token literally, the operation SHALL write neither the preimage nor the HA change, and record the failure without the token.

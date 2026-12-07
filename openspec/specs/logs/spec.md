@@ -6,7 +6,7 @@ Lets a person or script read and follow the logs of a Home Assistant instance, t
 ## Requirements
 
 ### Requirement: Read the Core log
-`hactl logs` without a source SHALL print the most recent lines of the active context's Core log to standard output as plain text, oldest first, and exit. It SHALL NOT use SSH, need Supervisor or change the instance.
+`hactl logs` without a source SHALL print the most recent lines of the active context's Core log to standard output as plain text, oldest first, and exit. It SHALL NOT use SSH, need Supervisor or change the instance. HA's logger settings decide which levels are logged, and existing Core lines go back only to HA's last start.
 
 #### Scenario: Instance without Supervisor
 - **GIVEN** the instance has no Supervisor and the context has no `ssh`
@@ -58,7 +58,7 @@ Reading any log needs the token of an admin user. When HA refuses a log to a tok
 - **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
 
 ### Requirement: Limit the lines
-`--lines <n>` SHALL print at most the last `n` existing lines. The input SHALL consist of ASCII digits and represent a safe integer from 1 through 9,007,199,254,740,991; otherwise it fails with `usage_error`. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
+`--lines <n>` SHALL print at most the last `n` existing lines. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
 
 #### Scenario: Last lines
 - **WHEN** the user runs `hactl logs --lines 5`
@@ -107,7 +107,7 @@ With `--follow`, `hactl logs` SHALL print the existing lines and then each new l
 - **THEN** the command ends with code 0 and prints no error
 
 ### Requirement: Lost while following
-When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally, following the [shared CLI error contract](../cli-errors/spec.md). It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
+When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally, following the [shared CLI error contract](../cli/spec.md). It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
 
 #### Scenario: Restart
 - **GIVEN** `hactl logs --follow` is running
@@ -117,10 +117,3 @@ When the connection ends other than by the user interrupting, `--follow` SHALL f
 #### Scenario: Silent network loss
 - **WHEN** the network drops without closing the connection while following the Core log
 - **THEN** it fails with `unreachable` within 60 seconds
-
-### Requirement: Self-describing help
-`hactl logs --help` SHALL describe the sources, every flag, the output, that HA's logger settings decide which levels are logged, the limit on existing Core lines, that existing Core lines go back only to HA's last start, the need for an admin token, the need for Supervisor, that `--follow` never ends by itself, and that redaction cannot catch every secret in free text.
-
-#### Scenario: Help
-- **WHEN** the user runs `hactl logs --help`
-- **THEN** it names `supervisor`, an app slug, `--follow`, `--lines` and `--integration`, and the redaction limit
