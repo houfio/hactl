@@ -25,6 +25,7 @@ import { relatedCommand } from './commands/related.ts';
 import { rollbackCommand } from './commands/rollback.ts';
 import { searchCommand } from './commands/search.ts';
 import { snapshotCommand } from './commands/snapshot.ts';
+import { syncRoutes } from './commands/sync.ts';
 import { templateCommand } from './commands/template.ts';
 import { tracesCommand } from './commands/traces.ts';
 import { upgradeCommand } from './commands/upgrade.ts';
@@ -85,6 +86,7 @@ const root = buildRouteMap({
     diagnose: diagnoseCommand,
     apply: applyCommand,
     rollback: rollbackCommand,
+    sync: syncRoutes,
     upgrade: upgradeCommand
   },
   docs: {
@@ -115,7 +117,9 @@ and \`hactl diff\` compares the live instance against one.
 \`integration delete --dry-run\` and \`registry <kind> <op> --dry-run\` only read.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.
-\`ctx\` and \`upgrade\` change only this machine.
+\`sync apply\` can also change the instance. \`sync journal\` only reads local state.
+\`ctx\`, \`upgrade\`, \`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\`
+change only this machine.
 Every command and group has its own \`--help\` with usage, behavior and output.
 
 Command results go to standard output as JSON, except that \`hactl logs\` prints plain

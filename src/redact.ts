@@ -4,6 +4,19 @@ import type { Secret } from './secret.ts';
 
 const hidden = 'REDACTED';
 
+const placeholder = new RegExp(`(?<![\\p{L}\\p{N}_])${hidden}(?![\\p{L}\\p{N}_])`, 'u');
+
+export function hasRedactionPlaceholder(value: unknown): boolean {
+  if (typeof value === 'string') return placeholder.test(value);
+  if (Array.isArray(value)) return value.some(hasRedactionPlaceholder);
+  return (
+    isObject(value) &&
+    Object.entries(value).some(
+      ([key, item]) => placeholder.test(key) || hasRedactionPlaceholder(item)
+    )
+  );
+}
+
 const endings = /(?:token|apikey|accesskey|privatekey|networkkey|psk)$/;
 const words = /password|passwd|secret|passcode|pairing|discriminator/;
 const exact = /^(?:pwd|pin|pincode|usercode|authorization|cookie|webhookid|authsig)$/;
@@ -439,6 +452,22 @@ export function hideStates(value: unknown): unknown {
 
 const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function hideEditorServiceCodes(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(hideEditorServiceCodes);
+  if (!isObject(value)) return value;
+  const mapped = Object.fromEntries(
+    Object.entries(value).map(([key, item]) => [key, hideEditorServiceCodes(item)])
+  );
+  const service = value['action'] ?? value['service'];
+  if (typeof service === 'string' && /^(?:lock|alarm_control_panel)\./.test(service)) {
+    for (const key of ['data', 'data_template']) {
+      const data = mapped[key];
+      if (isObject(data) && data['code'] != null) mapped[key] = { ...data, code: hidden };
+    }
+  }
+  return mapped;
+}
 
 /** Hides `code` in recorded service-call data (`result.params.service_data`), which carries alarm and lock codes. */
 export function hideServiceCodes(value: unknown): unknown {

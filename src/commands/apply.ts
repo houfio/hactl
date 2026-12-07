@@ -6,13 +6,12 @@ import {
   configDiff,
   configHash,
   configKinds,
-  deleteConfig,
   fetchConfig,
   newBackupId,
+  persistEditorConfig,
   referencesOf,
   sameConfig,
-  writeBackup,
-  writeConfig
+  writeBackup
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
@@ -519,15 +518,20 @@ Replace the example IDs with ones from your instance.
       backupId === undefined
         ? undefined
         : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
+    const saved = await persistEditorConfig(
+      this.fetch,
+      active,
+      kind,
+      id,
+      deleting ? { delete: true } : { body },
+      () => fetchConfig(this.fetch, active, kind, id)
+    );
     let hash: string | undefined;
     if (deleting) {
-      await deleteConfig(this.fetch, active, kind, id);
-      if ((await fetchConfig(this.fetch, active, kind, id)) !== null) {
+      if (saved !== null) {
         throw new HaError(`${kind} "${id}" still exists after the delete`, rollbackHint);
       }
     } else {
-      await writeConfig(this.fetch, active, kind, id, body);
-      const saved = await fetchConfig(this.fetch, active, kind, id);
       if (saved === null || !sameConfig(kind, saved, body)) {
         throw new HaError(`the saved ${kind} "${id}" does not match what was sent`, rollbackHint);
       }
