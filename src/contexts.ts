@@ -1,4 +1,5 @@
 import { type } from 'arktype';
+import { componentDomainPattern } from './components.ts';
 import { ConfigError, ContextNotFoundError, definedNamesHint, UsageError } from './errors.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { contextsPath } from './paths.ts';
@@ -40,8 +41,6 @@ const install = type({ '+': 'reject', type: "'haos'" }).or({
   type: "'docker'",
   container: nonEmpty
 });
-
-export const componentDomainPattern = /^[a-z0-9_]+$/;
 
 const components = type(componentDomainPattern)
   .array()

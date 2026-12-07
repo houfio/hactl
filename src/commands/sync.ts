@@ -4,8 +4,14 @@ import { resource } from '../sync-workspace.ts';
 import { applySync, enroll, exportConfig, inspectJournal, planSync } from '../sync.ts';
 
 const positional = (placeholder: string, brief: string) => ({ placeholder, brief, parse: String });
-const kindArg = positional('kind', 'Editor resource kind: automation, script or scene');
-const idArg = positional('id', 'Exact editor config ID, not an entity ID');
+const kindArg = positional(
+  'kind',
+  'Resource kind: automation, script, scene, dashboard or custom-component'
+);
+const idArg = positional(
+  'id',
+  'Exact config ID: editor config ID, dashboard url_path or component domain'
+);
 const checkoutSafety = `Use a trusted checkout that no one else writes to while hactl runs.
 Sync does not defend against concurrent writers swapping paths or symlinks.`;
 
@@ -15,7 +21,10 @@ const enrollCommand = buildCommand<{ replace?: boolean }, [string, string], Hact
     fullDescription: `Confirm the selected target and enroll this workspace locally
 
 Confirm the exact locally selected context name and normalized URL without changing either.
-Prints enrollmentId, context and URL as JSON, without contacting HA. Use --replace to
+Prints enrollmentId, context and URL as JSON, without contacting HA. The enrollment also
+pins the context's SSH target and install route for custom-component entries; the first
+component read pins the resolved config folder, and any later route change refuses
+component operations until you re-enroll with --replace. Use --replace to
 discard usable baselines and plans for this checkout, while retaining journal history.
 HA provides no stable instance ID: a different instance at the same URL is not detected.
 If the instance is replaced, explicitly re-enroll with --replace.`
@@ -43,13 +52,18 @@ If the instance is replaced, explicitly re-enroll with --replace.`
 
 const adoptCommand = buildCommand<{}, [string, string], HactlContext>({
   docs: {
-    brief: 'Export one live editor config and begin tracking it',
-    fullDescription: `Export one live editor config and begin tracking it
+    brief: 'Export one live config and begin tracking it',
+    fullDescription: `Export one live config and begin tracking it
 
-Reads one live editor config and adds kind-id.json and its manifest entry in this workspace.
+Reads one live config and adds its body and manifest entry in this workspace: a JSON
+file for editor kinds, a YAML file (dashboard-<id>.yaml) for dashboards and a
+directory (custom_components/<domain>) for custom components. Dashboards must be
+listed storage dashboards; YAML-mode and unlisted ones are unavailable. Components
+use the enrolled SSH route and require the domain in the context's allowlist.
 Will not overwrite a local entry or file and does not change HA. On success, prints
-kind, ID, operation and local file as JSON. Refuses to export a body shared redaction
-would change; a successful export is not a guarantee that it is safe to commit.`
+kind, ID, operation and local file or dir as JSON. Refuses to export a body shared
+redaction would change; a successful export is not a guarantee that it is safe to
+commit.`
   },
   parameters: { positional: { kind: 'tuple', parameters: [kindArg, idArg] } },
   async func(this: HactlContext, _flags, kind, id) {
@@ -64,9 +78,11 @@ const pullCommand = buildCommand<{ acceptDeletion?: boolean }, [string, string],
 
 ${checkoutSafety}
 Rereads the named config and replaces the local body and baseline only for HA-only drift.
-Does not adopt implicitly, overwrite local edits or change HA. --accept-deletion
-imports a confirmed HA deletion by replacing the file entry with a tombstone and
-removing its old body. Prints kind, ID, operation and local file or deleted as JSON.
+Does not adopt implicitly, overwrite local edits or change HA. --accept-deletion is
+only for editor kinds: it imports a confirmed HA deletion as a tombstone; dashboard
+and custom-component deletions are never imported (sync refuses them outright).
+A component pull replaces the owned directory only after writing and verifying a
+temporary sibling. Prints kind, ID, operation and local file, dir or deleted as JSON.
 Refuses to export a body shared redaction would change; a successful export is not a
 guarantee that it is safe to commit.`
   },
@@ -192,9 +208,17 @@ reconciles only verified results before requiring a fresh plan: no replay or aut
 For interrupted adopt/pull, sync verifies local files before finishing bookkeeping or
 requires local repair. State is private under the sync/ state subfolder.
 
-Sync uses the editor REST API, not SSH or host files. The API persists to automations.yaml,
-scripts.yaml and scenes.yaml even when the HA configuration does not load them. Only
-API-visible backing-file drift is detectable, not arbitrary host edits. Sync never
+Manifest entries are {kind, id, file} for editor kinds and dashboards (JSON, or .yaml/.yml
+for dashboards), {kind: custom-component, id: <domain>, dir: <path>} for components,
+and {kind, id, delete: true} tombstones for editor kinds only. Sync reads editor configs
+through the REST API and dashboards through the WebSocket API; components go through the
+enrolled SSH route and require the domain in the context's component allowlist -- the
+workspace itself cannot grant SSH targets, containers or allowlist entries. Only
+API-visible backing-file drift is detectable for editor kinds, not arbitrary host edits.
+Recovery mode, YAML-mode and unlisted dashboards are unavailable; a listed dashboard
+without a stored body counts as absent. Sync never removes live files or imports
+dashboard/component deletions, and a verified component change marks the journal op
+restartRequired: restarting HA is a separate manual action. Sync never
 explicitly reloads or restarts HA. Read-back verifies persistence, not asynchronous
 reload, runtime activation or health. HA exposes no stable instance ID; a different
 instance at the same URL is not detected, so explicitly enroll it with --replace.`

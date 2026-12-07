@@ -17,6 +17,9 @@ const strings = (value: unknown): string[] =>
 export const configKinds = ['automation', 'script', 'scene'] as const;
 export type ConfigKind = (typeof configKinds)[number];
 
+export const isConfigKind = (kind: string): kind is ConfigKind =>
+  (configKinds as readonly string[]).includes(kind);
+
 /** Where an entity of `kind` carries its editor config id: the `id` attribute, except scripts use the object id. */
 export function entityConfigId(
   kind: ConfigKind,

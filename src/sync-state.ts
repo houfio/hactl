@@ -1,15 +1,21 @@
-import { randomUUID } from 'node:crypto';
-import { link, mkdir, open, readFile, readdir, rename, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { HactlContext } from './context.ts';
-import { ConfigError, ConflictError } from './errors.ts';
+import type { ContextDefinition } from './contexts.ts';
+import { ConfigError } from './errors.ts';
 import { isNotFound } from './json-file.ts';
 import { stateFolder } from './paths.ts';
-import { bytesHash, jsonBytes, object, type Fingerprint, type Resource } from './sync-workspace.ts';
+import { bytesHash, object, type Fingerprint, type Resource } from './sync-workspace.ts';
 
 export interface Target {
   readonly context: string;
   readonly url: string;
+}
+
+export interface EnrolledRoute {
+  readonly ssh: string | null;
+  readonly install: ContextDefinition['install'];
+  configRoot?: string;
 }
 
 export interface Enrollment extends Target {
@@ -18,6 +24,7 @@ export interface Enrollment extends Target {
   readonly id: string;
   readonly revision: string;
   readonly baseline: Record<string, Fingerprint>;
+  readonly route?: EnrolledRoute;
 }
 
 export interface Intent {
@@ -60,6 +67,7 @@ export interface JournalOperation extends Resource {
   readonly operation: Operation;
   readonly desired: Fingerprint;
   outcome: 'unattempted' | 'in-flight' | 'verified' | 'failed' | 'unknown';
+  restartRequired?: true;
 }
 
 export interface Journal extends Target {
@@ -82,6 +90,8 @@ export const planPath = (folder: string, id: string) => join(folder, 'plans', `$
 export const journalPath = (folder: string, id: string) => join(folder, 'journals', `${id}.json`);
 export const preimagePath = (folder: string, id: string, index: number) =>
   join(folder, 'preimages', id, `${index}.json`);
+export const preimageDirPath = (folder: string, id: string, index: number) =>
+  join(folder, 'preimages', id, `${index}`);
 export const workspaceLock = (root: string) => `workspace-${hash(root)}`;
 export const targetLock = (target: Target) => `target-${hash(target.url)}`;
 
@@ -90,55 +100,6 @@ export function privateId(id: string): string {
     throw new ConfigError('expected a sync plan or journal ID');
   }
   return id;
-}
-
-async function syncDir(directory: string): Promise<void> {
-  if (process.platform === 'win32') return;
-  const handle = await open(directory, 'r');
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
-}
-
-export async function privateDir(directory: string): Promise<void> {
-  const firstCreated = await mkdir(directory, { mode: 0o700, recursive: true });
-  if (firstCreated === undefined) return;
-  for (let parent = dirname(directory); ; parent = dirname(parent)) {
-    // eslint-disable-next-line no-await-in-loop -- Flush directory entries from child to parent.
-    await syncDir(parent);
-    if (parent === dirname(firstCreated)) break;
-  }
-}
-
-export async function replaceBytes(path: string, bytes: Buffer, create = false): Promise<void> {
-  const dir = dirname(path);
-  const temp = join(dir, `.hactl-sync-${randomUUID()}.tmp`);
-  try {
-    const handle = await open(temp, 'wx', 0o600);
-    try {
-      await handle.writeFile(bytes);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    if (create) await link(temp, path);
-    else await rename(temp, path);
-    await syncDir(dir);
-  } finally {
-    await rm(temp, { force: true });
-  }
-}
-
-export async function save(path: string, data: unknown): Promise<void> {
-  await privateDir(dirname(path));
-  await replaceBytes(path, jsonBytes(data));
-}
-
-export async function remove(path: string): Promise<void> {
-  await rm(path, { force: true });
-  await syncDir(dirname(path));
 }
 
 export async function load<T>(path: string): Promise<T | undefined> {
@@ -156,36 +117,6 @@ export async function load<T>(path: string): Promise<T | undefined> {
   if (!object(data) || data['version'] !== 1)
     throw new ConfigError('unsupported private sync state');
   return data as T;
-}
-
-function livePid(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false;
-    return true;
-  }
-}
-
-export async function locked<T>(folder: string, key: string, run: () => Promise<T>): Promise<T> {
-  const dir = join(folder, 'locks', key);
-  await privateDir(dir);
-  const name = `${process.pid}-${randomUUID()}`;
-  const path = join(dir, name);
-  // Publish before inspecting contenders: concurrent acquirers can both refuse, never both win.
-  await mkdir(path, { mode: 0o700 });
-  try {
-    for (const other of await readdir(dir)) {
-      if (other === name) continue;
-      const pid = Number(other.split('-')[0]);
-      if (Number.isSafeInteger(pid) && pid > 0 && !livePid(pid)) continue;
-      throw new ConflictError('another sync operation holds this workspace or target lock');
-    }
-    return await run();
-  } finally {
-    await rm(path, { recursive: true, force: true });
-  }
 }
 
 export async function enrollmentJournals(folder: string, id: string): Promise<Journal[]> {

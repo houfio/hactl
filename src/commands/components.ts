@@ -4,105 +4,39 @@ import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
+  componentBytesManifest,
   componentScope,
-  exportScript,
-  guardMismatch,
+  describeComponent,
+  diffManifests,
+  fetchComponentTree,
   localManifest,
-  manifestHash,
   maxComponentBytes,
   maxComponentDepth,
   maxComponentFiles,
-  remoteCommand,
+  pushComponent,
   remoteManifest,
-  writeScript,
-  type ComponentFile,
+  requireShareablePath,
+  requireShareableText,
+  sameComponentFiles,
+  type ComponentDiff,
   type ComponentManifest,
-  type ComponentScope
+  type ComponentScope,
+  type PresentManifest
 } from '../components.ts';
 import { newBackupId } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { isNotFound } from '../json-file.ts';
 import { stateFolder } from '../paths.ts';
-import { hasRedactionPlaceholder, redactText } from '../redact.ts';
+import { redactText } from '../redact.ts';
 import type { Secret } from '../secret.ts';
-import { runRemoteBytes } from '../ssh.ts';
-import { locked, privateDir, replaceBytes, save } from '../sync-state.ts';
-import { parseTar, tarBytes, TarError, type TarEntry } from '../tar.ts';
+import { locked } from '../state-files.ts';
 
 const sha256Pattern = /^[0-9a-f]{64}$/i;
 
 interface PullFlags {
   readonly out?: string;
   readonly dryRun?: boolean;
-}
-
-const describe = (scope: ComponentScope, domain: string): string =>
-  `custom_components/${domain} on ${scope.target}`;
-
-const entriesManifest = (entries: readonly TarEntry[]): ComponentFile[] =>
-  entries.map((entry) => ({
-    path: entry.path,
-    size: entry.bytes.length,
-    sha256: createHash('sha256').update(entry.bytes).digest('hex')
-  }));
-
-const sameFiles = (a: readonly ComponentFile[], b: readonly ComponentFile[]): boolean => {
-  if (a.length !== b.length) return false;
-  const hashes = new Map(a.map((file) => [file.path, file.sha256]));
-  return b.every((file) => hashes.get(file.path) === file.sha256);
-};
-
-/** Streams the tree as tar and parses it; exit codes map to the same refusals as remoteManifest. */
-async function fetchTree(
-  context: HactlContext,
-  scope: ComponentScope,
-  domain: string,
-  token: Secret
-): Promise<TarEntry[]> {
-  const result = await runRemoteBytes(
-    context.sshBytes,
-    scope.target,
-    remoteCommand(scope, exportScript(domain)),
-    undefined,
-    token
-  );
-  if (result.code !== 0) {
-    if (result.code === 4) {
-      throw new NotFoundError(`${describe(scope, domain)} is not present`);
-    }
-    const detail = redactText(result.stderr.trim(), token);
-    throw new HaError(
-      `could not export ${describe(scope, domain)}${detail === '' ? '' : `: ${detail}`}`
-    );
-  }
-  try {
-    return parseTar(result.stdout);
-  } catch (exc) {
-    if (exc instanceof TarError) {
-      throw new HaError(`the export of ${describe(scope, domain)} was invalid: ${exc.message}`);
-    }
-    throw exc;
-  }
-}
-
-function requireShareable(what: string, text: string, token: Secret): void {
-  if (redactText(text, token) !== text || hasRedactionPlaceholder(text)) {
-    throw new ConflictError(
-      'shared redaction would prevent a deployable export; no files were written',
-      `Remove credentials or redaction placeholders from the ${what} before exporting.`
-    );
-  }
-}
-
-/** A path need only survive the token's own redaction; placeholder words in names are inert. */
-function requireShareablePath(path: string, token: Secret): void {
-  if (redactText(path, token) !== path) {
-    throw new ConflictError(
-      'shared redaction would prevent a deployable export; no files were written',
-      'Rename the component file or folder that contains credential-like text.'
-    );
-  }
 }
 
 const exists = async (path: string): Promise<boolean> =>
@@ -182,7 +116,7 @@ Replace the example domain with one from your instance:
     }
     const manifest = await remoteManifest(this.ssh, scope, domain, token);
     if (manifest.absent) {
-      throw new NotFoundError(`${describe(scope, domain)} is not present`);
+      throw new NotFoundError(`${describeComponent(scope, domain)} is not present`);
     }
     if (flags.dryRun === true) {
       printJson(this, {
@@ -200,12 +134,14 @@ Replace the example domain with one from your instance:
       requireShareablePath(file.path, token);
     }
     const outDir = out as string;
-    const entries = await fetchTree(this, scope, domain, token);
-    if (!sameFiles(entriesManifest(entries), manifest.files)) {
-      throw new HaError(`${describe(scope, domain)} changed during export; nothing was written`);
+    const entries = await fetchComponentTree(this.sshBytes, scope, domain, token);
+    if (!sameComponentFiles(componentBytesManifest(entries), manifest.files)) {
+      throw new HaError(
+        `${describeComponent(scope, domain)} changed during export; nothing was written`
+      );
     }
     for (const entry of entries) {
-      requireShareable('component files', entry.bytes.toString('utf8'), token);
+      requireShareableText('component files', entry.bytes.toString('utf8'), token);
     }
     const temp = await mkdtemp(join(dirname(outDir), '.hactl-pull-'));
     try {
@@ -244,38 +180,13 @@ interface PushFlags {
   readonly ifAbsent?: boolean;
 }
 
-interface PushDiff {
-  readonly added: string[];
-  readonly changed: string[];
-  readonly unchanged: number;
-  readonly omitted: string[];
-}
-
-function diffManifests(desired: ComponentManifest, live: ComponentManifest): PushDiff {
-  const wanted = desired.absent ? [] : desired.files;
-  const liveByPath = new Map((live.absent ? [] : live.files).map((file) => [file.path, file]));
-  return {
-    added: wanted.filter((file) => !liveByPath.has(file.path)).map((file) => file.path),
-    changed: wanted
-      .filter((file) => {
-        const current = liveByPath.get(file.path);
-        return current !== undefined && current.sha256 !== file.sha256;
-      })
-      .map((file) => file.path),
-    unchanged: wanted.filter((file) => liveByPath.get(file.path)?.sha256 === file.sha256).length,
-    omitted: (live.absent ? [] : live.files)
-      .filter((file) => !wanted.some((wantedFile) => wantedFile.path === file.path))
-      .map((file) => file.path)
-  };
-}
-
 function checkPushGuard(
   flags: PushFlags,
   scope: ComponentScope,
   domain: string,
   live: ComponentManifest
 ): void {
-  const name = describe(scope, domain);
+  const name = describeComponent(scope, domain);
   if (flags.ifHash !== undefined) {
     if (live.absent) {
       throw new ConflictError(
@@ -298,88 +209,15 @@ function checkPushGuard(
   }
 }
 
-const movedLines = (stdout: Buffer): Set<string> =>
-  new Set(
-    stdout
-      .toString('utf8')
-      .split('\n')
-      .filter((line) => line.startsWith('moved '))
-      .map((line) => line.slice('moved '.length))
-  );
-
-interface PushOutcome {
-  readonly verified: string[];
-  readonly unknown: string[];
-  readonly untouched: string[];
-}
-
-/** Reports how far an ambiguous write got, per file: read-back result wins, else the moved lines. */
-function classifyPush(
-  written: readonly string[],
-  desired: ComponentManifest,
-  live: ComponentManifest,
-  moved: ReadonlySet<string>,
-  back: ComponentManifest | undefined
-): PushOutcome {
-  const outcome: PushOutcome = { verified: [], unknown: [], untouched: [] };
-  if (back === undefined) {
-    return { verified: [], unknown: [...written], untouched: [] };
-  }
-  const desiredByPath = new Map(
-    (desired.absent ? [] : desired.files).map((file) => [file.path, file])
-  );
-  const liveByPath = new Map((live.absent ? [] : live.files).map((file) => [file.path, file]));
-  const backByPath = new Map((back.absent ? [] : back.files).map((file) => [file.path, file]));
-  for (const path of written) {
-    const now = backByPath.get(path);
-    if (now !== undefined && now.sha256 === desiredByPath.get(path)?.sha256) {
-      outcome.verified.push(path);
-    } else if (!moved.has(path)) {
-      const before = liveByPath.get(path);
-      if (before === undefined ? now === undefined : now?.sha256 === before.sha256) {
-        outcome.untouched.push(path);
-      } else {
-        outcome.unknown.push(path);
-      }
-    } else {
-      outcome.unknown.push(path);
-    }
-  }
-  return outcome;
-}
-
-async function failPush(
-  context: HactlContext,
-  scope: ComponentScope,
-  domain: string,
-  preimage: string,
-  moved: ReadonlySet<string>,
-  desired: ComponentManifest,
-  live: ComponentManifest,
-  written: readonly string[]
-): Promise<never> {
-  const back = await remoteManifest(context.ssh, scope, domain).catch(() => undefined);
-  const outcome = classifyPush(written, desired, live, moved, back);
-  const list = (name: string, paths: readonly string[]) =>
-    `${name}: ${paths.length === 0 ? 'none' : paths.join(', ')}`;
-  throw new HaError(
-    `push of "${domain}" did not verify (${list('verified', outcome.verified)}; ${list(
-      'unknown',
-      outcome.unknown
-    )}; ${list('untouched', outcome.untouched)}); preimage "${preimage}"`,
-    'Inspect the live component before retrying; it may be partially updated.'
-  );
-}
-
 async function pushLocked(
   context: HactlContext,
   flags: PushFlags,
   scope: ComponentScope,
   domain: string,
   source: string,
-  desired: ComponentManifest & { readonly absent: false },
+  desired: PresentManifest,
   live: ComponentManifest,
-  diff: PushDiff,
+  diff: ComponentDiff,
   token: Secret,
   contextName: string
 ): Promise<void> {
@@ -388,100 +226,49 @@ async function pushLocked(
     .update(JSON.stringify([scope.target, scope.install, domain]))
     .digest('hex');
   await locked(state, lock, async () => {
-    const replaced = new Map<string, Buffer>();
-    if (diff.changed.length > 0) {
-      const entries = await fetchTree(context, scope, domain, token);
-      if (manifestHash(entriesManifest(entries)) !== (live.absent ? '' : live.hash)) {
-        throw new ConflictError(`${describe(scope, domain)} changed while its files were read`);
-      }
-      for (const entry of entries) {
-        if (diff.changed.includes(entry.path)) {
-          replaced.set(entry.path, entry.bytes);
-        }
-      }
-      const secret = Buffer.from(token.reveal(), 'utf8');
-      if ([...replaced.values()].some((bytes) => bytes.includes(secret))) {
-        throw new HaError(
-          `${describe(scope, domain)} contains the active token, so no preimage was written and the live files were not changed`
-        );
-      }
-    }
     const preimage = newBackupId(context.now());
-    const root = join(state, 'preimages', preimage);
-    await save(join(root, 'manifest.json'), {
-      version: 1,
-      context: contextName,
-      target: scope.target,
-      install: scope.install,
-      domain,
-      manifest: live,
-      createdAt: context.now().toISOString(),
-      replaced: diff.changed
-    });
-    await Promise.all(
-      [...replaced].map(async ([path, bytes]) => {
-        const file = join(root, 'files', ...path.split('/'));
-        await privateDir(dirname(file));
-        await replaceBytes(file, bytes, true);
-      })
-    );
     const written = [...diff.added, ...diff.changed];
-    const desiredByPath = new Map(desired.files.map((file) => [file.path, file]));
-    const manifest = Buffer.from(
-      written.map((path) => `${desiredByPath.get(path)?.sha256 as string}  ${path}`).join('\n') +
-        '\n',
-      'utf8'
-    );
-    // A real mtime invalidates stale __pycache__ bytecode, which Python validates by source mtime.
-    const archive = tarBytes(
-      [
-        { path: 'manifest', bytes: manifest },
-        ...(await Promise.all(
-          written.map(async (path) => ({
-            path: `files/${path}`,
-            bytes: await readFile(join(source, ...path.split('/')))
-          }))
-        ))
-      ],
-      Math.floor(context.now().getTime() / 1000)
-    );
-    const expected = flags.ifAbsent === true ? 'absent' : (flags.ifHash as string).toLowerCase();
-    const result = await context.sshBytes(
-      scope.target,
-      remoteCommand(scope, writeScript(domain, expected)),
-      archive
-    );
-    if (result.code === guardMismatch) {
-      throw new ConflictError(
-        `${describe(scope, domain)} changed between the check and the write`,
-        `Read it again with \`hactl components pull ${domain} --dry-run\`.`
-      );
-    }
-    if (result.code !== 0) {
-      return failPush(
-        context,
-        scope,
+    const result = await pushComponent({
+      ssh: context.ssh,
+      sshBytes: context.sshBytes,
+      scope,
+      domain,
+      token,
+      desired,
+      bytes: async () =>
+        new Map(
+          await Promise.all(
+            written.map(
+              async (path) =>
+                [path, await readFile(join(source, ...path.split('/')))] as [string, Buffer]
+            )
+          )
+        ),
+      live,
+      expected: flags.ifAbsent === true ? 'absent' : (flags.ifHash as string).toLowerCase(),
+      mtime: Math.floor(context.now().getTime() / 1000),
+      preimageDir: join(state, 'preimages', preimage),
+      preimageMeta: {
+        version: 1,
+        context: contextName,
+        target: scope.target,
+        install: scope.install,
         domain,
-        preimage,
-        movedLines(result.stdout),
-        desired,
-        live,
-        written
-      );
+        manifest: live,
+        createdAt: context.now().toISOString()
+      },
+      preimageRef: preimage,
+      unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
+    });
+    if (result.type === 'refused') {
+      throw result.mismatch === 'guard' && result.error instanceof ConflictError
+        ? new ConflictError(
+            result.error.message,
+            `Read it again with \`hactl components pull ${domain} --dry-run\`.`
+          )
+        : result.error;
     }
-    const back = await remoteManifest(context.ssh, scope, domain, token).catch(() => undefined);
-    if (back === undefined || back.absent || back.hash !== desired.hash) {
-      return failPush(
-        context,
-        scope,
-        domain,
-        preimage,
-        movedLines(result.stdout),
-        desired,
-        live,
-        written
-      );
-    }
+    if (result.type === 'unverified') throw result.error;
     printJson(context, {
       domain,
       hash: desired.hash,
@@ -595,7 +382,7 @@ Replace the example domain with one from your instance:
     const diff = diffManifests(desired, live);
     if (diff.omitted.length > 0) {
       throw new ConflictError(
-        `${describe(scope, domain)} has files missing from --from: ${diff.omitted
+        `${describeComponent(scope, domain)} has files missing from --from: ${diff.omitted
           .map((path) => redactText(path, token))
           .join(', ')}`,
         'Add them to the source or delete them on the instance; hactl never removes live files.'

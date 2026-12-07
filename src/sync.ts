@@ -1,20 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
-import { join } from 'node:path';
-import { isDeepStrictEqual } from 'node:util';
+import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import { resolveActiveContext, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
-import { liveReferences, rejectYamlCollision, unknownRefs } from './commands/config-refs.ts';
+import { rejectYamlCollision } from './commands/config-refs.ts';
 import {
-  configDiff,
-  configHash,
-  comparableConfigs,
-  persistEditorConfig,
-  readEditorConfig,
-  referencesOf
-} from './config-store.ts';
+  componentScope,
+  diffManifests,
+  localManifest,
+  pushComponent,
+  type ComponentManifest,
+  type PresentManifest
+} from './components.ts';
+import { configHash, isConfigKind, persistEditorConfig } from './config-store.ts';
 import { printJson, type HactlContext } from './context.ts';
 import { baseUrl } from './contexts.ts';
+import { saveDashboardBody } from './dashboards.ts';
 import {
   AdminRequiredError,
   ConfigError,
@@ -25,26 +26,32 @@ import {
   UnauthorizedError,
   UsageError
 } from './errors.ts';
+import { isNotFound } from './json-file.ts';
+import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
+import { locked, remove, replaceBytes, save } from './state-files.ts';
 import {
-  hasRedactionPlaceholder,
-  hideEditorServiceCodes,
-  redactData,
-  redactKnownError,
-  redactText
-} from './redact.ts';
+  desiredOf,
+  exportLive,
+  kindFamily,
+  liveIO,
+  planBlocked,
+  readLive,
+  reviewChanges,
+  semanticOf,
+  validateWrite as validateKindWrite,
+  type Desired,
+  type LiveIO
+} from './sync-kinds.ts';
 import {
   enrollmentJournals,
   enrollmentPath,
   intentPath,
   journalPath,
   load,
-  locked,
   planPath,
+  preimageDirPath,
   preimagePath,
   privateId,
-  remove,
-  replaceBytes,
-  save,
   syncFolder,
   targetLock,
   workspaceLock,
@@ -60,7 +67,6 @@ import {
 } from './sync-state.ts';
 import {
   inputDigest,
-  jsonBytes,
   keyOf,
   manifestBytes,
   manifestName,
@@ -87,54 +93,10 @@ const targetOf = (active: ActiveContext): Target => ({
 const targetOutput = ({ context, url }: Target): Target => ({ context, url });
 const lineage = ({ revision, baseline }: Enrollment) => configHash([revision, baseline]);
 
-function normalized({ kind, id }: Resource, body: Body): unknown {
-  const input = { ...body };
-  if (kind !== 'script' && Object.hasOwn(input, 'id')) {
-    if (input['id'] !== id) throw new ConfigError('editor body ID does not match its sync entry');
-    delete input['id'];
-  }
-  if (kind === 'automation') {
-    for (const key of ['trigger', 'condition', 'action']) {
-      if (Object.hasOwn(input, key) && Object.hasOwn(input, `${key}s`)) {
-        throw new ConfigError(`automation body cannot contain both "${key}" and "${key}s"`);
-      }
-    }
-  }
-  return comparableConfigs(kind, {}, input)[1];
-}
-
-function semantic(ref: Resource, body: Body | null): Fingerprint {
-  return body === null ? null : configHash(normalized(ref, body));
-}
-
-function desired(workspace: Workspace, entry: Entry): Body | null {
-  return 'file' in entry ? workspace.files.get(entry.file)!.body : null;
-}
-
-type Live =
-  | {
-      readonly state: 'present';
-      readonly body: Body;
-      readonly hash: string;
-      readonly semantic: string;
-    }
-  | { readonly state: 'absent'; readonly body: null; readonly hash: null; readonly semantic: null }
-  | { readonly state: 'unavailable'; readonly error: unknown };
-
-async function readLive(
-  context: HactlContext,
-  active: ActiveContext,
-  ref: Resource
-): Promise<Live> {
-  try {
-    const body = await readEditorConfig(context.fetch, active, ref.kind, ref.id);
-    return body === null
-      ? { state: 'absent', body: null, hash: null, semantic: null }
-      : { state: 'present', body, hash: configHash(body), semantic: semantic(ref, body)! };
-  } catch (error) {
-    return { state: 'unavailable', error };
-  }
-}
+const journalRef = (op: { readonly kind: Resource['kind']; readonly id: string }): Resource => ({
+  kind: op.kind,
+  id: op.id
+});
 
 async function setBaseline(
   folder: string,
@@ -163,6 +125,7 @@ interface Sync {
   readonly active: ActiveContext;
   readonly folder: string;
   readonly enrollment: Enrollment;
+  readonly io: LiveIO;
 }
 
 async function withEnrollment(context: HactlContext, run: (sync: Sync) => Promise<unknown>) {
@@ -179,7 +142,14 @@ async function withEnrollment(context: HactlContext, run: (sync: Sync) => Promis
           'Confirm the target with `hactl sync enroll <context> <url>`; use --replace to change enrollment.'
         );
       }
-      await locked(folder, targetLock(target), () => run({ context, active, folder, enrollment }));
+      const io = liveIO(context, active, folder, enrollment);
+      try {
+        await locked(folder, targetLock(target), () =>
+          run({ context, active, folder, enrollment, io })
+        );
+      } finally {
+        io.close();
+      }
     });
   } catch (error) {
     throw redactKnownError(error, new Set(), active.token);
@@ -219,7 +189,8 @@ export async function enroll(context: HactlContext, name: string, url: string, r
           id: randomUUID(),
           revision: randomUUID(),
           ...selected,
-          baseline: {}
+          baseline: {},
+          route: { ssh: active.context.ssh ?? null, install: active.context.install }
         };
         await save(path, enrollment);
       }
@@ -255,66 +226,90 @@ export async function exportConfig(
   acceptDeletion = false
 ) {
   await withEnrollment(context, async (sync) => {
-    const { active, enrollment, folder } = sync;
+    const { active, enrollment, folder, io } = sync;
     const workspace = await workspaceOf(sync);
     const key = keyOf(ref);
     const original = workspace.entries.find((entry) => keyOf(entry) === key);
     const baseline = enrollment.baseline[key];
+    const family = kindFamily(ref);
     if (mode === 'adopt' && original !== undefined) {
       throw new ConflictError('adopt will not overwrite an existing manifest entry');
     }
     if (mode === 'pull' && (original === undefined || baseline === undefined)) {
       throw new ConflictError('pull needs an explicitly owned resource with an accepted baseline');
     }
-    if (original !== undefined && semantic(ref, desired(workspace, original)) !== baseline) {
+    if (acceptDeletion && family !== 'editor') {
+      throw new UsageError('--accept-deletion only applies to editor configs');
+    }
+    if (original !== undefined && semanticOf(ref, desiredOf(workspace, original)) !== baseline) {
       throw new ConflictError('pull will not replace local edits');
     }
-    const live = await readLive(context, active, ref);
+    const live = await readLive(io, ref);
     if (live.state === 'unavailable') throw live.error;
     if (mode === 'adopt' && live.state === 'absent') {
-      throw new NotFoundError('no editor-managed config to adopt');
+      throw new NotFoundError(
+        family === 'editor' ? 'no editor-managed config to adopt' : `no live ${ref.kind} to adopt`
+      );
     }
     if (mode === 'pull' && live.semantic === baseline) {
       throw new ConflictError('pull requires HA-only drift');
     }
-    if (live.state === 'absent' && !acceptDeletion) {
-      throw new ConflictError(
-        'HA deleted this config; pass --accept-deletion to import its absence'
-      );
+    if (live.state === 'absent') {
+      if (family !== 'editor') {
+        throw new ConflictError('sync does not import deletions');
+      }
+      if (!acceptDeletion) {
+        throw new ConflictError(
+          'HA deleted this config; pass --accept-deletion to import its absence'
+        );
+      }
     }
-    const shown = redactData(hideEditorServiceCodes(live.body), active.token);
-    if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
-      throw new ConflictError(
-        'shared redaction would prevent a deployable export; no local body or baseline was written',
-        'Remove credentials or redaction placeholders from the HA config before exporting.'
-      );
-    }
-    const file =
-      original !== undefined && 'file' in original ? original.file : `${ref.kind}-${ref.id}.json`;
-    const entry: Entry = live.body === null ? { ...ref, delete: true } : { ...ref, file };
+    const source =
+      original === undefined
+        ? undefined
+        : 'file' in original
+          ? original.file
+          : 'dir' in original
+            ? original.dir
+            : undefined;
+    const payload =
+      live.state === 'absent'
+        ? ({ type: 'delete', file: source as string } as const)
+        : await exportLive(io, ref, live, source);
+    const entry: Entry =
+      payload.type === 'delete'
+        ? { ...ref, delete: true }
+        : payload.type === 'dir'
+          ? { ...ref, dir: payload.dir }
+          : { ...ref, file: payload.file };
     const entries =
       original === undefined
         ? [...workspace.entries, entry]
         : workspace.entries.map((item) => (item === original ? entry : item));
-    const manifest =
-      original !== undefined && 'file' in original && 'file' in entry
-        ? workspace.manifest
-        : manifestBytes(entries);
+    const manifest = manifestBytes(entries);
     const files = new Map(workspace.files);
-    const create = original === undefined || !('file' in original);
-    if (live.body !== null) {
+    const dirs = new Map(workspace.dirs);
+    const create = original === undefined || 'delete' in original;
+    if (payload.type === 'file') {
       if (create) {
-        if (files.has(file)) throw new ConflictError('another entry already uses the export path');
-        await requireFreeFile(workspace.root, file);
+        if (files.has(payload.file) || dirs.has(payload.file)) {
+          throw new ConflictError('another entry already uses the export path');
+        }
+        await requireFreeFile(workspace.root, payload.file);
       }
-      files.set(file, { bytes: jsonBytes(live.body), body: live.body });
+      files.set(payload.file, { bytes: payload.bytes, body: live.body as Body });
+    } else if (payload.type === 'dir') {
+      if (create && (files.has(payload.dir) || dirs.has(payload.dir))) {
+        throw new ConflictError('another entry already uses the export path');
+      }
+      dirs.set(payload.dir, { manifest: payload.manifest, files: payload.files });
     }
     const intent: Intent = {
       version: 1,
       resource: ref,
-      result: inputDigest(manifest, entries, files),
+      result: inputDigest(manifest, entries, files, dirs),
       value: live.semantic,
-      ...(live.body === null ? { absentFile: file } : {})
+      ...(payload.type === 'delete' ? { absentFile: payload.file } : {})
     };
     if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
       throw new ConflictError('workspace changed during export');
@@ -323,23 +318,86 @@ export async function exportConfig(
     if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
       throw new ConflictError('workspace changed during export', repair);
     }
-    if (live.body !== null)
-      await replaceBytes(join(workspace.root, file), files.get(file)!.bytes, create);
-    if (manifest !== workspace.manifest)
+    if (payload.type === 'file') {
+      await replaceBytes(join(workspace.root, payload.file), payload.bytes, create);
+    } else if (payload.type === 'dir') {
+      await writeDirExport(workspace.root, payload.dir, payload.manifest.hash, payload.files);
+    }
+    if (!manifest.equals(workspace.manifest)) {
       await replaceBytes(join(workspace.root, manifestName), manifest);
-    if (live.body === null) {
-      await requireSameFile(workspace.root, file, workspace.files.get(file)!.bytes);
-      await remove(join(workspace.root, file));
+    }
+    if (payload.type === 'delete') {
+      await requireSameFile(workspace.root, payload.file, workspace.files.get(payload.file)!.bytes);
+      await remove(join(workspace.root, payload.file));
     }
     await recoverLocal(folder, enrollment, await readWorkspace(workspace.root));
     printJson(
       context,
       redactData(
-        { ...ref, operation: mode, ...(live.body === null ? { deleted: true } : { file }) },
+        {
+          ...ref,
+          operation: mode,
+          ...(payload.type === 'delete'
+            ? { deleted: true }
+            : payload.type === 'dir'
+              ? { dir: payload.dir }
+              : { file: payload.file })
+        },
         active.token
       )
     );
   });
+}
+
+async function pathExists(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    (error: unknown) => {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+  );
+}
+
+/** Writes a verified tree to a hidden sibling, then swaps it into place by rename. */
+async function writeDirExport(
+  root: string,
+  dir: string,
+  hash: string,
+  files: ReadonlyMap<string, Buffer>
+): Promise<void> {
+  const target = join(root, dir);
+  await mkdir(dirname(target), { recursive: true });
+  const temp = await mkdtemp(join(dirname(target), `.hactl-sync-${basename(dir)}-`));
+  try {
+    for (const [path, bytes] of files) {
+      const file = join(temp, ...path.split('/'));
+      // eslint-disable-next-line no-await-in-loop -- Sequential writes keep the tree deterministic.
+      await mkdir(dirname(file), { recursive: true });
+      // eslint-disable-next-line no-await-in-loop
+      await writeFile(file, bytes);
+    }
+    const written = await localManifest(temp);
+    if (written.absent || written.hash !== hash) {
+      throw new HaError('the exported files did not match the remote manifest');
+    }
+    const trash = `${temp}-old`;
+    if (await pathExists(target)) {
+      await rename(target, trash);
+      try {
+        await rename(temp, target);
+      } catch (error) {
+        await rename(trash, target);
+        throw error;
+      }
+      await rm(trash, { recursive: true, force: true });
+    } else {
+      await rename(temp, target);
+    }
+  } catch (error) {
+    await rm(temp, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 function drift(baseline: Fingerprint, local: Fingerprint, live: Fingerprint): Outcome {
@@ -355,19 +413,6 @@ async function withHa<T>(sync: Sync, run: (session: HaSession) => Promise<T>): P
   } finally {
     session.close();
   }
-}
-
-async function validateWrite(sync: Sync, ref: Resource, operation: Operation, body: Body | null) {
-  if (body === null) return [];
-  if (hasRedactionPlaceholder(body))
-    throw new ConflictError('desired body contains a redaction placeholder');
-  const refs = referencesOf(body);
-  if (operation !== 'create' && refs.length === 0) return [];
-  return withHa(sync, async (session) => {
-    const { token } = sync.active;
-    if (operation === 'create') await rejectYamlCollision(session, token, ref.kind, ref.id);
-    return refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session, token));
-  });
 }
 
 export async function planSync(context: HactlContext) {
@@ -390,32 +435,44 @@ export async function planSync(context: HactlContext) {
     for (const entry of workspace.entries) {
       const { kind, id } = entry;
       const ref = { kind, id };
-      const body = desired(workspace, entry);
-      const fingerprint = semantic(ref, body);
-      const live = await readLive(context, active, ref);
+      const desired = desiredOf(workspace, entry);
+      const fingerprint = semanticOf(ref, desired);
+      const live = await readLive(sync.io, ref);
       const baseline = enrollment.baseline[keyOf(entry)];
       let outcome: Outcome;
       let operation: Operation | undefined;
       let blocked: string | undefined;
-      let issues: Awaited<ReturnType<typeof validateWrite>> = [];
+      let issues: Awaited<ReturnType<typeof validateKindWrite>> = [];
       if (live.state === 'unavailable') {
         outcome = 'unavailable';
         blocked = causeMessage(live.error);
-      } else if (baseline === undefined && (body === null || live.state === 'present')) {
+      } else if (
+        baseline === undefined &&
+        (desired.type === 'absent' || live.state === 'present')
+      ) {
         outcome = 'divergent';
         blocked =
-          body === null
+          desired.type === 'absent'
             ? 'delete requires prior enrolled ownership'
             : 'existing config must be adopted';
+      } else if (
+        kindFamily(ref) !== 'editor' &&
+        live.state === 'absent' &&
+        baseline !== undefined
+      ) {
+        outcome = 'divergent';
+        blocked = 'removed in Home Assistant; sync does not import deletions';
       } else {
         outcome = drift(baseline ?? null, fingerprint, live.semantic);
         if (outcome === 'local-only') {
           const candidate =
-            body === null ? 'delete' : live.state === 'absent' ? 'create' : 'update';
+            desired.type === 'absent' ? 'delete' : live.state === 'absent' ? 'create' : 'update';
           try {
-            issues = await validateWrite(sync, ref, candidate, body);
+            issues = await validateKindWrite(sync.io, ref, candidate, desired);
             operation = candidate;
-            if (issues.length > 0) blocked = 'unknown references';
+            blocked =
+              planBlocked(ref, desired, live, active.token) ??
+              (issues.length > 0 ? 'unknown references' : undefined);
           } catch (error) {
             outcome = error instanceof ConflictError ? 'divergent' : 'unavailable';
             blocked = causeMessage(error);
@@ -437,15 +494,7 @@ export async function planSync(context: HactlContext) {
         operation,
         blocked,
         ...(issues.length === 0 ? {} : { issues }),
-        changes:
-          live.state === 'unavailable'
-            ? []
-            : configDiff(
-                live.body === null ? {} : normalized(ref, live.body),
-                body === null ? {} : normalized(ref, body),
-                active.token,
-                hideEditorServiceCodes
-              )
+        changes: live.state === 'unavailable' ? [] : reviewChanges(ref, live, desired, active.token)
       });
     }
     /* eslint-enable no-await-in-loop */
@@ -466,7 +515,7 @@ export async function planSync(context: HactlContext) {
 }
 
 async function requireLive(sync: Sync, item: PlanItem) {
-  const live = await readLive(sync.context, sync.active, item);
+  const live = await readLive(sync.io, item);
   if (live.state === 'unavailable' || live.hash !== item.expected) {
     throw new ConflictError(
       `${item.kind} "${item.id}" no longer matches the reviewed live state`,
@@ -487,17 +536,13 @@ function containsLiteral(value: unknown, literal: string): boolean {
   );
 }
 
-function checkPreimage(sync: Sync, live: Body | null) {
+function checkPreimage(sync: Sync, live: unknown) {
   const token = sync.active.token.reveal();
-  if (live !== null && token !== '' && containsLiteral(live, token)) {
+  if (live !== null && live !== undefined && token !== '' && containsLiteral(live, token)) {
     throw new ConflictError(
       'stored config contains the active token; no preimage or HA write is allowed'
     );
   }
-}
-
-function journalRef(operation: JournalOperation): Resource {
-  return { kind: operation.kind, id: operation.id };
 }
 
 async function recoverApply(sync: Sync, pending: Journal[]) {
@@ -506,9 +551,12 @@ async function recoverApply(sync: Sync, pending: Journal[]) {
   for (const journal of pending) {
     for (const op of journal.operations) {
       if (op.outcome === 'in-flight' || op.outcome === 'unknown') {
-        const live = await readLive(sync.context, sync.active, op);
+        const live = await readLive(sync.io, op);
         op.outcome =
           live.state !== 'unavailable' && live.semantic === op.desired ? 'verified' : 'unknown';
+        if (op.outcome === 'verified' && kindFamily(op) === 'component') {
+          op.restartRequired = true;
+        }
         await save(journalPath(folder, journal.id), journal);
       }
       if (op.outcome === 'verified') await setBaseline(folder, enrollment, op, op.desired);
@@ -537,21 +585,21 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
   /* eslint-disable no-await-in-loop -- Refuse on the first failed precondition, before dispatch. */
   for (const [index, item] of plan.items.entries()) {
     const entry = workspace.entries[index]!;
-    const body = desired(workspace, entry);
-    if (keyOf(item) !== keyOf(entry) || semantic(entry, body) !== item.desired) {
+    const desired = desiredOf(workspace, entry);
+    if (keyOf(item) !== keyOf(entry) || semanticOf(entry, desired) !== item.desired) {
       throw new ConflictError('plan inputs no longer match', newPlan);
     }
     if (item.blocked || item.outcome === 'divergent' || item.outcome === 'unavailable') {
       throw new ConflictError(`the plan is blocked by ${item.kind} "${item.id}"`, newPlan);
     }
-    if (body !== null && hasRedactionPlaceholder(body)) {
+    if (desired.type === 'body' && hasRedactionPlaceholder(desired.body)) {
       throw new ConflictError('desired body contains a redaction placeholder', newPlan);
     }
     const live = await requireLive(sync, item);
     if (item.operation === undefined) continue;
     if (
       item.operation === 'delete' &&
-      (body !== null || !Object.hasOwn(sync.enrollment.baseline, keyOf(item)))
+      (desired.type !== 'absent' || !Object.hasOwn(sync.enrollment.baseline, keyOf(item)))
     ) {
       throw new ConflictError(
         'delete requires explicit deletion and prior enrolled ownership',
@@ -560,7 +608,7 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
     }
     try {
       checkPreimage(sync, live.body);
-      if ((await validateWrite(sync, item, item.operation, body)).length !== 0) {
+      if ((await validateKindWrite(sync.io, item, item.operation, desired)).length !== 0) {
         throw new ConflictError(`unknown references in ${item.kind} "${item.id}"`, newPlan);
       }
     } catch (error) {
@@ -577,16 +625,21 @@ async function executeWrite(
   item: PlanItem,
   op: JournalOperation,
   index: number,
-  body: Body | null,
+  desired: Desired,
   onDispatch: () => void
 ) {
+  if (kindFamily(item) === 'component') {
+    return executeComponentWrite(sync, journal, item, op, index, desired, onDispatch);
+  }
   const { context, active, folder, enrollment } = sync;
   const path = journalPath(folder, journal.id);
+  const body = desired.type === 'body' ? desired.body : null;
   let current;
   try {
     current = await requireLive(sync, item);
-    if (op.operation === 'create') {
-      await withHa(sync, (session) => rejectYamlCollision(session, active.token, op.kind, op.id));
+    if (op.operation === 'create' && isConfigKind(op.kind)) {
+      const kind = op.kind;
+      await withHa(sync, (session) => rejectYamlCollision(session, active.token, kind, op.id));
       current = await requireLive(sync, item);
     }
     checkPreimage(sync, current.body);
@@ -607,17 +660,22 @@ async function executeWrite(
   await save(path, journal);
   onDispatch();
   let rejected: { error: unknown } | undefined;
-  const live = await persistEditorConfig(
-    context.fetch,
-    active,
-    op.kind,
-    op.id,
-    body === null ? { delete: true } : { body },
-    () => readLive(context, active, op),
-    (error) => {
-      rejected = { error };
-    }
-  );
+  const live =
+    kindFamily(item) === 'dashboard'
+      ? await persistDashboard(sync, item.id, body as Body, (error) => {
+          rejected = { error };
+        })
+      : await persistEditorConfig(
+          context.fetch,
+          active,
+          isConfigKind(op.kind) ? op.kind : 'script',
+          op.id,
+          body === null ? { delete: true } : { body },
+          () => readLive(sync.io, op),
+          (error) => {
+            rejected = { error };
+          }
+        );
   if (live.state !== 'unavailable' && live.semantic === op.desired) {
     op.outcome = 'verified';
     await save(path, journal);
@@ -638,16 +696,106 @@ async function executeWrite(
     refused || (live.state !== 'unavailable' && rejected === undefined) ? 'failed' : 'unknown';
   if (op.outcome === 'unknown') journal.needsReconciliation = true;
   await save(path, journal);
-  throw rejected?.error ?? new HaError('editor persistence could not be verified');
+  throw rejected?.error ?? new HaError('config persistence could not be verified');
+}
+
+async function persistDashboard(
+  sync: Sync,
+  urlPath: string,
+  body: Body,
+  onDispatchError: (error: unknown) => void
+) {
+  try {
+    await saveDashboardBody(await sync.io.session(), sync.active, urlPath, body);
+  } catch (error) {
+    onDispatchError(error);
+  }
+  return readLive(sync.io, { kind: 'dashboard', id: urlPath });
+}
+
+async function executeComponentWrite(
+  sync: Sync,
+  journal: Journal,
+  item: PlanItem,
+  op: JournalOperation,
+  index: number,
+  desired: Desired,
+  onDispatch: () => void
+) {
+  const { context, active, folder, enrollment } = sync;
+  const path = journalPath(folder, journal.id);
+  const { token } = active;
+  if (desired.type !== 'tree') throw new ConflictError('component desired state is not a tree');
+  const tree = desired;
+  const scope = componentScope(active.context, item.id);
+  let liveTree: ComponentManifest;
+  try {
+    const current = await requireLive(sync, item);
+    liveTree = current.state === 'present' ? (current.body as PresentManifest) : { absent: true };
+  } catch (error) {
+    op.outcome = 'failed';
+    await save(path, journal);
+    throw error;
+  }
+  const diff = diffManifests(tree.manifest, liveTree);
+  const written = [...diff.added, ...diff.changed];
+  const result = await pushComponent({
+    ssh: context.ssh,
+    sshBytes: context.sshBytes,
+    scope,
+    domain: item.id,
+    token,
+    desired: tree.manifest,
+    bytes: async () =>
+      new Map(written.map((relpath) => [relpath, tree.files.get(relpath)!] as [string, Buffer])),
+    live: liveTree,
+    expected: async () => {
+      const current = await requireLive(sync, item);
+      return current.state === 'absent' ? 'absent' : current.hash;
+    },
+    expectedRoot: enrollment.route?.configRoot,
+    mtime: Math.floor(context.now().getTime() / 1000),
+    preimageDir: preimageDirPath(folder, journal.id, index),
+    preimageMeta: {
+      version: 1,
+      context: active.context.name,
+      target: scope.target,
+      install: scope.install,
+      domain: item.id,
+      manifest: liveTree,
+      createdAt: context.now().toISOString()
+    },
+    beforeDispatch: async () => {
+      op.outcome = 'in-flight';
+      await save(path, journal);
+      onDispatch();
+    },
+    unverifiedHint:
+      'Inspect the journal with `hactl sync journal`; the component may be partially updated.'
+  });
+  if (result.type === 'verified') {
+    op.outcome = 'verified';
+    op.restartRequired = true;
+    await save(path, journal);
+    await setBaseline(folder, enrollment, op, op.desired);
+    return;
+  }
+  op.outcome = result.type === 'refused' ? 'failed' : 'unknown';
+  if (result.type === 'unverified') journal.needsReconciliation = true;
+  await save(path, journal);
+  throw result.error;
 }
 
 class SyncApplyError extends HactlError {
   readonly code: HactlError['code'];
 
-  constructor(error: unknown, id: string, active: ActiveContext) {
+  constructor(error: unknown, journal: Journal, active: ActiveContext) {
+    const restart = journal.operations.some((op) => op.restartRequired === true)
+      ? 'A verified custom component change requires a restart. '
+      : '';
     super(
       redactText(causeMessage(error), active.token),
-      `Inspect the journal with \`hactl sync journal ${id}\`. ${newPlan}`
+      `${restart}Inspect the journal with \`hactl sync journal ${journal.id}\`. ${newPlan}`
     );
     this.code = error instanceof HactlError ? error.code : 'ha_error';
   }
@@ -718,7 +866,7 @@ export async function applySync(context: HactlContext, id: string, approval: str
             item,
             op,
             index++,
-            desired(workspace, workspace.entries[entryIndex]!),
+            desiredOf(workspace, workspace.entries[entryIndex]!),
             () => {
               dispatched = true;
             }
@@ -755,12 +903,20 @@ export async function applySync(context: HactlContext, id: string, approval: str
         journal.phase = 'refused';
         await save(path, journal);
       }
-      throw new SyncApplyError(error, journal.id, active);
+      throw new SyncApplyError(error, journal, active);
     }
     printJson(
       context,
       redactData(
-        { journalId: journal.id, planId: id, phase: journal.phase, persistenceVerified: true },
+        {
+          journalId: journal.id,
+          planId: id,
+          phase: journal.phase,
+          persistenceVerified: true,
+          restartRequired: journal.operations.some(
+            (op) => op.outcome === 'verified' && op.restartRequired === true
+          )
+        },
         active.token
       )
     );
@@ -781,7 +937,8 @@ export async function inspectJournal(context: HactlContext, id: string) {
         kind: op.kind,
         id: op.id,
         operation: op.operation,
-        outcome: op.outcome === 'in-flight' ? 'unknown' : op.outcome
+        outcome: op.outcome === 'in-flight' ? 'unknown' : op.outcome,
+        restartRequired: op.restartRequired
       }))
     })
   );

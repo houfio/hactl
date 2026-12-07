@@ -1,4 +1,11 @@
-import { validManifestPath } from './components.ts';
+// eslint-disable-next-line no-control-regex -- Control characters in names are exactly what must be refused.
+const controlChar = /[\x00-\x1f\x7f]/;
+
+export const validManifestPath = (path: string): boolean =>
+  path !== '' &&
+  !path.startsWith('/') &&
+  !path.split('/').some((part) => part === '' || part === '.' || part === '..') &&
+  !controlChar.test(path);
 
 const block = 512;
 

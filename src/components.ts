@@ -1,12 +1,22 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ContextDefinition } from './contexts.ts';
-import { HaError, UsageError } from './errors.ts';
-import { redactText } from './redact.ts';
+import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
+import { hasRedactionPlaceholder, redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
-import { requireSshTarget, runRemote, shellQuote, type SshRunner } from './ssh.ts';
+import {
+  requireSshTarget,
+  runRemote,
+  runRemoteBytes,
+  shellQuote,
+  type SshBytesRunner,
+  type SshRunner
+} from './ssh.ts';
+import { privateDir, replaceBytes, save } from './state-files.ts';
+import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
 
+export const componentDomainPattern = /^[a-z0-9_]+$/;
 export const maxComponentFiles = 2000;
 export const maxComponentBytes = 64 * 1024 * 1024;
 export const maxComponentDepth = 16;
@@ -19,8 +29,15 @@ export interface ComponentFile {
 }
 
 export type ComponentManifest =
-  | { readonly absent: true }
-  | { readonly absent: false; readonly hash: string; readonly files: ComponentFile[] };
+  | { readonly absent: true; readonly root?: string | undefined }
+  | {
+      readonly absent: false;
+      readonly hash: string;
+      readonly files: ComponentFile[];
+      readonly root?: string | undefined;
+    };
+
+export type PresentManifest = ComponentManifest & { readonly absent: false };
 
 /** The SSH scope a domain may be touched through; checks run before any remote call. */
 export interface ComponentScope {
@@ -60,7 +77,7 @@ export function manifestHash(files: readonly ComponentFile[]): string {
   return hash.digest('hex');
 }
 
-function buildManifest(files: readonly ComponentFile[]): ComponentManifest {
+function buildManifest(files: readonly ComponentFile[]): PresentManifest {
   const sorted = [...files].sort((a, b) => byUtf8(a.path, b.path));
   return { absent: false, hash: manifestHash(sorted), files: sorted };
 }
@@ -88,16 +105,12 @@ function boundViolation(
 // eslint-disable-next-line no-control-regex -- Control characters in names are exactly what must be refused.
 const controlChar = /[\x00-\x1f\x7f]/;
 
-export const validManifestPath = (path: string): boolean =>
-  path !== '' &&
-  !path.startsWith('/') &&
-  !path.split('/').some((part) => part === '' || part === '.' || part === '..') &&
-  !controlChar.test(path);
+const parseRoot = (stdout: string): string | undefined => /^root (.+)$/m.exec(stdout)?.[1]?.trim();
 
-function parseManifest(stdout: string, describe: string): ComponentManifest {
+function parseManifest(stdout: string, describe: string): PresentManifest {
   const files: ComponentFile[] = [];
   for (const line of stdout.split('\n')) {
-    if (line === '') {
+    if (line === '' || line.startsWith('root ')) {
       continue;
     }
     const match = /^([0-9a-f]{64}) ([0-9]+) (.+)$/.exec(line);
@@ -110,7 +123,8 @@ function parseManifest(stdout: string, describe: string): ComponentManifest {
   if (violation !== undefined) {
     throw new HaError(`${describe} has ${violation}`);
   }
-  return buildManifest(files);
+  const root = parseRoot(stdout);
+  return { ...buildManifest(files), ...(root === undefined ? {} : { root }) };
 }
 
 // Exit codes of the remote script; any other nonzero means the read itself failed.
@@ -168,6 +182,7 @@ const manifestOfFunction = `manifest_of() {
 
 function manifestScript(domain: string): string {
   return `${resolveScript(domain)}
+printf 'root %s\n' "$root"
 if [ ! -e "$dir" ]; then
   anc=$base
   [ -e "$anc" ] || anc=$root
@@ -187,14 +202,21 @@ exec tar -cf - --exclude=__pycache__ --exclude='*.pyc' .`;
 
 /** The write script's exit code for a live tree that no longer matches the caller's guard. */
 export const guardMismatch = 20;
+/** The write script's exit code when the resolved /config root is not the enrolled one. */
+export const routeMismatch = 21;
 
 /**
  * Stages an uploaded tar (`manifest` lines plus `files/<path>` payloads) and swaps
  * its files into the component dir, but only when the live tree still equals the
  * expected state: `absent` or a manifest hash. Each moved file prints `moved <path>`.
  */
-export function writeScript(domain: string, expected: 'absent' | string): string {
+export function writeScript(
+  domain: string,
+  expected: 'absent' | string,
+  expectedRoot?: string
+): string {
   return `${resolveScript(domain)}
+if [ -n ${shellQuote(expectedRoot ?? '')} ] && [ "$root" != ${shellQuote(expectedRoot ?? '')} ]; then exit ${routeMismatch}; fi
 mkdir -p "$base" || exit 5
 stage=$(mktemp -d "$base/.hactl-stage-XXXXXX") || exit 5
 trap 'rm -rf "$stage"' EXIT
@@ -235,7 +257,8 @@ export async function remoteManifest(
   );
   const describe = `custom_components/${domain} on ${scope.target}`;
   if (result.code === absent) {
-    return { absent: true };
+    const root = parseRoot(result.stdout);
+    return { absent: true, ...(root === undefined ? {} : { root }) };
   }
   const refusal = refusals[result.code];
   if (refusal !== undefined) {
@@ -324,4 +347,315 @@ export async function localManifest(root: string): Promise<ComponentManifest> {
       }))
     )
   );
+}
+
+export const describeComponent = (scope: ComponentScope, domain: string): string =>
+  `custom_components/${domain} on ${scope.target}`;
+
+export const componentBytesManifest = (entries: readonly TarEntry[]): ComponentFile[] =>
+  entries.map((entry) => ({
+    path: entry.path,
+    size: entry.bytes.length,
+    sha256: createHash('sha256').update(entry.bytes).digest('hex')
+  }));
+
+export const sameComponentFiles = (
+  a: readonly ComponentFile[],
+  b: readonly ComponentFile[]
+): boolean => {
+  if (a.length !== b.length) return false;
+  const hashes = new Map(a.map((file) => [file.path, file.sha256]));
+  return b.every((file) => hashes.get(file.path) === file.sha256);
+};
+
+/** Streams the tree as tar and parses it; exit codes map to the same refusals as remoteManifest. */
+export async function fetchComponentTree(
+  sshBytes: SshBytesRunner,
+  scope: ComponentScope,
+  domain: string,
+  token?: Secret
+): Promise<TarEntry[]> {
+  const result = await runRemoteBytes(
+    sshBytes,
+    scope.target,
+    remoteCommand(scope, exportScript(domain)),
+    undefined,
+    token
+  );
+  if (result.code !== 0) {
+    if (result.code === absent) {
+      throw new NotFoundError(`${describeComponent(scope, domain)} is not present`);
+    }
+    const detail = redactText(result.stderr.trim(), token);
+    throw new HaError(
+      `could not export ${describeComponent(scope, domain)}${detail === '' ? '' : `: ${detail}`}`
+    );
+  }
+  try {
+    return parseTar(result.stdout);
+  } catch (exc) {
+    if (exc instanceof TarError) {
+      throw new HaError(
+        `the export of ${describeComponent(scope, domain)} was invalid: ${exc.message}`
+      );
+    }
+    throw exc;
+  }
+}
+
+export function requireShareableText(what: string, text: string, token: Secret): void {
+  if (redactText(text, token) !== text || hasRedactionPlaceholder(text)) {
+    throw new ConflictError(
+      'shared redaction would prevent a deployable export; no files were written',
+      `Remove credentials or redaction placeholders from the ${what} before exporting.`
+    );
+  }
+}
+
+/** A path need only survive the token's own redaction; placeholder words in names are inert. */
+export function requireShareablePath(path: string, token: Secret): void {
+  if (redactText(path, token) !== path) {
+    throw new ConflictError(
+      'shared redaction would prevent a deployable export; no files were written',
+      'Rename the component file or folder that contains credential-like text.'
+    );
+  }
+}
+
+export interface ComponentDiff {
+  readonly added: string[];
+  readonly changed: string[];
+  readonly unchanged: number;
+  readonly omitted: string[];
+}
+
+export function diffManifests(desired: ComponentManifest, live: ComponentManifest): ComponentDiff {
+  const wanted = desired.absent ? [] : desired.files;
+  const liveByPath = new Map((live.absent ? [] : live.files).map((file) => [file.path, file]));
+  return {
+    added: wanted.filter((file) => !liveByPath.has(file.path)).map((file) => file.path),
+    changed: wanted
+      .filter((file) => {
+        const current = liveByPath.get(file.path);
+        return current !== undefined && current.sha256 !== file.sha256;
+      })
+      .map((file) => file.path),
+    unchanged: wanted.filter((file) => liveByPath.get(file.path)?.sha256 === file.sha256).length,
+    omitted: (live.absent ? [] : live.files)
+      .filter((file) => !wanted.some((wantedFile) => wantedFile.path === file.path))
+      .map((file) => file.path)
+  };
+}
+
+export const movedLines = (stdout: Buffer): Set<string> =>
+  new Set(
+    stdout
+      .toString('utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('moved '))
+      .map((line) => line.slice('moved '.length))
+  );
+
+export interface WriteOutcome {
+  readonly verified: string[];
+  readonly unknown: string[];
+  readonly untouched: string[];
+}
+
+/** Reports how far an ambiguous write got, per file: read-back result wins, else the moved lines. */
+export function classifyWrite(
+  written: readonly string[],
+  desired: ComponentManifest,
+  live: ComponentManifest,
+  moved: ReadonlySet<string>,
+  back: ComponentManifest | undefined
+): WriteOutcome {
+  const outcome: WriteOutcome = { verified: [], unknown: [], untouched: [] };
+  if (back === undefined) {
+    return { verified: [], unknown: [...written], untouched: [] };
+  }
+  const desiredByPath = new Map(
+    (desired.absent ? [] : desired.files).map((file) => [file.path, file])
+  );
+  const liveByPath = new Map((live.absent ? [] : live.files).map((file) => [file.path, file]));
+  const backByPath = new Map((back.absent ? [] : back.files).map((file) => [file.path, file]));
+  for (const path of written) {
+    const now = backByPath.get(path);
+    if (now !== undefined && now.sha256 === desiredByPath.get(path)?.sha256) {
+      outcome.verified.push(path);
+    } else if (!moved.has(path)) {
+      const before = liveByPath.get(path);
+      if (before === undefined ? now === undefined : now?.sha256 === before.sha256) {
+        outcome.untouched.push(path);
+      } else {
+        outcome.unknown.push(path);
+      }
+    } else {
+      outcome.unknown.push(path);
+    }
+  }
+  return outcome;
+}
+
+export interface TransferResult {
+  readonly code: number;
+  readonly stdout: Buffer;
+  readonly stderr: string;
+}
+
+/**
+ * One SSH call carrying a tar of `manifest` (`<sha256>  <path>` lines) plus `files/<path>`;
+ * the remote script stages, verifies, rechecks the guard and moves each file into place.
+ */
+export async function transferComponent(
+  sshBytes: SshBytesRunner,
+  scope: ComponentScope,
+  domain: string,
+  desired: PresentManifest,
+  bytes: ReadonlyMap<string, Buffer>,
+  expected: 'absent' | string,
+  expectedRoot: string | undefined,
+  mtimeSeconds: number
+): Promise<TransferResult> {
+  const desiredByPath = new Map(desired.files.map((file) => [file.path, file]));
+  const written = [...bytes.keys()];
+  const manifest = Buffer.from(
+    written.map((path) => `${desiredByPath.get(path)?.sha256 as string}  ${path}`).join('\n') +
+      '\n',
+    'utf8'
+  );
+  // A real mtime invalidates stale __pycache__ bytecode, which Python validates by source mtime.
+  const archive = tarBytes(
+    [
+      { path: 'manifest', bytes: manifest },
+      ...written.map((path) => ({ path: `files/${path}`, bytes: bytes.get(path)! }))
+    ],
+    mtimeSeconds
+  );
+  return sshBytes(
+    scope.target,
+    remoteCommand(scope, writeScript(domain, expected, expectedRoot)),
+    archive
+  );
+}
+
+export interface ComponentPush {
+  readonly ssh: SshRunner;
+  readonly sshBytes: SshBytesRunner;
+  readonly scope: ComponentScope;
+  readonly domain: string;
+  readonly token: Secret;
+  readonly desired: PresentManifest;
+  /** Read after the preimage, before the guard resolves: the bytes of added + changed files. */
+  readonly bytes: () => Promise<ReadonlyMap<string, Buffer>>;
+  readonly live: ComponentManifest;
+  /** The remote guard; a thunk may re-read live after the preimage is saved. */
+  readonly expected: 'absent' | string | (() => Promise<'absent' | string>);
+  readonly expectedRoot?: string | undefined;
+  readonly mtime: number;
+  readonly preimageDir: string;
+  /** Saved as manifest.json with `replaced` added; mode 0700 dirs, 0600 files. */
+  readonly preimageMeta: Readonly<Record<string, unknown>>;
+  readonly beforeDispatch?: (() => Promise<void>) | undefined;
+  readonly preimageRef?: string | undefined;
+  readonly unverifiedHint: string;
+}
+
+export type ComponentPushResult =
+  | {
+      readonly type: 'verified';
+      readonly hash: string;
+      readonly added: readonly string[];
+      readonly changed: readonly string[];
+    }
+  | { readonly type: 'refused'; readonly error: unknown; readonly mismatch?: 'route' | 'guard' }
+  | { readonly type: 'unverified'; readonly outcome: WriteOutcome; readonly error: HaError };
+
+/**
+ * The guarded push shared by `components push` and sync: fetch replaced bytes, save the
+ * preimage, then one staged remote write, read back and classify. Nothing before dispatch
+ * throws: pre-dispatch failures return 'refused', post-dispatch ambiguity 'unverified'.
+ */
+export async function pushComponent(args: ComponentPush): Promise<ComponentPushResult> {
+  const { sshBytes, scope, domain, token, desired, live } = args;
+  const describe = describeComponent(scope, domain);
+  const diff = diffManifests(desired, live);
+  const written = [...diff.added, ...diff.changed];
+  let expected: 'absent' | string;
+  let bytes: ReadonlyMap<string, Buffer>;
+  try {
+    const replaced = new Map<string, Buffer>();
+    if (diff.changed.length > 0) {
+      const entries = await fetchComponentTree(sshBytes, scope, domain, token);
+      if (manifestHash(componentBytesManifest(entries)) !== (live.absent ? '' : live.hash)) {
+        throw new ConflictError(`${describe} changed while its files were read`);
+      }
+      for (const entry of entries) {
+        if (diff.changed.includes(entry.path)) replaced.set(entry.path, entry.bytes);
+      }
+      const secret = Buffer.from(token.reveal(), 'utf8');
+      if (secret.length > 0 && [...replaced.values()].some((body) => body.includes(secret))) {
+        throw new HaError(
+          `${describe} contains the active token, so no preimage was written and the live files were not changed`
+        );
+      }
+    }
+    await save(join(args.preimageDir, 'manifest.json'), {
+      ...args.preimageMeta,
+      replaced: diff.changed
+    });
+    for (const [relpath, body] of replaced) {
+      const file = join(args.preimageDir, 'files', ...relpath.split('/'));
+      // eslint-disable-next-line no-await-in-loop -- Private modes per file; order keeps failures simple.
+      await privateDir(dirname(file));
+      // eslint-disable-next-line no-await-in-loop
+      await replaceBytes(file, body, true);
+    }
+    bytes = await args.bytes();
+    expected = typeof args.expected === 'function' ? await args.expected() : args.expected;
+    await args.beforeDispatch?.();
+  } catch (error) {
+    return { type: 'refused', error };
+  }
+  const result = await transferComponent(
+    sshBytes,
+    scope,
+    domain,
+    desired,
+    bytes,
+    expected,
+    args.expectedRoot,
+    args.mtime
+  );
+  if (result.code === routeMismatch || result.code === guardMismatch) {
+    return {
+      type: 'refused',
+      mismatch: result.code === routeMismatch ? 'route' : 'guard',
+      error: new ConflictError(
+        result.code === routeMismatch
+          ? 'the config route changed since enrollment; re-enroll with `hactl sync enroll <context> <url> --replace`'
+          : `${describe} changed between the check and the write`
+      )
+    };
+  }
+  const back = await remoteManifest(args.ssh, scope, domain, token).catch(() => undefined);
+  if (result.code === 0 && back !== undefined && !back.absent && back.hash === desired.hash) {
+    return { type: 'verified', hash: desired.hash, added: diff.added, changed: diff.changed };
+  }
+  const outcome = classifyWrite(written, desired, live, movedLines(result.stdout), back);
+  const list = (name: string, paths: readonly string[]) =>
+    `${name}: ${paths.length === 0 ? 'none' : paths.map((it) => redactText(it, token)).join(', ')}`;
+  return {
+    type: 'unverified',
+    outcome,
+    error: new HaError(
+      `push of "${domain}" did not verify (${list('verified', outcome.verified)}; ${list(
+        'unknown',
+        outcome.unknown
+      )}; ${list('untouched', outcome.untouched)})${
+        args.preimageRef === undefined ? '' : `; preimage "${args.preimageRef}"`
+      }`,
+      args.unverifiedHint
+    )
+  };
 }
