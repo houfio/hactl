@@ -6,6 +6,8 @@ import { applySync, enroll, exportConfig, inspectJournal, planSync } from '../sy
 const positional = (placeholder: string, brief: string) => ({ placeholder, brief, parse: String });
 const kindArg = positional('kind', 'Editor resource kind: automation, script or scene');
 const idArg = positional('id', 'Exact editor config ID, not an entity ID');
+const checkoutSafety = `Use a trusted checkout that no one else writes to while hactl runs.
+Sync does not defend against concurrent writers swapping paths or symlinks.`;
 
 const enrollCommand = buildCommand<{ replace?: boolean }, [string, string], HactlContext>({
   docs: {
@@ -60,6 +62,7 @@ const pullCommand = buildCommand<{ acceptDeletion?: boolean }, [string, string],
     brief: 'Import HA-only drift for one explicitly owned editor config',
     fullDescription: `Import HA-only drift for one explicitly owned editor config
 
+${checkoutSafety}
 Rereads the named config and replaces the local body and baseline only for HA-only drift.
 Does not adopt implicitly, overwrite local edits or change HA. --accept-deletion
 imports a confirmed HA deletion by replacing the file entry with a tombstone and
@@ -106,6 +109,7 @@ const applyCommand = buildCommand<{ approve: string }, [string], HactlContext>({
     brief: 'Apply an exact reviewed plan to Home Assistant',
     fullDescription: `Apply an exact reviewed plan to Home Assistant
 
+${checkoutSafety}
 Requires the same plan ID positionally and in --approve. Checks the enrolled target,
 local inputs, references and all write preconditions before any write. Each operation
 rechecks live state just before dispatch: this is client-side, not atomic compare-and-swap.
@@ -167,6 +171,7 @@ export const syncRoutes = buildRouteMap({
     fullDescription: `Review and deploy explicitly owned editor configs
 
 Use the current directory as the workspace; sync does not search parents or run Git.
+${checkoutSafety}
 Each checkout needs separate enrollment. Create hactl-sync.json with strict version 1:
   {"version":1,"resources":[{"kind":"script","id":"example","file":"example.json"}]}
 Use a relative JSON object body file (no symlinks), or replace "file" with "delete":true

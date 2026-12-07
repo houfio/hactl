@@ -555,4 +555,10 @@ test('sync help classifies routes and separates persistence from activation', as
   ]) {
     assert.ok(group.includes(text), text);
   }
+  const pull = (await hactl(['sync', 'pull', '--help'], { home })).stdout;
+  const apply = (await hactl(['sync', 'apply', '--help'], { home })).stdout;
+  for (const help of [group, pull, apply]) {
+    assert.match(help, /trusted checkout that no one else writes to while hactl runs/);
+    assert.match(help, /does not defend against concurrent writers swapping paths or symlinks/);
+  }
 });

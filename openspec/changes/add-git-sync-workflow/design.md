@@ -31,6 +31,7 @@ An unbaselined existing config must be adopted; a new explicit create requires p
 
 ## Risks / Trade-offs
 
+- Sync requires a trusted checkout that no one else writes to while hactl runs; it does not defend against concurrent writers swapping paths or symlinks.
 - Client-side guards narrow but cannot eliminate the HA read/write race.
 - API-visible changes to editor backing files can be detected; arbitrary files, includes and not-yet-exposed edits cannot.
 - Fail closed on unverified API behavior; test positive absence and refusal cases on disposable supported HA versions.
