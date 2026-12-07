@@ -136,7 +136,20 @@ test('help says what is redacted and where redaction stops', async () => {
       ['traces'],
       ['logbook'],
       ['history'],
-      ['watch']
+      ['watch'],
+      ['snapshot'],
+      ['integration', 'delete'],
+      ['registry', 'area', 'create'],
+      ['registry', 'area', 'update'],
+      ['registry', 'area', 'delete'],
+      ['registry', 'floor', 'create'],
+      ['registry', 'floor', 'update'],
+      ['registry', 'floor', 'delete'],
+      ['registry', 'label', 'create'],
+      ['registry', 'label', 'update'],
+      ['registry', 'label', 'delete'],
+      ['registry', 'entity', 'update'],
+      ['registry', 'device', 'update']
     ].map(async (path) => {
       assert.match(
         (await help(...path)).replaceAll('\n', ' '),
@@ -328,6 +341,12 @@ test('registry help explains the fields, approval flow and delete impact', async
   for (const part of ['entities and devices', 'cleared', '--approve', 'hash']) {
     assert.ok(del.includes(part), `delete missing ${part}`);
   }
+  const [areaCreate, floorCreate] = await Promise.all([
+    help('registry', 'area', 'create'),
+    help('registry', 'floor', 'create')
+  ]);
+  assert.doesNotMatch(areaCreate, /--clear-icon/);
+  assert.doesNotMatch(floorCreate, /--clear-icon/);
 });
 
 test('get help describes the limit and redacted state filter', async () => {
