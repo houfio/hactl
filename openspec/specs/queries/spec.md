@@ -41,11 +41,11 @@ Lets a person or script read data that Home Assistant exposes through services m
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: The command tells whether the instance can change
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance. `call`, `apply` and `rollback` are the commands that can change it. `query` SHALL invoke only services HA marks as requiring a response; it does not verify that a service is free of side effects. `ctx` and `upgrade` change only this machine. Root help SHALL state which group every command belongs to.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance. `call`, `apply`, `rollback` and the commands whose own capability says so can change it. `query` SHALL invoke only services HA marks as requiring a response; it does not verify that a service is free of side effects. `ctx` and `upgrade` change only this machine. Root help SHALL state which group every command belongs to.
 
 #### Scenario: Help
 - **WHEN** the user runs `hactl --help`
-- **THEN** it names every read-only command above, says that `snapshot --out` writes only a local file, identifies `call`, `apply` and `rollback` as the commands that can change the instance, and explains the metadata-based limit on `query`
+- **THEN** it names every read-only command, says that `snapshot --out` writes only a local file, names every command that can change the instance, and explains the metadata-based limit on `query`
 
 ### Requirement: Query help
 `hactl query --help` SHALL describe which services it accepts and how to find them with `hactl get services`, every flag, the output, that it relies on the integration's own claim that the service only returns data, and that the data can be private.
