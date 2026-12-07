@@ -26,7 +26,7 @@ A component SHALL be fingerprinted by a sorted manifest of its relative regular 
 - **THEN** neither command follows it or transfers any file
 
 ### Requirement: Pull a verified component tree
-`hactl components pull <domain> --out <directory>` SHALL export the tree to a new local directory only after it matches the remote manifest, without changing HA or replacing local files, and print the manifest hash. It SHALL refuse an export that shared redaction would change, without printing its bytes. `--dry-run` SHALL print the redacted file list and hash without writing.
+`hactl components pull <domain> --out <directory>` SHALL export the tree to a new local directory only after it matches the remote manifest, without changing HA or replacing local files, and print the manifest hash. `--dry-run` SHALL print the redacted file list and hash without writing.
 
 #### Scenario: Interrupted export
 - **WHEN** the transfer fails or the remote tree changes before the files match
@@ -40,11 +40,12 @@ A component SHALL be fingerprinted by a sorted manifest of its relative regular 
 - **THEN** push fails with `conflict` and leaves the tree untouched
 
 ### Requirement: Private component preimages
-A matching no-op SHALL write nothing. Before replacing existing files, push SHALL save their bytes and the live manifest in the `components/` state subfolder, refusing content that holds the active token. Raw file and preimage bytes SHALL NOT appear in output or errors.
+A matching no-op SHALL write nothing. Before replacing existing files, push SHALL save their bytes and the live manifest in the `components/` state subfolder. Raw file and preimage bytes SHALL NOT appear in output or errors.
 
-#### Scenario: Active token in a live file
-- **WHEN** a file to be replaced literally contains the active token
-- **THEN** push fails with `ha_error` and writes neither the preimage nor any remote file
+#### Scenario: No-op writes nothing
+- **GIVEN** the desired tree matches the live manifest
+- **WHEN** the user runs `hactl components push <domain> --from <dir> --if-hash <hash>`
+- **THEN** it writes no preimage and changes no remote file
 
 ### Requirement: Verified persistence and explicit restart
 Push SHALL verify the final remote manifest before reporting success, with `restartRequired: true` for a verified change and `false` for a no-op. A failed or ambiguous transfer SHALL fail, naming verified, unknown and untouched files, and SHALL NOT be retried. The commands SHALL NOT run transferred files, check the configuration, reload or restart HA.

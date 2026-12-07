@@ -132,13 +132,6 @@ Enrollments, baselines, plans, journals and preimages SHALL live in the `sync/` 
 - **WHEN** `hactl sync` records an enrollment, baseline, plan, journal or preimage
 - **THEN** it lives in the `sync/` state subfolder
 
-### Requirement: Sync preimages exclude the active token
-A sync preimage SHALL follow the shared rule for private recovery data. If the config to back up contains the active token literally, the operation SHALL write neither the preimage nor the HA change, and record the failure without the token.
-
-#### Scenario: Active token refused in sync preimage
-- **WHEN** an approved sync operation would back up a config containing the active token
-- **THEN** it writes neither that preimage nor the HA change, and records failure without the token
-
 ### Requirement: Enrolled dashboard ownership and saves
 The sync workflow SHALL support a `dashboard` kind keyed by exact URL path, delegating lookup, evidence, comparison, reference checks and verified saves to the standalone dashboard adapter, under the enrolled target, plan approval and private preimage rules. YAML-mode, unlisted and unreadable dashboards, and any dashboard in recovery mode, SHALL be unavailable. Dashboard tombstones SHALL be refused.
 
@@ -155,7 +148,7 @@ The sync workflow SHALL support a `dashboard` kind keyed by exact URL path, dele
 - **THEN** sync reports it and neither pulls a deletion nor writes a tombstone
 
 ### Requirement: Workspace dashboard bodies
-Sync SHALL store and export complete YAML 1.2 dashboard bodies, never patches, following the sync export redaction rule. Three-way planning SHALL use the dashboard adapter's semantic comparison.
+Sync SHALL store and export complete YAML 1.2 dashboard bodies, never patches. Three-way planning SHALL use the dashboard adapter's semantic comparison.
 
 #### Scenario: Reformatting versus moving a card
 - **WHEN** a dashboard body changes only in comments or mapping key order
@@ -173,7 +166,7 @@ The sync workflow SHALL support a `custom-component` kind keyed by allowed domai
 - **THEN** sync refuses component operations until re-enrolled
 
 ### Requirement: Reconcile components by their manifests
-Sync SHALL use the component adapter's manifests, which exclude runtime caches, for baselines, drift and preconditions, with the existing three-way plan and recovery rules. Adopt and pull SHALL NOT overwrite local edits. Plans SHALL show redacted file-level outcomes. A baseline SHALL advance only after a verified change.
+Sync SHALL use the component adapter's manifests, which exclude runtime caches, for baselines, drift and preconditions, with the three-way plan and recovery rules. Adopt and pull SHALL NOT overwrite local edits. Plans SHALL show redacted file-level outcomes. A baseline SHALL advance only after a verified change.
 
 #### Scenario: Diverging edits
 - **WHEN** an owned component has incompatible live and local edits relative to its baseline

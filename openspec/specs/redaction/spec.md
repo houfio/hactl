@@ -217,8 +217,8 @@ In a trace, the value of a `code` key in the data of a service call that a step 
 - **WHEN** a run called `alarm_control_panel.alarm_disarm` with `code` `1234`
 - **THEN** `hactl traces` prints that step's `code` as `REDACTED`
 
-### Requirement: Backups exclude the active token
-Private recovery data in the state folder, such as the backups `apply` writes for `rollback`, holds raw pre-edit content so it can be restored exactly, and is never printed unredacted. If that content contains the active token literally, the command SHALL refuse to write it or change the instance, failing with `ha_error`.
+### Requirement: Private recovery data
+Private recovery data in the state folder — the backups `apply` writes for `rollback`, component push preimages and sync preimages — SHALL hold raw pre-change content so it can be restored exactly, and is never printed. If that content literally contains the active token, the command SHALL write neither it nor the change and SHALL fail with `ha_error`.
 
 #### Scenario: Active token refused in backup
 - **GIVEN** an existing automation config literally contains the active `hactl` bearer token
@@ -230,8 +230,16 @@ Private recovery data in the state folder, such as the backups `apply` writes fo
 - **WHEN** the user applies a change to that dashboard
 - **THEN** it fails with `ha_error`, writes no backup file, and does not save the dashboard
 
-### Requirement: Sync review is not a deployable export
-Sync review, journals and errors SHALL use shared redaction. Adopt and pull SHALL write a deployable body and accept its baseline only when shared redaction would leave the body unchanged. This rule SHALL NOT be presented as a guarantee that the export is safe to commit. Sync apply SHALL reject redaction placeholders in a desired body and SHALL NOT submit redacted review data to HA.
+#### Scenario: Active token in a component file
+- **WHEN** a file `components push` would replace literally contains the active token
+- **THEN** push fails with `ha_error` and writes neither the preimage nor any remote file
+
+#### Scenario: Active token refused in sync preimage
+- **WHEN** an approved sync operation would back up a config containing the active token
+- **THEN** it writes neither that preimage nor the HA change, and records failure without the token
+
+### Requirement: Deployable exports
+Sync review, journals and errors SHALL use shared redaction. A command writing a deployable local copy — `sync adopt`, `sync pull`, `components pull` — SHALL refuse content that shared redaction would change or that holds a redaction placeholder, writing nothing; this is not a guarantee that the export is safe to commit. Desired `sync` bodies and `apply dashboard` input holding a placeholder SHALL be refused before any write, and redacted review data SHALL NOT be submitted to HA.
 
 #### Scenario: Export includes a recognized credential
 - **WHEN** adopt or pull encounters a config that shared redaction would alter
