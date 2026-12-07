@@ -945,7 +945,6 @@ async function planDeviceUpdate(
 async function runPlan(
   ctx: HactlContext,
   flags: GuardFlags,
-  id: string | null,
   build: (session: HaSession, active: ActiveContext) => Promise<Plan>,
   previewHint: string
 ): Promise<void> {
@@ -1147,6 +1146,42 @@ same ID.
 
 ${redactionHelp}`;
 
+function deleteCommand(kind: SimpleKind, impact: string, example: string) {
+  const target = `${kind === 'area' ? 'an' : 'a'} ${kind}`;
+  const brief = `Delete ${target} after preview`;
+  const placeholder = `${kind}-id`;
+  return buildCommand<GuardFlags, [string], HactlContext>({
+    docs: {
+      brief,
+      fullDescription: `${brief}
+
+Deletes ${kind} <${placeholder}>. The preview lists ${impact}.
+
+${deleteApprovalHelp}
+
+Replace the example ID with one from your instance.
+
+  hactl registry ${kind} delete ${example} --dry-run`
+    },
+    parameters: {
+      flags: { ...guardFlags },
+      positional: idPositional(
+        placeholder,
+        `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ID to delete`
+      )
+    },
+    async func(flags, id) {
+      guard(flags);
+      await runPlan(
+        this,
+        flags,
+        (session, active) => planSimple(session, active, kind, 'delete', {}, id),
+        `hactl registry ${kind} delete ${id} --dry-run`
+      );
+    }
+  });
+}
+
 const areaCreateCommand = buildCommand<AreaCreateFlags, [], HactlContext>({
   docs: {
     brief: 'Create an area after preview',
@@ -1184,7 +1219,6 @@ Replace the example values with ones for your instance.
     await runPlan(
       this,
       flags,
-      null,
       (session, active) => planSimple(session, active, 'area', 'create', flags, null),
       'hactl registry area create --dry-run'
     );
@@ -1232,8 +1266,7 @@ Replace the example IDs with ones from your instance.
       ['floor', 'clearFloor'],
       ['icon', 'clearIcon'],
       ['alias', 'clearAliases'],
-      ['label', 'clearLabels'],
-      ['name', 'clearName']
+      ['label', 'clearLabels']
     );
     if (
       [
@@ -1253,39 +1286,8 @@ Replace the example IDs with ones from your instance.
     await runPlan(
       this,
       flags,
-      id,
       (session, active) => planSimple(session, active, 'area', 'update', flags, id),
       `hactl registry area update ${id} --dry-run`
-    );
-  }
-});
-
-const areaDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Delete an area after preview',
-    fullDescription: `Delete an area after preview
-
-Deletes area <area-id>. The preview lists the entities and devices whose area
-assignment is cleared.
-
-${deleteApprovalHelp}
-
-Replace the example ID with one from your instance.
-
-  hactl registry area delete kitchen --dry-run`
-  },
-  parameters: {
-    flags: { ...guardFlags },
-    positional: idPositional('area-id', 'Area ID to delete')
-  },
-  async func(flags, id) {
-    guard(flags);
-    await runPlan(
-      this,
-      flags,
-      id,
-      (session, active) => planSimple(session, active, 'area', 'delete', {}, id),
-      `hactl registry area delete ${id} --dry-run`
     );
   }
 });
@@ -1331,7 +1333,6 @@ Replace the example values with ones for your instance.
     await runPlan(
       this,
       flags,
-      null,
       (session, active) => planSimple(session, active, 'floor', 'create', flags, null),
       'hactl registry floor create --dry-run'
     );
@@ -1393,39 +1394,8 @@ Replace the example ID with one from your instance.
     await runPlan(
       this,
       flags,
-      id,
       (session, active) => planSimple(session, active, 'floor', 'update', flags, id),
       `hactl registry floor update ${id} --dry-run`
-    );
-  }
-});
-
-const floorDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Delete a floor after preview',
-    fullDescription: `Delete a floor after preview
-
-Deletes floor <floor-id>. The preview lists the areas whose floor assignment is
-cleared.
-
-${deleteApprovalHelp}
-
-Replace the example ID with one from your instance.
-
-  hactl registry floor delete upstairs --dry-run`
-  },
-  parameters: {
-    flags: { ...guardFlags },
-    positional: idPositional('floor-id', 'Floor ID to delete')
-  },
-  async func(flags, id) {
-    guard(flags);
-    await runPlan(
-      this,
-      flags,
-      id,
-      (session, active) => planSimple(session, active, 'floor', 'delete', {}, id),
-      `hactl registry floor delete ${id} --dry-run`
     );
   }
 });
@@ -1510,7 +1480,6 @@ Replace the example values with ones for your instance.
     await runPlan(
       this,
       flags,
-      null,
       (session, active) => planSimple(session, active, 'label', 'create', flags, null),
       'hactl registry label create --dry-run'
     );
@@ -1574,39 +1543,8 @@ Replace the example ID with one from your instance.
     await runPlan(
       this,
       flags,
-      id,
       (session, active) => planSimple(session, active, 'label', 'update', flags, id),
       `hactl registry label update ${id} --dry-run`
-    );
-  }
-});
-
-const labelDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Delete a label after preview',
-    fullDescription: `Delete a label after preview
-
-Deletes label <label-id>. The preview lists the areas, devices and entities the
-label is removed from.
-
-${deleteApprovalHelp}
-
-Replace the example ID with one from your instance.
-
-  hactl registry label delete night --dry-run`
-  },
-  parameters: {
-    flags: { ...guardFlags },
-    positional: idPositional('label-id', 'Label ID to delete')
-  },
-  async func(flags, id) {
-    guard(flags);
-    await runPlan(
-      this,
-      flags,
-      id,
-      (session, active) => planSimple(session, active, 'label', 'delete', {}, id),
-      `hactl registry label delete ${id} --dry-run`
     );
   }
 });
@@ -1711,7 +1649,6 @@ Replace the example entity ID with one from your instance.
     await runPlan(
       this,
       flags,
-      id,
       (session, active) => planEntityUpdate(session, active, flags, id),
       `hactl registry entity update ${id} --dry-run`
     );
@@ -1765,7 +1702,6 @@ Replace the example IDs with ones from your instance.
     await runPlan(
       this,
       flags,
-      id,
       (session, active) => planDeviceUpdate(session, active, flags, id),
       `hactl registry device update ${id} --dry-run`
     );
@@ -1778,7 +1714,15 @@ export const registryRoutes = buildRouteMap<
 >({
   routes: {
     area: buildRouteMap<'create' | 'update' | 'delete', HactlContext>({
-      routes: { create: areaCreateCommand, update: areaUpdateCommand, delete: areaDeleteCommand },
+      routes: {
+        create: areaCreateCommand,
+        update: areaUpdateCommand,
+        delete: deleteCommand(
+          'area',
+          'the entities and devices whose area\nassignment is cleared',
+          'kitchen'
+        )
+      },
       docs: {
         brief: 'Manage areas',
         fullDescription:
@@ -1789,7 +1733,7 @@ export const registryRoutes = buildRouteMap<
       routes: {
         create: floorCreateCommand,
         update: floorUpdateCommand,
-        delete: floorDeleteCommand
+        delete: deleteCommand('floor', 'the areas whose floor assignment is\ncleared', 'upstairs')
       },
       docs: {
         brief: 'Manage floors',
@@ -1801,7 +1745,11 @@ export const registryRoutes = buildRouteMap<
       routes: {
         create: labelCreateCommand,
         update: labelUpdateCommand,
-        delete: labelDeleteCommand
+        delete: deleteCommand(
+          'label',
+          'the areas, devices and entities the\nlabel is removed from',
+          'night'
+        )
       },
       docs: {
         brief: 'Manage labels',
