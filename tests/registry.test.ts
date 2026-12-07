@@ -213,6 +213,18 @@ test('area create needs --name', async () => {
   assert.deepEqual(ha.urls, []);
 });
 
+test('area and floor create reject --clear-icon', async () => {
+  const { run, ha } = await setup();
+  const area = await run('area', 'create', '--name', 'Test', '--clear-icon', '--dry-run');
+  const floor = await run('floor', 'create', '--name', 'Test', '--clear-icon', '--dry-run');
+  for (const result of [area, floor]) {
+    assert.notEqual(result.exitCode, 0);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^usage_error/);
+  }
+  assert.deepEqual(ha.urls, []);
+});
+
 // --- area / floor / label ---
 
 test('area create previews and writes only the given fields', async () => {

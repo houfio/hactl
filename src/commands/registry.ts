@@ -1129,7 +1129,7 @@ preview with no approval hash. ${approvalHelp}
         brief: 'Floor ID',
         placeholder: 'floor-id'
       },
-      ...iconFlag,
+      icon: iconFlag.icon,
       alias: aliasFlags.alias,
       label: labelFlags.label
     },
@@ -1264,7 +1264,7 @@ hash. ${approvalHelp}
         brief: 'Level, a whole number',
         placeholder: 'level'
       },
-      ...iconFlag,
+      icon: iconFlag.icon,
       alias: aliasFlags.alias
     },
     positional: { kind: 'tuple', parameters: [] }
