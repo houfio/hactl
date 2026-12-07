@@ -131,6 +131,21 @@ test('a settings read failure is a config_error naming the path', async () => {
   });
 });
 
+test('a components key in .hactl.json fails with config_error naming file and key', async () => {
+  const root = await tempDir();
+  const path = join(root, '.hactl.json');
+  await writeFile(path, JSON.stringify({ components: ['my_int'] }));
+  await assert.rejects(
+    loadSelection({ env: {}, cwd: root, homedir: await tempDir() }),
+    (error: unknown) => {
+      assert.ok(error instanceof ConfigError);
+      assert.ok(error.message.includes(path));
+      assert.match(error.message, /components/);
+      return true;
+    }
+  );
+});
+
 test('an unknown key in .hactl.json fails with config_error naming file and key', async () => {
   const root = await tempDir();
   const path = join(root, '.hactl.json');

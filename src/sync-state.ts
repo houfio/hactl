@@ -102,7 +102,7 @@ async function syncDir(directory: string): Promise<void> {
   }
 }
 
-async function privateDir(directory: string): Promise<void> {
+export async function privateDir(directory: string): Promise<void> {
   const firstCreated = await mkdir(directory, { mode: 0o700, recursive: true });
   if (firstCreated === undefined) return;
   for (let parent = dirname(directory); ; parent = dirname(parent)) {

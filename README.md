@@ -175,3 +175,16 @@ context name as `HACTL_CONTEXT` for headless commands. Don't share the token or
 run this in a terminal that publishes its output.
 
 `npm run dev:down` removes the container and its state, invalidating its tokens.
+
+To exercise hactl's SSH features against the local instance, pass a public key:
+
+```bash
+npm run dev:up -- --ssh ~/.ssh/id_ed25519.pub
+```
+
+This adds an SSH sidecar container with a `docker` CLI that can reach the engine
+socket, so the `ssh` route works exactly like `docker exec` on a remote Docker
+host. It prints `HA_SSH` — the target to pass to `hactl ctx set --ssh` — and
+`HA_SSH_KNOWN_HOST`, a line to append to `~/.ssh/known_hosts` yourself (hactl
+requires strict host-key checking, and the script never touches your SSH files).
+`npm run dev:down` removes the sidecar too.

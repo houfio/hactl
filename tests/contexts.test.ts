@@ -35,7 +35,9 @@ const valid: readonly unknown[] = [
   { name: 'a1', url: 'https://ha.local', install: haos, ssh: 'root@x' },
   { name: 'proxy', url: 'HTTPS://proxy.local/ha/', install: haos },
   { name: 'home-b', url: 'https://ha.example.ts.net', install: docker, ssh: 'lex@server' },
-  { name: 'home-c', url: 'https://ha.example.ts.net', install: docker }
+  { name: 'home-c', url: 'https://ha.example.ts.net', install: docker },
+  { name: 'comps', url: 'https://x', install: haos, components: ['my_int', 'other2'] },
+  { name: 'empty', url: 'https://x', install: haos, components: [] }
 ];
 
 const invalid: readonly (readonly [string, unknown])[] = [
@@ -54,7 +56,25 @@ const invalid: readonly (readonly [string, unknown])[] = [
   ['top-level container', { name: 'a', url: 'https://x', install: docker, container: 'c' }],
   ['empty ssh', { name: 'a', url: 'https://x', install: haos, ssh: '' }],
   ['unknown field', { name: 'a', url: 'https://x', install: haos, extra: 1 }],
-  ['missing url', { name: 'a', install: haos }]
+  ['missing url', { name: 'a', install: haos }],
+  [
+    'component domain with a path',
+    { name: 'a', url: 'https://x', install: haos, components: ['../x'] }
+  ],
+  [
+    'component domain with capitals',
+    { name: 'a', url: 'https://x', install: haos, components: ['My_int'] }
+  ],
+  [
+    'component domain with a dash',
+    { name: 'a', url: 'https://x', install: haos, components: ['my-int'] }
+  ],
+  [
+    'duplicate component domains',
+    { name: 'a', url: 'https://x', install: haos, components: ['x', 'x'] }
+  ],
+  ['components not an array', { name: 'a', url: 'https://x', install: haos, components: 'my_int' }],
+  ['components not strings', { name: 'a', url: 'https://x', install: haos, components: [1] }]
 ];
 
 test('the schema accepts valid contexts', () => {
@@ -109,6 +129,23 @@ test('contexts.json that is not JSON fails with config_error', async () => {
   await mkdir(folder, { recursive: true });
   await writeFile(join(folder, 'contexts.json'), '{nope');
   await assert.rejects(loadContexts(folder), ConfigError);
+});
+
+test('an invalid component domain fails with config_error naming file and components', async () => {
+  const folder = await tempDir();
+  const path = join(folder, 'contexts.json');
+  await writeFile(
+    path,
+    JSON.stringify({
+      contexts: [{ name: 'a', url: 'https://x', install: { type: 'haos' }, components: ['../x'] }]
+    })
+  );
+  await assert.rejects(loadContexts(folder), (error: unknown) => {
+    assert.ok(error instanceof ConfigError);
+    assert.ok(error.message.includes(path));
+    assert.match(error.message, /components/);
+    return true;
+  });
 });
 
 test('duplicate context names fail with config_error', async () => {

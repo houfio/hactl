@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,8 @@ import { fileURLToPath } from 'node:url';
 const image = 'ghcr.io/home-assistant/home-assistant:2026.12.0';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const name = `hactl-dev-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
+const sidecar = `${name}-ssh`;
+const sidecarImage = 'alpine:3';
 const username = 'hactl-dev';
 
 function docker(...args: string[]): string {
@@ -14,6 +17,100 @@ function docker(...args: string[]): string {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit']
   }).trim();
+}
+
+/** The engine socket to mount at /var/run/docker.sock, plus whether the engine is Podman. */
+function engineSocket(): { socket: string; podman: boolean } {
+  try {
+    const info = JSON.parse(docker('info', '--format', 'json')) as {
+      host?: { remoteSocket?: { path?: string } };
+    };
+    const socket = info.host?.remoteSocket?.path;
+    if (socket?.startsWith('unix://')) {
+      return { socket: socket.slice('unix://'.length), podman: true };
+    }
+  } catch {
+    // Docker exposes no remoteSocket; the default path is correct there.
+  }
+  return { socket: '/var/run/docker.sock', podman: false };
+}
+
+function sidecarExists(): boolean {
+  return docker('ps', '-a', '-q', '--filter', `name=^/${sidecar}$`) !== '';
+}
+
+function readPublicKey(path: string): string {
+  const key = readFileSync(path, 'utf8').trim();
+  if (!/^(ssh|ecdsa|sk)-\S+ \S+/.test(key) || key.includes('\n')) {
+    throw new Error(`${path} does not look like a single SSH public key.`);
+  }
+  return key;
+}
+
+const sidecarScript = `set -e
+apk add -q --no-cache openssh-server docker-cli
+ssh-keygen -A >/dev/null
+mkdir -p /root/.ssh
+printf '%s\\n' "$AUTHORIZED_KEY" > /root/.ssh/authorized_keys
+chmod 700 /root/.ssh
+chmod 600 /root/.ssh/authorized_keys
+exec /usr/sbin/sshd -D -e`;
+
+async function ensureSidecar(key: string | undefined): Promise<void> {
+  if (!sidecarExists()) {
+    if (key === undefined) return;
+    const { socket, podman } = engineSocket();
+    docker(
+      'create',
+      '--name',
+      sidecar,
+      '--publish',
+      '127.0.0.1::22',
+      // Podman machine enforces SELinux; without this the socket connect is denied.
+      ...(podman ? ['--security-opt', 'label=disable'] : []),
+      '--volume',
+      `${socket}:/var/run/docker.sock`,
+      '-e',
+      `AUTHORIZED_KEY=${key}`,
+      sidecarImage,
+      'sh',
+      '-c',
+      sidecarScript
+    );
+  }
+  if (docker('inspect', '-f', '{{.State.Running}}', sidecar) !== 'true') {
+    docker('start', sidecar);
+  }
+  const end = Date.now() + 120_000;
+  for (;;) {
+    try {
+      docker('exec', sidecar, 'pidof', 'sshd');
+      break;
+    } catch {
+      if (Date.now() > end) {
+        throw new Error(`Timed out waiting for ${sidecar}; run docker logs ${sidecar}.`);
+      }
+      // eslint-disable-next-line no-await-in-loop -- The next readiness probe waits for the last to finish.
+      await delay(1000);
+    }
+  }
+  if (key !== undefined) {
+    docker(
+      'exec',
+      '-e',
+      `AUTHORIZED_KEY=${key}`,
+      sidecar,
+      'sh',
+      '-c',
+      'mkdir -p /root/.ssh && (grep -qxF "$AUTHORIZED_KEY" /root/.ssh/authorized_keys 2>/dev/null || printf \'%s\\n\' "$AUTHORIZED_KEY" >> /root/.ssh/authorized_keys)'
+    );
+  }
+}
+
+function sidecarLines(): string {
+  const host = docker('port', sidecar, '22/tcp').split(':').pop();
+  const hostKey = docker('exec', sidecar, 'cat', '/etc/ssh/ssh_host_ed25519_key.pub');
+  return `\nHA_SSH=ssh://root@127.0.0.1:${host}\nHA_SSH_KNOWN_HOST=[127.0.0.1]:${host} ${hostKey}`;
 }
 
 async function pendingOnboarding(url: URL): Promise<Set<string>> {
@@ -169,10 +266,8 @@ async function longLivedToken(url: URL, token: string): Promise<string> {
   }
 }
 
-async function main(action: string | undefined): Promise<void> {
-  if (action !== 'up' && action !== 'down') {
-    throw new Error('Usage: node scripts/dev-ha.ts <up|down>');
-  }
+async function main(action: 'up' | 'down', keyPath: string | undefined): Promise<void> {
+  const key = keyPath === undefined ? undefined : readPublicKey(keyPath);
   const [currentImage, state] = docker(
     'ps',
     '-a',
@@ -183,6 +278,7 @@ async function main(action: string | undefined): Promise<void> {
   ).split(' ');
   if (action === 'down' || currentImage !== image) {
     if (currentImage) docker('rm', '-fv', name);
+    if (sidecarExists()) docker('rm', '-fv', sidecar);
   }
   if (action === 'down') {
     console.log('Local Home Assistant removed.');
@@ -193,17 +289,25 @@ async function main(action: string | undefined): Promise<void> {
     docker('cp', join(root, 'scripts/dev-ha.yaml'), `${name}:/config/configuration.yaml`);
   }
   if (currentImage !== image || state !== 'running') docker('start', name);
+  await ensureSidecar(key);
   const url = new URL(`http://${docker('port', name, '8123/tcp')}`);
   // The Docker ID is stable for this fixture across restarts and needs no credentials file.
   const password = createHash('sha256')
     .update(docker('inspect', '-f', '{{.Id}}', name))
     .digest('base64url');
   const token = await authenticate(url, password);
-  console.log(`HA_URL=${url.origin}\nHA_CONTAINER=${name}\nHACTL_TOKEN=${token}`);
+  const ssh = sidecarExists() ? sidecarLines() : '';
+  console.log(`HA_URL=${url.origin}\nHA_CONTAINER=${name}\nHACTL_TOKEN=${token}${ssh}`);
 }
 
+const argv = process.argv.slice(2);
+const action = argv[0];
+const keyPath = action === 'up' && argv.length === 3 && argv[1] === '--ssh' ? argv[2] : undefined;
 try {
-  await main(process.argv[2]);
+  if ((action !== 'up' && action !== 'down') || argv.length !== (keyPath === undefined ? 1 : 3)) {
+    throw new Error('Usage: node scripts/dev-ha.ts <up [--ssh <public-key-file>] | down>');
+  }
+  await main(action, keyPath);
 } catch (error) {
   console.error(error instanceof Error ? error.message : 'Local Home Assistant setup failed.');
   console.error(`For Home Assistant logs, run docker logs ${name}.`);

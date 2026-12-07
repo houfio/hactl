@@ -41,13 +41,24 @@ const install = type({ '+': 'reject', type: "'haos'" }).or({
   container: nonEmpty
 });
 
+export const componentDomainPattern = /^[a-z0-9_]+$/;
+
+const components = type(componentDomainPattern)
+  .array()
+  .narrow(
+    (domains, context) =>
+      new Set(domains).size === domains.length ||
+      context.reject({ expected: 'a list of distinct component domains' })
+  );
+
 /** A context as stored in `contexts.json`; there are no defaults, so this is also what commands use. */
 export const contextDefinition = type({
   '+': 'reject',
   name: contextNamePattern,
   url,
   install,
-  'ssh?': nonEmpty
+  'ssh?': nonEmpty,
+  'components?': components
 });
 export type ContextDefinition = typeof contextDefinition.infer;
 

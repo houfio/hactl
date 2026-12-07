@@ -10,6 +10,7 @@ import pkg from '../package.json' with { type: 'json' };
 import { applyCommand } from './commands/apply.ts';
 import { callCommand } from './commands/call.ts';
 import { checkCommand } from './commands/check.ts';
+import { componentsRoutes } from './commands/components.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { diagnoseCommand } from './commands/diagnose.ts';
 import { diffCommand } from './commands/diff.ts';
@@ -85,6 +86,7 @@ const root = buildRouteMap({
     check: checkCommand,
     diagnose: diagnoseCommand,
     apply: applyCommand,
+    components: componentsRoutes,
     rollback: rollbackCommand,
     sync: syncRoutes,
     upgrade: upgradeCommand
@@ -107,13 +109,14 @@ about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
 automation, script and scene configs and storage-mode dashboard bodies,
 \`hactl integration\` reloads or removes config entries, and \`hactl registry\`
 changes area, floor, label, entity and device metadata after a previewed approval.
+\`hactl components\` exports or replaces allowlisted custom components over SSH.
 \`hactl snapshot\` records a scoped baseline
 and \`hactl diff\` compares the live instance against one.
 
 \`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
 \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\` and \`diff\` only read —
-\`snapshot --out\` writes only a local file. Use \`call\`, \`apply\`, \`rollback\`,
-\`integration\` and \`registry\` for actions that change the instance —
+\`snapshot --out\` and \`components pull --out\` write only local files. Use \`call\`, \`apply\`, \`rollback\`,
+\`integration\`, \`registry\` and \`components push\` for actions that change the instance —
 \`integration delete --dry-run\` and \`registry <kind> <op> --dry-run\` only read.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.

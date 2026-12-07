@@ -22,6 +22,8 @@ interface SetFlags {
   readonly container?: string;
   readonly ssh?: string;
   readonly noSsh?: boolean;
+  readonly component?: string[];
+  readonly noComponents?: boolean;
 }
 
 const text = (brief: string, placeholder: string) =>
@@ -60,6 +62,10 @@ Context names start with a lowercase letter or digit and can also contain dashes
 --url must be an HTTP or HTTPS base URL, optionally with a path, but without credentials,
 a query, or a fragment.
 Use --no-ssh to remove an existing SSH target; it cannot be combined with --ssh.
+Use --component to set the allowlist of custom component domains that
+\`hactl components\` may touch; repeat it for each domain and it replaces the whole
+list. Domains match ^[a-z0-9_]+$. Use --no-components to remove the allowlist; it
+cannot be combined with --component.
 Prints the saved context as JSON with its token status and, if active, what selected
 it (see \`hactl ctx list --help\`). If the token is missing, prints a hint on standard error.
 Store the token with \`hactl ctx token-set <name>\` and select it with \`hactl ctx use <name>\`.
@@ -76,7 +82,20 @@ Replace the example URL, SSH target and container name with your own.
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
       container: text('Container name for Docker; required if none is saved', 'name'),
       ssh: text('SSH target for verification, e.g. operator@ha.example.com', 'target'),
-      noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
+      noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' },
+      component: {
+        kind: 'parsed',
+        parse: String,
+        variadic: true,
+        optional: true,
+        brief: 'Allowed custom component domain (repeatable); replaces the list',
+        placeholder: 'domain'
+      },
+      noComponents: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Remove the custom component allowlist'
+      }
     },
     positional: {
       kind: 'tuple',
@@ -100,13 +119,23 @@ Replace the example URL, SSH target and container name with your own.
     if (flags.noSsh === true && flags.ssh !== undefined) {
       throw new UsageError('--ssh and --no-ssh cannot be combined');
     }
+    if (flags.noComponents === true && (flags.component ?? []).length > 0) {
+      throw new UsageError('--component and --no-components cannot be combined');
+    }
 
     const ssh = flags.noSsh === true ? undefined : (flags.ssh ?? existing?.ssh);
+    const components =
+      flags.noComponents === true
+        ? undefined
+        : (flags.component ?? []).length > 0
+          ? flags.component
+          : existing?.components;
     const definition = contextDefinition({
       name,
       url: flags.url ?? existing?.url,
       install: buildInstall(flags, existing),
-      ...(ssh === undefined ? {} : { ssh })
+      ...(ssh === undefined ? {} : { ssh }),
+      ...(components === undefined ? {} : { components })
     });
     if (definition instanceof type.errors) {
       throw new UsageError(`invalid context "${name}": ${redactText(definition.summary)}`);

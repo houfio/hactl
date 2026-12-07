@@ -139,6 +139,8 @@ test('help says what is redacted and where redaction stops', async () => {
       ['history'],
       ['watch'],
       ['snapshot'],
+      ['components', 'pull'],
+      ['components', 'push'],
       ['integration', 'delete'],
       ['registry', 'area', 'create'],
       ['registry', 'area', 'update'],
@@ -373,10 +375,10 @@ test('the help says which commands only read and what query accepts', async () =
     root,
     /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` only read/
   );
-  assert.match(root, /`snapshot --out` writes only a local file/);
+  assert.match(root, /`snapshot --out` and `components pull --out` write only local files/);
   assert.match(
     root,
-    /Use `call`, `apply`, `rollback`, `integration` and `registry` for actions that change/
+    /Use `call`, `apply`, `rollback`, `integration`, `registry` and `components push` for actions that change/
   );
   assert.match(
     root,
