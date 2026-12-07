@@ -1,5 +1,5 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext } from '../active.ts';
+import { resolveActiveContext, type ActiveContext } from '../active.ts';
 import {
   backupsFolder,
   comparableConfigs,
@@ -9,11 +9,20 @@ import {
   readEditorConfig,
   referencesOf,
   sameConfig,
-  writeConfig
+  writeConfig,
+  type Backup
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
-import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import {
+  assertNotRecoveryMode,
+  dashboardReferencesOf,
+  findDashboard,
+  readDashboardBody,
+  saveDashboardBody,
+  type DashboardBody
+} from '../dashboards.ts';
+import { ConfigError, ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { openHa } from '../ws.ts';
@@ -25,38 +34,133 @@ interface RollbackFlags {
   readonly ifAbsent?: boolean;
 }
 
+const isDashboardBody = (value: unknown): value is DashboardBody =>
+  typeof value === 'string' ||
+  (typeof value === 'object' && value !== null && !Array.isArray(value));
+
+async function rollbackDashboard(
+  context: HactlContext,
+  active: ActiveContext,
+  backup: Backup,
+  flags: RollbackFlags
+): Promise<void> {
+  if (flags.ifAbsent === true) {
+    throw new UsageError(
+      'dashboard rollback requires --if-hash <sha256>; --if-absent is not supported for dashboards'
+    );
+  }
+  if (!isDashboardBody(backup.config)) {
+    throw new ConfigError(`backup "${backup.backupId}" does not contain a valid dashboard body`);
+  }
+  const { token } = active;
+  const { id: urlPath, config } = backup;
+  const previewHint = `Review the live dashboard with \`hactl rollback ${backup.backupId} --dry-run\` before retrying.`;
+  const session = await openHa(context.connect, active);
+  try {
+    const dashboard = await findDashboard(session, token, urlPath);
+    await assertNotRecoveryMode(session, token);
+    if (dashboard.mode !== 'storage') {
+      throw new ConflictError(
+        `dashboard "${urlPath}" is in YAML mode and cannot be restored with hactl rollback`
+      );
+    }
+    const live = await readDashboardBody(session, token, dashboard, false);
+    const nextHash = configHash(config);
+    if (flags.dryRun === true) {
+      const issues = unknownRefs(
+        dashboardReferencesOf(config),
+        await liveReferences(session, token)
+      );
+      printJson(
+        context,
+        redactData(
+          compact({
+            operation: 'rollback',
+            kind: 'dashboard',
+            id: urlPath,
+            currentHash: live.absent ? undefined : live.hash,
+            bodyAbsent: live.absent ? true : undefined,
+            nextHash,
+            diff: configDiff(live.absent ? {} : live.body, config, token),
+            issues: issues.map((issue) =>
+              compact({ path: issue.path, kind: issue.kind, reference: issue.id })
+            )
+          }),
+          token
+        )
+      );
+      return;
+    }
+    if (live.absent || live.hash !== flags.ifHash!.toLowerCase()) {
+      throw new ConflictError(
+        live.absent
+          ? `dashboard "${urlPath}" has no saved body, so --if-hash cannot match`
+          : `dashboard "${urlPath}" changed since the --if-hash hash was read`,
+        previewHint
+      );
+    }
+    await saveDashboardBody(session, active, urlPath, config);
+    const saved = await readDashboardBody(session, token, dashboard, false);
+    if (saved.absent || saved.hash !== nextHash) {
+      throw new HaError(
+        `the restored dashboard "${urlPath}" does not match the backup`,
+        `The backup file is still in the state folder. ${previewHint}`
+      );
+    }
+    printJson(
+      context,
+      compact({
+        operation: 'rollback',
+        kind: 'dashboard',
+        id: urlPath,
+        hash: saved.hash,
+        verified: true
+      })
+    );
+  } finally {
+    session.close();
+  }
+}
+
 export const rollbackCommand = buildCommand<RollbackFlags, [string], HactlContext>({
   docs: {
-    brief: 'Restore an automation, script or scene from an apply backup',
-    fullDescription: `Restore an automation, script or scene from an apply backup
+    brief: 'Restore an automation, script, scene or dashboard from an apply backup',
+    fullDescription: `Restore an automation, script, scene or dashboard from an apply backup
 
-Reads the backup that \`hactl apply\` wrote before updating or deleting an editor
-config: ~/.local/state/hactl/backups/<backupId>.json, or under
-$XDG_STATE_HOME/hactl/backups. The backup's context name and URL must match the
-active context, or rollback fails with usage_error before contacting Home Assistant.
-A missing backup ID fails with not_found; invalid backup JSON or fields fail with
-config_error.
+Reads a backup that \`hactl apply\` wrote as private recovery data in the hactl state
+folder: ~/.local/state/hactl/backups/<backupId>.json, or under
+$XDG_STATE_HOME/hactl/backups. The backup's context name and normalized URL must
+match the active context, or rollback fails with usage_error before contacting Home
+Assistant. A missing backup ID fails with not_found; invalid backup JSON or fields
+fail with config_error.
 
-Rollback needs an administrator token for the editor config API; HTTP 401 from that
-API fails with ha_error if the token lacks admin access. A restore requires exactly
-one of --if-hash <sha256> (match the reviewed currentHash) or --if-absent
-(recreate a confirmed missing editor config). Neither flag can be used with
---dry-run. Rollback checks the expectation immediately before writing. A mismatch
-or a conflicting YAML-defined ID fails with conflict without writing. An
-unavailable editor read is an error, not absence. The check is client-side and
-cannot prevent a change racing after the check.
+Rollback needs an administrator token (for the editor config API or Lovelace
+WebSocket save); an authorization refusal fails with ha_error.
+- For automation, script and scene backups: a restore requires exactly one of
+  --if-hash <sha256> (match the reviewed currentHash) or --if-absent (recreate a
+  confirmed missing editor config). Neither flag can be used with --dry-run.
+- For dashboard backups: a restore requires --if-hash <sha256> (--if-absent is not
+  supported; rollback never clears a dashboard body or changes dashboard metadata).
+  YAML-mode dashboards fail with conflict, and Home Assistant's recovery mode fails
+  with ha_error.
+Rollback checks the expectation immediately before writing. A mismatch or a
+conflicting YAML-defined ID fails with conflict without writing. An unavailable
+read is an error, not absence. The check is client-side and cannot prevent a change
+racing after the check.
 
 Rollback does not block on unknown references. It changes the instance but leaves
 the original backup in place and does not create a new one.
-After writing, the config is read back and compared as with apply. A
-mismatch fails with ha_error after the write. Success prints JSON
+After writing, the config or dashboard body is read back and compared as with apply
+(for dashboards, read-back verifies persistence, not that the frontend renders the
+body). A mismatch fails with ha_error after the write. Success prints JSON
 {operation: "rollback", kind, id, hash, verified: true} with the read-back hash.
 
 --dry-run writes nothing. It prints redacted JSON
-{operation, kind, id, currentHash, currentAbsent, nextHash, diff, issues}.
-"currentHash" is the exact canonical hash of the stored config. If the editor API
-confirms the config is missing, the preview shows "currentAbsent": true instead.
-An unavailable read fails rather than previewing a missing config.
+{operation, kind, id, currentHash, currentAbsent, bodyAbsent, nextHash, diff, issues}.
+"currentHash" is the exact canonical hash of the stored config or dashboard body.
+For a missing editor config, "currentAbsent": true appears instead; for a confirmed
+missing dashboard body, "bodyAbsent": true appears instead. An unavailable read
+fails rather than previewing absence.
 "nextHash" hashes the backup config. "diff" lists changes as
 {path, before, after} with an absent side omitted; "issues" lists unknown references
 as {path, kind, reference}. Empty lists are []. Recognizable secrets and the active
@@ -80,13 +184,14 @@ Replace the example ID and <sha256> with values from your instance and preview.
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Restore only if the live config has this canonical hash',
+        brief: 'Restore only if the live config or dashboard body has this canonical hash',
         placeholder: 'sha256'
       },
       ifAbsent: {
         kind: 'boolean',
         optional: true,
-        brief: 'Restore only if the editor config is confirmed absent'
+        brief:
+          'Restore only if the editor config is confirmed absent (not supported for dashboards)'
       }
     },
     positional: {
@@ -125,6 +230,10 @@ Replace the example ID and <sha256> with values from your instance and preview.
         `backup "${backupId}" requires context "${backup.context}" and the URL recorded in the backup`,
         `Set HACTL_CONTEXT to "${backup.context}" and check that the profile points to the backup URL.`
       );
+    }
+    if (backup.kind === 'dashboard') {
+      await rollbackDashboard(this, active, backup, flags);
+      return;
     }
     const { kind, id, config } = backup;
     const readCurrent = () => readEditorConfig(this.fetch, active, kind, id);

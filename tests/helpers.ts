@@ -104,7 +104,7 @@ export class FakeHa {
   failures: Record<string, string | { code: string; message: string; translation_key?: string }> =
     {};
   /** Runs when a command arrives, before it is answered. */
-  onCommand: (command: string) => void = () => undefined;
+  onCommand: (command: string, message?: Record<string, unknown>) => void = () => undefined;
   /** Sends an event to the subscriber. */
   emit: (event: unknown) => void = () => undefined;
   /** Drops the connection. */
@@ -141,7 +141,7 @@ export class FakeHa {
         }
         const command = String(message['type']);
         const id = message['id'];
-        this.onCommand(command);
+        this.onCommand(command, message);
         const failure = this.failures[command];
         if (failure !== undefined) {
           reply({

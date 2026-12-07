@@ -294,8 +294,8 @@ entry is reread, the outcome reported as unknown and the request never resent.
 
 The preview covers only the registries: references to the entry's entities in
 automations, scripts and dashboards are neither listed nor updated, and a
-removed entry cannot be restored — \`hactl rollback\` only covers editor-managed
-automation, script and scene configs. The removal itself needs an admin token
+removed entry cannot be restored — \`hactl rollback\` only covers apply backups
+for editor-managed configs and dashboards. The removal itself needs an admin token
 too. Credentials are printed as REDACTED; a secret without a recognizable name
 or shape cannot be caught.
 

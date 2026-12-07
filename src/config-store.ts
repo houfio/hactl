@@ -169,7 +169,12 @@ export function configDiff(before: unknown, after: unknown, token?: Secret): Dif
         walk(beforeValue[index], afterValue[index], `${path}[${index}]`)
       ).flat();
     }
-    const present = (value: unknown) => (token === undefined ? value : redactData(value, token));
+    const present = (value: unknown) =>
+      token === undefined
+        ? value
+        : path === '' && typeof value === 'string'
+          ? redactText(value, token)
+          : redactData(value, token);
     return [
       {
         path: token === undefined ? path : redactText(path, token),
@@ -185,13 +190,13 @@ const backupSchema = type({
   backupId: 'string',
   context: 'string',
   url: 'string',
-  kind: `'automation' | 'script' | 'scene'`,
+  kind: `'automation' | 'script' | 'scene' | 'dashboard'`,
   id: 'string',
   createdAt: 'string',
   config: 'unknown'
 });
 
-type Backup = typeof backupSchema.infer;
+export type Backup = typeof backupSchema.infer;
 
 const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
 

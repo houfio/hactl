@@ -128,6 +128,7 @@ test('help says what is redacted and where redaction stops', async () => {
       ['get', 'services'],
       ['get', 'integrations'],
       ['get', 'repairs'],
+      ['get', 'dashboards'],
       ['check'],
       ['diagnose'],
       ['overview'],
@@ -602,5 +603,46 @@ test('the template help names its input, output, limits and testing aids', async
     '| list }}'
   ]) {
     assert.ok(text.includes(part), part);
+  }
+});
+
+test('dashboard help explains routes, modes, inputs, guards, backups, recovery mode and rendering limits', async () => {
+  const getDash = (await help('get', 'dashboards')).replaceAll('\n', ' ');
+  for (const part of [
+    'dashboard list',
+    'storage',
+    'yaml',
+    'default dashboard',
+    'bodyAbsent',
+    'recovery mode',
+    'Only reads',
+    'REDACTED'
+  ]) {
+    assert.ok(getDash.includes(part), `get dashboards missing ${part}`);
+  }
+  const apply = (await help('apply')).replaceAll('\n', ' ');
+  for (const part of [
+    'dashboard',
+    '--patch',
+    '--if-absent',
+    'YAML 1.2',
+    'RFC 6902',
+    'default dashboard',
+    'YAML-mode',
+    'recovery mode',
+    'private recovery data',
+    'persistence, not that the Home Assistant frontend renders'
+  ]) {
+    assert.ok(apply.includes(part), `apply missing ${part}`);
+  }
+  const rollback = (await help('rollback')).replaceAll('\n', ' ');
+  for (const part of [
+    'dashboard',
+    'private recovery data',
+    'recovery mode',
+    'YAML-mode',
+    'persistence, not that the frontend renders'
+  ]) {
+    assert.ok(rollback.includes(part), `rollback missing ${part}`);
   }
 });

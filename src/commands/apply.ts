@@ -12,11 +12,20 @@ import {
   referencesOf,
   sameConfig,
   writeBackup,
-  writeConfig,
-  type ConfigKind
+  writeConfig
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
+import { applyDashboardPatch, readDashboardFile, readDashboardPatch } from '../dashboard-body.ts';
+import {
+  assertNotRecoveryMode,
+  dashboardReferencesOf,
+  findDashboard,
+  listDashboards,
+  readDashboardBody,
+  saveDashboardBody,
+  type DashboardReadResult
+} from '../dashboards.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
@@ -26,17 +35,24 @@ import { readJsonInput } from './json-input.ts';
 
 interface ApplyFlags {
   readonly file?: string;
+  readonly patch?: string;
   readonly delete?: boolean;
   readonly dryRun?: boolean;
   readonly ifHash?: string;
+  readonly ifAbsent?: boolean;
   readonly allowUnknownRefs?: boolean;
 }
 
-const parseKind = (input: string): ConfigKind => {
-  if (!(configKinds as readonly string[]).includes(input)) {
-    throw new UsageError(`<kind> must be ${configKinds.join(', ')} — not "${input}"`);
+const applyKinds = [...configKinds, 'dashboard'] as const;
+type ApplyKind = (typeof applyKinds)[number];
+
+const sha256Pattern = /^[a-f0-9]{64}$/i;
+
+const parseKind = (input: string): ApplyKind => {
+  if (!(applyKinds as readonly string[]).includes(input)) {
+    throw new UsageError(`<kind> must be ${applyKinds.join(', ')} — not "${input}"`);
   }
-  return input as ConfigKind;
+  return input as ApplyKind;
 };
 
 async function readConfigInput(context: HactlContext, file: string): Promise<unknown> {
@@ -49,52 +65,273 @@ async function readConfigInput(context: HactlContext, file: string): Promise<unk
   return body;
 }
 
+async function applyDashboard(
+  context: HactlContext,
+  flags: ApplyFlags,
+  urlPath: string
+): Promise<void> {
+  if (flags.delete === true) {
+    throw new UsageError('hactl apply dashboard does not support --delete');
+  }
+  if ((flags.file !== undefined) === (flags.patch !== undefined)) {
+    throw new UsageError(
+      'hactl apply dashboard requires exactly one of --file <path|-> or --patch <path|->'
+    );
+  }
+  if (flags.ifHash !== undefined && flags.ifAbsent === true) {
+    throw new UsageError('--if-hash and --if-absent cannot be combined');
+  }
+  if (flags.ifHash !== undefined && !sha256Pattern.test(flags.ifHash)) {
+    throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
+  }
+  if (flags.dryRun !== true && flags.ifHash === undefined && flags.ifAbsent !== true) {
+    throw new UsageError(
+      'hactl apply dashboard requires --if-hash <sha256> or --if-absent (or use --dry-run to preview)'
+    );
+  }
+  const parsedFile =
+    flags.file === undefined ? undefined : await readDashboardFile(context, flags.file);
+  const parsedPatch =
+    flags.patch === undefined ? undefined : await readDashboardPatch(context, flags.patch);
+  const active = await resolveActiveContext(context);
+  const { token } = active;
+  const session = await openHa(context.connect, active);
+  const reviewHint = `Review the dashboard with \`hactl get dashboards ${urlPath}\` before retrying.`;
+  const checkGuard = (live: DashboardReadResult): void => {
+    if (flags.ifHash !== undefined) {
+      if (live.absent) {
+        throw new ConflictError(
+          `dashboard "${urlPath}" has no saved body, so --if-hash cannot match`,
+          'Pass --if-absent with --file to save the first body.'
+        );
+      }
+      if (live.hash !== flags.ifHash.toLowerCase()) {
+        throw new ConflictError(
+          `dashboard "${urlPath}" changed since the --if-hash hash was read`,
+          reviewHint
+        );
+      }
+    }
+    if (flags.ifAbsent === true && !live.absent) {
+      throw new ConflictError(
+        `dashboard "${urlPath}" already has a saved body, so --if-absent cannot match`,
+        reviewHint
+      );
+    }
+  };
+  const inspect = async (recheck: boolean) => {
+    const dashboard = recheck
+      ? (await listDashboards(session, token)).find((item) => item.id === urlPath)
+      : await findDashboard(session, token, urlPath);
+    if (dashboard === undefined) {
+      throw new ConflictError(
+        `dashboard "${urlPath}" is no longer in the dashboard list`,
+        reviewHint
+      );
+    }
+    await assertNotRecoveryMode(session, token);
+    if (dashboard.mode !== 'storage') {
+      throw new ConflictError(
+        `dashboard "${urlPath}" is in YAML mode and cannot be edited with hactl apply`
+      );
+    }
+    const live = await readDashboardBody(session, token, dashboard, false);
+    return { dashboard, live };
+  };
+  try {
+    const { dashboard, live } = await inspect(false);
+    checkGuard(live);
+    let desired: Record<string, unknown>;
+    if (parsedFile !== undefined) {
+      desired = parsedFile;
+    } else {
+      if (live.absent) {
+        throw new ConflictError(
+          `dashboard "${urlPath}" has no saved body to patch`,
+          'Pass --file with --if-absent to save its first body.'
+        );
+      }
+      if (typeof live.body === 'string') {
+        throw new ConflictError(
+          `dashboard "${urlPath}" has a string body and cannot be patched`,
+          'Replace it with --file and --if-hash instead.'
+        );
+      }
+      desired = applyDashboardPatch(live.body, parsedPatch!);
+    }
+    const desiredHash = configHash(desired);
+    const issues = unknownRefs(
+      dashboardReferencesOf(desired),
+      await liveReferences(session, token)
+    );
+    if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
+      const ref = issues[0]!;
+      throw new NotFoundError(
+        `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
+        'Pass --allow-unknown-refs to write the config anyway.'
+      );
+    }
+    const operation = live.absent
+      ? 'create'
+      : typeof live.body !== 'string' && live.hash === desiredHash
+        ? 'noop'
+        : 'update';
+    if (flags.dryRun === true) {
+      printJson(
+        context,
+        redactData(
+          compact({
+            operation,
+            kind: 'dashboard',
+            id: urlPath,
+            currentHash: live.absent ? undefined : live.hash,
+            bodyAbsent: live.absent ? true : undefined,
+            nextHash: desiredHash,
+            diff: configDiff(live.absent ? {} : live.body, desired, token),
+            issues: issues.map((issue) =>
+              compact({ path: issue.path, kind: issue.kind, reference: issue.id })
+            )
+          }),
+          token
+        )
+      );
+      return;
+    }
+    if (operation === 'noop') {
+      printJson(
+        context,
+        compact({
+          operation,
+          kind: 'dashboard',
+          id: urlPath,
+          hash: live.absent ? desiredHash : live.hash,
+          verified: true
+        })
+      );
+      return;
+    }
+    const latest = (await inspect(true)).live;
+    checkGuard(latest);
+    let backupId: string | undefined;
+    if (!latest.absent) {
+      if (JSON.stringify(latest.body).includes(token.reveal())) {
+        throw new HaError(
+          `the stored dashboard "${urlPath}" contains the active token, so no backup was written`,
+          'Remove the token from the dashboard before applying.'
+        );
+      }
+      backupId = newBackupId(context.now());
+      await writeBackup(backupsFolder(context), {
+        backupId,
+        context: active.context.name,
+        url: baseUrl(active.context),
+        kind: 'dashboard',
+        id: urlPath,
+        createdAt: context.now().toISOString(),
+        config: latest.body
+      });
+    }
+    const rollbackHint =
+      backupId === undefined
+        ? undefined
+        : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
+    await saveDashboardBody(session, active, urlPath, desired);
+    const saved = await readDashboardBody(session, token, dashboard, false);
+    if (saved.absent || saved.hash !== desiredHash) {
+      throw new HaError(
+        `the saved dashboard "${urlPath}" does not match what was sent`,
+        rollbackHint
+      );
+    }
+    printJson(
+      context,
+      compact({
+        operation,
+        kind: 'dashboard',
+        id: urlPath,
+        hash: saved.hash,
+        backupId,
+        verified: true
+      })
+    );
+  } finally {
+    session.close();
+  }
+}
+
 export const applyCommand = buildCommand<ApplyFlags, [string, string], HactlContext>({
   docs: {
-    brief: 'Create, update or delete an editor-managed automation, script or scene',
-    fullDescription: `Create, update or delete an editor-managed automation, script or scene
+    brief: 'Create, update or delete an editor-managed config, or edit a storage dashboard',
+    fullDescription: `Create, update or delete an editor-managed config, or edit a storage dashboard
 
-hactl apply uses Home Assistant's editor config API, which needs an admin token.
-An HTTP 401 from that API fails with ha_error. It cannot edit YAML-defined
-automations, scripts or scenes; \`hactl check\` validates YAML without applying it.
-When creating a config, apply checks live entities for the same config ID and
-fails with conflict if one already exists without an editor config. --delete on
-a missing editor config fails with not_found.
+Supports editor-managed \`automation\`, \`script\` and \`scene\` configs (via HA's
+editor config API) and named storage-mode \`dashboard\` bodies (via Lovelace
+WebSocket commands). Both write paths need an admin token; an authorization refusal
+fails with ha_error.
 
---file <path|-> gives the config as JSON — a single object of the kind HA stores,
-e.g. {"trigger": ..., "action": ...} for an automation; - reads standard input.
-Anything but a JSON object is a usage_error before connecting; YAML is not accepted.
---delete (instead of --file) removes the config. One of the two is required.
+For \`automation\`, \`script\` and \`scene\`: cannot edit YAML-defined configs
+(\`hactl check\` validates YAML without applying it). When creating a config, apply
+checks live entities for the same config ID and fails with conflict if one already
+exists without an editor config. --delete on a missing editor config fails with
+not_found. --file <path|-> gives the config as JSON — a single object of the kind
+HA stores, e.g. {"trigger": ..., "action": ...} for an automation; - reads standard
+input. Anything but a JSON object is a usage_error before connecting; YAML is not
+accepted. --delete (instead of --file) removes the config. One of the two is required.
 
-For --file, apply checks literal entity_id, device_id, area_id, floor_id, label_id
-and action/service references against live states, registries and services.
-It skips Jinja templates and the entity keywords all and none. Outside --dry-run,
-the first unknown reference fails with not_found unless you pass --allow-unknown-refs.
+For \`dashboard\`: <id> is the exact URL path from \`hactl get dashboards\`. Unlisted
+paths fail with not_found; the default dashboard is excluded and never targeted.
+YAML-mode dashboards are read-only and fail with conflict. In Home Assistant's
+recovery mode, dashboard reads and writes fail with ha_error because HA hides stored
+bodies there. --delete is refused with usage_error. Pass exactly one of:
+  --file <path|->   one YAML 1.2 mapping of JSON-compatible values (or - for stdin)
+  --patch <path|->  one RFC 6902 JSON Patch array applied in memory to the live object
+Duplicate keys, custom tags (such as !include or !secret), non-JSON values, alias
+bombs, oversized or deeply nested inputs, invalid patch operations, non-mapping
+results and REDACTED placeholders fail with usage_error before connecting or saving.
+A stored string body cannot be patched; replace it with --file and --if-hash.
 
-With --if-hash <sha256>, use a stored hash from \`hactl get <kind>s <id>\` or a
-previous apply. A different hash or missing config fails with conflict without
-writing, except --delete on a missing config fails with not_found first. The check
-is client-side; it cannot prevent writes racing after the check.
+For --file and --patch, apply checks literal entity_id, device_id, area_id, floor_id,
+label_id and action/service references in the complete desired body against live
+states, registries and services. It skips Jinja templates and the entity keywords
+all and none. Outside --dry-run, the first unknown reference fails with not_found
+unless you pass --allow-unknown-refs.
 
-Before replacing or deleting a config, apply saves its raw, unredacted contents in
-~/.local/state/hactl/backups/<backupId>.json, or under $XDG_STATE_HOME/hactl/backups.
-Backup files are private (mode 0600, subject to the umask) and are never pruned.
-If the backup would contain the active token, apply fails with ha_error without
-writing either the backup or the config. Backups may contain other secrets.
+Preconditions:
+- For automation, script and scene: optional --if-hash <sha256> from \`hactl get <kind>s <id>\`
+  or a previous apply. A different hash or missing config fails with conflict without
+  writing, except --delete on a missing config fails with not_found first.
+- For dashboard: outside --dry-run, exactly one of --if-hash <sha256> or --if-absent
+  (only for a confirmed missing storage body) is required. Immediately before saving,
+  apply rechecks dashboard mode, recovery mode and live state, failing with conflict
+  on a mismatch.
+Checks are client-side and cannot prevent writes racing after the check.
 
-After a write, the config is read back to verify it matches the input. After a
-delete, apply checks the config is gone. Comparisons ignore key order and the
-top-level "id", and allow an automation's trigger, condition and action to be
-renamed to triggers, conditions and actions. A verification mismatch fails with
+Before replacing or deleting an existing config or dashboard body, apply writes its
+raw, unredacted contents as private recovery data in the hactl state folder
+(~/.local/state/hactl/backups/<backupId>.json, or under $XDG_STATE_HOME/hactl/backups).
+State folders use mode 0700 and backup files are written atomically with mode 0600
+(subject to the umask) and are never pruned. A first save to a dashboard with no
+existing body writes no backup. If a backup would contain the active token, apply
+fails with ha_error without writing the backup or changing HA. Backups may contain
+other secrets.
+
+After a write, the config or dashboard body is read back to verify it matches the
+input. After a delete, apply checks the config is gone. For automations, scripts
+and scenes, comparisons ignore key order and the top-level "id", and allow an
+automation's trigger, condition and action to be renamed to triggers, conditions
+and actions. For dashboards, canonical JSON (sorted keys, preserved sequence order,
+unknown card keys kept) is compared; read-back verifies persistence, not that the
+Home Assistant frontend renders the body. A verification mismatch fails with
 ha_error after the write, with a rollback hint if a backup exists.
 
---dry-run writes nothing and still checks --if-hash. It prints redacted JSON
-{operation, kind, id, currentHash, nextHash, diff, issues}. "currentHash" is omitted
-if there is no editor config; "nextHash" hashes the submitted JSON and is omitted
-for a delete. "diff" lists {path, before, after} with an absent side omitted;
-"issues" lists unknown references as {path, kind, reference}. Empty lists are [].
-Recognizable secrets and the active token are replaced with REDACTED; review the
-output before sharing it.
+--dry-run writes nothing and still checks --if-hash (and --if-absent for dashboards).
+It prints redacted JSON {operation, kind, id, currentHash, bodyAbsent, nextHash,
+diff, issues}. "currentHash" is omitted when absent; "bodyAbsent": true appears for
+a dashboard confirmed to have no saved body; "nextHash" hashes the desired body and
+is omitted for a delete. "diff" lists {path, before, after} with an absent side
+omitted; "issues" lists unknown references as {path, kind, reference}. Empty lists
+are []. Recognizable secrets and the active token are replaced with REDACTED; review
+the output before sharing it.
 
 Success prints JSON {operation, kind, id, hash, backupId, verified: true}.
 "operation" is create, update, delete or noop. "hash" is the read-back hash, the
@@ -107,7 +344,10 @@ Replace the example IDs with ones from your instance.
   hactl apply automation evening_lights --file automation.json
   hactl apply script nightly_cleanup --file - < script.json
   hactl apply scene movie_night --delete
-  hactl apply automation evening_lights --file automation.json --dry-run`
+  hactl apply automation evening_lights --file automation.json --dry-run
+  hactl apply dashboard energy-overview --file dashboard.yaml --dry-run
+  hactl apply dashboard energy-overview --patch patch.json --if-hash <sha256>
+  hactl apply dashboard energy-overview --file dashboard.yaml --if-absent`
   },
   parameters: {
     flags: {
@@ -115,13 +355,21 @@ Replace the example IDs with ones from your instance.
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'The config as JSON from this file, or - for standard input (YAML is not accepted)',
+        brief:
+          'Config as JSON (automation/script/scene) or YAML 1.2 mapping (dashboard), or - for stdin',
+        placeholder: 'path'
+      },
+      patch: {
+        kind: 'parsed',
+        parse: String,
+        optional: true,
+        brief: 'RFC 6902 JSON Patch array for a dashboard body, or - for stdin',
         placeholder: 'path'
       },
       delete: {
         kind: 'boolean',
         optional: true,
-        brief: 'Delete the config instead of writing one; cannot combine with --file'
+        brief: 'Delete the config instead of writing one (not supported for dashboard)'
       },
       dryRun: {
         kind: 'boolean',
@@ -132,8 +380,13 @@ Replace the example IDs with ones from your instance.
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Fail conflict unless the stored config still has this hash',
+        brief: 'Fail conflict unless the stored config or dashboard body still has this hash',
         placeholder: 'sha256'
+      },
+      ifAbsent: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Dashboard only: fail conflict unless the storage dashboard has no saved body'
       },
       allowUnknownRefs: {
         kind: 'boolean',
@@ -144,13 +397,31 @@ Replace the example IDs with ones from your instance.
     positional: {
       kind: 'tuple',
       parameters: [
-        { brief: 'Config kind: automation, script or scene', placeholder: 'kind', parse: String },
-        { brief: 'Config ID to create, update or delete', placeholder: 'id', parse: String }
+        {
+          brief: 'Kind: automation, script, scene or dashboard',
+          placeholder: 'kind',
+          parse: String
+        },
+        {
+          brief: 'Config ID or dashboard URL path',
+          placeholder: 'id',
+          parse: String
+        }
       ]
     }
   },
   async func(this: HactlContext, flags, kindInput, id) {
     const kind = parseKind(kindInput);
+    if (kind === 'dashboard') {
+      await applyDashboard(this, flags, id);
+      return;
+    }
+    if (flags.patch !== undefined) {
+      throw new UsageError('--patch is only supported for dashboard');
+    }
+    if (flags.ifAbsent === true) {
+      throw new UsageError('--if-absent is only supported for dashboard');
+    }
     const deleting = flags.delete === true;
     if (flags.file === undefined && !deleting) {
       throw new UsageError('hactl apply needs --file <path|-> to write, or --delete');
