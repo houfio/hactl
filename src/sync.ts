@@ -539,7 +539,6 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
     if (body !== null && hasRedactionPlaceholder(body)) {
       throw new ConflictError('desired body contains a redaction placeholder', newPlan);
     }
-    if (item.operation === undefined && item.outcome !== 'converged') continue;
     const live = await requireLive(sync, item);
     if (item.operation === undefined) continue;
     if (

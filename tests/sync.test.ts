@@ -406,6 +406,37 @@ test('ambiguous dispatch with unavailable read-back halts and leaves later work 
   assert.equal(f.writes().length, 1);
 });
 
+test('preflight refuses when unchanged or HA-only items are no longer readable', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:unchanged', script('unchanged'));
+  f.configs.set('script:remote', script('remote'));
+  assert.equal((await f.run(['adopt', 'script', 'unchanged'])).stderr, '');
+  assert.equal((await f.run(['adopt', 'script', 'remote'])).stderr, '');
+  f.configs.set('script:remote', script('remote', 'HA edit'));
+  await f.body('new.json', script('new'));
+  await f.manifest(
+    entry('new'),
+    { ...entry('unchanged'), file: 'script-unchanged.json' },
+    { ...entry('remote'), file: 'script-remote.json' }
+  );
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[1].outcome, 'unchanged');
+  assert.equal(plan.outcomes[2].outcome, 'HA-only');
+  const normal = f.fetch.respond;
+  const unavailable = (id: string) => {
+    f.fetch.respond = (request) =>
+      request.url.endsWith('/' + id)
+        ? new Response('Unavailable', { status: 503 })
+        : normal(request);
+  };
+  unavailable('unchanged');
+  assert.match((await f.apply(plan.planId)).stderr, /conflict: script "unchanged"/);
+  unavailable('remote');
+  assert.match((await f.apply(plan.planId)).stderr, /conflict: script "remote"/);
+  assert.equal(f.writes().length, 0);
+});
+
 test('preflight rechecks literal references and records a rejected dispatch as failed', async () => {
   const f = await setup();
   await f.enroll();
