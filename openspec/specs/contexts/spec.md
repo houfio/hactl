@@ -2,9 +2,16 @@
 
 ## Purpose
 
-Lets a user or agent define the Home Assistant instances `hactl` can talk to, choose one, and keep each instance's token in the OS keychain where neither files nor command output can expose it.
+Lets a user or agent define the Home Assistant instances `hactl` can talk to, choose one, and keep each instance's token in the OS keychain where neither files nor command output can expose it. Settings resolve from the nearest project file and the global settings file, keeping anything that could redirect a token or run code out of a project folder's reach. The hactl config folder holds `contexts.json` and `config.json`; the state folder holds private recovery data.
 
 ## Requirements
+
+### Requirement: Config folder
+The hactl config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when that variable is unset or empty. It holds `contexts.json` and `config.json`.
+
+#### Scenario: XDG set
+- **GIVEN** `XDG_CONFIG_HOME=/tmp/x`
+- **THEN** the config folder is `/tmp/x/hactl`
 
 ### Requirement: Contexts are defined only in contexts.json
 Contexts SHALL be read only from `contexts.json` in the hactl config folder. Nothing else can define or change a context. A missing file means no contexts; an invalid file fails with `config_error` naming the file and the problem, and is never rewritten.
@@ -20,7 +27,7 @@ Contexts SHALL be read only from `contexts.json` in the hactl config folder. Not
 - **THEN** it fails with `config_error` naming the file and the field, and the file is unchanged
 
 ### Requirement: Context shape
-A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS base `url` without a query or fragment, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. The URL scheme is case-insensitive and a path prefix is allowed. It MAY have `ssh`, the SSH target as a string, and `components`, an array of custom component domains matching `^[a-z0-9_]+$`. A context without `ssh` has no SSH access. There are no defaults.
+A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS base `url` without a query, fragment or credentials, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. The URL scheme is case-insensitive and a path prefix is allowed. It MAY have `ssh`, an SSH target, and `components`, an array of custom-component domains matching `^[a-z0-9_]+$`. A context without `ssh` has no SSH access. There are no defaults.
 
 #### Scenario: haos
 - **GIVEN** a context `{ "name": "home-a", "url": "https://a.example", "install": { "type": "haos" } }`
@@ -40,8 +47,17 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **WHEN** any command reads it
 - **THEN** it fails with `config_error` naming the file and `components`
 
+#### Scenario: Setting a URL with a password
+- **WHEN** the user runs `hactl ctx set home-b --url https://u:hunter2@b.example --install haos`
+- **THEN** it fails with `usage_error` not containing `hunter2`, and nothing is written
+
+#### Scenario: Stored URL with a password
+- **GIVEN** `contexts.json` holds such a URL
+- **WHEN** the user runs `hactl ctx list`
+- **THEN** it fails with `config_error` naming the file and `url`, without the password
+
 ### Requirement: Create or update a context
-`hactl ctx set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional. Repeatable `--component <domain>` SHALL replace the allowlist and `--no-components` SHALL clear it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
+`hactl ctx set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional and `--no-ssh` removes it. Repeatable `--component <domain>` SHALL replace the allowlist and `--no-components` SHALL clear it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
 
 #### Scenario: Create
 - **WHEN** the user runs `hactl ctx set home-b --url https://b.example --install docker --container ha --ssh user@server`
@@ -64,6 +80,15 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 #### Scenario: Invalid input
 - **WHEN** the name is invalid, `--url` or `--install` is missing on create, `--container` is missing for `docker`, `--container` is given for `haos`, or `--component` is combined with `--no-components`
 - **THEN** it fails with `usage_error` naming the problem, and nothing is written
+
+#### Scenario: Remove SSH access
+- **GIVEN** `home-b` has ssh `user@server`
+- **WHEN** the user runs `hactl ctx set home-b --no-ssh`
+- **THEN** `home-b` is saved without `ssh`, and its other fields are unchanged
+
+#### Scenario: Conflicting SSH flags
+- **WHEN** the user runs `hactl ctx set home-b --no-ssh --ssh user@server`
+- **THEN** it fails with `usage_error`, and nothing is written
 
 ### Requirement: List contexts
 `hactl ctx list` SHALL print the entries of all contexts as a JSON array, in the order of `contexts.json`; an empty array when there are none.
@@ -166,8 +191,89 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 - **WHEN** the user runs `hactl ctx list` or `hactl ctx verify`
 - **THEN** the value of `HACTL_TOKEN` appears in none of the output
 
+### Requirement: Settings layers
+Each setting SHALL take its value from the nearest project `.hactl.json` only — the first regular file found searching upward to the filesystem root, with no stacking — then from the global `config.json` if that file is absent or omits it, then from the built-in default. A missing `config.json` counts as empty. No flag sets a setting, and no environment variable does, except `HACTL_CONTEXT` for `context`.
+
+#### Scenario: Project file over global
+- **GIVEN** `config.json` selects `home-a` and `.hactl.json` selects `home-b`
+- **THEN** `home-b` is used
+
+#### Scenario: Parent folder
+- **GIVEN** `/proj/.hactl.json` exists
+- **WHEN** a command runs in `/proj/a/b`
+- **THEN** `/proj/.hactl.json` applies
+
+#### Scenario: No stacking
+- **GIVEN** `/proj/.hactl.json` and `/proj/sub/.hactl.json` both exist
+- **WHEN** a command runs in `/proj/sub`
+- **THEN** only `/proj/sub/.hactl.json` applies
+
+### Requirement: The context setting
+The settings schema SHALL contain `context`, the name of the active context, set globally with `hactl ctx use` or per folder with a `.hactl.json`. A non-empty `HACTL_CONTEXT` SHALL select the context without reading or validating either file for selection; an empty one SHALL count as unset. Explicit reads for other purposes still follow the strict settings schema. No flag selects a hactl connection profile.
+
+#### Scenario: Environment selects the context
+- **GIVEN** `config.json` selects `home-a`, `.hactl.json` selects `home-b`, and `HACTL_CONTEXT=home-c`
+- **THEN** `home-c` is used
+
+#### Scenario: Environment ignored
+- **GIVEN** `config.json` selects `home-a`, `HACTL_TOKEN` is set and `HACTL_CONTEXT` is not
+- **THEN** `home-a` is the selected context
+
+#### Scenario: No flag
+- **WHEN** the user runs `hactl ctx list --context home-b`
+- **THEN** it fails with `usage_error`
+
+#### Scenario: Empty variable
+- **GIVEN** `config.json` selects `home-a` and `HACTL_CONTEXT` is empty
+- **THEN** `home-a` is used
+
+#### Scenario: Unknown context from the environment
+- **GIVEN** `HACTL_CONTEXT=nope`
+- **WHEN** a command that talks to HA runs
+- **THEN** it fails with `context_not_found`, naming `HACTL_CONTEXT`, and makes no network call
+
+### Requirement: One strict settings schema
+`.hactl.json` and `config.json` SHALL share one schema, validated whenever read (including an existing destination of `ctx use --project`; selection reads validate both files when present). Invalid JSON SHALL fail with `config_error` naming the file and parse problem; unknown keys or wrong types SHALL name the file and key. Any other read or lookup I/O error (except a missing file) SHALL fail with `config_error` naming the path.
+
+#### Scenario: Unknown key
+- **GIVEN** `/proj/.hactl.json` is `{"context": "home-b", "url": "https://x"}`
+- **WHEN** a command reads settings in `/proj`
+- **THEN** it fails with `config_error` naming `/proj/.hactl.json` and `url`
+
+#### Scenario: Invalid settings needed for a context mutation
+- **GIVEN** settings the command needs to read are invalid
+- **WHEN** the user runs `ctx set`, `ctx token-set` or `ctx use`
+- **THEN** the command fails with `config_error` without changing contexts, tokens, or settings
+
+### Requirement: Only safe settings are layered
+A setting SHALL be in the shared schema only if any folder may set it safely: it MUST NOT affect where a token is sent, how a host is reached, or what is executed. Such values belong in contexts, which no layer overrides.
+
+#### Scenario: Project file cannot redirect a token
+- **GIVEN** a folder whose `.hactl.json` selects `home-b`
+- **WHEN** a command runs there
+- **THEN** the token for `home-b` goes only to the URL in `home-b`'s definition
+
+### Requirement: Safe file writes
+`hactl` SHALL write `contexts.json` and `config.json` atomically, requesting mode 0700 when creating the config folder and 0600 when creating the files. The umask may further restrict these modes, and an existing config folder's permissions are unchanged. It SHALL write `.hactl.json` only for `hactl ctx use --project`, atomically and with the user's default file mode.
+
+#### Scenario: First write
+- **GIVEN** the config folder does not exist
+- **WHEN** the user runs `hactl ctx set home-b ...`
+- **THEN** the folder's permissions are no broader than 0700 and `contexts.json`'s are no broader than 0600
+
+### Requirement: State folder
+The hactl state folder SHALL be `$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when `XDG_STATE_HOME` is unset or empty. It holds `backups/` for `hactl apply` / `hactl rollback`, `components/` for `hactl components` preimages and locks, `sync/` for `hactl sync` state, and any other subfolder a capability defines for its private recovery data. Folders SHALL be created with mode `0700`, and files SHALL be written atomically with mode `0600`.
+
+#### Scenario: XDG state set
+- **GIVEN** `XDG_STATE_HOME=/tmp/s`
+- **THEN** the state folder is `/tmp/s/hactl`
+
+#### Scenario: Empty XDG state treated as unset
+- **GIVEN** `XDG_STATE_HOME=""`
+- **THEN** the state folder is `~/.local/state/hactl`
+
 ### Requirement: Commands resolve the active context
-Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies, otherwise the keychain's. Selection follows the config specification. No selection fails with `no_context`; an undefined name fails with `context_not_found` naming the file or `HACTL_CONTEXT`; no token fails with `token_missing`, hinting `hactl ctx token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
+Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies, otherwise the keychain's. Selection follows the settings layers' `context` setting. No selection fails with `no_context`; an undefined name fails with `context_not_found` naming the file or `HACTL_CONTEXT`; no token fails with `token_missing`, hinting `hactl ctx token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
 
 #### Scenario: No context selected
 - **GIVEN** neither the environment, the nearest project file nor global settings selects a context
@@ -301,30 +407,6 @@ The entry SHALL have `active` only when the context is the active one: an object
 - **GIVEN** `/proj/.hactl.json` selects `home-b` and `HACTL_CONTEXT=home-a`
 - **WHEN** the user runs `hactl ctx list` in `/proj`
 - **THEN** `home-a` has `active` `{ "source": "env" }` and no other entry has `active`
-
-### Requirement: Remove SSH access
-`hactl ctx set <name> --no-ssh` SHALL remove `ssh` from the context. Combining `--no-ssh` with `--ssh` SHALL fail with `usage_error`.
-
-#### Scenario: Remove
-- **GIVEN** `home-b` has ssh `user@server`
-- **WHEN** the user runs `hactl ctx set home-b --no-ssh`
-- **THEN** `home-b` is saved without `ssh`, and its other fields are unchanged
-
-#### Scenario: Conflicting flags
-- **WHEN** the user runs `hactl ctx set home-b --no-ssh --ssh user@server`
-- **THEN** it fails with `usage_error`, and nothing is written
-
-### Requirement: URL without credentials
-A context `url` SHALL NOT contain a user name or password. `ctx set` SHALL reject one with `usage_error`, and a command reading one from `contexts.json` SHALL fail with `config_error`. Neither message SHALL repeat the user name or password.
-
-#### Scenario: Setting a URL with a password
-- **WHEN** the user runs `hactl ctx set home-b --url https://u:hunter2@b.example --install haos`
-- **THEN** it fails with `usage_error` not containing `hunter2`, and nothing is written
-
-#### Scenario: Stored URL with a password
-- **GIVEN** `contexts.json` holds such a URL
-- **WHEN** the user runs `hactl ctx list`
-- **THEN** it fails with `config_error` naming the file and `url`, without the password
 
 ### Requirement: Token from the environment
 A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONTEXT`, with one trailing newline removed. For that context, HA authentication and token status lookups SHALL NOT use the keychain. `HACTL_TOKEN` SHALL NOT apply to any other context, nor when the context is selected by a file. An empty `HACTL_TOKEN` SHALL count as unset. Explicit credential changes in `ctx token-set` and `ctx delete` SHALL still operate on the keychain and leave the environment unchanged.
