@@ -13,6 +13,7 @@ export const states = type({
 
 export const entityRegistry = type({
   entity_id: 'string',
+  'id?': 'string',
   'unique_id?': 'string',
   'name?': nullableText,
   'original_name?': nullableText,
@@ -21,9 +22,13 @@ export const entityRegistry = type({
   'device_id?': nullableText,
   'area_id?': nullableText,
   'labels?': 'string[]',
+  // The registry stores null markers for computed-name placeholders inside aliases.
+  'aliases?': '(string | null)[]',
+  'icon?': nullableText,
   'disabled_by?': nullableText,
   'hidden_by?': nullableText,
-  'config_entry_id?': nullableText
+  'config_entry_id?': nullableText,
+  'modified_at?': 'number'
 }).array();
 
 export const deviceRegistry = type({
@@ -36,7 +41,8 @@ export const deviceRegistry = type({
   'labels?': 'string[]',
   'disabled_by?': nullableText,
   'config_entries?': 'string[]',
-  'identifiers?': type(['string', 'string']).array()
+  'identifiers?': type(['string', 'string']).array(),
+  'modified_at?': 'number'
 }).array();
 
 export const areaRegistry = type({
@@ -44,7 +50,9 @@ export const areaRegistry = type({
   name: 'string',
   'floor_id?': nullableText,
   'labels?': 'string[]',
-  'aliases?': 'string[]'
+  'aliases?': 'string[]',
+  'icon?': nullableText,
+  'modified_at?': 'number'
 }).array();
 
 export const floorRegistry = type({
@@ -52,7 +60,8 @@ export const floorRegistry = type({
   name: 'string',
   'level?': 'number | null',
   'aliases?': 'string[]',
-  'icon?': nullableText
+  'icon?': nullableText,
+  'modified_at?': 'number'
 }).array();
 
 export const labelRegistry = type({
@@ -60,7 +69,8 @@ export const labelRegistry = type({
   name: 'string',
   'description?': nullableText,
   'color?': nullableText,
-  'icon?': nullableText
+  'icon?': nullableText,
+  'modified_at?': 'number'
 }).array();
 
 const serviceField = type({

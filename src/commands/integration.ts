@@ -43,7 +43,7 @@ const singleEntry = type({ config_entry: configEntry });
 
 const restartBody = type({ require_restart: 'boolean' });
 
-const adminHint = (active: ActiveContext): string =>
+export const adminHint = (active: ActiveContext): string =>
   active.source === 'env'
     ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
     : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`;

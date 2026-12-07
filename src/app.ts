@@ -20,6 +20,7 @@ import { logbookCommand } from './commands/logbook.ts';
 import { logsCommand } from './commands/logs.ts';
 import { overviewCommand } from './commands/overview.ts';
 import { queryCommand } from './commands/query.ts';
+import { registryRoutes } from './commands/registry.ts';
 import { relatedCommand } from './commands/related.ts';
 import { rollbackCommand } from './commands/rollback.ts';
 import { searchCommand } from './commands/search.ts';
@@ -66,6 +67,7 @@ const root = buildRouteMap({
     ctx: ctxRoutes,
     get: getRoutes,
     integration: integrationRoutes,
+    registry: registryRoutes,
     query: queryCommand,
     call: callCommand,
     overview: overviewCommand,
@@ -100,15 +102,17 @@ Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and se
 and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
 applying it, and \`hactl diagnose\` summarizes instance health or collects details
 about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
-automation, script and scene configs, and \`hactl integration\` reloads or
-removes config entries. \`hactl snapshot\` records a scoped baseline
+automation, script and scene configs, \`hactl integration\` reloads or
+removes config entries, and \`hactl registry\` changes area, floor, label,
+entity and device metadata after a previewed approval.
+\`hactl snapshot\` records a scoped baseline
 and \`hactl diff\` compares the live instance against one.
 
 \`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
 \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\` and \`diff\` only read —
-\`snapshot --out\` writes only a local file. Use \`call\`, \`apply\`, \`rollback\`
-and \`integration\` for actions that change the instance —
-\`integration delete --dry-run\` only reads.
+\`snapshot --out\` writes only a local file. Use \`call\`, \`apply\`, \`rollback\`,
+\`integration\` and \`registry\` for actions that change the instance —
+\`integration delete --dry-run\` and \`registry <kind> <op> --dry-run\` only read.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.
 \`ctx\` and \`upgrade\` change only this machine.

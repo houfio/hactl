@@ -286,6 +286,50 @@ test('integration help explains the entry lifecycle and approval flow', async ()
   }
 });
 
+test('registry help explains the fields, approval flow and delete impact', async () => {
+  const group = (await help('registry')).replaceAll('\n', ' ');
+  for (const part of [
+    'areas',
+    'floors',
+    'labels',
+    'entities',
+    'devices',
+    '--dry-run',
+    '--approve',
+    'hash',
+    'admin token'
+  ]) {
+    assert.ok(group.includes(part), `group missing ${part}`);
+  }
+  const entity = (await help('registry', 'entity', 'update')).replaceAll('\n', ' ');
+  for (const part of [
+    '--name',
+    '--clear-name',
+    '--icon',
+    '--area',
+    '--alias',
+    '--label',
+    '--hide',
+    '--unhide',
+    '--disable',
+    '--enable',
+    '--new-id',
+    '--automatic-id',
+    'collision',
+    'domain',
+    'not updated',
+    'requireRestart',
+    'reloadDelay',
+    'only record of the previous state'
+  ]) {
+    assert.ok(entity.includes(part), `entity missing ${part}`);
+  }
+  const del = (await help('registry', 'area', 'delete')).replaceAll('\n', ' ');
+  for (const part of ['entities and devices', 'cleared', '--approve', 'hash']) {
+    assert.ok(del.includes(part), `delete missing ${part}`);
+  }
+});
+
 test('get help describes the limit and redacted state filter', async () => {
   const entities = (await help('get', 'entities')).replaceAll('\n', ' ');
   assert.match(entities, /printed \(redacted\) state exactly matches/);
@@ -310,8 +354,14 @@ test('the help says which commands only read and what query accepts', async () =
     /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` only read/
   );
   assert.match(root, /`snapshot --out` writes only a local file/);
-  assert.match(root, /Use `call`, `apply`, `rollback` and `integration` for actions that change/);
-  assert.match(root, /`integration delete --dry-run` only reads/);
+  assert.match(
+    root,
+    /Use `call`, `apply`, `rollback`, `integration` and `registry` for actions that change/
+  );
+  assert.match(
+    root,
+    /`integration delete --dry-run` and `registry <kind> <op> --dry-run` only read/
+  );
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   assert.match(root, /`hactl related` shows resources related to one/);
   const text = (await help('query')).replaceAll('\n', ' ');
