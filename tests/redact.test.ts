@@ -7,6 +7,7 @@ import {
   redactState,
   redactText,
   collectSecrets,
+  hasRedactionPlaceholder,
   hideSecrets,
   hideServiceCodes,
   hideStates
@@ -15,6 +16,17 @@ import { Secret } from '../src/secret.ts';
 
 const data = (value: unknown) => redactData(value);
 const hidden = 'REDACTED';
+
+test('redaction placeholders are distinct tokens in decoded config text and keys', () => {
+  assert.equal(
+    hasRedactionPlaceholder({ alias: 'UNREDACTED', description: 'REDACTED_copy' }),
+    false
+  );
+  assert.equal(hasRedactionPlaceholder({ alias: 'éREDACTED' }), false);
+  assert.equal(hasRedactionPlaceholder({ headers: ['Authorization: Bearer REDACTED'] }), true);
+  assert.equal(hasRedactionPlaceholder({ value: '\nREDACTED' }), true);
+  assert.equal(hasRedactionPlaceholder({ REDACTED: 'value' }), true);
+});
 
 test('credential names in any spelling, and plurals but not counts', () => {
   assert.deepEqual(data({ accessToken: 'a', 'API-Key': 'b', client_secret: 'c' }), {

@@ -4,8 +4,18 @@ import type { Secret } from './secret.ts';
 
 const hidden = 'REDACTED';
 
-export const hasRedactionPlaceholder = (value: unknown): boolean =>
-  JSON.stringify(value)?.includes(hidden) === true;
+const placeholder = new RegExp(`(?<![\\p{L}\\p{N}_])${hidden}(?![\\p{L}\\p{N}_])`, 'u');
+
+export function hasRedactionPlaceholder(value: unknown): boolean {
+  if (typeof value === 'string') return placeholder.test(value);
+  if (Array.isArray(value)) return value.some(hasRedactionPlaceholder);
+  return (
+    isObject(value) &&
+    Object.entries(value).some(
+      ([key, item]) => placeholder.test(key) || hasRedactionPlaceholder(item)
+    )
+  );
+}
 
 const endings = /(?:token|apikey|accesskey|privatekey|networkkey|psk)$/;
 const words = /password|passwd|secret|passcode|pairing|discriminator/;
