@@ -133,15 +133,22 @@ test('reload refuses an entry without unload support or a disabled one, without 
   assert.equal(fetch.requests.length, 0);
 });
 
-test('reload fails not_found for a missing entry, without posting', async () => {
+test('reload and delete fail not_found for a missing entry, without writing', async () => {
   const { run, ha, fetch } = await setup();
   ha.failures['config_entries/get_single'] = {
     code: 'not_found',
     message: 'Config entry not found'
   };
-  const result = await run('reload', 'e-missing');
-  assert.equal(result.exitCode, 1);
-  assert.equal(result.stderr, 'not_found: integration "e-missing" does not exist\n');
+  await Promise.all(
+    [
+      ['reload', 'e-missing'],
+      ['delete', 'e-missing', '--dry-run']
+    ].map(async (args) => {
+      const result = await run(...args);
+      assert.equal(result.exitCode, 1, args[0]);
+      assert.equal(result.stderr, 'not_found: integration "e-missing" does not exist\n', args[0]);
+    })
+  );
   assert.equal(fetch.requests.length, 0);
 });
 
@@ -302,13 +309,4 @@ test('a transport failure on the delete reports an unknown outcome', async () =>
   assert.equal(result.exitCode, 1);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /ha_error: .*outcome is unknown.*"loaded"/);
-});
-
-test('a delete of a missing entry is not_found', async () => {
-  const { run, ha, fetch } = await setup();
-  ha.failures['config_entries/get_single'] = { code: 'not_found', message: 'x' };
-  const result = await run('delete', 'e-missing', '--dry-run');
-  assert.equal(result.exitCode, 1);
-  assert.equal(result.stderr, 'not_found: integration "e-missing" does not exist\n');
-  assert.equal(fetch.requests.length, 0);
 });

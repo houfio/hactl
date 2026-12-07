@@ -138,19 +138,23 @@ test('--since/--until send the window as UTC, durations relative to now', async 
   });
 });
 
-test('invalid, future or reversed windows are a usage_error without connecting', async () => {
+test('invalid windows and limits are a usage_error without connecting', async () => {
   const { logbook, ha } = await setup();
+  const cases = [
+    [['--since', 'yesterday'], /^usage_error/],
+    [['--since', '1h', '--until', '2h'], /^usage_error/],
+    [['--since', '2027-01-01'], /^usage_error/],
+    [['--since', '2026-02-31'], /^usage_error/],
+    [['--until', 'bogus'], /^usage_error/],
+    ...['0', '-1', '1.5', 'x', '9007199254740992'].map(
+      (limit) => [['--limit', limit], /usage_error.*limit/] as const
+    )
+  ] as const;
   await Promise.all(
-    [
-      ['--since', 'yesterday'],
-      ['--since', '1h', '--until', '2h'],
-      ['--since', '2027-01-01'],
-      ['--since', '2026-02-31'],
-      ['--until', 'bogus']
-    ].map(async (args) => {
+    cases.map(async ([args, diagnostic]) => {
       const result = await logbook(...args);
       assert.equal(result.stdout, '', args.join(' '));
-      assert.match(result.stderr, /^usage_error/, args.join(' '));
+      assert.match(result.stderr, diagnostic, args.join(' '));
     })
   );
   assert.deepEqual(ha.urls, []);
@@ -228,18 +232,6 @@ test('--limit larger than the count returns all entries, and no --limit keeps al
     (all.json() as { entity?: string }[]).map((entry) => entry.entity),
     ['automation.hall_light', 'light.kitchen', 'light.hall']
   );
-});
-
-test('--limit rejects bad numbers without connecting', async () => {
-  const { logbook, ha } = await setup();
-  await Promise.all(
-    ['0', '-1', '1.5', 'x', '9007199254740992'].map(async (n) => {
-      const result = await logbook('--limit', n);
-      assert.equal(result.stdout, '', n);
-      assert.match(result.stderr, /usage_error.*limit/, n);
-    })
-  );
-  assert.deepEqual(ha.urls, []);
 });
 
 test('secrets and password-helper states are redacted, including in causes', async () => {

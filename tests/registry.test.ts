@@ -178,11 +178,12 @@ test('every command needs exactly one of --dry-run or --approve', async () => {
   assert.deepEqual(ha.urls, []);
 });
 
-test('conflicting flag pairs, a missing field flag and bad values fail before connecting', async () => {
+test('conflicting, missing and invalid field flags fail before connecting', async () => {
   const { run, ha } = await setup();
   const hash = 'a'.repeat(64);
   await Promise.all(
     [
+      ['area', 'create', '--dry-run'],
       ['area', 'update', 'kitchen', '--floor', 'ground', '--clear-floor', '--dry-run'],
       ['area', 'update', 'kitchen', '--alias', 'a', '--clear-aliases', '--dry-run'],
       ['area', 'update', 'kitchen', '--dry-run'],
@@ -202,14 +203,6 @@ test('conflicting flag pairs, a missing field flag and bad values fail before co
       assert.match(result.stderr, /^usage_error/, args.join(' '));
     })
   );
-  assert.deepEqual(ha.urls, []);
-});
-
-test('area create needs --name', async () => {
-  const { run, ha } = await setup();
-  const result = await run('area', 'create', '--dry-run');
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^usage_error/);
   assert.deepEqual(ha.urls, []);
 });
 
