@@ -113,7 +113,7 @@ Only explicit tombstones with accepted ownership can delete. HA-only changes sta
 Stops at the first failure; earlier verified writes stay in place. Success prints a JSON
 journalId, planId, phase and persistenceVerified. After journaling begins, a failure leaves
 stdout empty and gives a journal ID in the stderr hint. Inspect it with sync journal.
-An interrupted apply reconciles verifiable results without replay or rollback and
+An interrupted apply or unknown outcome is reconciled on the next approved apply, without replay or rollback, and
 requires a fresh plan. Private sync preimages are not standalone rollback backups.
 Read-back verifies API persistence, not activation, reload completion or runtime health.`
   },
@@ -182,7 +182,7 @@ an entry never deletes it in HA.
   journal <id>            Read a redacted journal locally without changing state or contacting HA.
 
 Only apply can change HA. The last live check is client-side, not atomic compare-and-swap.
-An apply's stderr hint gives its journal ID after journaling starts. An interrupted apply
+An apply's stderr hint gives its journal ID after journaling starts. After interruption or an unknown outcome, sync
 reconciles only verified results before requiring a fresh plan: no replay or automatic undo.
 For interrupted adopt/pull, sync verifies local files before finishing bookkeeping or
 requires local repair. State is private under the sync/ state subfolder.

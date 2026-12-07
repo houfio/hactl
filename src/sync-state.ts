@@ -68,6 +68,7 @@ export interface Journal extends Target {
   readonly planId: string;
   readonly enrollment: string;
   phase: 'preflight' | 'refused' | 'applying' | 'halted' | 'completed';
+  needsReconciliation?: true;
   readonly operations: JournalOperation[];
 }
 
@@ -198,6 +199,7 @@ export async function enrollmentJournals(folder: string, id: string): Promise<Jo
   );
   return journals.filter(
     (journal): journal is Journal =>
-      journal?.enrollment === id && ['preflight', 'applying'].includes(journal.phase)
+      journal?.enrollment === id &&
+      (['preflight', 'applying'].includes(journal.phase) || journal.needsReconciliation === true)
   );
 }

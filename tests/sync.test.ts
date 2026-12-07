@@ -406,6 +406,28 @@ test('ambiguous dispatch with unavailable read-back halts and leaves later work 
   assert.equal(f.writes().length, 1);
 });
 
+test('a halted create with unavailable read-back recovers ownership without replay', async () => {
+  const f = await setup();
+  await f.enroll();
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a'));
+  const reviewed = await f.plan();
+  const normal = f.fetch.respond;
+  f.fetch.respond = (request) =>
+    request.init?.method === 'GET' && f.configs.has('script:a')
+      ? new Response('Unavailable', { status: 503 })
+      : normal(request);
+  const unavailable = await f.apply(reviewed.planId);
+  assert.match(unavailable.stderr, /persistence could not be verified/);
+  const id = journalId(unavailable.stderr);
+  assert.equal((await f.inspect(id)).operations[0].outcome, 'unknown');
+  f.fetch.respond = normal;
+  assert.match((await f.apply(reviewed.planId)).stderr, /reconciled/);
+  assert.equal((await f.inspect(id)).operations[0].outcome, 'verified');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  assert.equal(f.writes().length, 1);
+});
+
 test('preflight refuses when unchanged or HA-only items are no longer readable', async () => {
   const f = await setup();
   await f.enroll();

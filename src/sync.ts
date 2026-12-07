@@ -498,7 +498,7 @@ async function recoverApply(sync: Sync, pending: Journal[]) {
   /* eslint-disable no-await-in-loop -- Persist verification before advancing each baseline. */
   for (const journal of pending) {
     for (const op of journal.operations) {
-      if (op.outcome === 'in-flight') {
+      if (op.outcome === 'in-flight' || op.outcome === 'unknown') {
         const live = await readLive(sync.context, sync.active, op);
         op.outcome =
           live.state !== 'unavailable' && live.semantic === op.desired ? 'verified' : 'unknown';
@@ -508,6 +508,7 @@ async function recoverApply(sync: Sync, pending: Journal[]) {
     }
     await save(enrollmentPath(folder, enrollment.root), { ...enrollment, revision: randomUUID() });
     journal.phase = journal.phase === 'preflight' ? 'refused' : 'halted';
+    delete journal.needsReconciliation;
     await save(journalPath(folder, journal.id), journal);
   }
   /* eslint-enable no-await-in-loop */
@@ -628,6 +629,7 @@ async function executeWrite(
       / returned HTTP (400|403|404|405|409|422)$/.test(rejection.message));
   op.outcome =
     refused || (live.state !== 'unavailable' && rejected === undefined) ? 'failed' : 'unknown';
+  if (op.outcome === 'unknown') journal.needsReconciliation = true;
   await save(path, journal);
   throw rejected?.error ?? new HaError('editor persistence could not be verified');
 }
