@@ -77,7 +77,7 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **THEN** it prints `[]`, as HA keeps such sensors out of the logbook
 
 ### Requirement: Bound logbook result rows
-`hactl logbook --limit <n>` SHALL return at most the newest `n` matching entries in their existing oldest-first order.
+`hactl logbook --limit <n>` SHALL return at most the newest `n` matching entries in their oldest-first order.
 
 #### Scenario: Keep newest results in chronological order
 - **GIVEN** three matching entries ordered from oldest to newest
@@ -87,10 +87,3 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 #### Scenario: Invalid bound
 - **WHEN** logbook is run with `--limit 0`
 - **THEN** it fails with `usage_error` without contacting HA
-
-### Requirement: Slow logbook
-When HA does not answer within 10 seconds, the command SHALL fail with `timeout`, with a hint to narrow the window or filter.
-
-#### Scenario: Large window
-- **WHEN** the user runs `hactl logbook --since 30d` and HA does not answer within 10 seconds
-- **THEN** it fails with `timeout`, and the hint suggests a shorter window or a filter

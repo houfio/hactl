@@ -49,14 +49,6 @@ Terminal color codes SHALL be removed from the lines of every source. A line is 
 - **WHEN** the newest record spans three lines and the user runs `hactl logs --lines 2`
 - **THEN** it prints the last two of them
 
-### Requirement: Admin token
-Reading any log needs the token of an admin user. When HA refuses a log to a token it otherwise accepts, the command SHALL fail with `ha_error`, saying logs need an admin user's token.
-
-#### Scenario: Not an admin
-- **GIVEN** the context's token belongs to a user who is not an admin
-- **WHEN** the user runs `hactl logs`
-- **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
-
 ### Requirement: Limit the lines
 `--lines <n>` SHALL print at most the last `n` existing lines. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
 

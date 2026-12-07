@@ -23,7 +23,7 @@ A request that cannot complete because of DNS, connection, TLS or a 10-second ti
 - **THEN** it fails with `unreachable`, naming the URL and the timeout
 
 ### Requirement: Rejected token
-An HTTP 401 response SHALL fail with `unauthorized`, naming the context. The hint SHALL name `hactl ctx token-set <name>` for a stored token, and say that `HACTL_TOKEN` was rejected for a token from the environment. A log refused to a token HA otherwise accepts is not a rejected token; see the `logs` capability.
+An HTTP 401 response or a WebSocket `auth_invalid` answer SHALL fail with `unauthorized`, naming the context. The hint SHALL name `hactl ctx token-set <name>` for a stored token, and say that `HACTL_TOKEN` was rejected for a token from the environment. A refusal of a later request to a token HA otherwise accepts is an admin refusal, not a rejected token.
 
 #### Scenario: Revoked token
 - **GIVEN** `home-b`'s token was revoked in HA
@@ -34,6 +34,16 @@ An HTTP 401 response SHALL fail with `unauthorized`, naming the context. The hin
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` holds a revoked token
 - **WHEN** a command sends a request to `home-b`
 - **THEN** it fails with `unauthorized`, and the hint names `HACTL_TOKEN` and not `hactl ctx token-set`
+
+#### Scenario: WebSocket token rejected
+- **GIVEN** `home-b`'s token was revoked in HA
+- **WHEN** a command reads over WebSocket
+- **THEN** it fails with `unauthorized`, and the hint names `hactl ctx token-set home-b`
+
+#### Scenario: Environment token rejected over WebSocket
+- **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` holds a revoked token
+- **WHEN** a command reads over WebSocket
+- **THEN** it fails with `unauthorized`, and the hint names `HACTL_TOKEN`
 
 ### Requirement: Unexpected response
 A refused redirect SHALL fail with `unreachable` and a hint to configure the final URL. Other non-2xx responses not covered by a command's specific authorization rule SHALL fail with `ha_error` naming the request and HTTP status. A successful response with invalid JSON or an unexpected body shape SHALL fail with `ha_error` naming the request and explaining that the response was not from the expected HA API; no HTTP status is required for this case.
@@ -77,7 +87,7 @@ An SSH connection or login failure SHALL fail with `ssh_failed`, naming the targ
 - **THEN** it fails with `ssh_failed`, naming the target and saying `ssh` was not found
 
 ### Requirement: WebSocket uses the context's URL and token
-WebSocket connections SHALL go only to the normalized context base URL, using `ws` for `http` and `wss` for `https` and appending `/api/websocket` to any path prefix. They SHALL authenticate by sending the token in the auth message. The token SHALL NOT appear in any URL, process argument list or output.
+WebSocket connections SHALL go only to the normalized context base URL, using `ws` for `http` and `wss` for `https` and appending `/api/websocket` to any path prefix. They SHALL authenticate by sending the token in the auth message.
 
 #### Scenario: Authenticate
 - **GIVEN** `home-b` has url `https://ha.example` and a stored token
@@ -85,29 +95,49 @@ WebSocket connections SHALL go only to the normalized context base URL, using `w
 - **THEN** it connects to `wss://ha.example/api/websocket` and sends the token only in the auth message
 
 ### Requirement: WebSocket failures
-A WebSocket that cannot connect or times out after 10 seconds SHALL fail with `unreachable`, naming the URL and cause (network/TLS error, refused upgrade HTTP status, or timeout). Rejected auth SHALL fail with `unauthorized` using the HTTP token hint. A command returning `success: false` SHALL fail with `ha_error` naming the command and HA's message. Malformed envelopes (missing numeric ID or required fields) SHALL fail with `ha_error` naming the URL and any matched command.
-
-#### Scenario: Token rejected
-- **GIVEN** `home-b`'s token was revoked in HA
-- **WHEN** a command reads over WebSocket
-- **THEN** it fails with `unauthorized`, and the hint names `hactl ctx token-set home-b`
-
-#### Scenario: Environment token rejected
-- **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` holds a revoked token
-- **WHEN** a command reads over WebSocket
-- **THEN** it fails with `unauthorized`, and the hint names `HACTL_TOKEN`
+A WebSocket that cannot connect or times out after 10 seconds SHALL fail with `unreachable`, naming the URL and cause (network/TLS error, refused upgrade HTTP status, or timeout). Rejected auth SHALL follow the rejected-token rule. A command returning `success: false` SHALL fail with `ha_error` naming the command and HA's message. Malformed envelopes (missing numeric ID or required fields) SHALL fail with `ha_error` naming the URL and any matched command.
 
 #### Scenario: Command fails
 - **WHEN** HA answers a WebSocket command with `success: false` and message `Unknown command`
 - **THEN** it fails with `ha_error`, naming the command and `Unknown command`
 
 ### Requirement: WebSocket commands may carry parameters and subscribe to events
-A command MAY send parameters with a WebSocket command and subscribe to HA's events. Both SHALL follow the same rules as any WebSocket use: only the context's `url`, the token only in the auth message, the 10-second timeout for each reply, and the same `unreachable`, `unauthorized` and `ha_error` mapping, except that a service call, template, trace, logbook or history request without a reply SHALL fail with `timeout`. A connection lost while waiting for events SHALL fail with `unreachable`.
+A command MAY send parameters with a WebSocket command and subscribe to HA's events. Both SHALL follow the same rules as any WebSocket use: only the context's `url`, the token only in the auth message, the 10-second timeout for each reply, and the same `unreachable`, `unauthorized` and `ha_error` mapping. A connection lost while waiting for events SHALL fail with `unreachable`.
 
 #### Scenario: Subscribe, then call
 - **GIVEN** `home-b` has a stored token
 - **WHEN** a command subscribes to `state_changed` and sends `call_service` with parameters
 - **THEN** both go over one connection to `home-b`'s `url`, and the command receives the events HA sends
+
+### Requirement: Admin refusal
+When HA refuses a request or subscription to a token it otherwise accepts — an HTTP 401 on a later request while `/api/config` accepts the token, or a WebSocket `unauthorized` command error — the command SHALL fail with `ha_error` saying it needs an admin user's token, not `unauthorized`.
+
+#### Scenario: Non-admin check refusal
+- **GIVEN** `GET /api/config` accepted the token and `POST /api/config/core/check_config` returns HTTP 401
+- **WHEN** the user runs `hactl check`
+- **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
+
+#### Scenario: Non-admin config write refused
+- **GIVEN** `GET /api/config` accepted the token and `POST /api/config/automation/config/evening_lights` returns HTTP 401
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
+- **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
+
+#### Scenario: Refused WebSocket command
+- **GIVEN** HA accepted the token but answers `trace/list` with an `unauthorized` command error
+- **WHEN** the user runs `hactl traces`
+- **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
+
+#### Scenario: Other admin-guarded features
+- **WHEN** a log read, a dashboard save, a `watch --event` subscription outside the allowlist, a registry write, or an integration reload or delete hits the same refusal
+- **THEN** each fails with `ha_error` saying it needs an admin token
+
+### Requirement: Unanswered requests
+A request that can legitimately take a while — a service call, template render, trace, logbook or history request, or an HTTP request that opts in — SHALL fail with `timeout`, not `unreachable`, when HA accepts it but does not answer within its deadline, with a hint to narrow the request where a window or filter exists. The deadline SHALL be 10 seconds by default; the configuration check allows 60 seconds, and `template` sends HA a 5-second render limit and waits 10 seconds for a result.
+
+#### Scenario: Slow check timeout
+- **GIVEN** `POST /api/config/core/check_config` does not answer within 60 seconds
+- **WHEN** the user runs `hactl check`
+- **THEN** it fails with `timeout`, not `unreachable`
 
 #### Scenario: Silent render
 - **GIVEN** HA accepted the token but does not answer a template
@@ -118,24 +148,3 @@ A command MAY send parameters with a WebSocket command and subscribe to HA's eve
 - **GIVEN** HA accepted the token but does not answer a logbook or history request within 10 seconds
 - **WHEN** the user runs `hactl logbook`
 - **THEN** it fails with `timeout`, not `unreachable`
-
-### Requirement: Configuration check timeout and admin refusal
-`POST /api/config/core/check_config` is an exception to the 10-second `unreachable` HTTP rule: it SHALL allow up to 60 seconds and fail with `timeout` if unanswered. An HTTP 401 on the check after `GET /api/config` accepted the token is an admin-permission refusal (`ha_error`), not a rejected token (`unauthorized`).
-
-#### Scenario: Non-admin check refusal
-- **GIVEN** `GET /api/config` accepted the token and `POST /api/config/core/check_config` returns HTTP 401
-- **WHEN** the user runs `hactl check`
-- **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
-
-#### Scenario: Slow check timeout
-- **GIVEN** `POST /api/config/core/check_config` does not answer within 60 seconds
-- **WHEN** the user runs `hactl check`
-- **THEN** it fails with `timeout`, not `unreachable`
-
-### Requirement: Config API requests and admin refusal
-`GET`, `POST` and `DELETE` requests to `/api/config/<kind>/config/<id>` SHALL follow the same HTTP rules as every other request: the context's URL, the bearer header, no redirects and the 10-second timeout. An HTTP 401 on them after `GET /api/config` accepted the token is an admin-permission refusal (`ha_error`), not a rejected token (`unauthorized`).
-
-#### Scenario: Non-admin config write refused
-- **GIVEN** `GET /api/config` accepted the token and `POST /api/config/automation/config/evening_lights` returns HTTP 401
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
-- **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`

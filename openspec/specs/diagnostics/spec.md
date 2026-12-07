@@ -60,17 +60,12 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **THEN** it names `hactl call homeassistant.reload_all`, `hactl call automation.reload` and `hactl call homeassistant.restart`
 
 ### Requirement: Invalid configuration and check preconditions
-When HA reports the configuration invalid, `hactl check` SHALL fail with `config_invalid`, carrying HA's error text, empty stdout, and a hint to fix and check again. A non-admin refusal SHALL fail with `ha_error` saying an admin token is needed; a missing `config` integration SHALL fail with `ha_error` naming `config` without running the check; exceeding 60 seconds SHALL fail with `timeout` naming 60 seconds.
+When HA reports the configuration invalid, `hactl check` SHALL fail with `config_invalid`, carrying HA's error text, empty stdout, and a hint to fix and check again. A missing `config` integration SHALL fail with `ha_error` naming `config` without running the check; exceeding 60 seconds SHALL fail with `timeout` naming 60 seconds.
 
 #### Scenario: Chained apply on invalid config
 - **GIVEN** `configuration.yaml` sets an unknown option under `http`
 - **WHEN** the user runs `hactl check && hactl call homeassistant.reload_all`
 - **THEN** `check` fails with `config_invalid` naming `http` and that option, stdout is empty, and the service is not called
-
-#### Scenario: Non-admin token
-- **GIVEN** the context's token belongs to a non-admin user
-- **WHEN** the user runs `hactl check`
-- **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty
 
 #### Scenario: Missing config integration
 - **GIVEN** the instance's loaded components do not include `config`

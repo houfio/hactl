@@ -132,7 +132,7 @@ Unless the rejection maps to `not_found` under "Service id", a call rejected by 
 - **THEN** it fails with `ha_error` containing that message and a hint naming `hactl get services light.turn_on`, and standard output is empty
 
 ### Requirement: Calls without an answer
-When HA does not answer a sent call within 10 seconds, the command SHALL fail with `timeout`, saying the call was sent, with a hint that it may still be running or have succeeded.
+When HA does not answer a sent call, the command SHALL fail with `timeout`, saying the call was sent, with a hint that it may still be running or have succeeded.
 
 #### Scenario: Restart
 - **GIVEN** HA does not answer `homeassistant.restart` within 10 seconds

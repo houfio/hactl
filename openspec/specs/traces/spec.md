@@ -91,11 +91,3 @@ An id outside the `automation` and `script` domains, or not shaped like an entit
 #### Scenario: Unknown run
 - **WHEN** the user runs `hactl traces automation.hall_light 0123abcd`
 - **THEN** it fails with `not_found` naming `0123abcd`
-
-### Requirement: Traces need an admin token
-When HA refuses traces to a token it otherwise accepts, the command SHALL fail with `ha_error`, saying traces need an admin user's token.
-
-#### Scenario: Not an admin
-- **GIVEN** the context's token belongs to a user who is not an admin
-- **WHEN** the user runs `hactl traces automation.hall_light`
-- **THEN** it fails with `ha_error` saying an admin token is needed, and standard output is empty

@@ -26,7 +26,7 @@ For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--device
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Arbitrary HA events
-With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and print one redacted JSON line `{ time, event, data, context, parentContext }` per event. HA lets only admin tokens subscribe to event types outside its allowlist, which includes `state_changed`; when HA refuses the subscription to a token it otherwise accepts, the command SHALL fail with `ha_error`, saying that event type needs an admin user's token.
+With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and print one redacted JSON line `{ time, event, data, context, parentContext }` per event. HA lets only admin tokens subscribe to event types outside its allowlist, which includes `state_changed`.
 
 #### Scenario: Custom event stream
 - **WHEN** the user runs `hactl watch --event automation_triggered --count 1` and an automation fires
