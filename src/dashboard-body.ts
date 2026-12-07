@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { isScalar, parseAllDocuments, visit } from 'yaml';
+import { isScalar, parseAllDocuments, parseDocument, visit } from 'yaml';
 import type { HactlContext } from './context.ts';
 import { UsageError } from './errors.ts';
 import { isNotFound } from './json-file.ts';
@@ -216,6 +216,10 @@ export function parseDashboardPatch(text: string, source: string): JsonPatchOp[]
     throw new UsageError(
       `${source} is not valid JSON; --patch expects an RFC 6902 JSON Patch array`
     );
+  }
+  const doc = parseDocument(text, { schema: 'json', strict: true, uniqueKeys: true });
+  if (doc.errors.length > 0) {
+    throw new UsageError(`${source} is invalid JSON Patch: ${doc.errors[0]!.message}`);
   }
   if (!Array.isArray(parsed)) {
     throw new UsageError(`${source} must be a JSON array of RFC 6902 patch operations`);
