@@ -50,7 +50,7 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
   download_failed: 'The binary could not be downloaded or failed its digest or version check',
   conflict:
-    'A guard or precondition refused the operation, such as a stale --if-hash or --approve hash, a cross-instance snapshot, an existing YAML definition or an unreloadable entry; nothing was written',
+    'A guard or precondition refused an operation, such as a stale --if-hash or approval, a cross-instance snapshot, an existing YAML definition or an unreloadable entry; sync apply may have verified earlier writes',
   internal_error: 'An unexpected error occurred; the hint links to the issue tracker'
 };
 

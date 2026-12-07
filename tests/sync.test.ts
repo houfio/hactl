@@ -1,0 +1,478 @@
+import assert from 'node:assert/strict';
+import { mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { configHash } from '../src/config-store.ts';
+import {
+  FakeFetch,
+  FakeHa,
+  FakeKeychain,
+  haFixtures,
+  hactl,
+  jsonResponse,
+  tempDir
+} from './helpers.ts';
+
+const fixtures = await haFixtures();
+const url = 'https://ha.example';
+const script = (id: string, alias = id) => ({ alias, sequence: [] });
+const entry = (id: string) => ({ kind: 'script', id, file: `${id}.json` });
+const tombstone = (id: string) => ({ kind: 'script', id, delete: true });
+const absent = () => jsonResponse({ message: 'Resource not found' }, 404);
+
+async function setup() {
+  const home = await tempDir();
+  const cwd = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  const contexts = (target = url) =>
+    writeFile(
+      join(folder, 'contexts.json'),
+      JSON.stringify({
+        contexts: [
+          { name: 'home', url: target, install: { type: 'haos' } },
+          { name: 'other', url: 'https://other.example', install: { type: 'haos' } }
+        ]
+      })
+    );
+  await contexts();
+  await writeFile(join(folder, 'config.json'), '{"context":"home"}');
+  const state = await tempDir();
+  const privateRoot = join(state, 'hactl', 'sync');
+  const keychain = new FakeKeychain();
+  const ha = new FakeHa();
+  ha.results = { ...fixtures };
+  keychain.tokens.set('home', ha.token);
+  keychain.tokens.set('other', ha.token);
+  const fetch = new FakeFetch();
+  const configs = new Map<string, unknown>();
+  fetch.respond = ({ url: location, init }) => {
+    if (location.endsWith('/api/config'))
+      return jsonResponse({ version: '2026.12.0', state: 'RUNNING', components: [] });
+    const [, kind, id] = /\/api\/config\/(\w+)\/config\/(.+)$/.exec(location)!;
+    const key = `${kind}:${id}`;
+    if (init?.method === 'POST') {
+      const data = JSON.parse(String(init.body));
+      configs.set(key, kind === 'automation' ? { ...data, id } : data);
+      return jsonResponse({ result: 'ok' });
+    }
+    if (init?.method === 'DELETE') {
+      configs.delete(key);
+      return jsonResponse({ result: 'ok' });
+    }
+    return configs.has(key) ? jsonResponse(configs.get(key)) : absent();
+  };
+  const run = (args: readonly string[], from = cwd) =>
+    hactl(['sync', ...args], {
+      home,
+      cwd: from,
+      keychain,
+      ha,
+      fetch,
+      env: { XDG_STATE_HOME: state }
+    });
+  const manifest = (...resources: unknown[]) =>
+    writeFile(join(cwd, 'hactl-sync.json'), JSON.stringify({ version: 1, resources }));
+  const body = (file: string, value: unknown) => writeFile(join(cwd, file), JSON.stringify(value));
+  await manifest();
+  const enroll = () => run(['enroll', 'home', url + '/']);
+  const plan = async () => {
+    const result = await run(['plan']);
+    assert.equal(result.exitCode, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const apply = (id: string, approved = id) => run(['apply', id, '--approve', approved]);
+  const inspect = async (id: string) => JSON.parse((await run(['journal', id])).stdout);
+  const writes = () => fetch.requests.filter(({ init }) => init?.method !== 'GET');
+  return {
+    cwd,
+    home,
+    privateRoot,
+    fetch,
+    configs,
+    ha,
+    contexts,
+    run,
+    manifest,
+    body,
+    enroll,
+    plan,
+    apply,
+    inspect,
+    writes
+  };
+}
+
+function journalId(stderr: string) {
+  const match = /hactl sync journal ([\da-f-]+)/.exec(stderr);
+  assert.ok(match, stderr);
+  return match[1]!;
+}
+
+test('strict workspace rejects invalid ownership and unsafe paths', async () => {
+  const f = await setup();
+  await f.body('same.json', {});
+  await f.body('array.json', []);
+  await symlink(join(f.home, '.config', 'hactl', 'contexts.json'), join(f.cwd, 'escape.json'));
+  /* eslint-disable no-await-in-loop -- Each case replaces the same manifest. */
+  for (const resources of [
+    [{ ...entry('a'), endpoint: url }],
+    [
+      { ...entry('a'), file: 'same.json' },
+      { ...entry('a'), file: 'same.json' }
+    ],
+    [
+      { ...entry('a'), file: 'same.json' },
+      { ...entry('b'), file: 'same.json' }
+    ],
+    [{ ...entry('a'), file: '../escape.json' }],
+    [{ ...entry('a'), file: 'escape.json' }],
+    [{ ...entry('a'), file: 'array.json' }],
+    [entry('missing')],
+    [{ ...entry('a'), kind: 'dashboard' }]
+  ]) {
+    await f.manifest(...resources);
+    assert.match((await f.enroll()).stderr, /^config_error:/);
+  }
+  /* eslint-enable no-await-in-loop */
+  await f.body('hactl-sync.json', { version: 2, resources: [] });
+  assert.match((await f.enroll()).stderr, /^config_error:/);
+  assert.equal(f.fetch.requests.length, 0);
+});
+
+test('enrollment is independent per checkout and rejects selector and URL changes without HA', async () => {
+  const f = await setup();
+  const first = JSON.parse((await f.enroll()).stdout);
+  const reviewed = await f.plan();
+  const other = await tempDir();
+  await writeFile(join(other, 'hactl-sync.json'), '{"version":1,"resources":[]}');
+  assert.match((await f.run(['plan'], other)).stderr, /^conflict:/);
+  assert.notEqual(
+    JSON.parse((await f.run(['enroll', 'home', url], other)).stdout).enrollmentId,
+    first.enrollmentId
+  );
+  await f.body('.hactl.json', { context: 'other' });
+  assert.match((await f.apply(reviewed.planId)).stderr, /^conflict:/);
+  assert.match((await f.run(['enroll', 'other', 'https://other.example'])).stderr, /--replace/);
+  await f.body('.hactl.json', { context: 'home' });
+  await f.contexts('https://replacement.example');
+  assert.match((await f.apply(reviewed.planId)).stderr, /^conflict:/);
+  await f.contexts();
+  const replaced = JSON.parse((await f.run(['enroll', 'home', url, '--replace'])).stdout);
+  assert.notEqual(replaced.enrollmentId, first.enrollmentId);
+  assert.match((await f.apply(reviewed.planId)).stderr, /not bound/);
+  assert.equal(f.fetch.requests.length, 0);
+});
+
+test('adopt, three-way plan, approved apply, converged acceptance and pull of deletion', async () => {
+  const f = await setup();
+  assert.equal((await f.enroll()).stderr, '');
+  f.configs.set('script:item', script('item'));
+  const adopted = await f.run(['adopt', 'script', 'item']);
+  assert.equal(adopted.exitCode, 0, adopted.stderr);
+  assert.match((await f.run(['adopt', 'script', 'item'])).stderr, /will not overwrite/);
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  await f.body('script-item.json', script('item', 'local'));
+  f.configs.set('script:item', script('item', 'remote'));
+  assert.equal((await f.plan()).outcomes[0].outcome, 'divergent');
+  assert.match((await f.run(['pull', 'script', 'item'])).stderr, /local edits/);
+  f.configs.set('script:item', script('item', 'local'));
+  const converged = await f.plan();
+  assert.equal(converged.outcomes[0].outcome, 'converged');
+  assert.equal((await f.apply(converged.planId)).stderr, '');
+  assert.equal(f.writes().length, 0);
+  await f.body('script-item.json', script('item', 'local update'));
+  const update = await f.plan();
+  assert.equal(update.outcomes[0].operation, 'update');
+  const rejected = await f.apply(update.planId, 'wrong');
+  assert.match(rejected.stderr, /^conflict:/);
+  assert.equal(rejected.stdout, '');
+  const applied = await f.apply(update.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  const { journalId: journal } = JSON.parse(applied.stdout);
+  const requestCount = f.fetch.requests.length;
+  assert.equal((await f.inspect(journal)).operations[0].outcome, 'verified');
+  assert.equal(f.fetch.requests.length, requestCount);
+  const preimage = join(f.privateRoot, 'preimages', journal, '0.json');
+  assert.equal(JSON.parse(await readFile(preimage, 'utf8')).config.alias, 'local');
+  if (process.platform !== 'win32') assert.equal((await stat(preimage)).mode & 0o777, 0o600);
+  f.configs.set('script:item', script('item', 'HA edit'));
+  assert.equal((await f.plan()).outcomes[0].outcome, 'HA-only');
+  assert.equal((await f.run(['pull', 'script', 'item'])).stderr, '');
+  assert.equal(
+    JSON.parse(await readFile(join(f.cwd, 'script-item.json'), 'utf8')).alias,
+    'HA edit'
+  );
+  f.configs.delete('script:item');
+  assert.match((await f.run(['pull', 'script', 'item'])).stderr, /accept-deletion/);
+  assert.equal((await f.run(['pull', 'script', 'item', '--accept-deletion'])).stderr, '');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  assert.equal(f.writes().length, 1);
+});
+
+test('absence, storage normalization, YAML collisions, and explicit ownership', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('automation:a', { id: 'a', alias: 'rule', triggers: [], actions: [] });
+  await f.run(['adopt', 'automation', 'a']);
+  await f.body('automation-a.json', { alias: 'rule', trigger: [], action: [] });
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  await f.body('automation-a.json', { alias: 'rule', trigger: [], triggers: [] });
+  assert.match((await f.run(['plan'])).stderr, /cannot contain both/);
+  await f.body('new.json', script('new'));
+  await f.manifest(entry('new'), tombstone('never'));
+  const candidate = await f.plan();
+  assert.equal(candidate.outcomes[0].operation, 'create');
+  assert.match(candidate.outcomes[1].blocked, /ownership/);
+  assert.match((await f.apply(candidate.planId)).stderr, /^conflict:/);
+  f.configs.set('script:new', script('new'));
+  assert.match((await f.plan()).outcomes[0].blocked, /adopted/);
+  f.configs.delete('script:new');
+  f.ha.results['get_states'] = [
+    {
+      entity_id: 'script.new',
+      state: 'off',
+      attributes: {},
+      last_changed: '2026-01-01',
+      last_updated: '2026-01-01'
+    }
+  ];
+  assert.match((await f.plan()).outcomes[0].blocked, /defined in YAML as script.new/);
+  const normal = f.fetch.respond;
+  /* eslint-disable no-await-in-loop -- Each case replaces the same response handler. */
+  for (const response of [
+    () => new Response('404: Not Found', { status: 404 }),
+    () => jsonResponse({ message: 'Not Found' }, 404),
+    () => jsonResponse([], 200),
+    () => jsonResponse({ message: 'Forbidden' }, 403)
+  ]) {
+    f.fetch.respond = (request) => (request.url.endsWith('/new') ? response() : normal(request));
+    assert.equal((await f.plan()).outcomes[0].outcome, 'unavailable');
+  }
+  /* eslint-enable no-await-in-loop */
+  assert.equal(f.writes().length, 0);
+});
+
+test('plans store no raw bodies; redacted exports, placeholders and token-bearing preimages are refused', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:secret', { ...script('secret'), password: 'recognized-secret' });
+  const refused = await f.run(['adopt', 'script', 'secret']);
+  assert.match(refused.stderr, /redaction/);
+  assert.doesNotMatch(refused.stderr + refused.stdout, /recognized-secret/);
+  await assert.rejects(readFile(join(f.cwd, 'script-secret.json')), /ENOENT/);
+  f.configs.set('script:item', script('item', f.ha.token));
+  {
+    const path = join(f.privateRoot, 'workspaces');
+    const [record] = await readdir(path);
+    const file = join(path, record!);
+    const enrollment = JSON.parse(await readFile(file, 'utf8'));
+    enrollment.baseline['script:item'] = configHash(script('item', f.ha.token));
+    await writeFile(file, JSON.stringify(enrollment));
+  }
+  await f.manifest(entry('item'));
+  await f.body('item.json', { ...script('item'), password: 'new-credential' });
+  const review = await f.plan();
+  assert.match(JSON.stringify(review), /REDACTED/);
+  assert.doesNotMatch(JSON.stringify(review), /new-credential|abc\.def\.ghi/);
+  assert.doesNotMatch(
+    await readFile(join(f.privateRoot, 'plans', review.planId + '.json'), 'utf8'),
+    /new-credential|abc\.def\.ghi|password/
+  );
+  const apply = await f.apply(review.planId);
+  assert.match(apply.stderr, /active token/);
+  assert.doesNotMatch(apply.stderr, /abc\.def\.ghi/);
+  assert.equal((await f.inspect(journalId(apply.stderr))).operations[0].outcome, 'failed');
+  await assert.rejects(readdir(join(f.privateRoot, 'preimages')), /ENOENT/);
+  await f.body('item.json', { ...script('item'), password: 'REDACTED' });
+  assert.match((await f.plan()).outcomes[0].blocked, /redaction placeholder/);
+  assert.equal(f.writes().length, 0);
+});
+
+test('stale input and create collision refuse before writes; late conflict preserves verified results', async () => {
+  const f = await setup();
+  await f.enroll();
+  await f.manifest(entry('a'), entry('b'), entry('c'));
+  await Promise.all(['a', 'b', 'c'].map((id) => f.body(`${id}.json`, script(id))));
+  const old = await f.plan();
+  await f.body('a.json', script('a', 'local edit'));
+  const stale = await f.apply(old.planId);
+  assert.equal(stale.stdout, '');
+  assert.match(stale.stderr, /^conflict:/);
+  assert.equal((await f.inspect(journalId(stale.stderr))).phase, 'refused');
+  const race = await f.plan();
+  f.configs.set('script:b', script('b', 'HA race'));
+  assert.match((await f.apply(race.planId)).stderr, /^conflict:/);
+  assert.equal(f.writes().length, 0);
+  f.configs.delete('script:b');
+  const approved = await f.plan();
+  const normal = f.fetch.respond;
+  f.fetch.respond = async (request) => {
+    if (request.init?.method === 'POST') {
+      const dir = join(f.privateRoot, 'journals');
+      const histories = await Promise.all(
+        (await readdir(dir)).map(async (file) =>
+          JSON.parse(await readFile(join(dir, file), 'utf8'))
+        )
+      );
+      const active = histories.find((journal) => journal.planId === approved.planId);
+      assert.equal(active.operations[0].outcome, 'in-flight');
+      f.configs.set('script:b', script('b', 'HA race'));
+    }
+    return normal(request);
+  };
+  const partial = await f.apply(approved.planId);
+  assert.equal(partial.stdout, '');
+  assert.match(partial.stderr, /^conflict:/);
+  const journal = await f.inspect(journalId(partial.stderr));
+  assert.equal(journal.phase, 'halted');
+  assert.deepEqual(
+    journal.operations.map((op: { outcome: string }) => op.outcome),
+    ['verified', 'failed', 'unattempted']
+  );
+  assert.equal(f.writes().length, 1);
+});
+
+test('a new approved apply reconciles interrupted dispatch without replay', async () => {
+  const f = await setup();
+  const enrollment = JSON.parse((await f.enroll()).stdout);
+  await f.manifest(entry('a'), entry('b'));
+  await f.body('a.json', script('a'));
+  await f.body('b.json', script('b'));
+  const review = await f.plan();
+  const id = '00000000-0000-0000-0000-000000000001';
+  const dir = join(f.privateRoot, 'journals');
+  await mkdir(dir);
+  await writeFile(
+    join(dir, id + '.json'),
+    JSON.stringify({
+      version: 1,
+      id,
+      planId: review.planId,
+      enrollment: enrollment.enrollmentId,
+      phase: 'applying',
+      context: 'home',
+      url,
+      operations: ['a', 'b'].map((resourceId) => ({
+        kind: 'script',
+        id: resourceId,
+        operation: 'create',
+        outcome: 'in-flight',
+        desired: configHash(script(resourceId))
+      }))
+    })
+  );
+  f.configs.set('script:a', script('a'));
+  const result = await f.apply(review.planId);
+  assert.match(result.stderr, /interrupted apply/);
+  assert.equal(result.stdout, '');
+  const reconciled = await f.inspect(id);
+  assert.equal(reconciled.phase, 'halted');
+  assert.deepEqual(
+    reconciled.operations.map((op: { outcome: string }) => op.outcome),
+    ['verified', 'unknown']
+  );
+  assert.match((await f.apply(review.planId)).stderr, /accepted baselines changed/);
+  assert.deepEqual(
+    (await f.plan()).outcomes.map((item: { outcome: string }) => item.outcome),
+    ['unchanged', 'local-only']
+  );
+  assert.equal(f.writes().length, 0);
+});
+
+test('ambiguous dispatch with unavailable read-back halts and leaves later work unattempted', async () => {
+  const f = await setup();
+  await f.enroll();
+  await f.manifest(entry('a'), entry('b'));
+  await f.body('a.json', script('a'));
+  await f.body('b.json', script('b'));
+  const plan = await f.plan();
+  const normal = f.fetch.respond;
+  let dispatched = false;
+  f.fetch.respond = (req) => {
+    if (req.init?.method === 'POST') dispatched = true;
+    if (dispatched) throw new TypeError('transport lost');
+    return normal(req);
+  };
+  const result = await f.apply(plan.planId);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^unreachable:/);
+  const journal = await f.inspect(journalId(result.stderr));
+  assert.equal(journal.phase, 'halted');
+  assert.deepEqual(
+    journal.operations.map((op: { outcome: string }) => op.outcome),
+    ['unknown', 'unattempted']
+  );
+  assert.equal(f.writes().length, 1);
+});
+
+test('preflight rechecks literal references and records a rejected dispatch as failed', async () => {
+  const f = await setup();
+  await f.enroll();
+  await f.manifest(entry('a'));
+  await f.body('a.json', { sequence: [{ action: 'light.turn_on' }] });
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].operation, 'create');
+  const services = f.ha.results['get_services'];
+  f.ha.results['get_services'] = {};
+  const stale = await f.apply(plan.planId);
+  assert.match(stale.stderr, /unknown references/);
+  assert.equal((await f.inspect(journalId(stale.stderr))).phase, 'refused');
+  assert.equal(f.writes().length, 0);
+  f.ha.results['get_services'] = services;
+  const normal = f.fetch.respond;
+  f.fetch.respond = (request) =>
+    request.init?.method === 'POST'
+      ? jsonResponse({ message: 'Message malformed' }, 400)
+      : normal(request);
+  const refused = await f.apply(plan.planId);
+  assert.match(refused.stderr, /returned HTTP 400/);
+  const journal = await f.inspect(journalId(refused.stderr));
+  assert.equal(journal.phase, 'halted');
+  assert.equal(journal.operations[0].outcome, 'failed');
+});
+
+test('interrupted export verifies the intended local body before advancing its baseline', async () => {
+  const f = await setup();
+  const { enrollmentId } = JSON.parse((await f.enroll()).stdout);
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  const { readWorkspace } = await import('../src/sync-workspace.ts');
+  const path = join(f.privateRoot, 'intents', enrollmentId + '.json');
+  const intended = script('a', 'new remote');
+  await f.body('script-a.json', intended);
+  await writeFile(
+    path,
+    JSON.stringify({
+      version: 1,
+      resource: { kind: 'script', id: 'a' },
+      result: (await readWorkspace(f.cwd)).digest,
+      value: configHash(intended)
+    })
+  );
+  const unrelated = script('a', 'different local edit');
+  await f.body('script-a.json', unrelated);
+  assert.match((await f.run(['plan'])).stderr, /needs local repair/);
+  assert.deepEqual(JSON.parse(await readFile(join(f.cwd, 'script-a.json'), 'utf8')), unrelated);
+  await f.body('script-a.json', intended);
+  f.configs.set('script:a', intended);
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  await assert.rejects(readFile(path), /ENOENT/);
+});
+
+test('sync help classifies routes and separates persistence from activation', async () => {
+  const home = await tempDir();
+  const root = (await hactl(['--help'], { home })).stdout;
+  assert.match(root, /`sync journal` only reads local state/);
+  assert.match(root, /`sync apply` can also change the instance/);
+  const group = (await hactl(['sync', '--help'], { home })).stdout;
+  for (const text of [
+    'hactl-sync.json',
+    'atomic compare-and-swap',
+    'stable instance ID',
+    'runtime activation',
+    'API-visible backing-file drift'
+  ]) {
+    assert.ok(group.includes(text), text);
+  }
+});

@@ -315,3 +315,22 @@ export function deleteConfig(
 ): Promise<unknown> {
   return configRequest(fetchFn, active, kind, id, { method: 'DELETE' });
 }
+
+export async function persistEditorConfig<T>(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  kind: ConfigKind,
+  id: string,
+  change: { readonly body: unknown } | { readonly delete: true },
+  readBack: () => Promise<T>,
+  onDispatchError?: (error: unknown) => void
+): Promise<T> {
+  try {
+    if ('delete' in change) await deleteConfig(fetchFn, active, kind, id);
+    else await writeConfig(fetchFn, active, kind, id, change.body);
+  } catch (error) {
+    if (onDispatchError === undefined) throw error;
+    onDispatchError(error);
+  }
+  return readBack();
+}

@@ -5,11 +5,11 @@ import {
   comparableConfigs,
   configDiff,
   configHash,
+  persistEditorConfig,
   readBackup,
   readEditorConfig,
   referencesOf,
   sameConfig,
-  writeConfig,
   type Backup
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
@@ -292,8 +292,14 @@ Replace the example ID and <sha256> with values from your instance and preview.
         );
       }
     }
-    await writeConfig(this.fetch, active, kind, id, config);
-    const saved = await readCurrent();
+    const saved = await persistEditorConfig(
+      this.fetch,
+      active,
+      kind,
+      id,
+      { body: config },
+      readCurrent
+    );
     if (saved === null || !sameConfig(kind, saved, config)) {
       throw new HaError(
         `the restored ${kind} "${id}" does not match the backup`,

@@ -4,6 +4,9 @@ import type { Secret } from './secret.ts';
 
 const hidden = 'REDACTED';
 
+export const hasRedactionPlaceholder = (value: unknown): boolean =>
+  JSON.stringify(value)?.includes(hidden) === true;
+
 const endings = /(?:token|apikey|accesskey|privatekey|networkkey|psk)$/;
 const words = /password|passwd|secret|passcode|pairing|discriminator/;
 const exact = /^(?:pwd|pin|pincode|usercode|authorization|cookie|webhookid|authsig)$/;
