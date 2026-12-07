@@ -33,7 +33,7 @@ Only HA's "No config found." answer for a listed storage dashboard SHALL establi
 - **THEN** apply fails with `usage_error` without saving
 
 ### Requirement: Compare and check the complete body
-The body hash SHALL be the SHA-256 of its canonical JSON. The diff SHALL ignore mapping key order, keep sequence order and keep unknown card keys. The complete desired body SHALL pass the existing check for literal configuration references.
+The body hash SHALL be the SHA-256 of its canonical JSON. The diff SHALL ignore mapping key order, keep sequence order and keep unknown card keys. The complete desired body SHALL pass the shared check for literal configuration references.
 
 #### Scenario: Patch moves a card
 - **WHEN** a valid patch moves a card within a cards array

@@ -185,7 +185,7 @@ Other filters that match nothing SHALL return an empty list or `{ "count": 0 }` 
 - **THEN** it prints an empty array and exits successfully
 
 ### Requirement: Entity state and text filters
-`hactl get entities` SHALL accept `--state <state>` (exact match against the entity's current state as printed after redaction, e.g. `unavailable`, `on` or `REDACTED`) and `--search <text>` (case-insensitive substring match against entity `id`, `name`, `area` and `integration`). Both SHALL combine with existing filters.
+`hactl get entities` SHALL accept `--state <state>` (exact match against the entity's current state as printed after redaction, e.g. `unavailable`, `on` or `REDACTED`) and `--search <text>` (case-insensitive substring match against entity `id`, `name`, `area` and `integration`). Both SHALL combine with the other filters.
 
 #### Scenario: Unavailable entities
 - **GIVEN** `sensor.patio_temp` has state `unavailable` and `sensor.kitchen_temp` has state `21`

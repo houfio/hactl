@@ -33,7 +33,7 @@ A scoped snapshot SHALL hold the devices of its entities, the areas of those ent
 - **THEN** `floors` holds `ground`
 
 ### Requirement: Diff live instance against a snapshot
-`hactl diff <path>` (`-` for stdin) SHALL reject invalid, missing and version-1 snapshots with `usage_error` before connecting. It SHALL fetch the active context under the recorded scope and print `{ changed, entities, devices, areas, floors, labels }`, omitting empty sections and listing non-empty `added` and `removed` (full items) and `changed` (`{ id, changes }`). Identical state prints `{ "changed": false }`.
+`hactl diff <path>` (`-` for stdin) SHALL reject invalid, missing and other-schema-version snapshots with `usage_error` before connecting. It SHALL fetch the active context under the recorded scope and print `{ changed, entities, devices, areas, floors, labels }`, omitting empty sections and listing non-empty `added` and `removed` (full items) and `changed` (`{ id, changes }`). Identical state prints `{ "changed": false }`.
 
 #### Scenario: No changes
 - **WHEN** a valid snapshot matches both the target and live state
@@ -44,7 +44,7 @@ A scoped snapshot SHALL hold the devices of its entities, the areas of those ent
 - **THEN** diff reports the before and after field values
 
 #### Scenario: Invalid snapshot file
-- **WHEN** the snapshot is malformed, missing or from version 1
+- **WHEN** the snapshot is malformed, missing or of another schema version
 - **THEN** diff fails with `usage_error` without opening a connection
 
 ### Requirement: Snapshot target provenance
@@ -63,7 +63,7 @@ A scoped snapshot SHALL hold the devices of its entities, the areas of those ent
 In a diff, `changes` SHALL map each changed field to `{ before, after }`, leaving out the side where the field is absent, with entity attributes listed one by one as `attributes.<key>`. `capturedAt` SHALL NOT be compared, and entities record no last-changed time, so restarts and touch-only updates show no change.
 
 #### Scenario: Attribute changed
-- **GIVEN** `/tmp/before.json` was captured with `--attributes` while `light.kitchen` had `brightness` 64, and it now has 200
+- **GIVEN** `/tmp/before.json` was captured with `--attributes` while `light.kitchen` had `brightness` 64, and it has 200
 - **WHEN** the user runs `hactl diff /tmp/before.json`
 - **THEN** `entities.changed` holds `light.kitchen` with `attributes.brightness: { "before": 64, "after": 200 }`
 
