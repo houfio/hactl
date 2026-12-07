@@ -169,7 +169,12 @@ export function configDiff(before: unknown, after: unknown, token?: Secret): Dif
         walk(beforeValue[index], afterValue[index], `${path}[${index}]`)
       ).flat();
     }
-    const present = (value: unknown) => (token === undefined ? value : redactData(value, token));
+    const present = (value: unknown) =>
+      token === undefined
+        ? value
+        : path === '' && typeof value === 'string'
+          ? redactText(value, token)
+          : redactData(value, token);
     return [
       {
         path: token === undefined ? path : redactText(path, token),

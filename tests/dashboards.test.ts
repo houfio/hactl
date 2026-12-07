@@ -11,6 +11,7 @@ import {
   parseDashboardPatch,
   parseDashboardYaml
 } from '../src/dashboard-body.ts';
+import { Secret } from '../src/secret.ts';
 import { FakeHa, FakeKeychain, FakeSsh, haFixtures, hactl, tempDir } from './helpers.ts';
 
 const fixtures = await haFixtures();
@@ -211,6 +212,20 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
     config: 'title: raw string body\npassword: REDACTED'
   });
   assert.ok(!rawString.stdout.includes('supersecret'));
+
+  // Diffing two string bodies that differ only in credentials still reports a redacted change
+  const secretDiff = configDiff(
+    'title: Raw\npassword: oldsecret',
+    'title: Raw\npassword: newsecret',
+    new Secret('tok')
+  );
+  assert.deepEqual(secretDiff, [
+    {
+      path: '',
+      before: 'title: Raw\npassword: REDACTED',
+      after: 'title: Raw\npassword: REDACTED'
+    }
+  ]);
 });
 
 test('get dashboards <url-path> fails not_found for unlisted paths and never reads the default dashboard', async () => {

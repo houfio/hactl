@@ -23,7 +23,7 @@ import {
   type DashboardBody
 } from '../dashboards.ts';
 import { ConfigError, ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import { redactData, redactText } from '../redact.ts';
+import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { openHa } from '../ws.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
@@ -81,15 +81,7 @@ async function rollbackDashboard(
             currentHash: live.absent ? undefined : live.hash,
             bodyAbsent: live.absent ? true : undefined,
             nextHash,
-            diff: configDiff(
-              live.absent
-                ? {}
-                : typeof live.body === 'string'
-                  ? redactText(live.body, token)
-                  : live.body,
-              typeof config === 'string' ? redactText(config, token) : config,
-              token
-            ),
+            diff: configDiff(live.absent ? {} : live.body, config, token),
             issues: issues.map((issue) =>
               compact({ path: issue.path, kind: issue.kind, reference: issue.id })
             )

@@ -27,7 +27,7 @@ import {
   type DashboardReadResult
 } from '../dashboards.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import { redactData, redactText } from '../redact.ts';
+import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { openHa } from '../ws.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
@@ -187,15 +187,7 @@ async function applyDashboard(
             currentHash: live.absent ? undefined : live.hash,
             bodyAbsent: live.absent ? true : undefined,
             nextHash: desiredHash,
-            diff: configDiff(
-              live.absent
-                ? {}
-                : typeof live.body === 'string'
-                  ? redactText(live.body, token)
-                  : live.body,
-              desired,
-              token
-            ),
+            diff: configDiff(live.absent ? {} : live.body, desired, token),
             issues: issues.map((issue) =>
               compact({ path: issue.path, kind: issue.kind, reference: issue.id })
             )
