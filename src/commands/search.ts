@@ -6,6 +6,7 @@ import type { Schema } from '../json-file.ts';
 import { redactData } from '../redact.ts';
 import {
   areaRegistry,
+  configEntries,
   deviceRegistry,
   entityRegistry,
   floorRegistry,
@@ -15,6 +16,7 @@ import {
   toDevices,
   toEntities,
   toFloors,
+  toIntegrations,
   toLabels,
   toServices
 } from '../resources.ts';
@@ -25,7 +27,7 @@ import { serviceTexts } from './get/services.ts';
 
 const defaultLimit = 20;
 
-const kinds = ['entity', 'device', 'area', 'floor', 'label', 'service'] as const;
+const kinds = ['entity', 'device', 'area', 'floor', 'label', 'service', 'integration'] as const;
 type Kind = (typeof kinds)[number];
 
 const registryCommand = {
@@ -33,7 +35,8 @@ const registryCommand = {
   area: 'config/area_registry/list',
   floor: 'config/floor_registry/list',
   label: 'config/label_registry/list',
-  service: 'get_services'
+  service: 'get_services',
+  integration: 'config_entries/get'
 } as const;
 
 interface SearchFlags {
@@ -166,6 +169,11 @@ async function collect(
       add('service', service, [service.description]);
     }
   }
+  if (wanted.has('integration')) {
+    for (const entry of toIntegrations(got(configEntries, 'config_entries/get'))) {
+      add('integration', { id: entry.id, name: entry.title }, [entry.domain]);
+    }
+  }
   return items;
 }
 
@@ -174,9 +182,11 @@ export const searchCommand = buildCommand<SearchFlags, [string], HactlContext>({
     brief: 'Search Home Assistant resources by text',
     fullDescription: `Search Home Assistant resources by text
 
-Searches entities, devices, areas, floors, labels and services by default. Every
-whitespace-separated word in <query> must occur in the result's ID, name, area ID or
-name, description, or aliases (aliases are searched for area and floor results).
+Searches entities, devices, areas, floors, labels, services and integrations by
+default. Every whitespace-separated word in <query> must occur in the result's
+ID, name, area ID or name, description, or aliases (aliases are searched for
+area and floor results) — for an integration, its config entry ID, title or
+domain.
 Matching ignores case. Scores are 4 for an exact ID, 3 for an ID prefix, 2 for an exact
 name and 1 for other matches. Higher scores come first; ties sort by ID.
 

@@ -22,7 +22,8 @@ export const entityRegistry = type({
   'area_id?': nullableText,
   'labels?': 'string[]',
   'disabled_by?': nullableText,
-  'hidden_by?': nullableText
+  'hidden_by?': nullableText,
+  'config_entry_id?': nullableText
 }).array();
 
 export const deviceRegistry = type({
@@ -34,6 +35,7 @@ export const deviceRegistry = type({
   'area_id?': nullableText,
   'labels?': 'string[]',
   'disabled_by?': nullableText,
+  'config_entries?': 'string[]',
   'identifiers?': type(['string', 'string']).array()
 }).array();
 

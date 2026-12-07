@@ -1,0 +1,35 @@
+[
+  {
+    "entry_id": "c1",
+    "domain": "hue",
+    "title": "Philips hue",
+    "source": "user",
+    "state": "loaded",
+    "supports_unload": true,
+    "disabled_by": null,
+    "num_subentries": 0,
+    "modified_at": 1750000000
+  },
+  {
+    "entry_id": "c2",
+    "domain": "mqtt",
+    "title": "MQTT",
+    "source": "user",
+    "state": "loaded",
+    "supports_unload": true,
+    "disabled_by": null,
+    "num_subentries": 0,
+    "modified_at": 1750000000
+  },
+  {
+    "entry_id": "c3",
+    "domain": "zha",
+    "title": "Zigbee",
+    "source": "user",
+    "state": "loaded",
+    "supports_unload": true,
+    "disabled_by": null,
+    "num_subentries": 0,
+    "modified_at": 1750000000
+  }
+]

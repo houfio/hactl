@@ -41,7 +41,7 @@
 #### Scenario: Config entry relationships
 - **GIVEN** config entry `01ABC` provides `sensor.outdoor`
 - **WHEN** the user runs `hactl related integration 01ABC`
-- **THEN** its `entity` array holds `sensor.outdoor`
+- **THEN** its `entity` array holds `sensor.outdoor`, config entry IDs are listed under `integration` and integration domains under `domain`
 
 #### Scenario: Unsupported kind
 - **WHEN** the user runs `hactl related widget foo`

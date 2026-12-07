@@ -75,6 +75,18 @@ test('--type narrows the kinds and --limit caps the output', async () => {
   assert.ok(types.every((hit) => hit.type === 'service'));
 });
 
+test('--type integration matches config entries by entry id, title and domain', async () => {
+  const { search } = await setup();
+  const byDomain = (await search('mqtt', '--type', 'integration')).json() as Hit[];
+  assert.deepEqual(byDomain, [{ type: 'integration', id: 'c2', name: 'MQTT', score: 2 }]);
+  const byTitle = (await search('zigbee', '--type', 'integration')).json() as Hit[];
+  assert.deepEqual(byTitle, [{ type: 'integration', id: 'c3', name: 'Zigbee', score: 2 }]);
+  const byId = (await search('c1', '--type', 'integration')).json() as Hit[];
+  assert.deepEqual(byId, [{ type: 'integration', id: 'c1', name: 'Philips hue', score: 4 }]);
+  const defaults = (await search('mqtt')).json() as Hit[];
+  assert.ok(defaults.some((hit) => hit.type === 'integration' && hit.id === 'c2'));
+});
+
 test('repeated --type unions kinds', async () => {
   const { search } = await setup();
   const hits = (await search('energy', '--type', 'label', '--type', 'device')).json() as Hit[];

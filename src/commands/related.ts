@@ -5,6 +5,7 @@ import { NotFoundError, UsageError } from '../errors.ts';
 import { redactData } from '../redact.ts';
 import {
   areaRegistry,
+  configEntries,
   deviceRegistry,
   entityRegistry,
   floorRegistry,
@@ -18,7 +19,15 @@ import type { HaSession } from '../ws.ts';
 import { parseResult, withHa } from './get/read.ts';
 
 const entityKinds = ['automation', 'script', 'scene'] as const;
-const kinds = ['entity', 'device', 'area', 'floor', 'label', ...entityKinds] as const;
+const kinds = [
+  'entity',
+  'device',
+  'area',
+  'floor',
+  'label',
+  'integration',
+  ...entityKinds
+] as const;
 type Kind = (typeof kinds)[number];
 
 const registryCommand = {
@@ -48,6 +57,14 @@ async function existing(session: HaSession, kind: Kind, token: Secret): Promise<
       )
     ]);
   }
+  // `config_entries/get` is not admin-only, unlike `config_entries/get_single`.
+  if (kind === 'integration') {
+    const command = 'config_entries/get';
+    const result = await session.send(command);
+    return new Set(
+      parseResult(configEntries, result, command, token).map((entry) => entry.entry_id)
+    );
+  }
   const command = registryCommand[kind as keyof typeof registryCommand];
   const result = await session.send(command);
   let ids: string[];
@@ -70,8 +87,27 @@ export async function relatedOf(
   itemId: string
 ): Promise<Record<string, readonly string[]>> {
   const command = 'search/related';
-  const result = await session.send(command, { item_type: itemType, item_id: itemId });
+  const result = await session.send(command, {
+    item_type: itemType,
+    item_id: itemId
+  });
   return toRelated(parseResult(relatedResult, result, command, token));
+}
+
+const outputKind: Readonly<Record<string, string>> = {
+  config_entry: 'integration',
+  integration: 'domain'
+};
+
+/** Output kinds are input kinds, so config entry IDs are `integration` and HA's integration domains `domain`. */
+function renameKinds(
+  related: Record<string, readonly string[]>
+): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    Object.entries(related)
+      .map(([kind, ids]) => [outputKind[kind] ?? kind, ids] as const)
+      .sort(([a], [b]) => a.localeCompare(b))
+  );
 }
 
 export const relatedCommand = buildCommand<{}, [Kind, string], HactlContext>({
@@ -82,8 +118,10 @@ export const relatedCommand = buildCommand<{}, [Kind, string], HactlContext>({
 Asks Home Assistant which resources relate to <kind> <id> and prints one JSON object
 mapping each kind to a sorted array of its related IDs. Kinds with no related resources
 are omitted, and an item with no relations prints {}. For automation, script and scene,
-give an entity ID whose domain matches the kind, such as automation.evening_lights.
-An unsupported kind or mismatched domain fails with usage_error; an unknown ID fails
+give an entity ID whose domain matches the kind, such as automation.evening_lights;
+for integration, give a config entry ID from \`hactl get integrations\`.
+In the output, "integration" lists config entry IDs and "domain" lists integration
+domains such as "hue". An unsupported kind or mismatched domain fails with usage_error; an unknown ID fails
 with not_found.
 
 Only reads: it changes nothing and needs no SSH.
@@ -102,7 +140,8 @@ Replace the example IDs with ones from your instance.
       kind: 'tuple',
       parameters: [
         {
-          brief: 'Resource kind: entity, device, area, floor, label, automation, script or scene',
+          brief:
+            'Resource kind: entity, device, area, floor, label, integration, automation, script or scene',
           placeholder: 'kind',
           parse: parseKind
         },
@@ -118,7 +157,9 @@ Replace the example IDs with ones from your instance.
       if (!(await existing(session, kind, token)).has(id)) {
         throw new NotFoundError(`${kind} "${id}" does not exist`);
       }
-      const related = await relatedOf(session, token, kind, id);
+      const related = renameKinds(
+        await relatedOf(session, token, kind === 'integration' ? 'config_entry' : kind, id)
+      );
       printJson(
         this,
         redactData(

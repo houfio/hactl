@@ -47,6 +47,36 @@ test('related entity prints the related ids grouped and sorted by kind', async (
   ]);
 });
 
+test('related integration lists the resources of a config entry', async () => {
+  const { related, ha } = await setup();
+  ha.results['search/related'] = {
+    entity: ['sensor.outdoor_temperature'],
+    config_entry: ['c1', 'e-2'],
+    integration: ['hue'],
+    automation: ['automation.a']
+  };
+  const result = await related('integration', 'c1');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    automation: ['automation.a'],
+    domain: ['hue'],
+    entity: ['sensor.outdoor_temperature'],
+    integration: ['c1', 'e-2']
+  });
+  const sent = ha.sent
+    .filter((message) => message['type'] === 'search/related')
+    .map(({ id: _id, ...rest }) => rest);
+  assert.deepEqual(sent, [{ type: 'search/related', item_type: 'config_entry', item_id: 'c1' }]);
+});
+
+test('related integration fails not_found for an unknown entry before searching', async () => {
+  const { related, ha } = await setup();
+  const result = await related('integration', 'e-none');
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stderr, 'not_found: integration "e-none" does not exist\n');
+  assert.equal(ha.sent.filter((message) => message['type'] === 'search/related').length, 0);
+});
+
 test('related validates devices, areas, floors and labels in their registries', async () => {
   const { related, ha } = await setup();
   ha.results['search/related'] = { entity: ['light.kitchen'] };

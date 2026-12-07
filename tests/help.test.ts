@@ -246,6 +246,46 @@ test('the overview, search and related help name their behavior and output', asy
   }
 });
 
+test('integration help explains the entry lifecycle and approval flow', async () => {
+  const group = (await help('integration')).replaceAll('\n', ' ');
+  for (const part of ['hactl get integrations', 'reload', 'delete', 'admin token', '--dry-run']) {
+    assert.ok(group.includes(part), `missing ${part}`);
+  }
+  const reload = (await help('integration', 'reload')).replaceAll('\n', ' ');
+  for (const part of [
+    '<entry-id>',
+    'hactl get integrations',
+    'not_found',
+    'cannot unload',
+    'disabled',
+    'conflict',
+    'requireRestart',
+    'admin token',
+    'unknown'
+  ]) {
+    assert.ok(reload.includes(part), `missing ${part}`);
+  }
+  const del = (await help('integration', 'delete')).replaceAll('\n', ' ');
+  for (const part of [
+    '<entry-id>',
+    '--dry-run',
+    '--approve',
+    'hactl get integrations',
+    'not_found',
+    'unlinked',
+    'unavailable',
+    'hash',
+    'conflict',
+    'requireRestart',
+    'verified',
+    'rollback',
+    'automations, scripts and dashboards',
+    'admin token'
+  ]) {
+    assert.ok(del.includes(part), `missing ${part}`);
+  }
+});
+
 test('get help describes the limit and redacted state filter', async () => {
   const entities = (await help('get', 'entities')).replaceAll('\n', ' ');
   assert.match(entities, /printed \(redacted\) state exactly matches/);
@@ -270,7 +310,8 @@ test('the help says which commands only read and what query accepts', async () =
     /`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` only read/
   );
   assert.match(root, /`snapshot --out` writes only a local file/);
-  assert.match(root, /Use `call`, `apply` and `rollback` for actions that change/);
+  assert.match(root, /Use `call`, `apply`, `rollback` and `integration` for actions that change/);
+  assert.match(root, /`integration delete --dry-run` only reads/);
   assert.match(root, /`query` only calls services Home Assistant marks as requiring a response/);
   assert.match(root, /`hactl related` shows resources related to one/);
   const text = (await help('query')).replaceAll('\n', ' ');

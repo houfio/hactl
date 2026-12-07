@@ -15,6 +15,7 @@ import { diagnoseCommand } from './commands/diagnose.ts';
 import { diffCommand } from './commands/diff.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { historyCommand } from './commands/history.ts';
+import { integrationRoutes } from './commands/integration.ts';
 import { logbookCommand } from './commands/logbook.ts';
 import { logsCommand } from './commands/logs.ts';
 import { overviewCommand } from './commands/overview.ts';
@@ -64,6 +65,7 @@ const root = buildRouteMap({
   routes: {
     ctx: ctxRoutes,
     get: getRoutes,
+    integration: integrationRoutes,
     query: queryCommand,
     call: callCommand,
     overview: overviewCommand,
@@ -98,13 +100,15 @@ Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and se
 and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
 applying it, and \`hactl diagnose\` summarizes instance health or collects details
 about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
-automation, script and scene configs. \`hactl snapshot\` records a scoped baseline
+automation, script and scene configs, and \`hactl integration\` reloads or
+removes config entries. \`hactl snapshot\` records a scoped baseline
 and \`hactl diff\` compares the live instance against one.
 
 \`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
 \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\` and \`diff\` only read —
-\`snapshot --out\` writes only a local file. Use \`call\`, \`apply\` and \`rollback\`
-for actions that change the instance.
+\`snapshot --out\` writes only a local file. Use \`call\`, \`apply\`, \`rollback\`
+and \`integration\` for actions that change the instance —
+\`integration delete --dry-run\` only reads.
 \`query\` only calls services Home Assistant marks as requiring a response; it relies on the
 integration to decide whether the service changes the instance.
 \`ctx\` and \`upgrade\` change only this machine.
