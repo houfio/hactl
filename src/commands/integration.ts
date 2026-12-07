@@ -135,10 +135,6 @@ interface Impact {
   readonly hash: string | undefined;
 }
 
-/**
- * Predicted removal impact from the registries: entities the entry owns, devices it is
- * the only entry of, and devices it is merely linked to. No hash while a registry is unreadable.
- */
 async function impactOf(session: HaSession, active: ActiveContext, id: string): Promise<Impact> {
   const entry = await readConfigEntry(session, active, id);
   const readRegistry = async <T>(command: string, schema: Schema<T>): Promise<T | undefined> => {
@@ -155,22 +151,20 @@ async function impactOf(session: HaSession, active: ActiveContext, id: string): 
     readRegistry('config/entity_registry/list', entityRegistry),
     readRegistry('config/device_registry/list', deviceRegistry)
   ]);
-  const byId = (item: { readonly id?: string; readonly entity_id?: string }): string =>
-    (item.id ?? item.entity_id) as string;
   const removedEntities = entities
     ?.filter((entity) => entity.config_entry_id === id)
     .map((entity) => entity.entity_id)
     .sort();
   const removedDevices = devices
     ?.filter((device) => device.config_entries?.length === 1 && device.config_entries[0] === id)
-    .map(byId)
+    .map((device) => device.id)
     .sort();
   const unlinkedDevices = devices
     ?.filter(
       (device) =>
         (device.config_entries?.length ?? 0) > 1 && device.config_entries?.includes(id) === true
     )
-    .map(byId)
+    .map((device) => device.id)
     .sort();
   const unavailable = [
     ...(entities === undefined ? (['entities'] as const) : []),
