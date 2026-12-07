@@ -25,7 +25,13 @@ import {
   UnauthorizedError,
   UsageError
 } from './errors.ts';
-import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
+import {
+  hasRedactionPlaceholder,
+  hideEditorServiceCodes,
+  redactData,
+  redactKnownError,
+  redactText
+} from './redact.ts';
 import {
   enrollmentJournals,
   enrollmentPath,
@@ -276,7 +282,7 @@ export async function exportConfig(
         'HA deleted this config; pass --accept-deletion to import its absence'
       );
     }
-    const shown = redactData(live.body, active.token);
+    const shown = redactData(hideEditorServiceCodes(live.body), active.token);
     if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
       throw new ConflictError(
         'shared redaction would prevent a deployable export; no local body or baseline was written',
@@ -437,7 +443,8 @@ export async function planSync(context: HactlContext) {
             : configDiff(
                 live.body === null ? {} : normalized(ref, live.body),
                 body === null ? {} : normalized(ref, body),
-                active.token
+                active.token,
+                hideEditorServiceCodes
               )
       });
     }

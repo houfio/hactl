@@ -151,22 +151,56 @@ interface DiffEntry {
 }
 
 /** Paths of added, removed and changed values between two configs. */
-export function configDiff(before: unknown, after: unknown, token?: Secret): DiffEntry[] {
-  const walk = (previous: unknown, next: unknown, path: string, field?: string): DiffEntry[] => {
+export function configDiff(
+  before: unknown,
+  after: unknown,
+  token?: Secret,
+  project?: (value: unknown) => unknown
+): DiffEntry[] {
+  const walk = (
+    previous: unknown,
+    next: unknown,
+    shownPrevious: unknown,
+    shownNext: unknown,
+    path: string,
+    field?: string
+  ): DiffEntry[] => {
     if (isDeepStrictEqual(previous, next)) {
       return [];
     }
     const beforeValue =
-      token === undefined || field === undefined ? previous : redactField(field, previous);
-    const afterValue = token === undefined || field === undefined ? next : redactField(field, next);
-    if (isObject(beforeValue) && isObject(afterValue)) {
+      token === undefined || field === undefined
+        ? shownPrevious
+        : redactField(field, shownPrevious);
+    const afterValue =
+      token === undefined || field === undefined ? shownNext : redactField(field, shownNext);
+    if (isObject(beforeValue) && isObject(afterValue) && isObject(previous) && isObject(next)) {
       return [...new Set([...Object.keys(beforeValue), ...Object.keys(afterValue)])].flatMap(
-        (key) => walk(beforeValue[key], afterValue[key], path === '' ? key : `${path}.${key}`, key)
+        (key) =>
+          walk(
+            previous[key],
+            next[key],
+            beforeValue[key],
+            afterValue[key],
+            path === '' ? key : `${path}.${key}`,
+            key
+          )
       );
     }
-    if (Array.isArray(beforeValue) && Array.isArray(afterValue)) {
+    if (
+      Array.isArray(beforeValue) &&
+      Array.isArray(afterValue) &&
+      Array.isArray(previous) &&
+      Array.isArray(next)
+    ) {
       return Array.from({ length: Math.max(beforeValue.length, afterValue.length) }, (_, index) =>
-        walk(beforeValue[index], afterValue[index], `${path}[${index}]`)
+        walk(
+          previous[index],
+          next[index],
+          beforeValue[index],
+          afterValue[index],
+          `${path}[${index}]`
+        )
       ).flat();
     }
     const present = (value: unknown) =>
@@ -183,7 +217,13 @@ export function configDiff(before: unknown, after: unknown, token?: Secret): Dif
       }
     ];
   };
-  return walk(before, after, '');
+  return walk(
+    before,
+    after,
+    project === undefined ? before : project(before),
+    project === undefined ? after : project(after),
+    ''
+  );
 }
 
 const backupSchema = type({

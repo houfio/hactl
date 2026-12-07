@@ -289,6 +289,33 @@ test('plans store no raw bodies; redacted exports, placeholders and token-bearin
   assert.equal(f.writes().length, 0);
 });
 
+test('sync refuses to export alarm and lock codes and redacts them in plan changes', async () => {
+  const f = await setup();
+  await f.enroll();
+  const unconfigured = { sequence: [{ action: 'lock.unlock', data: {} }] };
+  const lock = (code: string) => ({ sequence: [{ action: 'lock.unlock', data: { code } }] });
+  const alarm = {
+    sequence: [{ service: 'alarm_control_panel.alarm_disarm', data_template: { code: 7312 } }]
+  };
+  f.configs.set('script:alarm', alarm);
+  assert.match((await f.run(['adopt', 'script', 'alarm'])).stderr, /redaction/);
+  await assert.rejects(readFile(join(f.cwd, 'script-alarm.json')), /ENOENT/);
+  f.configs.set('script:lock', unconfigured);
+  assert.equal((await f.run(['adopt', 'script', 'lock'])).stderr, '');
+  f.configs.set('script:lock', lock('7392'));
+  assert.match((await f.run(['pull', 'script', 'lock'])).stderr, /redaction/);
+  assert.deepEqual(
+    JSON.parse(await readFile(join(f.cwd, 'script-lock.json'), 'utf8')),
+    unconfigured
+  );
+  await f.body('script-lock.json', lock('8536'));
+  const review = await f.plan();
+  assert.deepEqual(review.outcomes[0].changes, [
+    { path: 'sequence[0].data.code', before: 'REDACTED', after: 'REDACTED' }
+  ]);
+  assert.doesNotMatch(JSON.stringify(review.outcomes), /7392|8536|7312/);
+});
+
 test('stale input and create collision refuse before writes; late conflict preserves verified results', async () => {
   const f = await setup();
   await f.enroll();
