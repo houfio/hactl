@@ -129,7 +129,8 @@ export async function readDashboardBody(
     await assertNotRecoveryMode(session, token);
   }
   try {
-    const raw = await session.send('lovelace/config', { url_path: dashboard.id });
+    // force: true bypasses HA's root-mtime YAML cache so edits to !include'd files are read.
+    const raw = await session.send('lovelace/config', { url_path: dashboard.id, force: true });
     if (!isPlainObject(raw) && typeof raw !== 'string') {
       throw new HaError(
         `lovelace/config returned an unexpected body for dashboard "${dashboard.id}"`

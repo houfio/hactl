@@ -374,6 +374,13 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
     /mapping/
   );
 
+  // Duplicate keys in JSON Patch are rejected
+  assert.throws(
+    () =>
+      parseDashboardPatch('[{"op":"replace","path":"/title","path":"/views","value":"x"}]', 'patch'),
+    /unique/i
+  );
+
   // Card move within cards array
   const moved = applyDashboardPatch(sampleDashboard, [
     { op: 'move', from: '/views/0/cards/1', path: '/views/0/cards/0' }
@@ -400,7 +407,11 @@ test('apply dashboard --dry-run previews diff, hashes and issues without writing
     '      - type: entities',
     '        entity_id: light.missing_lamp',
     '      - type: custom:my-card',
-    '        unknown_option: 42'
+    '        unknown_option: 42',
+    '        tap_action:',
+    '          action: toggle',
+    '        hold_action:',
+    '          action: more-info'
   ].join('\n');
 
   const res = await run(
