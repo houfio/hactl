@@ -207,6 +207,7 @@ test('a refused event subscription names the admin token requirement', async () 
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^ha_error: /);
   assert.match(result.stderr, /admin/);
+  assert.match(result.stderr, /\nhint: /);
 });
 
 test('--event hides state objects inside the event data', async () => {

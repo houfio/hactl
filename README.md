@@ -35,8 +35,9 @@ npm install -g hactl@latest
 ## Quick start
 
 Create a long-lived access token in your Home Assistant profile. Use a token from a Home
-Assistant administrator to read logs, check the YAML configuration or read and change
-stored editor configs. For the keychain setup below, Linux needs a running Secret
+Assistant administrator to read logs or traces, check the YAML configuration, manage
+stored editor configs, reload or remove integrations, change registry metadata or stream
+restricted events. For the keychain setup below, Linux needs a running Secret
 Service and `secret-tool` (`libsecret-tools` on Debian and Ubuntu).
 
 Create a context (a named Home Assistant connection profile), paste the token at the
@@ -93,10 +94,15 @@ hactl diff before.json
 With an admin token, use `hactl get automations` (or `hactl get scripts` or
 `hactl get scenes`) to find an editor config ID and its hash. With `hactl apply`,
 preview a JSON config change with `--dry-run` and guard it with `--if-hash`.
-See `hactl apply --help` for usage. Apply saves an unredacted local backup before an update or
-delete; see `hactl rollback --help` to restore it. Apply and rollback do not
-edit YAML-defined configuration. See `hactl snapshot --help` and `hactl diff --help`
-for scope, file and output details.
+See `hactl apply --help` for usage. Apply saves an unredacted local backup before an update
+or delete; see `hactl rollback --help` to restore it. Apply and rollback do not edit
+YAML-defined configuration. See `hactl snapshot --help` and `hactl diff --help` for scope,
+file and output details.
+
+With an admin token, `hactl integration` reloads or removes config entries and
+`hactl registry` creates, updates or deletes areas, floors and labels or updates entity
+and device metadata after a `--dry-run` preview and `--approve <hash>`. See
+`hactl integration --help` and `hactl registry --help` for usage.
 
 ### Troubleshoot
 
@@ -114,7 +120,7 @@ for a targeted bundle. `check` validates YAML without applying it and needs the
 run `hactl logs --follow` and press Ctrl+C to stop.
 
 To look back at what happened, `logbook` prints the logbook over a `--since`/`--until`
-window with `--entity`, `--device` and `--context` filters; `history` reads recorded
+window with `--entity`, `--device`, `--context` and `--limit` filters; `history` reads recorded
 state changes of entities, covering the continuous sensors the logbook omits; and
 `traces` lists and reads stored automation and script runs (`last`, `--summary`,
 `--context`), which needs an admin token.

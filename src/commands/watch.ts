@@ -22,6 +22,7 @@ import { compact, states as stateList } from '../resources.ts';
 import { parseDuration, startDurationTimer } from '../window.ts';
 import { openHa } from '../ws.ts';
 import { parseResult } from './get/read.ts';
+import { adminHint } from './integration.ts';
 import { checkTargets, readOnce, targetedEntities, type ServiceFlags } from './service.ts';
 
 const currentStates = type({
@@ -109,7 +110,7 @@ subscribing. These filters apply to state_changed only; combining them with
 { "time", "event", "data", "context", "parentContext" }, omitting fields with no
 value. "data" contains the event payload with recognizable secrets redacted.
 Event types other than state_changed and Home Assistant's registry update
-events may need an admin user's token.
+events may need an admin token.
 
 The stream runs until interrupted (Ctrl+C), the reader closes standard output,
 or a bound ends it:
@@ -410,7 +411,8 @@ Replace the example IDs with ones from your instance.
           error.haCode === 'unauthorized'
         ) {
           throw new AdminRequiredError(
-            `Home Assistant refused to stream "${flags.event}" events: event types outside its allowlist need an admin token`
+            `Home Assistant refused to stream "${flags.event}" events: event types outside its allowlist need an admin token`,
+            adminHint(active)
           );
         }
         throw error;

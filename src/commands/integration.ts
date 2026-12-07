@@ -214,6 +214,8 @@ fails after it may have been sent, the entry is reread, the outcome reported as
 unknown and the request never resent — check \`hactl get integrations <id>\` to
 see where it landed.
 
+Replace the example entry ID with one from your instance.
+
   hactl integration reload 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
   },
   parameters: {
@@ -289,18 +291,21 @@ removed, and a device shared with other entries is only unlinked. If a registry
 cannot be read, "unavailable" names it and no "hash" is given.
 
 --approve <hash> repeats the preview right before deleting and fails with
-conflict when its hash differs, so what gets deleted is always the reviewed
-impact. On success it prints { "id", "requireRestart", "verified": true } after
-checking the entry is gone; "requireRestart" is Home Assistant's flag that the
-removal fully applies only after a restart. If the delete request fails after it
-may have been sent, the entry is reread, the outcome reported as unknown and the
-request never resent.
+conflict when its hash differs, or ha_error if a registry cannot be read, so
+what gets deleted is always the reviewed impact. On success it prints
+{ "id", "requireRestart", "verified": true } after checking the entry is gone;
+"requireRestart" is Home Assistant's flag that the removal fully applies only
+after a restart. If the delete request fails after it may have been sent, the
+entry is reread, the outcome reported as unknown and the request never resent.
 
 The preview covers only the registries: references to the entry's entities in
 automations, scripts and dashboards are neither listed nor updated, and a
 removed entry cannot be restored — \`hactl rollback\` only covers editor-managed
 automation, script and scene configs. The removal itself needs an admin token
-too.
+too. Credentials are printed as REDACTED; a secret without a recognizable name
+or shape cannot be caught.
+
+Replace the example entry ID and <hash> with values from your instance and preview.
 
   hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --dry-run
   hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --approve <hash>`

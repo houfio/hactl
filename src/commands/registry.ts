@@ -1094,18 +1094,58 @@ const toggleFlags = {
   enable: { kind: 'boolean', optional: true, brief: 'Enable it' }
 } as const;
 
+const createAliasFlag = {
+  ...aliasFlags.alias,
+  brief: 'Alias; repeat for more'
+} as const;
+
+const createLabelFlag = {
+  ...labelFlags.label,
+  brief: 'Label ID; repeat for more'
+} as const;
+
 const idPositional = (placeholder: string, brief: string) =>
   ({
     kind: 'tuple',
     parameters: [{ brief, placeholder, parse: String }]
   }) as const;
 
-const approvalHelp = `Exactly one of --dry-run or --approve <hash> is required. The dry run
-prints the redacted before/after state and a hash covering the request, the target's
-modification time and every affected record; --approve replays the check immediately
-before writing and fails with conflict when anything changed. A request that matches
-the stored values writes nothing. The output is the only record of the previous state —
-a deleted record cannot be recreated with the same ID.`;
+const redactionHelp = `Credentials are printed as REDACTED; a secret without a recognizable name or
+shape cannot be caught.`;
+
+const createApprovalHelp = `Exactly one of --dry-run or --approve <hash> is required. --dry-run only reads
+and prints { "operation", "kind", "id", "before", "after", "problem", "changed",
+"hash" } (absent fields omitted). --approve <hash> needs an admin token,
+rechecks the hash immediately before writing, fails with conflict on mismatch
+or a name clash, and prints { "operation", "kind", "id", "before", "after",
+"affected", "verified": true } after reading the created record back.
+
+${redactionHelp}`;
+
+const updateApprovalHelp = `At least one field flag is required; combining a flag with its --clear-*
+counterpart or opposing toggle fails with usage_error, and an unknown ID fails
+with not_found. Exactly one of --dry-run or --approve <hash> is required.
+--dry-run only reads and prints { "operation", "kind", "id", "before", "after",
+"changed", "hash" } (absent fields omitted). --approve <hash> needs an admin
+token, rechecks the hash covering the request and modification time immediately
+before writing, fails with conflict on mismatch, writes nothing when stored
+values already match, and prints { "operation", "kind", "id", "before", "after",
+"affected", "verified": true } after reading back. The output is the only record
+of the previous state.
+
+${redactionHelp}`;
+
+const deleteApprovalHelp = `An unknown ID fails with not_found. Exactly one of --dry-run or --approve
+<hash> is required. --dry-run only reads and prints { "operation", "kind", "id",
+"before", "after", "affected", "changed", "hash" } (absent fields omitted).
+--approve <hash> needs an admin token, rechecks the hash covering the target and
+affected records immediately before deleting, fails with conflict on mismatch,
+and prints { "operation", "kind", "id", "before", "after", "affected",
+"verified": true } after confirming the record is gone. The output is the only
+record of the previous state — a deleted record cannot be recreated with the
+same ID.
+
+${redactionHelp}`;
 
 const areaCreateCommand = buildCommand<AreaCreateFlags, [], HactlContext>({
   docs: {
@@ -1113,8 +1153,12 @@ const areaCreateCommand = buildCommand<AreaCreateFlags, [], HactlContext>({
     fullDescription: `Create an area after preview
 
 Creates an area with --name and optional --floor, --icon, --alias and --label
-flags. The floor and labels must exist. A name already in use is reported in the
-preview with no approval hash. ${approvalHelp}
+flags. The floor and labels must exist (otherwise not_found). A name already in
+use is reported in the preview with no approval hash.
+
+${createApprovalHelp}
+
+Replace the example values with ones for your instance.
 
   hactl registry area create --name Kitchen --floor upstairs --dry-run`
   },
@@ -1129,9 +1173,9 @@ preview with no approval hash. ${approvalHelp}
         brief: 'Floor ID',
         placeholder: 'floor-id'
       },
-      ...iconFlag,
-      alias: aliasFlags.alias,
-      label: labelFlags.label
+      icon: iconFlag.icon,
+      alias: createAliasFlag,
+      label: createLabelFlag
     },
     positional: { kind: 'tuple', parameters: [] }
   },
@@ -1152,9 +1196,14 @@ const areaUpdateCommand = buildCommand<AreaFlags, [string], HactlContext>({
     brief: 'Update an area after preview',
     fullDescription: `Update an area after preview
 
-Update an area <area-id>. Changes only the given fields: --name, --floor/--clear-floor, --icon/--clear-icon,
---alias/--clear-aliases and --label/--clear-labels; repeated --alias and --label
-replace the whole list. The floor and labels must exist. ${approvalHelp}
+Updates area <area-id>, changing only the given fields: --name,
+--floor/--clear-floor, --icon/--clear-icon, --alias/--clear-aliases and
+--label/--clear-labels; repeated --alias and --label replace the whole list.
+The floor and labels must exist.
+
+${updateApprovalHelp}
+
+Replace the example IDs with ones from your instance.
 
   hactl registry area update kitchen --floor upstairs --dry-run`
   },
@@ -1216,8 +1265,12 @@ const areaDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
     brief: 'Delete an area after preview',
     fullDescription: `Delete an area after preview
 
-Delete an area <area-id>. The preview lists the entities and devices whose area assignment is cleared.
-${approvalHelp}
+Deletes area <area-id>. The preview lists the entities and devices whose area
+assignment is cleared.
+
+${deleteApprovalHelp}
+
+Replace the example ID with one from your instance.
 
   hactl registry area delete kitchen --dry-run`
   },
@@ -1244,7 +1297,11 @@ const floorCreateCommand = buildCommand<FloorCreateFlags, [], HactlContext>({
 
 Creates a floor with --name and optional --level (whole number), --icon and
 --alias flags. A name already in use is reported in the preview with no approval
-hash. ${approvalHelp}
+hash.
+
+${createApprovalHelp}
+
+Replace the example values with ones for your instance.
 
   hactl registry floor create --name "Top floor" --level 2 --dry-run`
   },
@@ -1264,8 +1321,8 @@ hash. ${approvalHelp}
         brief: 'Level, a whole number',
         placeholder: 'level'
       },
-      ...iconFlag,
-      alias: aliasFlags.alias
+      icon: iconFlag.icon,
+      alias: createAliasFlag
     },
     positional: { kind: 'tuple', parameters: [] }
   },
@@ -1286,9 +1343,13 @@ const floorUpdateCommand = buildCommand<FloorFlags, [string], HactlContext>({
     brief: 'Update a floor after preview',
     fullDescription: `Update a floor after preview
 
-Update a floor <floor-id>. Changes only the given fields: --name, --level/--clear-level, --icon/--clear-icon
-and --alias/--clear-aliases; repeated --alias replaces the whole list.
-${approvalHelp}
+Updates floor <floor-id>, changing only the given fields: --name,
+--level/--clear-level, --icon/--clear-icon and --alias/--clear-aliases; repeated
+--alias replaces the whole list.
+
+${updateApprovalHelp}
+
+Replace the example ID with one from your instance.
 
   hactl registry floor update upstairs --level 2 --dry-run`
   },
@@ -1344,7 +1405,12 @@ const floorDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
     brief: 'Delete a floor after preview',
     fullDescription: `Delete a floor after preview
 
-Delete a floor <floor-id>. The preview lists the areas whose floor assignment is cleared. ${approvalHelp}
+Deletes floor <floor-id>. The preview lists the areas whose floor assignment is
+cleared.
+
+${deleteApprovalHelp}
+
+Replace the example ID with one from your instance.
 
   hactl registry floor delete upstairs --dry-run`
   },
@@ -1409,7 +1475,11 @@ const labelCreateCommand = buildCommand<LabelCreateFlags, [], HactlContext>({
 
 Creates a label with --name and optional --color (#RRGGBB or a theme color name),
 --icon and --description. A name already in use is reported in the preview with
-no approval hash. ${approvalHelp}
+no approval hash.
+
+${createApprovalHelp}
+
+Replace the example values with ones for your instance.
 
   hactl registry label create --name outdoor --color green --dry-run`
   },
@@ -1452,9 +1522,13 @@ const labelUpdateCommand = buildCommand<LabelFlags, [string], HactlContext>({
     brief: 'Update a label after preview',
     fullDescription: `Update a label after preview
 
-Update a label <label-id>. Changes only the given fields: --name, --color/--clear-color (#RRGGBB or a theme
-color name), --icon/--clear-icon and --description/--clear-description.
-${approvalHelp}
+Updates label <label-id>, changing only the given fields: --name,
+--color/--clear-color (#RRGGBB or a theme color name), --icon/--clear-icon and
+--description/--clear-description.
+
+${updateApprovalHelp}
+
+Replace the example ID with one from your instance.
 
   hactl registry label update night --color '#336699' --dry-run`
   },
@@ -1512,8 +1586,12 @@ const labelDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
     brief: 'Delete a label after preview',
     fullDescription: `Delete a label after preview
 
-Delete a label <label-id>. The preview lists the areas, devices and entities the label is removed from.
-${approvalHelp}
+Deletes label <label-id>. The preview lists the areas, devices and entities the
+label is removed from.
+
+${deleteApprovalHelp}
+
+Replace the example ID with one from your instance.
 
   hactl registry label delete night --dry-run`
   },
@@ -1538,16 +1616,23 @@ const entityUpdateCommand = buildCommand<EntityFlags, [string], HactlContext>({
     brief: 'Update entity metadata after preview',
     fullDescription: `Update entity metadata after preview
 
-Update entity <entity-id> metadata. Changes only the given fields: --name/--clear-name (a cleared name falls back to
-Home Assistant's default), --icon/--clear-icon, --area/--clear-area,
---alias/--clear-aliases and --label/--clear-labels (repeated flags replace the
-whole list), --hide/--unhide, --disable/--enable, and --new-id/--automatic-id.
+Updates entity <entity-id> metadata, changing only the given fields:
+--name/--clear-name (a cleared name falls back to Home Assistant's default),
+--icon/--clear-icon, --area/--clear-area, --alias/--clear-aliases and
+--label/--clear-labels (repeated flags replace the whole list), --hide/--unhide,
+--disable/--enable, and --new-id/--automatic-id. The area and labels must exist.
 
---new-id takes a full entity ID; --automatic-id asks Home Assistant to propose one
-for the pending name and area. The preview shows the resulting ID and reports a
-collision or a different domain — automations, scripts and dashboards still
-referring to the old ID are not updated. Enabling a disabled entity may report
-"requireRestart" or "reloadDelay". ${approvalHelp}
+--new-id takes a full entity ID; --automatic-id asks Home Assistant to propose
+one for the pending name and area. The preview adds "entityId" with the
+resulting ID and reports a collision or a different domain in "problem" (with no
+"hash") — automations, scripts and dashboards still referring to the old ID are
+not updated. If Home Assistant cannot propose an ID, "unavailable" lists
+"automaticId", no "hash" is given, and --approve fails with ha_error. Enabling a
+disabled entity may report "requireRestart" or "reloadDelay".
+
+${updateApprovalHelp}
+
+Replace the example entity ID with one from your instance.
 
   hactl registry entity update light.kitchen --name 'Kitchen ceiling' --dry-run`
   },
@@ -1638,11 +1723,15 @@ const deviceUpdateCommand = buildCommand<DeviceFlags, [string], HactlContext>({
     brief: 'Update device metadata after preview',
     fullDescription: `Update device metadata after preview
 
-Update device <device-id> metadata. Changes only the given fields: --name/--clear-name (the custom name; clearing
-it falls back to the integration's name), --area/--clear-area,
---label/--clear-labels (repeated flags replace the whole list) and
---disable/--enable. The area and labels must exist. Home Assistant refuses
-composite devices. ${approvalHelp}
+Updates device <device-id> metadata, changing only the given fields:
+--name/--clear-name (the custom name; clearing it falls back to the
+integration's name), --area/--clear-area, --label/--clear-labels (repeated flags
+replace the whole list) and --disable/--enable. The area and labels must exist.
+Home Assistant refuses composite devices.
+
+${updateApprovalHelp}
+
+Replace the example IDs with ones from your instance.
 
   hactl registry device update dev-1 --area kitchen --dry-run`
   },
