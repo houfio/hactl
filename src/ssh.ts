@@ -10,7 +10,7 @@ export type SshRunner = (target: string, command: string) => Promise<ToolResult>
 /** `ssh` exits with 255 when it fails itself, as opposed to the remote command failing. */
 const sshFailure = 255;
 
-export function sshArgs(target: string, command: string): readonly string[] {
+function sshArgs(target: string, command: string): readonly string[] {
   return [
     '-o',
     'BatchMode=yes',

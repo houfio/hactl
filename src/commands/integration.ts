@@ -49,7 +49,7 @@ export const adminHint = (active: ActiveContext): string =>
     : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`;
 
 /** HA's own not_found is the only evidence of a missing entry; anything else is a failure. */
-export async function readConfigEntry(
+async function readConfigEntry(
   session: HaSession,
   active: ActiveContext,
   id: string
