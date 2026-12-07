@@ -34,7 +34,8 @@
     "esbuild": "0.28.2",
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
-    "typescript": "7.0.2"
+    "typescript": "7.0.2",
+    "yaml": "2.9.1"
   },
   "engines": {
     "node": ">=26"

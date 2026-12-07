@@ -102,9 +102,9 @@ Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and se
 and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
 applying it, and \`hactl diagnose\` summarizes instance health or collects details
 about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
-automation, script and scene configs, \`hactl integration\` reloads or
-removes config entries, and \`hactl registry\` changes area, floor, label,
-entity and device metadata after a previewed approval.
+automation, script and scene configs and storage-mode dashboard bodies,
+\`hactl integration\` reloads or removes config entries, and \`hactl registry\`
+changes area, floor, label, entity and device metadata after a previewed approval.
 \`hactl snapshot\` records a scoped baseline
 and \`hactl diff\` compares the live instance against one.
 

@@ -185,13 +185,13 @@ const backupSchema = type({
   backupId: 'string',
   context: 'string',
   url: 'string',
-  kind: `'automation' | 'script' | 'scene'`,
+  kind: `'automation' | 'script' | 'scene' | 'dashboard'`,
   id: 'string',
   createdAt: 'string',
   config: 'unknown'
 });
 
-type Backup = typeof backupSchema.infer;
+export type Backup = typeof backupSchema.infer;
 
 const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
 
