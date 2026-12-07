@@ -160,7 +160,10 @@ async function applyDashboard(
       desired = applyDashboardPatch(live.body, parsedPatch!);
     }
     const desiredHash = configHash(desired);
-    const issues = unknownRefs(dashboardReferencesOf(desired), await liveReferences(session, token));
+    const issues = unknownRefs(
+      dashboardReferencesOf(desired),
+      await liveReferences(session, token)
+    );
     if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
       const ref = issues[0]!;
       throw new NotFoundError(
@@ -185,7 +188,11 @@ async function applyDashboard(
             bodyAbsent: live.absent ? true : undefined,
             nextHash: desiredHash,
             diff: configDiff(
-              live.absent ? {} : typeof live.body === 'string' ? redactText(live.body, token) : live.body,
+              live.absent
+                ? {}
+                : typeof live.body === 'string'
+                  ? redactText(live.body, token)
+                  : live.body,
               desired,
               token
             ),

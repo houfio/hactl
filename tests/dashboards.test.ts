@@ -377,7 +377,10 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
   // Duplicate keys in JSON Patch are rejected
   assert.throws(
     () =>
-      parseDashboardPatch('[{"op":"replace","path":"/title","path":"/views","value":"x"}]', 'patch'),
+      parseDashboardPatch(
+        '[{"op":"replace","path":"/title","path":"/views","value":"x"}]',
+        'patch'
+      ),
     /unique/i
   );
 

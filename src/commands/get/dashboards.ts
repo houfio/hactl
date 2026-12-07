@@ -1,6 +1,11 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../../context.ts';
-import { findDashboard, listDashboards, readDashboardBody, redactDashboardBody } from '../../dashboards.ts';
+import {
+  findDashboard,
+  listDashboards,
+  readDashboardBody,
+  redactDashboardBody
+} from '../../dashboards.ts';
 import { redactData } from '../../redact.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, listFlags, withHa, type ListFlags } from './read.ts';

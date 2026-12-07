@@ -67,7 +67,10 @@ async function rollbackDashboard(
     const live = await readDashboardBody(session, token, dashboard, false);
     const nextHash = configHash(config);
     if (flags.dryRun === true) {
-      const issues = unknownRefs(dashboardReferencesOf(config), await liveReferences(session, token));
+      const issues = unknownRefs(
+        dashboardReferencesOf(config),
+        await liveReferences(session, token)
+      );
       printJson(
         context,
         redactData(
@@ -79,7 +82,11 @@ async function rollbackDashboard(
             bodyAbsent: live.absent ? true : undefined,
             nextHash,
             diff: configDiff(
-              live.absent ? {} : typeof live.body === 'string' ? redactText(live.body, token) : live.body,
+              live.absent
+                ? {}
+                : typeof live.body === 'string'
+                  ? redactText(live.body, token)
+                  : live.body,
               typeof config === 'string' ? redactText(config, token) : config,
               token
             ),
