@@ -1,0 +1,147 @@
+# git-sync Specification
+
+## Purpose
+
+Lets agents and people reconcile explicitly owned editor-managed resources with a selected HA instance without silently overwriting changes on either side.
+
+## Requirements
+
+### Requirement: Versioned workspace ownership
+The canonical current workspace directory SHALL contain `hactl-sync.json`, a strict versioned manifest mapping owned supported resource IDs to relative body files or explicit deletion entries. Automation, script and scene body files SHALL contain JSON objects. Sync SHALL reject duplicate identities or paths, unknown kinds, fields or versions and paths outside the workspace, including symlink escapes. Missing bodies and removed entries SHALL NOT cause HA deletes.
+
+#### Scenario: Missing owned body
+- **WHEN** a manifest entry names a body that is missing
+- **THEN** planning fails without an HA write
+
+### Requirement: Explicit target enrollment
+`hactl sync enroll <context> <url>` SHALL confirm the context and normalized URL selected by trusted local settings without overriding them. Private enrollment SHALL bind the canonical workspace path, enrollment ID, context and normalized URL. No workspace input SHALL provide endpoints, credentials, SSH settings, remote paths or executable hooks.
+
+#### Scenario: Separate checkout
+- **WHEN** a user runs sync from another checkout of the same Git revision
+- **THEN** it requires its own enrollment and does not reuse the first checkout's baseline
+
+### Requirement: Target changes invalidate enrollment
+Sync SHALL refuse a changed context name or normalized URL before contacting HA. Switching or replacing a target SHALL require `sync enroll --replace` without carrying baselines or plans into the new enrollment. HA exposes no stable instance ID, so help SHALL state that a different instance at the same URL is not detected.
+
+#### Scenario: Repository selects a different existing profile
+- **GIVEN** an enrolled workspace's project settings select a different locally defined context
+- **WHEN** the user applies an old plan
+- **THEN** sync refuses before contacting HA and neither enrollment nor baseline changes
+
+### Requirement: Supported editor resources and confirmed absence
+Sync SHALL support automations, scripts and scenes through the editor REST API, without SSH or host file fallback. Live reads SHALL distinguish present, confirmed absent and unavailable. Only HA's JSON `Resource not found` 404 for an editor config SHALL establish absence; other 404s, read errors and permission refusals SHALL NOT.
+
+#### Scenario: Endpoint capability is unknown
+- **WHEN** the editor route answers a plain-text 404 instead of HA's JSON `Resource not found`
+- **THEN** the resource is unavailable and no create is proposed
+
+### Requirement: Editor creates shall not shadow live YAML IDs
+An editor-managed create SHALL require API evidence the item is missing and a successful live ID check showing no matching YAML-defined resource, both at plan and immediately before write.
+
+#### Scenario: ID held by a YAML-defined automation
+- **WHEN** an owned proposed create has an ID used by a visible YAML-defined automation
+- **THEN** the plan reports a conflict naming it and proposes no create
+
+### Requirement: Adopt and pull explicit resources
+`hactl sync adopt <kind> <id>` SHALL add a selected live body without overwriting a local entry or file. `hactl sync pull <kind> <id>` SHALL reread and import only selected HA-only drift without replacing local edits or adopting implicitly. Pulling an HA deletion SHALL require `--accept-deletion`. Neither command SHALL mutate HA or invoke Git.
+
+#### Scenario: API-visible host edit
+- **GIVEN** an enrolled resource's local body matches its baseline
+- **WHEN** a backing-file edit changes the editor API result and the user pulls it
+- **THEN** the intended local body and accepted baseline are updated without changing HA
+
+### Requirement: Local exports are recoverable
+Adopt and pull SHALL record a baseline only after verifying the intended local state is complete. After interruption, sync SHALL complete only safe bookkeeping or block affected operations for local repair without overwriting unrelated edits.
+
+#### Scenario: Local body changed during interruption
+- **WHEN** an interrupted pull is found and its intended result cannot be verified
+- **THEN** sync requires local repair without overwriting the body or advancing its baseline
+
+### Requirement: Three-way plan
+`hactl sync plan` SHALL report unchanged, local-only, HA-only, converged, divergent and unavailable outcomes for explicitly owned IDs. It SHALL compare baseline, desired and live state with versioned semantic fingerprints in storage-normalized form and explicit absence. Existing bodies without baselines SHALL require adoption. New owned IDs with confirmed absence MAY propose a create if supported.
+
+#### Scenario: Singular automation body
+- **GIVEN** the local body uses `trigger` and `action` without an `id`
+- **WHEN** HA adds `id` and stores semantically matching plural fields
+- **THEN** the planner does not report drift
+
+#### Scenario: Independent convergence
+- **WHEN** local and HA changes produce the same semantic value
+- **THEN** the plan reports convergence and proposes no HA write
+
+### Requirement: Review plans without storing raw bodies
+Plan review SHALL print redacted JSON with plan ID, context and normalized URL, and ordered outcomes, operations and field changes. The private plan SHALL bind enrollment, input digest, normalization version, desired fingerprints and exact live hashes or confirmed absence. It SHALL NOT store raw bodies.
+
+#### Scenario: Preview a credential-bearing update
+- **WHEN** an owned resource has changed fields that shared redaction would hide
+- **THEN** plan review reports the proposed write with those values redacted
+
+### Requirement: Plan-bound guarded apply
+`hactl sync apply <plan-id> --approve <plan-id>` SHALL require matching IDs. Before writes, apply SHALL check enrollment, target, input digest, references and all write preconditions. Divergent, unavailable or unbaselined existing entries SHALL block apply; HA-only entries SHALL remain untouched. An approved converged entry MAY advance its baseline after rechecking both sides without a write.
+
+#### Scenario: Approval for another plan
+- **WHEN** the supplied approval ID does not match the plan ID
+- **THEN** apply refuses without an HA write
+
+### Requirement: Dispatch requires a fresh live precondition
+Each sync write SHALL recheck the exact stored hash or confirmed absence just before dispatch, persist a private preimage for updates or deletes, and verify persistence by read-back. Stale input or live expectations SHALL fail with `conflict`. Standalone `apply --if-hash` semantics SHALL remain unchanged.
+
+#### Scenario: A create plan becomes stale
+- **WHEN** HA has a config or colliding live ID that was absent at planning
+- **THEN** sync fails with `conflict` and does not write to that ID
+
+### Requirement: Deletes require prior enrolled ownership
+Sync SHALL delete only an ID with accepted ownership in the current enrollment, when an explicit tombstone is present in the digest-bound manifest and the delete is shown and approved in the plan. A tombstone alone SHALL NOT grant ownership.
+
+#### Scenario: New tombstone
+- **WHEN** a workspace adds a deletion entry for a resource never owned under this enrollment
+- **THEN** sync refuses and sends no DELETE
+
+### Requirement: Recoverable non-atomic apply
+Once approval and enrollment are identified, apply SHALL journal before preflight. It SHALL distinguish refusal before dispatch, completion and halted apply after dispatch, recording verified, failed, unknown and unattempted operations. It SHALL return a journal ID on success or in the stderr hint on failure once a journal exists. Failure stdout SHALL remain empty.
+
+#### Scenario: Late conflict after a verified write
+- **WHEN** the next resource changes after preflight and a preceding operation already verified
+- **THEN** apply fails with `conflict`, empty stdout and a journal ID in the stderr hint, preserving the preceding verified result
+
+### Requirement: Persist progress before proceeding
+Apply SHALL persist required preimages and in-flight records before dispatch and verified outcomes before baseline updates. It SHALL stop after failed or unresolved operations. After ambiguous dispatch or interruption, it SHALL reread, keep unresolved outcomes unknown, and complete only verified bookkeeping. It SHALL NOT replay writes or automatically undo them. Standalone rollback SHALL NOT accept sync preimages.
+
+#### Scenario: Process exits during dispatch
+- **WHEN** an approved apply finds an interrupted operation for its enrolled target
+- **THEN** it rereads it, records verified or unresolved state, requires a fresh plan and sends no further writes
+
+### Requirement: Local journal inspection
+`hactl sync journal <journal-id>` SHALL read only private local journal state. It SHALL print redacted JSON with the journal and plan IDs, target, phase and per-operation kind, ID, operation and outcome. It SHALL NOT print raw preimages, contact HA or change state.
+
+#### Scenario: Inspect after a failed apply
+- **WHEN** a user supplies the journal ID from a failed apply
+- **THEN** JSON distinguishes verified, failed, unknown and unattempted operations without contacting the instance
+
+### Requirement: Persistence is not runtime activation
+Sync SHALL neither reload nor restart HA explicitly. It SHALL describe API persistence separately from asynchronous reload, runtime activation and health, state that the editor API persists to its files even when the configuration does not load them, and distinguish API-visible backing-file drift from arbitrary host edits.
+
+#### Scenario: Read-back succeeds before automatic reload
+- **WHEN** the editor API reflects the newly stored body before runtime activation
+- **THEN** the result reports persistence verification only
+
+### Requirement: Sync help
+Sync command help SHALL document workspace scope, arguments, effects, target confirmation, approval, redacted output and journal recovery. It SHALL explain that the last live check is client-side, not an atomic compare-and-swap.
+
+#### Scenario: Help
+- **WHEN** the user runs `hactl sync --help`
+- **THEN** it describes each route, its effect, plan approval and that the live check is not atomic
+
+### Requirement: Sync state and effects
+Enrollments, baselines, plans, journals and preimages SHALL live in the `sync/` state subfolder. `sync apply` can change HA; `sync enroll`, `adopt`, `plan` and `pull` SHALL NOT change HA but can write local files; `sync journal` only reads local state. Root help SHALL classify each route accordingly.
+
+#### Scenario: Root help
+- **WHEN** the user runs `hactl --help`
+- **THEN** it lists `sync apply` among the commands that can change the instance and the other sync routes as local-only or read-only
+
+### Requirement: Sync preimages exclude the active token
+A sync preimage SHALL follow the shared rule for private recovery data. If the config to back up contains the active token literally, the operation SHALL write neither the preimage nor the HA change, and record the failure without the token.
+
+#### Scenario: Active token refused in sync preimage
+- **WHEN** an approved sync operation would back up a config containing the active token
+- **THEN** it writes neither that preimage nor the HA change, and records failure without the token
