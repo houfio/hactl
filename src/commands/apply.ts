@@ -19,6 +19,7 @@ import { baseUrl } from '../contexts.ts';
 import { applyDashboardPatch, readDashboardFile, readDashboardPatch } from '../dashboard-body.ts';
 import {
   assertNotRecoveryMode,
+  dashboardReferencesOf,
   findDashboard,
   listDashboards,
   readDashboardBody,
@@ -159,7 +160,7 @@ async function applyDashboard(
       desired = applyDashboardPatch(live.body, parsedPatch!);
     }
     const desiredHash = configHash(desired);
-    const issues = unknownRefs(referencesOf(desired), await liveReferences(session, token));
+    const issues = unknownRefs(dashboardReferencesOf(desired), await liveReferences(session, token));
     if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
       const ref = issues[0]!;
       throw new NotFoundError(

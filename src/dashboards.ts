@@ -1,7 +1,7 @@
 import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
 import { parseResult } from './commands/get/read.ts';
-import { configHash } from './config-store.ts';
+import { configHash, referencesOf, type Reference } from './config-store.ts';
 import { AdminRequiredError, HaCommandError, HaError, NotFoundError } from './errors.ts';
 import { redactData, redactText } from './redact.ts';
 import { compact } from './resources.ts';
@@ -27,6 +27,30 @@ export interface DashboardSummary {
 }
 
 export type DashboardBody = Readonly<Record<string, unknown>> | string;
+
+const dashboardBuiltInActions = new Set([
+  'none',
+  'more-info',
+  'toggle',
+  'navigate',
+  'url',
+  'call-service',
+  'perform-action',
+  'assist',
+  'fire-dom-event'
+]);
+
+/** Literal references in a dashboard body, excluding Lovelace's built-in `action` keywords. */
+export function dashboardReferencesOf(config: unknown): Reference[] {
+  return referencesOf(config).filter(
+    (ref) =>
+      !(
+        ref.kind === 'service' &&
+        (ref.path === 'action' || ref.path.endsWith('.action')) &&
+        dashboardBuiltInActions.has(ref.id)
+      )
+  );
+}
 
 /** Redacts a dashboard body, treating raw string bodies as free text so YAML credential fields are hidden. */
 export function redactDashboardBody(body: DashboardBody, token: Secret): unknown {
