@@ -6,7 +6,7 @@ Keeps credentials held by a Home Assistant instance, and hactl's own token, out 
 ## Requirements
 
 ### Requirement: Everything from the instance is redacted
-Every value any hactl command prints, or writes to a file it is asked to write such as a snapshot, that comes from the instance or its host SHALL be redacted, including error messages and hints carrying its text. A hidden part is replaced by `REDACTED`. There SHALL be no way to turn this off. Entity, device, area and service ids are never redacted, except where rendered text holds a secret value within one. The backups `apply` keeps for `rollback` are the only unredacted copies.
+Every value any hactl command prints, or writes to a file it is asked to write such as a snapshot, that comes from the instance or its host SHALL be redacted, including error messages and hints carrying its text. A hidden part is replaced by `REDACTED`. There SHALL be no way to turn this off. Entity, device, area and service ids are never redacted, except where rendered text holds a secret value within one. State-folder recovery data is the only unredacted copy.
 
 #### Scenario: Error message
 - **WHEN** HA rejects a call with a message containing `https://u:p@host/`
@@ -218,9 +218,14 @@ In a trace, the value of a `code` key in the data of a service call that a step 
 - **THEN** `hactl traces` prints that step's `code` as `REDACTED`
 
 ### Requirement: Backups exclude the active token
-The backups `apply` writes in the state folder hold the raw pre-edit config, so `rollback` can restore it exactly, and are never printed unredacted. If a pre-edit config contains the active token literally, `apply` SHALL refuse to write the backup or change the instance, failing with `ha_error`.
+Private recovery data in the state folder, such as the backups `apply` writes for `rollback`, holds raw pre-edit content so it can be restored exactly, and is never printed unredacted. If that content contains the active token literally, the command SHALL refuse to write it or change the instance, failing with `ha_error`.
 
 #### Scenario: Active token refused in backup
 - **GIVEN** an existing automation config literally contains the active `hactl` bearer token
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json`
 - **THEN** it fails with `ha_error`, writes no backup file, and does not modify HA
+
+#### Scenario: Active token refused in a dashboard backup
+- **GIVEN** a dashboard body literally contains the active `hactl` bearer token
+- **WHEN** the user applies a change to that dashboard
+- **THEN** it fails with `ha_error`, writes no backup file, and does not save the dashboard
