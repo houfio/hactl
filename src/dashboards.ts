@@ -3,6 +3,7 @@ import type { ActiveContext } from './active.ts';
 import { parseResult } from './commands/get/read.ts';
 import { configHash } from './config-store.ts';
 import { AdminRequiredError, HaCommandError, HaError, NotFoundError } from './errors.ts';
+import { redactData, redactText } from './redact.ts';
 import { compact } from './resources.ts';
 import type { Secret } from './secret.ts';
 import type { HaSession } from './ws.ts';
@@ -26,6 +27,11 @@ export interface DashboardSummary {
 }
 
 export type DashboardBody = Readonly<Record<string, unknown>> | string;
+
+/** Redacts a dashboard body, treating raw string bodies as free text so YAML credential fields are hidden. */
+export function redactDashboardBody(body: DashboardBody, token: Secret): unknown {
+  return typeof body === 'string' ? redactText(body, token) : redactData(body, token);
+}
 
 export type DashboardReadResult =
   | { readonly absent: true }

@@ -1,6 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../../context.ts';
-import { findDashboard, listDashboards, readDashboardBody } from '../../dashboards.ts';
+import { findDashboard, listDashboards, readDashboardBody, redactDashboardBody } from '../../dashboards.ts';
 import { redactData } from '../../redact.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, listFlags, withHa, type ListFlags } from './read.ts';
@@ -83,7 +83,7 @@ Replace the example URL path with one from your instance.
         title: dashboard.title,
         mode: dashboard.mode,
         hash: body.hash,
-        config: body.body
+        config: redactDashboardBody(body.body, activeToken)
       });
     });
     printJson(this, redactData(value, token));

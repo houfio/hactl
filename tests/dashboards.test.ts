@@ -164,7 +164,7 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
     bodies: new Map<string, unknown>([
       ['energy-overview', secretBody],
       ['alpha-yaml', { title: 'Alpha', views: [] }],
-      ['string-board', 'title: raw string body']
+      ['string-board', 'title: raw string body\npassword: supersecret']
     ])
   });
 
@@ -208,8 +208,9 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
     title: 'Raw',
     mode: 'storage',
     hash: configHash(store.bodies.get('string-board')),
-    config: 'title: raw string body'
+    config: 'title: raw string body\npassword: REDACTED'
   });
+  assert.ok(!rawString.stdout.includes('supersecret'));
 });
 
 test('get dashboards <url-path> fails not_found for unlisted paths and never reads the default dashboard', async () => {
