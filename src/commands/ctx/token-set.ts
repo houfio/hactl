@@ -11,21 +11,18 @@ import { contextNameParameter } from '../flags.ts';
 
 export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string], HactlContext>({
   docs: {
-    brief:
-      "Store a context's token in the OS keychain, read from a hidden prompt or standard input",
-    fullDescription: `Store a context's token in the OS keychain, read from a hidden prompt or standard input
+    brief: "Store a context's token in the OS keychain",
+    fullDescription: `Store a context's token in the OS keychain
 
-Create a long-lived access token in your Home Assistant profile. This replaces the token
-for an existing context without checking it against Home Assistant.
-On a terminal it reads from a hidden prompt on standard error; otherwise it reads
-standard input to EOF and removes one trailing line ending. Empty input and the
---token flag are rejected.
+Create a long-lived access token in your Home Assistant profile, then give it to this
+command on a terminal's hidden prompt or piped to standard input, never as a flag.
+It reads stdin to EOF and drops one trailing line ending. Empty input and --token are
+rejected. The token is stored for the named context without checking it against Home
+Assistant.
 
-Prints the context as JSON with its token status and, if active, what selected it
-(see \`hactl ctx list --help\`). Never prints the token. Use \`hactl ctx verify\` to test
-the token after selecting the context. If HACTL_TOKEN applies, verification still uses
-it instead of the token just stored. Unset HACTL_TOKEN to test the keychain token.
-Replace home with an existing context name.
+Prints the context as JSON with its token status (see \`hactl ctx list --help\`), never
+the token. A set HACTL_TOKEN still wins over the stored one. Unset it to test the
+keychain token with \`hactl ctx verify\`.
 
   hactl ctx token-set home`
   },

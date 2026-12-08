@@ -41,34 +41,30 @@ export const diffCommand = buildCommand<DiffFlags, [string], HactlContext>({
     fullDescription: `Diff the live instance against a saved snapshot
 
 Reads a snapshot file written by \`hactl snapshot\` (<path>, or - for standard
-input) — anything that is not one fails usage_error before connecting, as does a
-version-1 snapshot — then captures the active context under the snapshot's
-recorded "scope" and prints the field-level JSON diff. Before connecting, the
-snapshot's "targetFingerprint" is checked against the active context: a different
-context name or URL fails conflict unless --cross-instance is given, which runs
-the normal diff and never reports the fingerprint as a change. Contexts that
-alias the same instance also need --cross-instance. The check compares a hash of
-the name and normalized URL; it cannot detect an instance replaced at the same
-URL. If a scoped area,
-floor or label ID no longer exists there, diff fails with not_found.
+input), then captures the active context under the snapshot's recorded "scope"
+and prints the field-level JSON diff. Input that is not a version-1 snapshot
+fails usage_error before connecting.
 
-Identical prints exactly { "changed": false }. Otherwise prints
+Before connecting, the snapshot's "targetFingerprint" (a hash of context name
+and normalized URL) is checked: a different name or URL fails conflict unless
+--cross-instance is given, which runs the normal diff and never reports the
+fingerprint as a change. Contexts aliasing the same instance need it too.
+An instance replaced at the same URL is not detected. A scoped area, floor or
+label ID gone from the instance fails not_found.
+
+Identical prints exactly { "changed": false }. Otherwise
 { "changed": true, "entities", "devices", "areas", "floors", "labels" } with the
-sections that differ. "added" and "removed" list full items; "changed" lists
+sections that differ. "added" and "removed" list full items. "changed" lists
 { "id", "changes": { <field>: { "before", "after" } } }. Empty lists and absent
 sides are omitted. Attribute changes appear as "attributes.<key>" when
-attributes were captured. Capture time and the state's last-changed timestamp
-are not compared; any recorded field that differs still counts as drift.
+attributes were captured. Capture time and last-changed timestamps are not
+compared. Any other recorded field that differs counts as drift.
 
-By default, either result exits with status 0. With --exit-code the exit status is 2
-on drift (the diff is still printed, with nothing on stderr) and 0 when identical.
-Failures keep their normal exit status and write no diff.
+Either result exits 0. --exit-code gives 2 on drift (diff still printed) and 0
+when identical. Failures keep their normal exit status and write no diff.
 
-Recognizable credentials are replaced with REDACTED, so changes that redact to the
-same value are not reported. Review output before sharing it; a secret without
-a recognizable name or shape can remain. This command only reads from Home Assistant.
-
-Replace the example path with one of your snapshots.
+Values that redact to the same REDACTED are not reported. Recognizable secrets
+print as REDACTED. Others may not, so review output before sharing it.
 
   hactl diff /tmp/before.json
   hactl snapshot | hactl diff -

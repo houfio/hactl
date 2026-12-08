@@ -5,7 +5,7 @@ import { TimeoutError } from '../errors.ts';
 import { parseResult } from '../ha.ts';
 import { hideSecrets, redactData, redactState } from '../redact.ts';
 import { compact } from '../resources.ts';
-import { iso, parseWindow } from '../window.ts';
+import { iso, parseWindow, windowHelp } from '../window.ts';
 import { listFlags } from './get/read.ts';
 import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
@@ -33,39 +33,26 @@ export const historyCommand = buildCommand<HistoryFlags, string[], HactlContext>
     brief: 'Read recorded state changes of entities over a time window',
     fullDescription: `Read recorded state changes of entities over a time window
 
-Prints a JSON array with one object per entity returned by Home Assistant. Each
-object has an entity "id" and a "changes" array, oldest first. Each change has
-"time" (ISO 8601 UTC) and "state", plus "attributes" when requested and returned.
-An entity can be absent even if its ID exists; if Home Assistant returns no
-entities, the result is []. This covers continuous sensors — ones with a unit
-of measurement — that Home Assistant omits from \`hactl logbook\`.
+Prints a JSON array with one object per entity Home Assistant returns: an entity
+"id" and a "changes" array, oldest first. Each change has "time" (ISO 8601 UTC)
+and "state", plus "attributes" when requested and returned. An entity can be
+absent even if its ID exists. No entities gives []. This covers continuous
+sensors (ones with a unit of measurement) that \`hactl logbook\` omits.
 
-By default Home Assistant filters for significant changes, and attributes are
-left out. --all-changes turns off that filter, so changes that only altered
-attributes can also appear. Use --attributes to see the recorded attributes.
---limit <n> keeps at most the newest n changes per entity, with no limit by
-default. Home Assistant may add a change at the window start to show the value
-at that time.
+By default Home Assistant filters for significant changes and attributes are
+left out. --all-changes turns off that filter so attribute-only changes appear.
+Use --attributes to see the recorded attributes. --limit <n> keeps at most the
+newest n changes per entity. Home Assistant may add a change at the window
+start to show the value at that time.
 
---since and --until bound the window. Each accepts a duration (a whole number
-with s, m, h or d, such as 30m or 7d) that far before now, a date like
-2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00 —
-local time unless it carries Z or an offset. The end defaults to now. Without
---since, the start is one hour before the end, so the default window is the
-last hour. A value that cannot be read, a start in the future, or a
-start not before the end fails with usage_error before connecting; the end may
-be in the future.
+${windowHelp}
 
-An unknown <entity-id> fails with not_found before the history is read. How far
-back the history reaches depends on the recorder (purge_keep_days, 10 days by
-default). A window Home Assistant cannot answer within 10 seconds fails with
-timeout; narrow the window or the entity list.
+An unknown <entity-id> fails not_found before the history is read. How far back
+history reaches depends on the recorder (purge_keep_days, 10 days by default).
+A window Home Assistant cannot answer within 10 seconds fails timeout.
 
-Only reads: nothing on the instance changes, no admin token or SSH is needed.
-Credentials are printed as REDACTED, including states of password helpers; a
-secret without a recognizable name or shape cannot be caught.
-
-Replace the example IDs with ones from your instance.
+Recognizable secrets print as REDACTED, states of password helpers included.
+Others may not.
 
   hactl history sensor.kitchen_temp
   hactl history sensor.kitchen_temp --since 7d --attributes
@@ -75,7 +62,7 @@ Replace the example IDs with ones from your instance.
     positional: {
       kind: 'array',
       parameter: {
-        brief: 'Entity ID whose history to read; repeatable',
+        brief: 'Entity ID whose history to read (repeatable)',
         parse: String,
         placeholder: 'entity-id'
       },

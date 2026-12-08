@@ -100,53 +100,31 @@ A context is a named Home Assistant connection profile. The active context is th
 profile selected for the command. Create a long-lived access token in your Home
 Assistant profile, then set up a context (see \`hactl ctx --help\`).
 
-Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and see what happened with
-\`hactl logs\`, \`hactl logbook\` and \`hactl history\`. Try Jinja with \`hactl template\`.
-\`hactl overview\` summarizes the instance, \`hactl search\` finds resources by text,
-\`hactl related\` shows resources related to one and \`hactl traces\` follows automation
-and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
-applying it, and \`hactl diagnose\` collects details about one entity, device or
-integration. \`hactl apply\` and \`hactl rollback\` manage editor-managed
-automation, script and scene configs and storage-mode dashboard bodies,
-\`hactl integration\` reloads or removes config entries, and \`hactl registry\`
-changes area, floor, label, entity and device metadata after a previewed approval.
-\`hactl components\` exports or replaces allowlisted custom components over SSH.
-\`hactl snapshot\` records a scoped baseline
-and \`hactl diff\` compares the live instance against one.
+\`hactl get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`logbook\`, \`history\`,
+\`traces\`, \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\`, \`diff\` and
+\`sync journal\` only read. \`snapshot --out\` and \`components pull --out\` write only
+local files. \`hactl call\`, \`apply\`, \`rollback\`, \`integration\`, \`registry\`,
+\`components push\` and \`sync apply\` change the instance, except with \`--dry-run\`.
+\`query\` calls only services HA marks as requiring a response. \`ctx\`, \`upgrade\`,
+\`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\` change only this machine.
+Every command and group has its own \`--help\`.
 
-\`get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`history\`, \`logbook\`, \`traces\`,
-\`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\` and \`diff\` only read —
-\`snapshot --out\` and \`components pull --out\` write only local files. Use \`call\`, \`apply\`, \`rollback\`,
-\`integration\`, \`registry\` and \`components push\` for actions that change the instance —
-\`integration delete --dry-run\` and \`registry <kind> <op> --dry-run\` only read.
-\`query\` only calls services Home Assistant marks as requiring a response; it relies on the
-integration to decide whether the service changes the instance.
-\`sync apply\` can also change the instance. \`sync journal\` only reads local state.
-\`ctx\`, \`upgrade\`, \`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\`
-change only this machine.
-Every command and group has its own \`--help\` with usage, behavior and output.
+Results print as JSON, except \`logs\` (plain text), \`watch\` (one JSON object per
+line) and \`template\` (string results as text). A failure prints nothing on
+standard output, except a broken \`logs --follow\` or \`watch\` stream keeps the
+lines it already printed. Standard error starts with a stable code and a message,
+sometimes a \`hint:\` line. Exit status: 252 for bad flags or arguments, 251 for an
+unknown command, 1 for other failures. \`hactl diff --exit-code\` returns 2 on drift.
 
-Command results go to standard output as JSON, except that \`hactl logs\` prints plain
-text, \`hactl watch\` streams one JSON object per line (NDJSON), and \`hactl template\`
-prints string results as text. Help and version information are text.
-
-A failure prints nothing on standard output, except that a lost \`hactl logs --follow\`
-or \`hactl watch\` stream fails after the lines it already printed. A \`hactl watch\`
-timeout while waiting for a state also leaves earlier lines on standard output.
-Standard error starts with a stable code and a message, sometimes followed by a
-\`hint:\` line. In the shell, the exit status is 252 for bad flags or arguments,
-251 for an unknown command, and 1 for other failures.
-With \`hactl diff --exit-code\`, status 2 reports drift rather than a failure.
-
-For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN then
-replaces the keychain token for that context only. See \`hactl ctx --help\`.
+For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN
+then replaces the keychain token for that context only (see \`hactl ctx --help\`).
 
 Error codes:
 ${Object.entries(errorMeanings)
   .map(([code, meaning]) => `  ${code.padEnd(23)}${meaning}`)
   .join('\n')}
 
-To get started, replace the example URL with your own:
+To get started:
 
   hactl ctx set home --url https://ha.example.com --install haos
   hactl ctx token-set home

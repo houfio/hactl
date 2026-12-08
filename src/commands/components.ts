@@ -45,26 +45,23 @@ const pullCommand = buildCommand<PullFlags, [string], HactlContext>({
     fullDescription: `Export an allowed custom component over SSH
 
 Prints the component's manifest with --dry-run, or copies
-/config/custom_components/<domain> from the active context into a new local
-directory. The domain must be in the context's component allowlist first (see
-\`hactl ctx set <name> --component <domain>\`). Cached interpreter files
-(__pycache__ folders and *.pyc files) are never part of an export. Trees are
-limited to ${maxComponentFiles} files, ${maxComponentBytes / 1024 / 1024} MiB total and paths ${maxComponentDepth} levels deep.
-After the transfer, the received files are compared to the manifest and then
-verified again on disk; an export that contains the context token or a
-redaction placeholder is refused, and nothing is written.
+/config/custom_components/<domain> into a new local directory. The domain must
+be in the context's component allowlist (see \`hactl ctx set <name> --component
+<domain>\`). Cached interpreter files (__pycache__ folders and *.pyc files) are
+never exported. Trees are limited to ${maxComponentFiles} files,
+${maxComponentBytes / 1024 / 1024} MiB total and paths ${maxComponentDepth}
+levels deep. After the transfer, the received files
+are compared to the manifest and verified again on disk. An export containing
+the context token or a redaction placeholder is refused with nothing written.
 
 --out <directory> is required unless --dry-run. The path must not exist: files
 are written to a hidden sibling directory first and renamed into place, so a
 failed export leaves nothing behind.
 
 Success prints {domain, out, hash, files}. --dry-run prints
-{domain, hash, files: [{path, size, sha256}]} and transfers no file bytes.
-Recognizable credentials print as REDACTED, but a secret without a
-recognizable name or shape cannot be caught — review the output before
-sharing it.
+{domain, hash, files: [{path, size, sha256}]} and transfers no bytes.
 
-Replace the example domain with one from your instance:
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl components pull my_integration --out integrations/my_integration
   hactl components pull my_integration --dry-run`
@@ -243,42 +240,41 @@ const pushCommand = buildCommand<PushFlags, [string], HactlContext>({
     fullDescription: `Replace an allowed custom component over SSH
 
 Copies a local directory to /config/custom_components/<domain> on the active
-context. The domain must be in the context's component allowlist first (see
+context. The domain must be in the context's component allowlist (see
 \`hactl ctx set <name> --component <domain>\`). The source must be a plain
 directory of regular files: symlinks, hard links, special files, names with
-control characters, __pycache__ folders and *.pyc files are refused or skipped,
-and trees are limited to ${maxComponentFiles} files, ${maxComponentBytes / 1024 / 1024} MiB total and paths
-${maxComponentDepth} levels deep.
+control characters, __pycache__ folders and *.pyc files are refused or skipped.
+Trees are limited
+to ${maxComponentFiles} files, ${maxComponentBytes / 1024 / 1024} MiB total and
+paths ${maxComponentDepth} levels deep.
 
 Unless --dry-run, exactly one of --if-hash or --if-absent is required: the push
-fails conflict unless the live component still has the hash from a previous pull
-or dry run, or is absent. The guard is checked again remotely right before the
-write, and a local lock stops two hactl pushes at once — but an external editor
-can still race between check and write. Files are staged and moved one by one;
-a file present on the instance but missing from --from fails conflict, because
+fails conflict unless the live component still has the hash from a previous
+pull or dry run, or is absent. The guard is rechecked remotely right before the
+write, and a local lock stops two hactl pushes at once, but an external editor
+can still race between check and write. Files are staged and moved one by one.
+A file present on the instance but missing from --from fails conflict because
 hactl never removes live files. When the source has nothing new to write, the
 push is a noop and no remote command runs.
 
 Before writing, the live bytes of every replaced file are saved as a backup in
-$XDG_STATE_HOME/hactl/backups/<backupId>.json (or
-~/.local/state/hactl/backups/<backupId>.json) — the same private recovery data
-\`hactl apply\` writes, restored with \`hactl rollback\`. A push that only adds
-files writes no backup. A failed or unverifiable write reports which files
-verified, which are unknown and which were left untouched, and names the backup.
+$XDG_STATE_HOME/hactl/backups/<backupId>.json (default
+~/.local/state/hactl/backups), the same private recovery data \`hactl apply\`
+writes, restored with \`hactl rollback\`. A push that only adds files writes no
+backup. A failed or unverifiable write reports which files verified, which are
+unknown and which were left untouched, and names the backup.
 
-A pushed component does not load or reload by itself: restarting Home
-Assistant is a separate manual action.
+A pushed component does not load or reload by itself: restarting Home Assistant
+is a separate manual action.
 
---dry-run prints {domain, live, hash, added, changed, unchanged} and only reads.
-Success prints {domain, hash, added, changed, restartRequired, backupId}.
-Recognizable credentials print as REDACTED, but a secret without a
-recognizable name or shape cannot be caught — review the output before
-sharing it.
+--dry-run prints {domain, live, hash, added, changed, unchanged} and only
+reads. Success prints {domain, hash, added, changed, restartRequired,
+backupId}.
 
-Replace the example domain with one from your instance:
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl components push my_integration --from integrations/my_integration --if-absent
-  hactl components push my_integration --from integrations/my_integration --if-hash <sha256>
+  hactl components push my_integration --from integrations/my_integration --if-hash 9f86d081884c7d659a2feaa0c55ad015
   hactl components push my_integration --from integrations/my_integration --dry-run`
   },
   parameters: {
@@ -378,12 +374,12 @@ export const componentsRoutes = buildRouteMap<'pull' | 'push', HactlContext>({
     brief: 'Export and replace allowlisted custom components over SSH',
     fullDescription: `Export and replace allowlisted custom components over SSH
 
-Reads and writes /config/custom_components/<domain> through the active context's
-SSH target, on haos directly or inside the docker container. Only domains in the
-context's component allowlist are touched; allow one with
-\`hactl ctx set <name> --component <domain>\`. Cached interpreter files are never
-transferred, and hactl never removes files from the instance. A push does not
-load the component: restarting Home Assistant is a separate manual action.
+Reads and writes /config/custom_components/<domain> through the active
+context's SSH target, on haos directly or inside the docker container. Only
+domains in the context's component allowlist are touched. Allow one with
+\`hactl ctx set <name> --component <domain>\`. Cached interpreter files are
+never transferred, and hactl never removes files from the instance. A push does
+not load the component: restarting Home Assistant is a separate manual action.
 Both commands fail before any remote call when SSH is not configured.
 
   hactl components pull my_integration --out integrations/my_integration

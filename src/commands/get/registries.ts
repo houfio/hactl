@@ -32,10 +32,9 @@ object or fails with not_found.
 Fields: ${fields.map((field) => `"${String(field)}"`).join(', ')}. An ID adds ${details}.
 Absent fields are omitted.
 
---limit caps the list; --count prints {"count": n}. Neither can be used with an ID,
+--limit caps the list. --count prints {"count": n}. Neither can be used with an ID,
 and they cannot be combined.
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.`
+Recognizable secrets print as REDACTED. Others may not.`
     },
     parameters: {
       flags: { ...listFlags },

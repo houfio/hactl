@@ -100,60 +100,36 @@ export const watchCommand = buildCommand<WatchFlags, [], HactlContext>({
     ],
     fullDescription: `Stream live events as one JSON line each
 
-\`hactl watch\` streams events from Home Assistant, one JSON object per line on
-standard output (NDJSON).
-
-Without --event it streams state_changed; each line is
+Without --event it streams state_changed. Each line is
 { "time", "id", "from", "state", "attributes", "context", "parentContext" },
 omitting fields with no value. "from" is the previous state. When both states
-exist, "attributes" contains only the keys that changed (a removed key is
-null). "parentContext" is the parent of this event's context.
+exist, "attributes" holds only the keys that changed (a removed key is null).
 
---entity, --device, --domain, --area, --floor and --label restrict the stream
-and may be repeated; together they cover the union of matching entities. They
-resolve once when the command starts, so entities created later are not
-matched. --domain matches entities with a current state in that domain. The
-other target filters also include members of targeted groups and scenes. An
-unknown target or a domain with no current entities fails with not_found before
-subscribing. These filters apply to state_changed only; combining them with
---event is a usage_error.
+--entity, --device, --domain, --area, --floor and --label restrict the stream:
+repeatable, union of matches, resolved once at start so entities created later
+are not matched. Non-domain filters also include members of targeted groups and
+scenes. --domain needs entities with a current state. Unknown targets fail
+not_found before subscribing. These filters apply to state_changed only and
+cannot combine with --event.
 
---event <type> streams one event type instead; each line is
-{ "time", "event", "data", "context", "parentContext" }, omitting fields with no
-value. "data" contains the event payload with recognizable secrets redacted.
-Event types other than state_changed and Home Assistant's registry update
-events may need an admin token.
+--event <type> streams one event type. Each line is
+{ "time", "event", "data", "context", "parentContext" }. Event types outside
+state_changed and the registry update events may need an admin token.
 
-The stream runs until interrupted (Ctrl+C), the reader closes standard output,
-or a bound ends it:
---count <n> stops after n printed lines, --timeout <duration> stops after that
-long, and --until <state> stops successfully when a covered entity's printed
-state equals <state> — checked once against the current state when the stream
-starts and then against every event line. If a current state already matches,
-watch prints one line with "id", "state" and, when available, "time" and
-"context", then exits. The first bound ends the stream:
---count 1 --until on exits after one line, and --count 5 --until on exits at
-the fifth line or when the state turns on. --until needs a target filter, takes
-a state (not a time), and matches redacted states, such as REDACTED for a password
-helper.
+The stream ends on Ctrl+C, a closed stdout, or the first bound: --count <n>
+after n printed lines, --timeout <duration> after that long (measured from
+subscribing, any length), and --until <state> when a covered entity's printed
+state equals it, checked once against the current state and then per line.
+--until needs a target filter and matches redacted states such as REDACTED for
+a password helper. An already-satisfied --until prints one line and exits 0.
+--timeout without --until exits 0 on expiry, with --until it fails timeout.
+Printed lines are kept.
 
---timeout starts after subscribing. Use a positive whole number followed by
-s, m, h or d; durations over 2,147,483 seconds (about 24.9 days) can expire
-immediately. Without --until, expiry exits successfully. If --until is unmet,
-expiry fails with timeout; already printed lines stay on standard output.
+A lost connection fails with unreachable. Watch does not reconnect. A line's
+"context" can be passed to \`hactl logbook --context\` or
+\`hactl traces --context\`.
 
-A busy Home Assistant fires many events; use filters or bounds to limit the
-stream. A lost connection fails with unreachable and keeps what was printed;
-watch does not reconnect.
-
-Pass a line's "context" to \`hactl logbook --context\` to look up recorded
-entries or to \`hactl traces --context\` to look for a stored run. Only reads:
-nothing on the instance changes and SSH is not used.
-
-Credentials are printed as REDACTED, including states of password helpers; a
-secret without a recognizable name or shape cannot be caught.
-
-Replace the example IDs with ones from your instance.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl watch
   hactl watch --entity light.kitchen --until on

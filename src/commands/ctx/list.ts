@@ -13,9 +13,9 @@ export const listCommand = buildCommand<{}, [], HactlContext>({
 
 Prints a JSON array in saved order, or [] if no contexts exist. Each entry has "name",
 "url", "install" and "token" ("set", "missing", "unknown" or "env"), plus "ssh" if set.
-The active entry adds "active" with "source" (env, project or global) and "path" if a file
-selected it. A selection that names an undefined context fails with context_not_found.
-See \`hactl ctx --help\` for how the active context is chosen.`
+The active entry adds "active" with "source" (env, project or global) and "path" if a
+file selected it. A selection naming an undefined context fails with context_not_found.
+\`hactl ctx --help\` explains how the active context is chosen.`
   },
   parameters: {},
   async func() {

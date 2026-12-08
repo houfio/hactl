@@ -46,21 +46,19 @@ The service ID is <domain>.<service>, as used by \`hactl call\` and \`hactl quer
 Prints a JSON array sorted by "id", or [] if none match. Each item has "id" plus "name"
 and "description" when available. With an ID, prints one object or fails with not_found.
 hactl requests English translations for missing names and descriptions.
-Use --domain to list services in a domain.
 
 A service ID adds:
-  "target"    true when Home Assistant declares a target; omitted otherwise
+  "target"    true when Home Assistant declares a target. Omitted otherwise
   "response"  when it returns data: required (use \`hactl query\`) or optional
               (\`hactl call --response\`)
   "fields"    the keys --data takes: "id", "name", "description", "required", "example"
-              and "selector" (the type and limits of the value); sorted by field ID.
+              and "selector" (the type and limits of the value). Sorted by field ID.
               Missing field metadata is omitted. No fields gives [].
 
---limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
+--limit caps the sorted list. --count prints {"count": n} for all matches. Neither can be
 used with an ID, and they cannot be combined.
 
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl get services --domain light
   hactl get services light.turn_on`

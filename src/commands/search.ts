@@ -168,22 +168,18 @@ export const searchCommand = buildCommand<SearchFlags, [string], HactlContext>({
 
 Searches entities, devices, areas, floors, labels, services and integrations by
 default. Every whitespace-separated word in <query> must occur in the result's
-ID, name, area ID or name, description, or aliases (aliases are searched for
-area and floor results) — for an integration, its config entry ID, title or
-domain.
-Matching ignores case. Scores are 4 for an exact ID, 3 for an ID prefix, 2 for an exact
-name and 1 for other matches. Higher scores come first; ties sort by ID.
+ID, name, area ID or name, description or aliases (area and floor results),
+matching case-insensitively. For an integration the entry ID, title or domain is
+searched. Scores: 4 for an exact ID, 3 for an ID prefix, 2 for an exact name, 1
+otherwise. Higher scores first, ties by ID.
 
-Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with absent fields
-omitted. "state" appears only for entities, and "area" is the area ID. The entity set is the
-same as \`hactl get entities\` (entities with a state, hidden included); --all adds
-registry-only entities and disabled devices. --type narrows the kinds searched; repeat it
-for more than one. --limit caps the output (default ${defaultLimit}). No matches give [].
+Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with
+absent fields omitted, or []. "state" appears only for entities. "area" is the
+area ID. The entity set matches \`hactl get entities\` (entities with a state,
+hidden included). --all adds registry-only entities and disabled devices.
+--type narrows the kinds searched (repeatable).
 
-Only reads: it changes nothing and needs no SSH.
-
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl search kitchen
   hactl search "kitchen ceiling" --type entity
@@ -196,7 +192,7 @@ caught.
         values: kinds,
         optional: true,
         variadic: true,
-        brief: 'Only this resource kind; repeat for more'
+        brief: 'Only this resource kind (repeatable)'
       },
       limit: {
         ...listFlags.limit,

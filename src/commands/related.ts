@@ -86,21 +86,16 @@ export const relatedCommand = buildCommand<{}, [Kind, string], HactlContext>({
     brief: 'List resources related to a target',
     fullDescription: `List resources related to a target
 
-Asks Home Assistant which resources relate to <kind> <id> and prints one JSON object
-mapping each kind to a sorted array of its related IDs. Kinds with no related resources
-are omitted, and an item with no relations prints {}. For automation, script and scene,
-give an entity ID whose domain matches the kind, such as automation.evening_lights;
-for integration, give a config entry ID from \`hactl get integrations\`.
-In the output, "integration" lists config entry IDs and "domain" lists integration
-domains such as "hue". An unsupported kind or mismatched domain fails with usage_error; an unknown ID fails
-with not_found.
+Asks Home Assistant which resources relate to <kind> <id> and prints one JSON
+object mapping each kind to a sorted array of related IDs. Kinds with nothing
+related are omitted. An item with no relations prints {}.
+For automation, script and scene give an entity ID in that domain, such as
+automation.evening_lights. For integration give a config entry ID from
+\`hactl get integrations\`. In the output, "integration" lists config entry IDs
+and "domain" lists integration domains such as "hue". An unsupported kind or a
+mismatched domain fails usage_error. An unknown ID fails not_found.
 
-Only reads: it changes nothing and needs no SSH.
-
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.
-
-Replace the example IDs with ones from your instance.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl related entity light.kitchen
   hactl related device 3b85b62854284a0891d755d769367098

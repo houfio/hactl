@@ -38,21 +38,20 @@ const resources: Record<'automations' | 'scripts' | 'scenes', ConfigResource> = 
     kind: 'automation',
     plural: 'automations',
     followUp:
-      'Pass the returned "entity" — not the config "id" — to `hactl related automation <entity>`\n' +
+      'Pass the returned "entity", not the config "id", to `hactl related automation <entity>`\n' +
       'or `hactl traces <entity>`.'
   },
   scripts: {
     kind: 'script',
     plural: 'scripts',
     followUp:
-      'Pass the returned "entity" — not the config "id" — to `hactl related script <entity>`\n' +
+      'Pass the returned "entity", not the config "id", to `hactl related script <entity>`\n' +
       'or `hactl traces <entity>`.'
   },
   scenes: {
     kind: 'scene',
     plural: 'scenes',
-    followUp:
-      'Pass the returned "entity" — not the config "id" — to `hactl related scene <entity>`.'
+    followUp: 'Pass the returned "entity", not the config "id", to `hactl related scene <entity>`.'
   }
 };
 
@@ -63,33 +62,29 @@ function configResourceCommand(resource: ConfigResource) {
       brief: `List ${plural}, or show one's full config`,
       fullDescription: `List ${plural}, or show one's full config
 
-Without an ID, prints a JSON array of ${plural} on the active context sorted by "entity":
+Without an ID, prints a JSON array of ${plural} sorted by "entity":
 { "id", "entity", "name", "state", "lastTriggered", "hash" } with absent fields
 omitted, or [] if there are no matches. "id" is the editor config ID, "entity" the
-Home Assistant entity ID, and "hash" the SHA-256 of the stored config's canonical
-JSON (recursively sorted keys). Pass this hash as --if-hash <sha256> to
-\`hactl apply ${kind} <id>\` to check for changes before writing. Entities without
-an editor config, including YAML-defined ones, appear without "hash"; an entity
-with no config ID appears without "id" too.
+entity ID, and "hash" the SHA-256 of the stored config's canonical JSON (recursively
+sorted keys). Pass it as --if-hash <sha256> to \`hactl apply ${kind} <id>\`. Entities
+without an editor config, YAML-defined ones included, appear without "hash". An
+entity with no config ID appears without "id" too.
 
---limit caps the sorted list before configs are fetched; --count prints
-{"count": n} without fetching configs. Neither can be used with an ID, and
-they cannot be combined.
+--limit caps the sorted list before configs are fetched. --count prints {"count": n}
+without fetching configs. Neither works with an ID, and they cannot be combined.
 
 With a config ID, prints { "id", "entity", "hash", "config" }: the ${kind}'s stored
-configuration, redacted. "entity" is omitted if no live entity matches. An ID
-with no editor config fails with not_found, including YAML-defined ${plural}.
-Use \`hactl check\` to validate YAML; \`hactl apply\` cannot update it.
+configuration, redacted. "entity" is omitted if no live entity matches. An ID with no
+editor config fails with not_found, including YAML-defined ${plural}. Use \`hactl check\`
+to validate YAML. \`hactl apply\` cannot update it.
 
-Fetching stored configs needs an admin token. An HTTP 401 from the editor config
-API fails with ha_error; --count does not call that API.
+Fetching stored configs needs an admin token. An HTTP 401 from the editor config API
+fails with ha_error. --count does not call that API.
 
 ${resource.followUp}
 
-Recognizable secrets and the active token are replaced with REDACTED. Review the
-output before sharing it; a secret without a recognizable name or shape can remain.
-
-Replace the example IDs with ones from your instance.
+Recognizable secrets print as REDACTED. Others may not. Review the output before
+sharing it.
 
   hactl get ${plural}
   hactl get ${plural} --limit 5

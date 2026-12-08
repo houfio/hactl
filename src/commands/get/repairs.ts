@@ -21,19 +21,16 @@ export const repairsCommand = buildCommand<RepairFlags, [string | undefined], Ha
     brief: 'List Repairs issues, or show one',
     fullDescription: `List Repairs issues, or show one
 
-Prints a JSON array of Repairs issues, including ignored ones, sorted by "id", or []
-if none match. With an ID (<domain>/<issue_id>), prints one object with the same fields.
-Fields: "id", "domain", "issueId", "severity", "isFixable",
-"ignored", "created", "translationKey", "translationPlaceholders" (absent fields omitted).
+Prints a JSON array of Repairs issues, ignored ones included, sorted by "id", or []
+if none match. With an ID (<domain>/<issue_id>), prints one object. Fields: "id",
+"domain", "issueId", "severity", "isFixable", "ignored", "created", "translationKey"
+and "translationPlaceholders". Absent fields are omitted.
 
---domain and --severity can be combined. An ID not found after filtering fails with
-not_found. --limit caps the sorted list; --count prints {"count": n} for all matches.
-Neither can be used with an ID, and they cannot be combined.
+--domain and --severity combine. An ID not found after filtering fails with
+not_found. --limit caps the sorted list. --count prints {"count": n}. Neither works
+with an ID, and they cannot be combined.
 
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.
-
-Replace mqtt/broker_deprecated with an issue ID from your instance.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl get repairs --severity critical
   hactl get repairs mqtt/broker_deprecated`

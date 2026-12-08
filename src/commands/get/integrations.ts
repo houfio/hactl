@@ -26,17 +26,16 @@ export const integrationsCommand = buildCommand<
     brief: 'List integration config entries and their states, or show one entry',
     fullDescription: `List integration config entries and their states, or show one entry
 
-Prints a JSON array sorted by config entry ID. An integration can have multiple entries.
-Fields: "id", "domain", "title", "state", "reason" and "disabled", when available.
-With an entry ID, prints one object and adds "source", "supportsUnload" and
+Prints a JSON array sorted by config entry ID. An integration can have multiple
+entries. Fields: "id", "domain", "title", "state", "reason" and "disabled", when
+available. With an entry ID, prints one object plus "source", "supportsUnload" and
 "supportsReconfigure". An ID not found after filtering fails with not_found.
 
---domain and --status match exact values and can be combined. No matches give [] in
-list mode. --limit caps the sorted list; --count prints {"count": n} for all matches.
-Neither can be used with an ID, and they cannot be combined.
+--domain and --status match exact values and combine. No matches give []. --limit
+caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
+cannot be combined.
 
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl get integrations --status setup_error
   hactl get integrations --domain mqtt --count`

@@ -5,7 +5,7 @@ import { TimeoutError } from '../errors.ts';
 import { parseResult } from '../ha.ts';
 import { hideSecrets, redactData, redactFields, redactState } from '../redact.ts';
 import { compact, nullableText } from '../resources.ts';
-import { iso, parseWindow } from '../window.ts';
+import { iso, parseWindow, windowHelp } from '../window.ts';
 import { listFlags } from './get/read.ts';
 import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
@@ -104,55 +104,39 @@ export const logbookCommand = buildCommand<LogbookFlags, [], HactlContext>({
     brief: 'Read logbook entries over a time window',
     fullDescription: `Read logbook entries over a time window
 
-Prints the logbook entries of the active context as a JSON array, oldest first,
-or [] when Home Assistant returns no entries.
-Each entry has "time" (ISO 8601 UTC) and, when Home Assistant gives them,
+Prints the logbook entries as a JSON array, oldest first,
+or []. Each entry has "time" (ISO 8601 UTC) and, when Home Assistant gives them,
 "name", "message", "entity", "state", "domain", "source", "context" and "run".
-When Home Assistant names what caused the entry, "cause" holds "event",
-"service" (<domain>.<service>), "entity", "name", "message", "state", "source"
-and the causing "user" ID, as given.
+When it names a cause, "cause" holds "event", "service" (<domain>.<service>),
+"entity", "name", "message", "state", "source" and the causing "user" ID.
 
---since and --until bound the window. Each accepts a duration (a whole number
-with s, m, h or d, such as 30m or 7d) that far before now, a date like
-2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00 —
-local time unless it carries Z or an offset. The end defaults to now. Without
---since, the start is one hour before the end, so the default window is the
-last hour. A value that cannot be read, a start in the future, or a
-start not before the end fails with usage_error before connecting; the end may
-be in the future.
+${windowHelp}
 
---entity and --device are repeatable and limit the entries to those IDs; an
-unknown one fails with not_found before the logbook is read. Home Assistant
-matches --device only against entries it records with that device, such as
-device events — not state changes of the device's entities; use --entity for
-those.
+--entity and --device are repeatable and limit the entries to those IDs. An
+unknown one fails not_found before the logbook is read. --device matches only
+entries Home Assistant records with that device, such as device events, not
+state changes of its entities. Use --entity for those.
 
---context <id> limits the entries to one Home Assistant event context, such as what one
-automation run caused: read the run's "context" with \`hactl traces <id> last\`,
-then pass it here. This is an HA event context, not a hactl connection profile.
-Home Assistant applies the supplied filters.
+--context <id> limits entries to one Home Assistant event context, such as what
+one automation run caused. Read the run's "context" with \`hactl traces <id>
+last\` and pass it here. This is an event context, not a hactl profile.
 
 --limit <n> keeps at most the newest n matching entries, still printed oldest
-first; without it every entry in the window is printed. It bounds only the
-output — Home Assistant still reads the whole window, so narrow --since/--until
-or filter for large windows.
+first. It bounds only the output: Home Assistant reads the whole window, so
+narrow the window or filter for large spans.
 
-Sensors with a unit of measurement do not appear in the logbook; read their
-values with \`hactl history\`. How far back the logbook reaches depends on the
-recorder (purge_keep_days, 10 days by default). A window Home Assistant cannot
-answer within 10 seconds fails with timeout; narrow the window or filter.
+Sensors with a unit of measurement do not appear in the logbook. Read them with
+\`hactl history\`. How far back the logbook reaches depends on the recorder
+(purge_keep_days, 10 days by default). A window Home Assistant cannot answer
+within 10 seconds fails timeout.
 
-Only reads: nothing on the instance changes, no admin token or SSH is needed.
-Credentials are printed as REDACTED, including states of password helpers; a
-secret without a recognizable name or shape cannot be caught.
-
-Replace the example IDs and context with ones from your instance.
+Recognizable secrets print as REDACTED, states of password helpers included.
+Others may not.
 
   hactl logbook
-  hactl logbook --since 2h --entity light.kitchen
-  hactl logbook --since 1d --limit 20
-  hactl logbook --since 2026-01-01T08:00 --until 2026-01-01T09:00
-  hactl logbook --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
+  hactl logbook --entity light.kitchen --since 24h
+  hactl logbook --device thermostat --limit 20
+  hactl logbook --context 01JR8YV3X5K9F2M7N1QWERTYUI`
   },
   parameters: {
     flags: {

@@ -75,30 +75,29 @@ export const templateCommand = buildCommand<{}, [string], HactlContext>({
     brief: 'Render a Jinja template on Home Assistant',
     fullDescription: `Render a Jinja template on Home Assistant
 
-Renders <template> on the active context, to try it before putting it in the configuration.
-With - the template is read from standard input to EOF. Empty templates are rejected.
-A template cannot call services, so nothing on the instance changes, and no admin
-token is needed.
+Renders <template> on the active context to try it before putting it in the
+configuration. - reads the template from standard input to EOF. Empty templates
+are rejected. A template cannot call services, so nothing on the instance
+changes.
 
-Output: a string is printed as text with a final newline if needed; an empty string prints
-nothing. Other results, such as a number, boolean, list or object, are printed as JSON.
+Output: a string is printed as text with a final newline if needed. An empty
+string prints nothing. Other results, such as a number, boolean, list or
+object, print as JSON.
 
-Warnings, such as an undefined variable, go to standard error as \`warning: <message>\` and do
-not change the exit code. A template that cannot be rendered fails with ha_error. Variables
-that an automation or script would supply, such as trigger, are not defined here: stand in
-for them with {% set %}.
+Warnings, such as an undefined variable, go to standard error as
+\`warning: <message>\` without changing the exit code. A template that cannot be
+rendered fails ha_error. Variables an automation or script would supply, such
+as trigger, are not defined here. Stand in for them with {% set %}.
 
-hactl asks Home Assistant to finish rendering within ${renderSeconds} seconds. A reported render
-timeout, no reply to the render request within ${answerMs / 1000} seconds, or no result within
-${answerMs / 1000} seconds of acknowledgement fails with timeout.
-An expensive template slows Home Assistant down while it runs.
+hactl asks Home Assistant to finish within ${renderSeconds} seconds. A reported
+render timeout, no reply within ${answerMs / 1000} seconds, or no result within
+${answerMs / 1000} seconds of acknowledgement fails timeout. An expensive
+template slows Home Assistant while it runs.
 
-Values that hactl hides elsewhere, such as password states and camera tokens, are printed as
-REDACTED when their full value appears, even inside other words. This guards against
-accidents, not intent: a template that cuts up or encodes a secret can get past it.
-A secret without a recognizable name or shape cannot be caught.
-
-Replace the example entity ID with your own; for the input example, use a file you created.
+Values hactl hides elsewhere, such as password states and camera tokens, print
+as REDACTED when their full value appears, even inside other words. This guards
+against accidents, not intent: a template that cuts up or encodes a secret can
+get past it. Other secrets may not be caught.
 
   hactl template "{{ states('sensor.outside_temperature') }}"
   hactl template "{{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"

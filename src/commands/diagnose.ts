@@ -138,33 +138,29 @@ export const diagnoseCommand = buildCommand<DiagnoseFlags, [string | undefined],
     brief: 'Collect troubleshooting details for one entity, device or integration',
     fullDescription: `Collect troubleshooting details for one entity, device or integration
 
-Prints one JSON object. <id> (an entity ID), --device and --integration are mutually
-exclusive and exactly one is required; without a target it fails with usage_error and
-points to \`hactl overview\`. Use \`hactl get entities\`, \`hactl get devices\` or
-\`hactl get integrations\` to find entity IDs, device IDs or integration domains.
+Prints one JSON object. <id> (an entity ID), --device and --integration are
+mutually exclusive and exactly one is required. Without a target it fails
+usage_error and points to \`hactl overview\`. Find IDs with \`hactl get\`.
 
-The bundle can include "entity", "device", "integration" (domain and matching config
-entries), "repairs" (matching issues, including ignored ones), "related" (resource IDs
-by kind) and "logs" (recent Core lines for the first matching domain, needing an admin
-token). --limit caps only "logs" (default ${defaultLimit}). An unknown entity or device
-fails with not_found; so does an integration domain with no matching entries, if entries
-could be read.
+The bundle can include "entity", "device", "integration" (domain and matching
+config entries), "repairs" (matching issues, ignored ones included), "related"
+(resource IDs by kind) and "logs" (recent Core lines for the first matching
+domain, needing an admin token). --limit caps only "logs". An unknown entity or
+device fails not_found, as does an integration domain with no matching entries
+if entries could be read.
 
-Only reads: it changes nothing and needs no SSH. Use \`hactl check\` to validate YAML,
-\`hactl related\` to see what refers to a resource, and \`hactl traces\` to inspect stored
-automation or script runs with an admin token.
-If access to an optional read is denied (Core logs need an admin token) or Home Assistant
-reports it missing or unsupported, its output is omitted. "unavailable" lists the skipped
-reads: "integrations", "repairs", "related" or "logs". Other errors fail the command.
+If an optional read is denied (Core logs need an admin token) or Home Assistant
+reports it missing or unsupported, its output is omitted and "unavailable" lists
+the skipped reads: "integrations", "repairs", "related" or "logs". Other errors
+fail the command. Use \`hactl check\` to validate YAML,
+\`hactl related\` to see what refers to a resource, \`hactl traces\` for stored
+runs.
 
-Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
-caught.
-
-Replace the example entity and device IDs and integration domain with your own.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl diagnose sensor.kitchen_temp
   hactl diagnose --device 3b85b62854284a0891d755d769367098
-  hactl diagnose --integration mqtt`
+  hactl diagnose --integration zha`
   },
   parameters: {
     flags: {

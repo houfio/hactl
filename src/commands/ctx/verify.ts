@@ -81,15 +81,15 @@ export const verifyCommand = buildCommand<{}, [], HactlContext>({
     brief: 'Verify connections and install type for the active context',
     fullDescription: `Verify connections and install type for the active context
 
-Checks that /api/config answers without a redirect and accepts the token. Expects the
-hassio component for Home Assistant OS (haos) and its absence for Home Assistant Container
-(docker); a mismatch fails with install_mismatch. Then tests WebSocket authentication.
-With an SSH target, also checks noninteractive SSH login with a known host key and a readable
-/config/.HA_VERSION. For docker, the container must be running, your SSH login must be
-able to run Docker, and the file must be readable inside the container.
-If no SSH target is set, those checks are skipped.
-Checks stop at the first failure. Prints {"http": true, "websocket": true} as JSON,
-plus "ssh": true when SSH is configured. Use \`hactl overview\` for the instance's state.`
+Checks that /api/config answers without a redirect and accepts the token, that the
+install type matches (the hassio component for haos, its absence for docker, a
+mismatch fails with install_mismatch), and that WebSocket authentication works. With
+an SSH target it also checks noninteractive login with a known host key and a readable
+/config/.HA_VERSION. For docker, inside a running container your SSH user may inspect.
+Without an SSH target those checks are skipped. Checks stop at the first failure.
+
+Prints {"http": true, "websocket": true} as JSON, plus "ssh": true when SSH is
+configured. \`hactl overview\` reports the instance's state.`
   },
   parameters: {},
   async func() {

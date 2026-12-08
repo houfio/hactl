@@ -240,91 +240,89 @@ export const applyCommand = buildCommand<ApplyFlags, [string, string], HactlCont
     brief: 'Create, update or delete an editor-managed config, or edit a storage dashboard',
     fullDescription: `Create, update or delete an editor-managed config, or edit a storage dashboard
 
-Supports editor-managed \`automation\`, \`script\` and \`scene\` configs (via HA's
-editor config API) and named storage-mode \`dashboard\` bodies (via Lovelace
-WebSocket commands). Both write paths need an admin token; an authorization refusal
-fails with ha_error.
+Supports editor-managed \`automation\`, \`script\` and \`scene\` configs and named
+storage-mode \`dashboard\` bodies. Both need an admin token. An authorization
+refusal fails with ha_error.
 
 For \`automation\`, \`script\` and \`scene\`: cannot edit YAML-defined configs
-(\`hactl check\` validates YAML without applying it). When creating a config, apply
-checks live entities for the same config ID and fails with conflict if one already
-exists without an editor config. --delete on a missing editor config fails with
-not_found. --file <path|-> gives the config as JSON — a single object of the kind
-HA stores, e.g. {"trigger": ..., "action": ...} for an automation; - reads standard
-input. Anything but a JSON object, or an object holding a REDACTED placeholder, is a
-usage_error before connecting; YAML is not accepted.
---delete (instead of --file) removes the config. One of the two is required.
+(\`hactl check\` validates YAML without applying it). Creating fails with
+conflict when a live entity already has the same config ID without an editor
+config. Exactly one of --file or --delete is required. --file <path|-> gives
+the config as a JSON object of the kind HA stores, e.g. {"trigger": ...,
+"action": ...} for an automation, or - for standard input. Anything but a JSON
+object, or an object holding a REDACTED placeholder, is a usage_error before
+connecting. YAML is not accepted. --delete on a missing editor config fails
+with not_found.
 
-For \`dashboard\`: <id> is the exact URL path from \`hactl get dashboards\`. Unlisted
-paths fail with not_found; the default dashboard is excluded and never targeted.
+For \`dashboard\`: <id> is the exact URL path from \`hactl get dashboards\`.
+Unlisted paths fail with not_found. The default dashboard is excluded.
 YAML-mode dashboards are read-only and fail with conflict. In Home Assistant's
-recovery mode, dashboard reads and writes fail with ha_error because HA hides stored
-bodies there. --delete is refused with usage_error. Pass exactly one of:
+recovery mode, reads and writes fail with ha_error because HA hides stored
+bodies. --delete is refused with usage_error. Pass exactly one of:
   --file <path|->   one YAML 1.2 mapping of JSON-compatible values (or - for stdin)
-  --patch <path|->  one RFC 6902 JSON Patch array applied in memory to the live object
-Duplicate keys, custom tags (such as !include or !secret), non-JSON values, alias
-bombs, oversized or deeply nested inputs, invalid patch operations, non-mapping
-results and REDACTED placeholders fail with usage_error before connecting or saving.
-A stored string body cannot be patched; replace it with --file and --if-hash.
+  --patch <path|->  one RFC 6902 JSON Patch array applied to the live object
+Duplicate keys, custom tags (such as !include or !secret), non-JSON values,
+alias bombs, oversized or deeply nested inputs, invalid patch operations,
+non-mapping results and REDACTED placeholders are usage_error before connecting
+or saving. A stored string body cannot be patched. Replace it with --file and
+--if-hash.
 
-For --file and --patch, apply checks literal entity_id, device_id, area_id, floor_id,
-label_id and action/service references in the complete desired body against live
-states, registries and services. It skips Jinja templates, the entity keywords
-all and none, and action/service values not shaped like <domain>.<service>. Outside --dry-run, the first unknown reference fails with not_found
-unless you pass --allow-unknown-refs.
+For --file and --patch, apply checks literal entity_id, device_id, area_id,
+floor_id, label_id and action/service references in the desired body against
+live states, registries and services. It skips Jinja templates, the entity
+keywords all and none, and values not shaped like <domain>.<service>. Outside
+--dry-run, the first unknown reference fails with not_found unless you pass
+--allow-unknown-refs.
 
 Preconditions:
-- For automation, script and scene: optional --if-hash <sha256> from \`hactl get <kind>s <id>\`
-  or a previous apply. A different hash or missing config fails with conflict without
-  writing, except --delete on a missing config fails with not_found first.
-- For dashboard: outside --dry-run, exactly one of --if-hash <sha256> or --if-absent
-  (only for a confirmed missing storage body) is required. Immediately before saving,
-  apply rechecks dashboard mode, recovery mode and live state, failing with conflict
-  on a mismatch.
+- automation, script, scene: --if-hash <sha256> from \`hactl get <kind>s <id>\`
+  or a previous apply is optional. A different hash or a missing config fails
+  with conflict without writing, except --delete on a missing config fails
+  with not_found first.
+- dashboard: outside --dry-run, exactly one of --if-hash <sha256> or
+  --if-absent (only for a confirmed missing storage body) is required.
+  Immediately before saving, apply rechecks dashboard mode, recovery mode and
+  live state, failing with conflict on a mismatch.
 Checks are client-side and cannot prevent writes racing after the check.
 
-Before replacing or deleting an existing config or dashboard body, apply writes its
-raw, unredacted contents as private recovery data in the hactl state folder
-(~/.local/state/hactl/backups/<backupId>.json, or under $XDG_STATE_HOME/hactl/backups).
-State folders use mode 0700 and backup files are written atomically with mode 0600
-(subject to the umask) and are never pruned. A first save to a dashboard with no
-existing body writes no backup. If a backup would contain the active token, apply
-fails with ha_error without writing the backup or changing HA. Backups may contain
-other secrets.
+Before replacing or deleting an existing config or body, apply writes its raw,
+unredacted contents to ~/.local/state/hactl/backups/<backupId>.json (or under
+$XDG_STATE_HOME/hactl/backups). Folders use mode 0700. Files are written
+atomically with mode 0600 (subject to the umask) and never pruned. A first
+save to a dashboard with no existing body writes no backup. If a backup would
+contain the active token, apply fails with ha_error without writing the backup
+or changing HA. Backups may contain other secrets.
 
-After a write, the config or dashboard body is read back to verify it matches the
-input. After a delete, apply checks the config is gone. For automations, scripts
-and scenes, comparisons ignore key order and the top-level "id", and allow an
-automation's trigger, condition and action to be renamed to triggers, conditions
-and actions, and an automation or script step's service key to be renamed to
-action. For dashboards, canonical JSON (sorted keys, preserved sequence order,
-unknown card keys kept) is compared; read-back verifies persistence, not that the
-Home Assistant frontend renders the body. A verification mismatch fails with
-ha_error after the write, with a rollback hint if a backup exists.
+After a write, the body is read back and must match the input. After a delete,
+the config must be gone. For automations, scripts and scenes, comparisons
+ignore key order and the top-level "id", and allow an automation's trigger,
+condition and action to be renamed to triggers, conditions and actions, and an
+automation or script step's service key to be renamed to action. For
+dashboards, canonical JSON (sorted keys, preserved sequence order, unknown
+card keys kept) is compared. Read-back verifies persistence, not frontend
+rendering. A mismatch fails with ha_error after the write, with a rollback
+hint if a backup exists.
 
---dry-run writes nothing and still checks --if-hash (and --if-absent for dashboards).
-It prints redacted JSON {operation, kind, id, currentHash, bodyAbsent, nextHash,
-diff, issues}. "currentHash" is omitted when absent; "bodyAbsent": true appears for
-a dashboard confirmed to have no saved body; "nextHash" hashes the desired body and
-is omitted for a delete. "diff" lists {path, before, after} with an absent side
-omitted; "issues" lists unknown references as {path, kind, reference}. Empty lists
-are []. Recognizable secrets and the active token are replaced with REDACTED; review
-the output before sharing it.
+--dry-run writes nothing and still checks --if-hash (and --if-absent for
+dashboards). It prints redacted JSON {operation, kind, id, currentHash,
+bodyAbsent, nextHash, diff, issues}. "currentHash" is omitted when absent.
+"bodyAbsent": true appears for a dashboard confirmed to have no saved body.
+"nextHash" hashes the desired body and is omitted for a delete. "diff" lists
+{path, before, after} with an absent side omitted. "issues" lists unknown
+references as {path, kind, reference}. Empty lists are []. Recognizable
+secrets print as REDACTED. Others may not.
 
 Success prints JSON {operation, kind, id, hash, backupId, verified: true}.
-"operation" is create, update, delete or noop. "hash" is the read-back hash, the
-existing hash for noop, or omitted for delete.
-"backupId" appears only for update or delete. Except for a dry run or noop, this
-changes the instance.
-
-Replace the example IDs with ones from your instance.
+"operation" is create, update, delete or noop. "hash" is the read-back hash,
+the existing hash for noop, or omitted for delete. "backupId" appears only for
+update or delete.
 
   hactl apply automation evening_lights --file automation.json
   hactl apply script nightly_cleanup --file - < script.json
   hactl apply scene movie_night --delete
   hactl apply automation evening_lights --file automation.json --dry-run
   hactl apply dashboard energy-overview --file dashboard.yaml --dry-run
-  hactl apply dashboard energy-overview --patch patch.json --if-hash <sha256>
+  hactl apply dashboard energy-overview --patch patch.json --if-hash 9f86d081884c7d659a2feaa0c55ad015
   hactl apply dashboard energy-overview --file dashboard.yaml --if-absent`
   },
   parameters: {

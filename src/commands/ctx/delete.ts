@@ -14,13 +14,12 @@ export const deleteCommand = buildCommand<{}, [string], HactlContext>({
     fullDescription: `Delete a context and its stored token
 
 Does not ask for confirmation. Clears the global selection if it names this context.
-Project .hactl.json files and HACTL_CONTEXT are unchanged; they can still point to the
-deleted context and cause context_not_found. An undefined name also fails with that code.
+Project .hactl.json files and HACTL_CONTEXT are unchanged and can still point to the
+deleted context. An undefined name fails with context_not_found.
 
-If the keychain tool is missing or unsupported, deletion proceeds without removing a
-token. Other keychain failures stop it before deleting the definition. Prints the
-context as a JSON object as it was before deletion, including its token status and,
-if active, what selected it (see \`hactl ctx list --help\`).`
+A missing or unsupported keychain tool deletes the context anyway (no token could
+have been stored). Other keychain failures stop the command first. Prints the
+context as JSON as it was before deletion (see \`hactl ctx list --help\`).`
   },
   parameters: {
     positional: {

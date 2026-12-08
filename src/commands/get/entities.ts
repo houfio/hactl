@@ -38,31 +38,23 @@ export const entitiesCommand = buildCommand<EntityFlags, [string | undefined], H
     fullDescription: `List entities with a state, or show one
 
 Prints a JSON array sorted by "id", or [] if no entities match. With an ID, prints one
-object or fails with not_found if no matching entity exists.
-By default the list includes entities with a state, including hidden ones. --all adds
-registry-only entities, which have no "state". An exact entity ID can find a registry-only entity without --all.
-Only entities marked disabled have "disabled": true. All filters must match, even with
-an exact ID. An unknown --area, --device, --floor or --label is not_found; a domain without
-entities gives [] when listing.
+object or fails with not_found. The list covers entities with a state, hidden ones
+included. --all adds registry-only entities (no "state"), which an exact ID finds
+anyway. Only entities marked disabled have "disabled": true. All filters must match,
+even with an exact ID. An unknown --area, --device, --floor or --label is not_found.
 
---floor keeps entities whose "area" is on that floor. --label keeps entities that carry the
-label themselves, not through their device or area. A \`hactl call\` targeting a floor or
-label can therefore reach other entities than these filters list.
+--floor keeps entities whose "area" is on that floor. --label keeps entities carrying
+the label themselves. A \`hactl call\` on a floor or label can reach entities these
+filters do not list.
 
---state keeps entities whose printed (redacted) state exactly matches the given value,
-e.g. unavailable. --search keeps entities whose ID, name, area ID or integration contains
-the text, ignoring case.
---limit caps the sorted list; --count prints {"count": n} for all matches. Neither can be
-used with an ID, and they cannot be combined.
+--state matches the printed (redacted) state exactly. --search matches ID, name, area
+ID and integration, ignoring case. --limit caps the sorted list. --count prints
+{"count": n}. Neither works with an ID, and they cannot be combined.
 
-Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and "disabled".
-Absent fields are omitted.
-An ID adds "labels", "attributes", "lastChanged" and "hidden". Credentials anywhere in the
-output, such as camera access tokens and password states, are printed as REDACTED; a secret
-without a recognizable name or shape cannot be caught.
-"area" is the entity's own area, else its device's; "areaFrom" says which (entity, device).
-
-Replace the example area and entity IDs with your own.
+Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
+"disabled". Absent fields are omitted. An ID adds "labels", "attributes",
+"lastChanged" and "hidden". Recognizable secrets print as REDACTED. Others may
+not. "area" is the entity's own area or its device's. "areaFrom" says which.
 
   hactl get entities --domain light --area kitchen
   hactl get entities --state unavailable

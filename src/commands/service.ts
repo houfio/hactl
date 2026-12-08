@@ -218,7 +218,7 @@ const targetFlag = (kind: string) =>
     parse: String,
     variadic: true,
     optional: true,
-    brief: `Target ${kind} ID, as \`hactl get\` prints it; repeatable`,
+    brief: `Target ${kind} ID (repeatable)`,
     placeholder: 'id'
   }) as const;
 

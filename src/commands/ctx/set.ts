@@ -54,24 +54,23 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
     brief: 'Create or update a context',
     fullDescription: `Create or update a context
 
-Creating requires --url and --install. Use haos for Home Assistant OS or docker for
-Home Assistant Container. A docker context needs --container unless it already has one.
-Updating keeps values you do not supply, except switching to haos drops the container
-name. This command does not select the context or verify its connection.
-Context names start with a lowercase letter or digit and can also contain dashes.
---url must be an HTTP or HTTPS base URL, optionally with a path, but without credentials,
-a query, or a fragment.
-Use --no-ssh to remove an existing SSH target; it cannot be combined with --ssh.
-Use --component to set the allowlist of custom component domains that
-\`hactl components\` may touch; repeat it for each domain and it replaces the whole
-list. Domains match ^[a-z0-9_]+$. Use --no-components to remove the allowlist; it
-cannot be combined with --component.
-Prints the saved context as JSON with its token status and, if active, what selected
-it (see \`hactl ctx list --help\`). If the token is missing, prints a hint on standard error.
-Store the token with \`hactl ctx token-set <name>\` and select it with \`hactl ctx use <name>\`.
-For a headless run, set HACTL_CONTEXT and HACTL_TOKEN instead.
+Creating requires --url and --install: haos for Home Assistant OS, docker for Home
+Assistant Container. A docker context needs --container unless one is saved. Updating
+keeps values you do not supply, except switching to haos drops the container name.
+The command does not select the context or verify its connection.
 
-Replace the example URL, SSH target and container name with your own.
+Context names start with a lowercase letter or digit and can also contain dashes.
+--url must be an HTTP or HTTPS base URL, optionally with a path, but without
+credentials, a query or a fragment. --no-ssh removes the SSH target and cannot be
+combined with --ssh. --component sets the allowlist of custom component domains
+\`hactl components\` may touch. Repeat it for each domain: it replaces the whole
+list. Domains match ^[a-z0-9_]+$. --no-components removes the allowlist and cannot
+be combined with --component.
+
+Prints the saved context as JSON (see \`hactl ctx list --help\` for its fields). A
+missing token adds a hint on standard error. Store the token with \`hactl ctx token-set\`
+and select the context with \`hactl ctx use\`. For a headless run set HACTL_CONTEXT
+and HACTL_TOKEN instead.
 
   hactl ctx set home --url https://ha.example.com --install haos --ssh operator@ha.example.com
   hactl ctx set lab --url http://ha.example.com:8123 --install docker --container homeassistant`
@@ -80,7 +79,7 @@ Replace the example URL, SSH target and container name with your own.
     flags: {
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
-      container: text('Container name for Docker; required if none is saved', 'name'),
+      container: text('Container name for docker, required if none is saved', 'name'),
       ssh: text('SSH target for verification, e.g. operator@ha.example.com', 'target'),
       noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' },
       component: {
@@ -88,7 +87,7 @@ Replace the example URL, SSH target and container name with your own.
         parse: String,
         variadic: true,
         optional: true,
-        brief: 'Allowed custom component domain (repeatable); replaces the list',
+        brief: 'Allowed custom component domain (repeatable, replaces the list)',
         placeholder: 'domain'
       },
       noComponents: {

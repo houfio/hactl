@@ -304,31 +304,31 @@ Sources:
   (none)      the Core log, on every install type
   supervisor  the Supervisor's log
   <source>    the slug of an app (add-on), e.g. core_mosquitto
-Supervisor and app logs need an instance with Supervisor. An app that is not installed
-fails with not_found. Every source needs a Home Assistant admin token. SSH is not used.
+Supervisor and app logs need an instance with Supervisor. An app that is not
+installed fails not_found. Every source needs an admin token.
 
-Output is plain text, not JSON, oldest line first, without color codes. A record spanning
-several lines counts as that many. Which levels are logged is up to Home Assistant's logger
-settings.
+Output is plain text, oldest line first, without color codes. A record spanning
+several lines counts as that many. Which levels are logged is up to Home
+Assistant's logger settings.
 
-Existing lines: Home Assistant offers the last 100 lines of the Core log, or up to 5000 with
---integration, going back only to its last start; a larger --lines prints what there is.
-Other sources print 100 lines unless --lines says otherwise.
---lines accepts a whole number from 1 to 9007199254740991. Core must send its initial
-tail within 10 seconds of accepting the subscription, even if the tail is empty;
-otherwise the command fails with ha_error.
-Supervisor and app sources have a 10-second header deadline, but no body deadline.
+Home Assistant offers the last 100 lines of the Core log, or up to 5000 with
+--integration, going back only to its last start. A larger --lines prints what
+there is. Other sources print 100 lines by default. --lines accepts a whole
+number from 1 to 9007199254740991. Core must send its initial tail within 10
+seconds of accepting the subscription, even if empty, or the command fails
+ha_error. Supervisor and app sources have a 10-second header deadline and no
+body deadline.
 
---follow keeps printing new lines and normally never ends by itself. Press Ctrl+C to exit
-successfully; a write to a closed output pipe also stops the command. If the connection is lost,
-such as when Home Assistant restarts, it fails with unreachable after the lines already
-printed. It does not reconnect.
+--follow keeps printing new lines and normally never ends. Ctrl+C exits
+successfully, as does a closed output pipe. A lost connection, such as Home
+Assistant restarting, fails unreachable after the printed lines. It does not
+reconnect.
 
---integration limits the Core log to one integration and the libraries it uses. It cannot
-be combined with a source. An unknown integration is not_found.
+--integration limits the Core log to one integration and its libraries. It
+cannot combine with a source. An unknown integration is not_found.
 
-Credentials are printed as REDACTED. Redaction cannot catch every secret in free text: one
-without a recognizable name or shape is printed.
+Recognizable secrets print as REDACTED. Free text can hold other secrets, so
+review output before sharing it.
 
   hactl logs --lines 20
   hactl logs --integration zha --follow

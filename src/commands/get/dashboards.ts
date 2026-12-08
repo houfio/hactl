@@ -16,35 +16,30 @@ export const dashboardsCommand = buildCommand<ListFlags, [string | undefined], H
     brief: 'List named dashboards, or show one dashboard body',
     fullDescription: `List named dashboards, or show one dashboard body
 
-Without a URL path, prints a JSON array of named dashboards from Home Assistant's
-dashboard list sorted by "id" (the URL path): { "id", "title", "mode" }, where
-"mode" is "storage" or "yaml", or [] if there are no named dashboards. SSH is not
-needed, and reads do not require an admin token.
+Without a URL path, prints a JSON array of named dashboards sorted by "id" (the URL
+path): { "id", "title", "mode" } where "mode" is "storage" or "yaml", or [] if none
+exist.
 
---limit caps the sorted list; --count prints {"count": n} instead. Neither can be
-used with a URL path, and they cannot be combined.
+--limit caps the sorted list. --count prints {"count": n}. Neither works with a URL
+path, and they cannot be combined.
 
-With a URL path, resolves that exact path in Home Assistant's dashboard list first
-and fails with not_found if it is absent. The default dashboard is not in that list
-and is never targeted by this command. For a listed dashboard, prints
-{ "id", "title", "mode", "hash", "config" }, where "hash" is the SHA-256 of the
-raw body's canonical JSON (recursively sorted keys) and "config" is the redacted
-body (a mapping, or a raw string if HA stored one). If HA confirms a storage
-dashboard has no saved body ("No config found."), prints
-{ "id", "title", "mode", "bodyAbsent": true } instead of failing with not_found.
-Any other read error fails rather than reporting absence.
+With a URL path, resolves that exact path in Home Assistant's dashboard list and fails
+with not_found if absent. The default dashboard is not in that list and is never
+targeted. For a listed dashboard, prints { "id", "title", "mode", "hash", "config" }:
+"hash" is the SHA-256 of the raw body's canonical JSON (recursively sorted keys) and
+"config" the redacted body (a mapping, or a raw string if HA stored one). If HA
+confirms a storage dashboard has no saved body, prints
+{ "id", "title", "mode", "bodyAbsent": true } instead. Any other read error fails.
 
-In Home Assistant's recovery mode, reading a dashboard body fails with ha_error
-because HA hides stored bodies there. YAML-mode dashboards are readable here but
-cannot be edited with \`hactl apply dashboard\`.
+In Home Assistant's recovery mode, reading a body fails with ha_error because HA
+hides stored bodies. YAML-mode dashboards are readable here but cannot be edited with
+\`hactl apply dashboard\`.
 
-Pass "hash" as --if-hash <sha256> (or pass --if-absent when "bodyAbsent" is true)
-to \`hactl apply dashboard <url-path>\`. Only reads from Home Assistant.
+Pass "hash" as --if-hash <sha256> (or --if-absent when "bodyAbsent" is true) to
+\`hactl apply dashboard <url-path>\`.
 
-Credentials are printed as REDACTED; a secret without a recognizable name or shape
-cannot be caught. Review the output before sharing it.
-
-Replace the example URL path with one from your instance.
+Recognizable secrets print as REDACTED. Others may not, so review the output
+before sharing it.
 
   hactl get dashboards
   hactl get dashboards --limit 5

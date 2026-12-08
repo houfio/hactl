@@ -1002,7 +1002,7 @@ const aliasFlags = {
     parse: String,
     optional: true,
     variadic: true,
-    brief: 'Alias; repeat for more, replaces the whole list',
+    brief: 'Alias (repeatable, replaces the whole list)',
     placeholder: 'alias'
   },
   clearAliases: { kind: 'boolean', optional: true, brief: 'Remove all aliases' }
@@ -1014,7 +1014,7 @@ const labelFlags = {
     parse: String,
     optional: true,
     variadic: true,
-    brief: 'Label ID; repeat for more, replaces the whole list',
+    brief: 'Label ID (repeatable, replaces the whole list)',
     placeholder: 'label-id'
   },
   clearLabels: { kind: 'boolean', optional: true, brief: 'Remove all labels' }
@@ -1032,12 +1032,12 @@ const toggleFlags = {
 
 const createAliasFlag = {
   ...aliasFlags.alias,
-  brief: 'Alias; repeat for more'
+  brief: 'Alias. Repeat for more'
 } as const;
 
 const createLabelFlag = {
   ...labelFlags.label,
-  brief: 'Label ID; repeat for more'
+  brief: 'Label ID. Repeat for more'
 } as const;
 
 const floorFlag = {
@@ -1121,39 +1121,38 @@ const idPositional = (placeholder: string, brief: string) =>
     parameters: [{ brief, placeholder, parse: String }]
   }) as const;
 
-const redactionHelp = `Credentials are printed as REDACTED; a secret without a recognizable name or
-shape cannot be caught.`;
+const redactionHelp = `Recognizable secrets print as REDACTED. Others may not.`;
 
 const createApprovalHelp = `Exactly one of --dry-run or --if-hash <sha256> is required. --dry-run only reads
 and prints { "operation", "kind", "id", "before", "after", "problem", "changed",
-"hash" } (absent fields omitted). --if-hash <sha256> needs an admin token,
-rechecks the hash immediately before writing, fails with conflict on mismatch
-or a name clash, and prints { "operation", "kind", "id", "before", "after",
-"affected", "verified": true } after reading the created record back.
+"hash" } (absent fields omitted). --if-hash needs an admin token, rechecks the
+hash immediately before writing, fails with conflict on mismatch or a name
+clash, and prints { "operation", "kind", "id", "before", "after", "affected",
+"verified": true } after reading the created record back.
 
 ${redactionHelp}`;
 
-const updateApprovalHelp = `At least one field flag is required; combining a flag with its --clear-*
-counterpart or opposing toggle fails with usage_error, and an unknown ID fails
-with not_found. Exactly one of --dry-run or --if-hash <sha256> is required.
+const updateApprovalHelp = `At least one field flag is required. Combining a flag with its --clear-*
+counterpart or opposing toggle fails usage_error. An unknown ID fails
+not_found. Exactly one of --dry-run or --if-hash <sha256> is required.
 --dry-run only reads and prints { "operation", "kind", "id", "before", "after",
-"changed", "hash" } (absent fields omitted). --if-hash <sha256> needs an admin
-token, rechecks the hash covering the request and modification time immediately
-before writing, fails with conflict on mismatch, writes nothing when stored
-values already match, and prints { "operation", "kind", "id", "before", "after",
-"affected", "verified": true } after reading back. The output is the only record
-of the previous state.
+"changed", "hash" } (absent fields omitted). --if-hash needs an admin token,
+rechecks the hash covering the request and modification time immediately before
+writing, fails conflict on mismatch, writes nothing when stored values already
+match, and prints { "operation", "kind", "id", "before", "after", "affected",
+"verified": true } after reading back. The output is the only record of the
+previous state.
 
 ${redactionHelp}`;
 
-const deleteApprovalHelp = `An unknown ID fails with not_found. Exactly one of --dry-run or --if-hash
-<sha256> is required. --dry-run only reads and prints { "operation", "kind", "id",
+const deleteApprovalHelp = `An unknown ID fails not_found. Exactly one of --dry-run or --if-hash <sha256>
+is required. --dry-run only reads and prints { "operation", "kind", "id",
 "before", "after", "affected", "changed", "hash" } (absent fields omitted).
---if-hash <sha256> needs an admin token, rechecks the hash covering the target and
-affected records immediately before deleting, fails with conflict on mismatch,
-and prints { "operation", "kind", "id", "before", "after", "affected",
+--if-hash needs an admin token, rechecks the hash covering the target and
+affected records immediately before deleting, fails conflict on mismatch, and
+prints { "operation", "kind", "id", "before", "after", "affected",
 "verified": true } after confirming the record is gone. The output is the only
-record of the previous state — a deleted record cannot be recreated with the
+record of the previous state. A deleted record cannot be recreated with the
 same ID.
 
 ${redactionHelp}`;
@@ -1170,8 +1169,6 @@ function deleteCommand(kind: SimpleKind, impact: string, example: string) {
 Deletes ${kind} <${placeholder}>. The preview lists ${impact}.
 
 ${deleteApprovalHelp}
-
-Replace the example ID with one from your instance.
 
   hactl registry ${kind} delete ${example} --dry-run`
     },
@@ -1254,13 +1251,11 @@ const areaCreateCommand = createCommand<AreaCreateFlags>(
   'area',
   `Create an area after preview
 
-Creates an area with --name and optional --floor, --icon, --alias and --label
-flags. The floor and labels must exist (otherwise not_found). A name already in
-use is reported in the preview with no approval hash.
+Creates an area. --name is required. The floor and labels must exist (otherwise
+not_found). A name already in use is reported in the preview with no approval
+hash.
 
 ${createApprovalHelp}
-
-Replace the example values with ones for your instance.
 
   hactl registry area create --name Kitchen --floor upstairs --dry-run`,
   {
@@ -1276,14 +1271,10 @@ const areaUpdateCommand = updateCommand<AreaFlags>(
   'area',
   `Update an area after preview
 
-Updates area <area-id>, changing only the given fields: --name,
---floor/--clear-floor, --icon/--clear-icon, --alias/--clear-aliases and
---label/--clear-labels; repeated --alias and --label replace the whole list.
-The floor and labels must exist.
+Updates area <area-id>, changing only the given fields. Repeated --alias and
+--label replace the whole list. The floor and labels must exist.
 
 ${updateApprovalHelp}
-
-Replace the example IDs with ones from your instance.
 
   hactl registry area update kitchen --floor upstairs --dry-run`,
   {
@@ -1300,13 +1291,10 @@ const floorCreateCommand = createCommand<FloorCreateFlags>(
   'floor',
   `Create a floor after preview
 
-Creates a floor with --name and optional --level (whole number), --icon and
---alias flags. A name already in use is reported in the preview with no approval
-hash.
+Creates a floor. --name is required. A name already in use is reported in the
+preview with no approval hash.
 
 ${createApprovalHelp}
-
-Replace the example values with ones for your instance.
 
   hactl registry floor create --name "Top floor" --level 2 --dry-run`,
   {
@@ -1321,13 +1309,10 @@ const floorUpdateCommand = updateCommand<FloorFlags>(
   'floor',
   `Update a floor after preview
 
-Updates floor <floor-id>, changing only the given fields: --name,
---level/--clear-level, --icon/--clear-icon and --alias/--clear-aliases; repeated
---alias replaces the whole list.
+Updates floor <floor-id>, changing only the given fields. Repeated --alias
+replaces the whole list.
 
 ${updateApprovalHelp}
-
-Replace the example ID with one from your instance.
 
   hactl registry floor update upstairs --level 2 --dry-run`,
   {
@@ -1343,13 +1328,10 @@ const labelCreateCommand = createCommand<LabelCreateFlags>(
   'label',
   `Create a label after preview
 
-Creates a label with --name and optional --color (#RRGGBB or a theme color name),
---icon and --description. A name already in use is reported in the preview with
-no approval hash.
+Creates a label. --name is required. A name already in use is reported in the
+preview with no approval hash.
 
 ${createApprovalHelp}
-
-Replace the example values with ones for your instance.
 
   hactl registry label create --name outdoor --color green --dry-run`,
   {
@@ -1364,13 +1346,9 @@ const labelUpdateCommand = updateCommand<LabelFlags>(
   'label',
   `Update a label after preview
 
-Updates label <label-id>, changing only the given fields: --name,
---color/--clear-color (#RRGGBB or a theme color name), --icon/--clear-icon and
---description/--clear-description.
+Updates label <label-id>, changing only the given fields.
 
 ${updateApprovalHelp}
-
-Replace the example ID with one from your instance.
 
   hactl registry label update night --color '#336699' --dry-run`,
   {
@@ -1388,23 +1366,19 @@ const entityUpdateCommand = buildCommand<EntityFlags, [string], HactlContext>({
     brief: 'Update entity metadata after preview',
     fullDescription: `Update entity metadata after preview
 
-Updates entity <entity-id> metadata, changing only the given fields:
---name/--clear-name (a cleared name falls back to Home Assistant's default),
---icon/--clear-icon, --area/--clear-area, --alias/--clear-aliases and
---label/--clear-labels (repeated flags replace the whole list), --hide/--unhide,
---disable/--enable, and --new-id/--automatic-id. The area and labels must exist.
+Updates entity <entity-id> metadata, changing only the given fields. A cleared
+name falls back to Home Assistant's default. Repeated --label and --alias flags
+replace the whole list. The area and labels must exist.
 
---new-id takes a full entity ID; --automatic-id asks Home Assistant to propose
+--new-id takes a full entity ID. --automatic-id asks Home Assistant to propose
 one for the pending name and area. The preview adds "entityId" with the
 resulting ID and reports a collision or a different domain in "problem" (with no
-"hash") — automations, scripts and dashboards still referring to the old ID are
+"hash"). Automations, scripts and dashboards still referring to the old ID are
 not updated. If Home Assistant cannot propose an ID, "unavailable" lists
 "automaticId", no "hash" is given, and --if-hash fails with ha_error. Enabling a
 disabled entity may report "requireRestart" or "reloadDelay".
 
 ${updateApprovalHelp}
-
-Replace the example entity ID with one from your instance.
 
   hactl registry entity update light.kitchen --name 'Kitchen ceiling' --dry-run`
   },
@@ -1462,15 +1436,12 @@ const deviceUpdateCommand = buildCommand<DeviceFlags, [string], HactlContext>({
     brief: 'Update device metadata after preview',
     fullDescription: `Update device metadata after preview
 
-Updates device <device-id> metadata, changing only the given fields:
---name/--clear-name (the custom name; clearing it falls back to the
-integration's name), --area/--clear-area, --label/--clear-labels (repeated flags
-replace the whole list) and --disable/--enable. The area and labels must exist.
-Home Assistant refuses composite devices.
+Updates device <device-id> metadata, changing only the given fields. A cleared
+name falls back to the integration's name. Repeated --label flags replace the
+whole list. The area and labels must exist. Home Assistant refuses composite
+devices.
 
 ${updateApprovalHelp}
-
-Replace the example IDs with ones from your instance.
 
   hactl registry device update dev-1 --area kitchen --dry-run`
   },
@@ -1568,11 +1539,10 @@ export const registryRoutes = buildRouteMap<
     fullDescription: `Change registry metadata after a previewed approval
 
 Creates, updates and deletes areas, floors and labels, and updates entity and
-device metadata — the organization \`hactl get\` and \`hactl search\` report.
-Exact IDs come from \`hactl get areas\`, \`floors\`, \`labels\`, \`entities\` and
-\`devices\`. Every command requires --dry-run or --if-hash <sha256>: the dry run
-prints the redacted before/after state, the records a delete clears, and a hash;
-the approval rechecks it immediately before writing. All writes need an admin
-token. See each command's --help.`
+device metadata, the organization \`hactl get\` and \`hactl search\` report.
+Exact IDs come from \`hactl get\`. Every command requires --dry-run or --if-hash
+<sha256>: the dry run prints the redacted before/after state, the records a
+delete clears, and a hash the approval rechecks immediately before writing.
+All writes need an admin token. See each command's --help.`
   }
 });

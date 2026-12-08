@@ -243,57 +243,52 @@ export const rollbackCommand = buildCommand<RollbackFlags, [string], HactlContex
     fullDescription: `Restore an automation, script, scene, dashboard or component from a backup
 
 Reads a backup that \`hactl apply\` or \`hactl components push\` wrote as private
-recovery data in the hactl state folder: ~/.local/state/hactl/backups/<backupId>.json,
-or under $XDG_STATE_HOME/hactl/backups. The backup's context name and normalized URL
-must match the active context, or rollback fails with usage_error before contacting
-Home Assistant. A component backup's SSH target and install must match too. A missing
-backup ID fails with not_found; invalid backup JSON or fields fail with config_error.
+recovery data in $XDG_STATE_HOME/hactl/backups/<backupId>.json (default
+~/.local/state/hactl/backups). The backup's context name and normalized URL
+must match the active context, and for a component its SSH target and install
+too, or rollback fails usage_error before contacting Home Assistant. A missing
+backup ID fails not_found. Invalid backup JSON or fields fail config_error.
 
-Rollback needs an administrator token (for the editor config API or Lovelace
-WebSocket save); an authorization refusal fails with ha_error.
-- For automation, script and scene backups: a restore requires exactly one of
-  --if-hash <sha256> (match the reviewed currentHash) or --if-absent (recreate a
-  confirmed missing editor config). Neither flag can be used with --dry-run.
-- For dashboard backups: a restore requires --if-hash <sha256> (--if-absent is not
-  supported; rollback never clears a dashboard body or changes dashboard metadata).
-  YAML-mode dashboards fail with conflict, and Home Assistant's recovery mode fails
-  with ha_error.
-- For custom-component backups: a restore requires --if-hash <sha256> of the live
-  manifest (--if-absent is not supported), and the domain must be in the context's
-  component allowlist. The backup's files are laid over the live tree without
-  removing any, pushed over SSH with the hash rechecked remotely and verified by
-  read-back. Success prints {kind, id, hash, restored, restartRequired: true}.
-Rollback checks the expectation immediately before writing. A mismatch or a
-conflicting YAML-defined ID fails with conflict without writing. An unavailable
-read is an error, not absence. The check is client-side and cannot prevent a change
-racing after the check.
+An admin token is required, with an authorization refusal failing ha_error.
+- Automation, script and scene: exactly one of --if-hash <sha256> (match the
+  reviewed currentHash) or --if-absent (recreate a confirmed missing editor
+  config). Neither combines with --dry-run.
+- Dashboard: --if-hash only. Rollback never clears a dashboard body or changes
+  dashboard metadata. YAML-mode dashboards fail conflict, Home Assistant's
+  recovery mode ha_error.
+- Custom component: --if-hash of the live manifest only, and the domain must be
+  in the context's component allowlist. The backup's files are laid over the
+  live tree without removing any, pushed over SSH with the hash rechecked
+  remotely and verified by read-back. Success prints
+  {kind, id, hash, restored, restartRequired: true}.
+The expectation is rechecked immediately before writing. A mismatch or a
+conflicting YAML-defined ID fails conflict without writing. An unavailable read
+is an error, not absence. The check is client-side and cannot prevent a change
+racing after it.
 
-Rollback does not block on unknown references. It changes the instance but leaves
-the original backup in place and does not create a new one.
-After writing, the config or dashboard body is read back and compared as with apply
-(for dashboards, read-back verifies persistence, not that the frontend renders the
-body). A mismatch fails with ha_error after the write. Success prints JSON
-{operation: "rollback", kind, id, hash, verified: true} with the read-back hash.
+Rollback does not block on unknown references. The original backup stays in
+place and no new one is created. After writing, the config or dashboard body is
+read back and compared as with apply (for dashboards, persistence, not what the
+frontend renders). A mismatch fails ha_error after the write. Success prints
+{operation: "rollback", kind, id, hash, verified: true} with the read-back
+hash.
 
 --dry-run writes nothing. For a component backup it prints redacted JSON
-{kind, id, currentHash | currentAbsent: true, restore, unchanged}: the live manifest
-hash, the backup paths differing from live, and the count matching. For other backups
-it prints
-{operation, kind, id, currentHash, currentAbsent, bodyAbsent, nextHash, diff, issues}.
-"currentHash" is the exact canonical hash of the stored config or dashboard body.
-For a missing editor config, "currentAbsent": true appears instead; for a confirmed
-missing dashboard body, "bodyAbsent": true appears instead. An unavailable read
-fails rather than previewing absence.
-"nextHash" hashes the backup config. "diff" lists changes as
-{path, before, after} with an absent side omitted; "issues" lists unknown references
-as {path, kind, reference}. Empty lists are []. Recognizable secrets and the active
-token are replaced with REDACTED, even if both sides of a change were redacted.
-Review the output before sharing it.
+{kind, id, currentHash | currentAbsent: true, restore, unchanged}: the live
+manifest hash, the backup paths differing from live, and the count matching.
+For other backups it prints
+{operation, kind, id, currentHash, currentAbsent, bodyAbsent, nextHash, diff,
+issues}. "currentHash" is the canonical hash of the stored config or body. For
+a missing editor config "currentAbsent": true appears, for a confirmed missing
+dashboard body "bodyAbsent": true. An unavailable read fails rather than
+previewing absence. "nextHash" hashes the backup config. "diff" lists changes
+as {path, before, after} with an absent side omitted. "issues" lists unknown
+references as {path, kind, reference}. Empty lists are [].
 
-Replace the example ID and <sha256> with values from your instance and preview.
+Recognizable secrets print as REDACTED. Others may not.
 
   hactl rollback 20260101T120000Z-a1b2c3 --dry-run
-  hactl rollback 20260101T120000Z-a1b2c3 --if-hash <sha256>
+  hactl rollback 20260101T120000Z-a1b2c3 --if-hash 9f86d081884c7d659a2feaa0c55ad015
   hactl rollback 20260101T120000Z-a1b2c3 --if-absent`
   },
   parameters: {

@@ -90,6 +90,13 @@ function parseWhen(flag: string, input: string, now: Date): Date {
 
 export const iso = (epoch: number) => new Date(epoch * 1000).toISOString();
 
+export const windowHelp = `--since and --until bound the window. Each accepts a duration that far before
+now (a whole number with s, m, h or d, such as 30m or 7d), a date like
+2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00,
+local time unless it carries Z or an offset. The end defaults to now and may be
+in the future. Without --since the window is the last hour. An unreadable
+value, a future start or a start not before the end fails usage_error.`;
+
 /** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */
 export function parseDuration(flag: string, input: string): bigint {
   const span = durationPattern.exec(input);

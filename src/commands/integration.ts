@@ -167,24 +167,21 @@ const reloadCommand = buildCommand<{}, [string], HactlContext>({
     brief: 'Reload an integration config entry',
     fullDescription: `Reload an integration config entry
 
-Asks Home Assistant to unload and set the entry up once more — the
-same operation as the frontend's reload — for the exact entry ID \`hactl get integrations\` lists.
-A missing entry fails with not_found. Home Assistant accepts a reload of an entry
-it cannot unload or that is disabled without actually loading it (the first waits
-for a restart, the second does nothing), so both fail with conflict and no reload
-request is sent.
+Asks Home Assistant to unload and set up the entry once more, the same
+operation as the frontend's reload, for the exact entry ID \`hactl get
+integrations\` lists. A missing entry fails not_found. Home Assistant accepts a
+reload of an entry it cannot unload or that is disabled without loading it, so
+both fail conflict and no request is sent.
 
 Prints { "id", "requireRestart", "state" } when the reread entry is "loaded".
 "requireRestart" is Home Assistant's flag that the change fully applies only
-after a restart. An entry that rereads as any other state fails with ha_error
-naming the state and HA's reason, with nothing on standard output.
+after a restart. Any other reread state fails ha_error naming the state and
+HA's reason, with nothing on standard output.
 
-Reading the entry and reloading it both need an admin token. If the request
-fails after it may have been sent, the entry is reread, the outcome reported as
-unknown and the request never resent — check \`hactl get integrations <id>\` to
-see where it landed.
-
-Replace the example entry ID with one from your instance.
+Reading the entry and reloading both need an admin token. If the request fails
+after it may have been sent, the entry is reread and the outcome reported as
+unknown, never resent. Check \`hactl get integrations <id>\` to see where it
+landed.
 
   hactl integration reload 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
   },
@@ -252,38 +249,34 @@ const deleteCommand = buildCommand<DeleteFlags, [string], HactlContext>({
     brief: 'Remove a config entry after reviewing its impact',
     fullDescription: `Remove a config entry after reviewing its impact
 
-Removes the exact entry \`hactl get integrations\` lists as <entry-id>, after an
-impact preview guards it. Exactly one of --dry-run and --if-hash <sha256> is
-required; a missing entry fails with not_found.
+Removes the exact entry \`hactl get integrations\` lists as <entry-id>. Exactly
+one of --dry-run and --if-hash <sha256> is required. A missing entry fails
+not_found.
 
---dry-run only reads, but even it needs an admin token: Home Assistant guards
-the entry read, not just the removal. It prints
+--dry-run only reads, but still needs an admin token since Home Assistant
+guards the entry read too. It prints
 { "entry": { "id", "domain", "title", "state", "disabledBy", "source" },
 "subentries", "entities": { "removed": [...] }, "devices": { "removed": [...],
-"unlinked": [...] }, "hash" }: the redacted entry metadata and its subentry
-count, plus the impact predicted from the entity and device registries —
-entities the entry owns are removed, a device it is the only entry of is
-removed, and a device shared with other entries is only unlinked.
+"unlinked": [...] }, "hash" }: the redacted entry metadata, its subentry count,
+and the impact predicted from the registries. Entities the entry owns are
+removed. A device it is the only entry of is removed, a shared device only
+unlinked.
 
---if-hash <sha256> repeats the preview right before deleting and fails with
-conflict when its hash differs, so what gets deleted is always the reviewed
-impact. On success it prints
-{ "id", "requireRestart", "verified": true } after checking the entry is gone;
-"requireRestart" is Home Assistant's flag that the removal fully applies only
-after a restart. If the delete request fails after it may have been sent, the
-entry is reread, the outcome reported as unknown and the request never resent.
+--if-hash <sha256> repeats the preview right before deleting and fails conflict
+when its hash differs, so what gets deleted is always the reviewed impact. On
+success prints { "id", "requireRestart", "verified": true } after checking the
+entry is gone. "requireRestart" is Home Assistant's flag that the removal fully
+applies only after a restart. If the delete fails after it may have been sent,
+the entry is reread and the outcome reported as unknown, never resent.
 
 The preview covers only the registries: references to the entry's entities in
-automations, scripts and dashboards are neither listed nor updated, and a
-removed entry cannot be restored — \`hactl rollback\` only covers apply backups
-for editor-managed configs and dashboards. The removal itself needs an admin token
-too. Credentials are printed as REDACTED; a secret without a recognizable name
-or shape cannot be caught.
-
-Replace the example entry ID and <sha256> with values from your instance and preview.
+automations, scripts and dashboards are neither listed nor updated. A removed
+entry cannot be restored: \`hactl rollback\` covers only apply backups. The
+removal needs an admin token. Recognizable secrets print as REDACTED. Others
+may not.
 
   hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --dry-run
-  hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --if-hash <sha256>`
+  hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --if-hash 9f86d081884c7d659a2feaa0c55ad015`
   },
   parameters: {
     flags: {
@@ -394,9 +387,9 @@ export const integrationRoutes = buildRouteMap<'reload' | 'delete', HactlContext
     brief: 'Reload or remove config entries',
     fullDescription: `Reload or remove config entries
 
-Acts on one config entry — an exact entry ID \`hactl get integrations\` lists,
+Acts on one config entry: an exact entry ID \`hactl get integrations\` lists,
 unlike that command's read-only list. \`integration reload\` asks Home Assistant
-to reload an entry; \`integration delete\` removes one, or only previews its
+to reload an entry. \`integration delete\` removes one, or only previews its
 impact with --dry-run. Both need an admin token: Home Assistant guards reading
 the entry as well as the change, so even --dry-run takes one. See each command's
 --help.`

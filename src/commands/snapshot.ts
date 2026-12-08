@@ -26,46 +26,39 @@ export const snapshotCommand = buildCommand<SnapshotFlags, [], HactlContext>({
     brief: 'Capture a redacted point-in-time snapshot of the instance',
     fullDescription: `Capture a redacted point-in-time snapshot of the instance
 
-Prints a JSON snapshot of the active context, or writes it with --out:
+Prints a JSON snapshot, or writes it with --out:
 { "schemaVersion": 2, "capturedAt", "targetFingerprint", "scope", "entities",
-"devices", "areas", "floors", "labels" }. "capturedAt" is an ISO 8601 UTC
-timestamp. Each section is a JSON array sorted by "id" with absent fields
-omitted, so the file can be diffed by \`hactl diff\`. Unlike \`hactl overview\`'s counts, this is a
-scoped comparison baseline: fields it does not record are never diffed.
+"devices", "areas", "floors", "labels" }. "capturedAt" is ISO 8601 UTC. Each
+section is a JSON array sorted by "id" with absent fields omitted, so
+\`hactl diff\` can compare it. Unlike \`hactl overview\`'s counts, this is a
+scoped baseline: fields it does not record are never diffed.
 
-"targetFingerprint" is an opaque SHA-256 hash of the context name and its
-normalized URL — the file stores neither the URL nor credentials, and \`hactl diff\`
-checks it against the active context but never reports it as a change. It is not
-an anonymity guarantee: anyone who can guess the context name and URL can confirm
-the fingerprint.
+"targetFingerprint" is an opaque SHA-256 of the context name and normalized URL.
+The file stores neither URL nor credentials. \`hactl diff\` checks it against the
+active context but never reports it as a change. It is not an anonymity
+guarantee: anyone who can guess the name and URL can confirm the fingerprint.
 
 --domain, --area, --floor and --label scope the capture exactly like
 \`hactl get entities\`: they intersect, an unknown area, floor or label is
-not_found, and an unknown domain just matches nothing. Normally only entities
-with a state are captured; --all adds registry-only entities, which have no
-"state". With an entity filter, "entities" holds the
-filtered entities and the other sections hold what they reference: devices the
-entities sit on, areas of entities and devices plus their floors, labels on any
-of them, plus the filter's own area, floor or label. Without those filters, every
-device, area, floor and label is captured.
-The given flags are recorded in "scope"; \`hactl diff\` applies them automatically.
+not_found, an unknown domain just matches nothing. Normally only entities with
+a state are captured. --all adds registry-only entities. With an entity filter,
+the other sections hold what the filtered entities reference: their devices,
+areas and floors, labels on any of them, plus the filter's own area, floor or
+label. Without filters, every device, area, floor and label is captured.
+The flags are recorded in "scope" and \`hactl diff\` applies them automatically.
 
 Entities carry { "id", "name", "state", "area", "areaFrom", "device",
-"integration", "disabled" }, devices/areas/floors/labels their \`hactl get\` list
-fields. --attributes adds each entity's attributes — left out by default to keep
-the snapshot compact and quiet, since attribute values change often.
+"integration", "disabled" }. Other sections carry their \`hactl get\` list fields.
+--attributes adds each entity's attributes, left out by default to keep the
+snapshot compact and quiet, since attribute values change often.
 
 --out <path> writes or replaces the file atomically (mode 0600, subject to the
-umask). It prints { "path", "counts" } instead of the snapshot, with the path
-as supplied and a count for each of the five item sections.
+umask) and prints { "path", "counts" } instead: the path as supplied and a count
+per item section.
 
-Credentials are printed as REDACTED in output and files, including states of
-password helpers and recognizable secret fields in attributes; a secret without
-a recognizable name or shape cannot be caught — review a file before sharing it.
-This command only reads from Home Assistant; the reads are not atomic. It does
-not capture editor configs or serve as a backup for rollback.
-
-Replace the example scope IDs with ones from your instance.
+The reads are not atomic. This is not a backup for rollback: editor configs are
+not captured. Recognizable secrets print as REDACTED. Others may not, so review
+a file before sharing it.
 
   hactl snapshot
   hactl snapshot --area kitchen --out /tmp/before.json

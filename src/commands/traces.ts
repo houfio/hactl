@@ -241,42 +241,34 @@ export const tracesCommand = buildCommand<
     fullDescription: `Read automation and script runs
 
 With an entity ID, prints the runs Home Assistant stored for that automation or
-script as a JSON array, oldest first, or [] if none are stored. Each run has
-"run", "start" and "state", plus "finish", "execution", "trigger", "lastStep",
-"error" and "notTriggered"
-when recorded. With <run> or last (the newest run), prints one run as a JSON
-object: those fields, its "context" ID when recorded, and "steps" — every
-recorded step in the order it happened. Each step has "path", "time" and, when
-present, "result", "error",
-"templateErrors", changed "variables" (without "this") and "child". A step's
-"child" names a script run it started as {"id", "run"}; read it with
+script as a JSON array, oldest first, or []. Each run has "run", "start" and
+"state", plus "finish", "execution", "trigger", "lastStep", "error" and
+"notTriggered" when recorded. With <run> or last (the newest run), prints one
+run: those fields, its "context" ID when recorded, and "steps" in the order
+they happened. Each step has "path", "time" and, when present, "result",
+"error", "templateErrors", changed "variables" (without "this") and "child".
+A step's "child" names a script run it started as {"id", "run"}. Read it with
 \`hactl traces <id> <run>\`. The run's configuration and blueprint inputs are
 left out.
 
---summary applies only when reading one run. It keeps the run's metadata and
-only the final step and steps with errors, omitting "variables".
+--summary applies only to a single run. It keeps the run's metadata plus the
+final step and steps with errors, omitting "variables".
 
---context <id> takes a Home Assistant event context ID — printed as "context" by
-this command and accepted by \`hactl logbook --context\` — and prints the run
-that produced it, if Home Assistant still has a trace for it. It cannot be combined
-with <id> or <run>. This is an HA event context, not a hactl connection profile.
+--context <id> takes a Home Assistant event context ID (printed as "context"
+here and accepted by \`hactl logbook --context\`) and prints the run that
+produced it, if a trace is still stored. Cannot combine with <id> or <run>.
+This is an event context, not a hactl profile.
 
-Home Assistant keeps a limited number of recent runs (stored_traces, 5 by
-default for automations); older runs are gone. An automation or script configured
-without an \`id\` has no registry entry and no stored traces, and fails with
-not_found — give it an \`id\` to trace future runs. An entity in another domain is
-a usage_error; an unknown entity, run or context is not_found.
+Home Assistant keeps limited recent runs (stored_traces, 5 by default for
+automations). Older runs are gone. An automation or script without an \`id\`
+has no registry entry and no traces, failing not_found. An entity in another
+domain is a usage_error. An unknown entity, run or context is not_found.
 
-Traces need an admin token. A valid token denied access to traces fails with
-ha_error; a token rejected at sign-in fails with unauthorized. A trace request
-that gets no reply within 10 seconds fails with timeout. Only reads: nothing
-on the instance changes and SSH is not used.
+Traces need an admin token: a valid token denied access fails ha_error. A
+request unanswered within 10 seconds fails timeout.
 
-Credentials are printed as REDACTED, including service-call "code" values and
-states of password helpers in recorded variables; a secret without a
-recognizable name or shape cannot be caught.
-
-Replace the example IDs with ones from your instance.
+Recognizable secrets print as REDACTED, service-call "code" values and states
+of password helpers in recorded variables included. Others may not.
 
   hactl traces automation.evening_lights
   hactl traces automation.evening_lights last

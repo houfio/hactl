@@ -21,21 +21,21 @@ export const checkCommand = buildCommand<{}, [], HactlContext>({
     brief: 'Validate the YAML configuration without applying it',
     fullDescription: `Validate the YAML configuration without applying it
 
-Asks Home Assistant to check the YAML it would load on restart, including includes,
-packages and \`!secret\`, not config entries or integration runtime setup.
-Use \`hactl diagnose\` for runtime health. This check needs the config integration and
-an admin token. It does not reload or restart Home Assistant.
-If Home Assistant does not respond to the validation request within 60 seconds,
-the command fails with timeout.
+Asks Home Assistant to check the YAML it would load on restart, includes,
+packages and \`!secret\` included, not config entries or integration runtime
+setup. Use \`hactl diagnose\` for runtime health. Needs the config integration
+and an admin token. Nothing is reloaded or restarted. No answer within 60
+seconds fails timeout.
 
-On success, prints {"valid": true} as JSON, adding "warnings" as a string if non-empty.
-An invalid configuration fails with config_invalid and no standard output, with any
-error text from Home Assistant on standard error. Use && to run a reload only on success.
-Reload one integration's YAML with its reload service, such as \`hactl call automation.reload\`.
-For changes that require a full restart, use \`hactl call homeassistant.restart\`.
+On success, prints {"valid": true} as JSON, adding "warnings" as a string if
+non-empty. An invalid configuration fails config_invalid with no output, the
+error text on standard error. Use && to run a reload only on success.
+Reload one integration's YAML with its reload service, such as \`hactl call
+automation.reload\`. For changes that require a restart, use \`hactl call
+homeassistant.restart\`.
 
-Credentials in Home Assistant's error and warning text are printed as REDACTED; a
-secret without a recognizable name or shape cannot be caught.
+Secrets in Home Assistant's error and warning text print as REDACTED. Others
+may not be caught.
 
   hactl check
   hactl check && hactl call homeassistant.reload_all --wait 0`
