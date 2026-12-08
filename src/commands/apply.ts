@@ -17,7 +17,6 @@ import { printJson, type HactlContext } from '../context.ts';
 import { applyDashboardPatch, readDashboardFile, readDashboardPatch } from '../dashboard-body.ts';
 import {
   assertNotRecoveryMode,
-  dashboardReferencesOf,
   findDashboard,
   listDashboards,
   readDashboardBody,
@@ -162,10 +161,7 @@ async function applyDashboard(
         desired = applyDashboardPatch(live.body, parsedPatch!);
       }
       const desiredHash = configHash(desired);
-      const issues = unknownRefs(
-        dashboardReferencesOf(desired),
-        await liveReferences(session, token)
-      );
+      const issues = unknownRefs(referencesOf(desired), await liveReferences(session, token));
       requireKnownRefs(issues, flags);
       const operation = live.absent
         ? 'create'
@@ -273,8 +269,8 @@ A stored string body cannot be patched; replace it with --file and --if-hash.
 
 For --file and --patch, apply checks literal entity_id, device_id, area_id, floor_id,
 label_id and action/service references in the complete desired body against live
-states, registries and services. It skips Jinja templates and the entity keywords
-all and none. Outside --dry-run, the first unknown reference fails with not_found
+states, registries and services. It skips Jinja templates, the entity keywords
+all and none, and action/service values not shaped like <domain>.<service>. Outside --dry-run, the first unknown reference fails with not_found
 unless you pass --allow-unknown-refs.
 
 Preconditions:
@@ -300,7 +296,8 @@ After a write, the config or dashboard body is read back to verify it matches th
 input. After a delete, apply checks the config is gone. For automations, scripts
 and scenes, comparisons ignore key order and the top-level "id", and allow an
 automation's trigger, condition and action to be renamed to triggers, conditions
-and actions. For dashboards, canonical JSON (sorted keys, preserved sequence order,
+and actions, and an automation or script step's service key to be renamed to
+action. For dashboards, canonical JSON (sorted keys, preserved sequence order,
 unknown card keys kept) is compared; read-back verifies persistence, not that the
 Home Assistant frontend renders the body. A verification mismatch fails with
 ha_error after the write, with a rollback hint if a backup exists.

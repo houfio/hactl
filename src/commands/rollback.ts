@@ -27,7 +27,6 @@ import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
 import {
   assertNotRecoveryMode,
-  dashboardReferencesOf,
   findDashboard,
   readDashboardBody,
   saveDashboardBody,
@@ -190,10 +189,7 @@ async function rollbackDashboard(
       const live = await readDashboardBody(session, token, dashboard, false);
       const nextHash = configHash(config);
       if (flags.dryRun === true) {
-        const issues = unknownRefs(
-          dashboardReferencesOf(config),
-          await liveReferences(session, token)
-        );
+        const issues = unknownRefs(referencesOf(config), await liveReferences(session, token));
         printJson(
           context,
           redactData(

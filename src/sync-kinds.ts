@@ -26,12 +26,7 @@ import {
 } from './config-store.ts';
 import type { HactlContext } from './context.ts';
 import { parseDashboardYaml } from './dashboard-body.ts';
-import {
-  assertNotRecoveryMode,
-  dashboardReferencesOf,
-  findDashboard,
-  readDashboardBody
-} from './dashboards.ts';
+import { assertNotRecoveryMode, findDashboard, readDashboardBody } from './dashboards.ts';
 import { ConfigError, ConflictError, HaError } from './errors.ts';
 import {
   hasRedactionPlaceholder,
@@ -254,7 +249,7 @@ export async function validateWrite(
   if (hasRedactionPlaceholder(body)) {
     throw new ConflictError('desired body contains a redaction placeholder');
   }
-  const refs = ref.kind === 'dashboard' ? dashboardReferencesOf(body) : referencesOf(body);
+  const refs = referencesOf(body);
   if (operation !== 'create' && refs.length === 0) return [];
   const session = await io.session();
   const { token } = io.active;

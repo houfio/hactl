@@ -32,12 +32,34 @@ const automationConfig = {
   action: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen' } }]
 };
 
-/** HA stores a posted automation or scene with an `id` and plural section keys; a script is verbatim. */
+/** HA renames every step's `service` key to `action`, but never inside payload keys. */
+function renameServiceAsHa(value: unknown): unknown {
+  const skip = new Set(['data', 'data_template', 'target', 'variables', 'event_data', 'fields']);
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) {
+      return v.map(walk);
+    }
+    if (typeof v !== 'object' || v === null) {
+      return v;
+    }
+    const input = v as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(input).map(([key, item]) => [
+        key === 'service' && !Object.hasOwn(input, 'action') ? 'action' : key,
+        skip.has(key) ? item : walk(item)
+      ])
+    );
+  };
+  return walk(value);
+}
+
+/** HA stores a posted automation or scene with an `id` and plural section keys; automation and script steps' `service` keys become `action`. */
 function saveAsHa(kind: string, id: string, body: unknown): Record<string, unknown> {
-  const input = body as Record<string, unknown>;
+  const raw = body as Record<string, unknown>;
   if (kind === 'scene') {
-    return { id, ...input };
+    return { id, ...raw };
   }
+  const input = renameServiceAsHa(raw) as Record<string, unknown>;
   if (kind === 'script') {
     return input;
   }
@@ -856,6 +878,56 @@ test('configHash ignores key order; sameConfig tolerates HA save normalization',
   );
   assert.equal(sameConfig('script', { id: 's1', sequence: [] }, { sequence: [] }), false);
   assert.equal(sameConfig('automation', saved, { ...automationConfig, alias: 'changed' }), false);
+});
+
+test('sameConfig tolerates HA renaming service to action in nested steps', () => {
+  const nested = {
+    trigger: [{ platform: 'state', entity_id: 'light.kitchen' }],
+    action: [
+      { service: 'light.turn_on' },
+      {
+        choose: [
+          {
+            conditions: [{ condition: 'state', entity_id: 'sun.sun', state: 'above_horizon' }],
+            sequence: [{ service: 'notify.notify', data: { service: 'html5' } }]
+          }
+        ],
+        default: [{ service: 'light.turn_off' }]
+      }
+    ]
+  };
+  assert.equal(sameConfig('automation', saveAsHa('automation', 'a9', nested), nested), true);
+  const script = {
+    alias: 'S',
+    sequence: [
+      { service: 'light.turn_on' },
+      { repeat: { count: 2, sequence: [{ service: 'script.bell' }] } }
+    ]
+  };
+  assert.equal(sameConfig('script', saveAsHa('script', 's9', script), script), true);
+  // a `service` key under a payload key is not renamed: those bodies must not compare equal
+  const withData = { sequence: [{ action: 'x.y', data: { service: 'html5' } }] };
+  const savedData = { sequence: [{ action: 'x.y', data: { action: 'html5' } }] };
+  assert.equal(sameConfig('script', savedData, withData), false);
+});
+
+test('referencesOf collects only dotted service ids', () => {
+  const refs = referencesOf({
+    action: [
+      { action: 'light.turn_on' },
+      { action: 'toggle' },
+      { service: 'x' },
+      {
+        action: 'notify.notify',
+        data: { actions: [{ action: 'URI', uri: '/lovelace/0' }], service: 'html5' }
+      }
+    ],
+    tap_action: { action: 'toggle' }
+  });
+  assert.deepEqual(
+    refs.filter((ref) => ref.kind === 'service').map((ref) => ref.id),
+    ['light.turn_on', 'notify.notify']
+  );
 });
 
 test('referencesOf walks literals, skips templates; configDiff lists changes', () => {

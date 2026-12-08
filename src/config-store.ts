@@ -56,20 +56,54 @@ const sectionKeys: Readonly<Record<string, string>> = {
   action: 'actions'
 };
 
-/**
- * Verified on HA 2026.12: a posted automation is stored with a top-level "id" and its
- * singular trigger/condition/action keys renamed to plural; a scene gains "id" too;
- * a script is stored verbatim. Shaping both sides alike makes a read-back comparable
- * to the submitted body.
- */
-const shaped = (kind: ConfigKind, config: unknown): unknown => {
-  if (kind !== 'automation' || !isObject(config)) {
-    return config;
+// Service steps under these keys are payload, not calls: HA leaves "service" alone there.
+const serviceRenameSkips = new Set([
+  'data',
+  'data_template',
+  'target',
+  'variables',
+  'event_data',
+  'fields'
+]);
+
+/** HA 2026.12 stores a posted `service:` step key as `action:`, recursively. */
+const renameService = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(renameService);
+  }
+  if (!isObject(value)) {
+    return value;
   }
   return Object.fromEntries(
-    Object.entries(config).map(([key, value]) => {
+    Object.entries(value).map(([key, item]) => [
+      key === 'service' && !Object.hasOwn(value, 'action') ? 'action' : key,
+      serviceRenameSkips.has(key) ? item : renameService(item)
+    ])
+  );
+};
+
+/**
+ * Verified on HA 2026.12: a posted automation is stored with a top-level "id" and its
+ * singular trigger/condition/action keys renamed to plural; a scene gains "id" too.
+ * Automations and scripts have every step's `service` key renamed to `action`,
+ * recursively, except inside the keys in serviceRenameSkips. Shaping both sides
+ * alike makes a read-back comparable to the submitted body.
+ */
+const shaped = (kind: ConfigKind, config: unknown): unknown => {
+  if (!isObject(config)) {
+    return config;
+  }
+  const renamed: Record<string, unknown> =
+    kind === 'automation' || kind === 'script'
+      ? (renameService(config) as Record<string, unknown>)
+      : config;
+  if (kind !== 'automation') {
+    return renamed;
+  }
+  return Object.fromEntries(
+    Object.entries(renamed).map(([key, value]) => {
       const plural = Object.hasOwn(sectionKeys, key) ? sectionKeys[key] : undefined;
-      return [plural === undefined || Object.hasOwn(config, plural) ? key : plural, value];
+      return [plural === undefined || Object.hasOwn(renamed, plural) ? key : plural, value];
     })
   );
 };
@@ -115,6 +149,7 @@ const referenceKeys: Readonly<Record<string, Reference['kind']>> = {
 };
 
 const template = /\{\{|\{%/;
+const serviceShape = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
 /** Every literal reference in a config; Jinja templates and HA's `all`/`none` entity_id keywords are skipped. */
 export function referencesOf(config: unknown, path = ''): Reference[] {
@@ -132,7 +167,11 @@ export function referencesOf(config: unknown, path = ''): Reference[] {
       const kind = referenceKeys[key];
       if (kind !== undefined) {
         for (const id of strings(item)) {
-          if (!template.test(id) && !(kind === 'entity' && (id === 'all' || id === 'none'))) {
+          if (
+            !template.test(id) &&
+            !(kind === 'entity' && (id === 'all' || id === 'none')) &&
+            !(kind === 'service' && !serviceShape.test(id))
+          ) {
             refs.push({ path: here, kind, id });
           }
         }
