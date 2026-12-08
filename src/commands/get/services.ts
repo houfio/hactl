@@ -1,7 +1,8 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
 import { HaCommandError, NotFoundError } from '../../errors.ts';
-import { services, toServices, translations } from '../../resources.ts';
+import { parseResult, withHa } from '../../ha.ts';
+import { toServices, translations } from '../../resources.ts';
 import type { Secret } from '../../secret.ts';
 import type { HaSession } from '../../ws.ts';
 import {
@@ -9,14 +10,10 @@ import {
   filterFlag,
   idParameter,
   listFlags,
-  parseResult,
   pick,
   printItems,
-  withHa,
   type ListFlags
 } from './read.ts';
-
-const command = 'get_services';
 
 const translationCommand = 'frontend/get_translations';
 
@@ -80,30 +77,27 @@ caught.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    const {
-      value: [result, texts],
-      token
-    } = await withHa(this, async (session, activeToken) =>
-      Promise.all([session.send(command), serviceTexts(session, activeToken)])
-    );
-    const all = toServices(parseResult(services, result, command, token), texts);
-    if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
-      throw new NotFoundError(
-        `service "${id}" does not exist`,
-        `List this domain with \`hactl get services --domain ${id}\`.`
+    await withHa(this, async ({ session, token, read }) => {
+      const [result, texts] = await Promise.all([read('services'), serviceTexts(session, token)]);
+      const all = toServices(result, texts);
+      if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
+        throw new NotFoundError(
+          `service "${id}" does not exist`,
+          `List this domain with \`hactl get services --domain ${id}\`.`
+        );
+      }
+      const found = all.filter(
+        (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
       );
-    }
-    const found = all.filter(
-      (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
-    );
-    printItems(
-      this,
-      found,
-      id,
-      'service',
-      (service) => pick(service, ['id', 'name', 'description']),
-      token,
-      flags
-    );
+      printItems(
+        this,
+        found,
+        id,
+        'service',
+        (service) => pick(service, ['id', 'name', 'description']),
+        token,
+        flags
+      );
+    });
   }
 });

@@ -2,21 +2,11 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
+import { parseResult, withHa, type HaReader } from '../ha.ts';
 import { redactData } from '../redact.ts';
-import {
-  areaRegistry,
-  configEntries,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  relatedResult,
-  states,
-  toRelated
-} from '../resources.ts';
+import { relatedResult, toRelated } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { parseResult, withHa } from './get/read.ts';
 
 const entityKinds = ['automation', 'script', 'scene'] as const;
 const kinds = [
@@ -30,13 +20,6 @@ const kinds = [
 ] as const;
 type Kind = (typeof kinds)[number];
 
-const registryCommand = {
-  device: 'config/device_registry/list',
-  area: 'config/area_registry/list',
-  floor: 'config/floor_registry/list',
-  label: 'config/label_registry/list'
-} as const;
-
 function parseKind(input: string): Kind {
   if (!(kinds as readonly string[]).includes(input)) {
     throw new UsageError(`<kind> must be one of ${kinds.join(', ')}, not "${input}"`);
@@ -44,38 +27,27 @@ function parseKind(input: string): Kind {
   return input as Kind;
 }
 
-async function existing(session: HaSession, kind: Kind, token: Secret): Promise<Set<string>> {
+async function existing(read: HaReader, kind: Kind): Promise<Set<string>> {
   if (kind === 'entity' || (entityKinds as readonly string[]).includes(kind)) {
-    const [current, registry] = await Promise.all([
-      session.send('get_states'),
-      session.send('config/entity_registry/list')
-    ]);
+    const [current, registry] = await Promise.all([read('states'), read('entityRegistry')]);
     return new Set([
-      ...parseResult(states, current, 'get_states', token).map((state) => state.entity_id),
-      ...parseResult(entityRegistry, registry, 'config/entity_registry/list', token).map(
-        (entry) => entry.entity_id
-      )
+      ...current.map((state) => state.entity_id),
+      ...registry.map((entry) => entry.entity_id)
     ]);
   }
   // `config_entries/get` is not admin-only, unlike `config_entries/get_single`.
   if (kind === 'integration') {
-    const command = 'config_entries/get';
-    const result = await session.send(command);
-    return new Set(
-      parseResult(configEntries, result, command, token).map((entry) => entry.entry_id)
-    );
+    return new Set((await read('configEntries')).map((entry) => entry.entry_id));
   }
-  const command = registryCommand[kind as keyof typeof registryCommand];
-  const result = await session.send(command);
   let ids: string[];
   if (kind === 'device') {
-    ids = parseResult(deviceRegistry, result, command, token).map((device) => device.id);
+    ids = (await read('deviceRegistry')).map((device) => device.id);
   } else if (kind === 'area') {
-    ids = parseResult(areaRegistry, result, command, token).map((area) => area.area_id);
+    ids = (await read('areaRegistry')).map((area) => area.area_id);
   } else if (kind === 'floor') {
-    ids = parseResult(floorRegistry, result, command, token).map((floor) => floor.floor_id);
+    ids = (await read('floorRegistry')).map((floor) => floor.floor_id);
   } else {
-    ids = parseResult(labelRegistry, result, command, token).map((label) => label.label_id);
+    ids = (await read('labelRegistry')).map((label) => label.label_id);
   }
   return new Set(ids);
 }
@@ -153,8 +125,8 @@ Replace the example IDs with ones from your instance.
     if ((entityKinds as readonly string[]).includes(kind) && !id.startsWith(`${kind}.`)) {
       throw new UsageError(`the ID for ${kind} must be an entity ID such as ${kind}.name`);
     }
-    await withHa(this, async (session, token) => {
-      if (!(await existing(session, kind, token)).has(id)) {
+    await withHa(this, async ({ session, token, read }) => {
+      if (!(await existing(read, kind)).has(id)) {
         throw new NotFoundError(`${kind} "${id}" does not exist`);
       }
       const related = renameKinds(

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { resolveActiveContext, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
@@ -26,7 +26,8 @@ import {
   UnauthorizedError,
   UsageError
 } from './errors.ts';
-import { isNotFound } from './json-file.ts';
+import { withHa } from './ha.ts';
+import { pathExists } from './json-file.ts';
 import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
 import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
 import {
@@ -70,7 +71,6 @@ import {
   keyOf,
   manifestBytes,
   manifestName,
-  object,
   readWorkspace,
   requireFreeFile,
   requireSameFile,
@@ -80,7 +80,7 @@ import {
   type Resource,
   type Workspace
 } from './sync-workspace.ts';
-import { openHa, type HaSession } from './ws.ts';
+import { isObject } from './util.ts';
 
 const newPlan = 'Run `hactl sync plan` and review its output before approving another apply.';
 const repair =
@@ -349,16 +349,6 @@ export async function exportConfig(
   });
 }
 
-async function pathExists(path: string): Promise<boolean> {
-  return lstat(path).then(
-    () => true,
-    (error: unknown) => {
-      if (isNotFound(error)) return false;
-      throw error;
-    }
-  );
-}
-
 /** Writes a verified tree to a hidden sibling, then swaps it into place by rename. */
 async function writeDirExport(
   root: string,
@@ -404,15 +394,6 @@ function drift(baseline: Fingerprint, local: Fingerprint, live: Fingerprint): Ou
   if (local === baseline) return live === baseline ? 'unchanged' : 'HA-only';
   if (live === baseline) return 'local-only';
   return local === live ? 'converged' : 'divergent';
-}
-
-async function withHa<T>(sync: Sync, run: (session: HaSession) => Promise<T>): Promise<T> {
-  const session = await openHa(sync.context.connect, sync.active);
-  try {
-    return await run(session);
-  } finally {
-    session.close();
-  }
 }
 
 export async function planSync(context: HactlContext) {
@@ -471,7 +452,7 @@ export async function planSync(context: HactlContext) {
             issues = await validateKindWrite(sync.io, ref, candidate, desired);
             operation = candidate;
             blocked =
-              planBlocked(ref, desired, live, active.token) ??
+              planBlocked(desired, live, active.token) ??
               (issues.length > 0 ? 'unknown references' : undefined);
           } catch (error) {
             outcome = error instanceof ConflictError ? 'divergent' : 'unavailable';
@@ -529,7 +510,7 @@ function containsLiteral(value: unknown, literal: string): boolean {
   if (typeof value === 'string') return value.includes(literal);
   if (Array.isArray(value)) return value.some((item: unknown) => containsLiteral(item, literal));
   return (
-    object(value) &&
+    isObject(value) &&
     Object.entries(value).some(
       ([key, item]) => key.includes(literal) || containsLiteral(item, literal)
     )
@@ -639,7 +620,11 @@ async function executeWrite(
     current = await requireLive(sync, item);
     if (op.operation === 'create' && isConfigKind(op.kind)) {
       const kind = op.kind;
-      await withHa(sync, (session) => rejectYamlCollision(session, active.token, kind, op.id));
+      await withHa(
+        sync.context,
+        ({ session }) => rejectYamlCollision(session, active.token, kind, op.id),
+        sync.active
+      );
       current = await requireLive(sync, item);
     }
     checkPreimage(sync, current.body);

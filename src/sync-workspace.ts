@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, win32 } from 'node:path';
 import { componentDomainPattern, localManifest, type PresentManifest } from './components.ts';
@@ -7,11 +6,12 @@ import { parseDashboardYaml } from './dashboard-body.ts';
 import { ConfigError, ConflictError, UsageError } from './errors.ts';
 import { isNotFound } from './json-file.ts';
 import { jsonBytes } from './state-files.ts';
+import { isObject, sha256 } from './util.ts';
 
 export const manifestName = 'hactl-sync.json';
 export type Body = Record<string, unknown>;
 
-export type SyncKind = ConfigKind | 'dashboard' | 'custom-component';
+type SyncKind = ConfigKind | 'dashboard' | 'custom-component';
 
 export interface Resource {
   readonly kind: SyncKind;
@@ -27,7 +27,7 @@ interface Captured {
   readonly body: Body;
 }
 
-export interface CapturedDir {
+interface CapturedDir {
   readonly manifest: PresentManifest;
   readonly files: ReadonlyMap<string, Buffer>;
 }
@@ -42,9 +42,6 @@ export interface Workspace {
 }
 
 export const keyOf = ({ kind, id }: Resource) => `${kind}:${id}`;
-export const object = (value: unknown): value is Body =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-export const bytesHash = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 export function resource(kind: unknown, id: unknown): Resource {
   if (
@@ -170,11 +167,11 @@ export function inputDigest(
   files: Workspace['files'],
   dirs: Workspace['dirs']
 ): string {
-  return bytesHash(
+  return sha256(
     jsonBytes([
-      bytesHash(manifest),
+      sha256(manifest),
       ...entries.flatMap((entry) => {
-        if ('file' in entry) return [bytesHash(files.get(entry.file)!.bytes)];
+        if ('file' in entry) return [sha256(files.get(entry.file)!.bytes)];
         if ('dir' in entry) return [`dir:${entry.dir}`, dirs.get(entry.dir)!.manifest.hash];
         return [];
       })
@@ -191,7 +188,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
   const raw = await readFile(join(root, manifestName));
   const data = parse(raw, manifestName);
   if (
-    !object(data) ||
+    !isObject(data) ||
     data['version'] !== 1 ||
     !Array.isArray(data['resources']) ||
     Object.keys(data).length !== 2
@@ -207,7 +204,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
   const dirPaths: { readonly dir: string; readonly parts: string[] }[] = [];
   /* eslint-disable no-await-in-loop -- Bound IO and stop at the first invalid entry. */
   for (const item of data['resources'] as unknown[]) {
-    if (!object(item) || Object.keys(item).length !== 3) {
+    if (!isObject(item) || Object.keys(item).length !== 3) {
       throw new ConfigError('sync entries must contain only kind, id and file, dir or delete');
     }
     const ref = resource(item['kind'], item['id']);
@@ -278,7 +275,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
     } else {
       body = parse(bytes, file);
     }
-    if (!object(body)) throw new ConfigError(`sync body "${file}" must be a mapping`);
+    if (!isObject(body)) throw new ConfigError(`sync body "${file}" must be a mapping`);
     files.set(file, { bytes, body });
     entries.push({ ...ref, file });
   }

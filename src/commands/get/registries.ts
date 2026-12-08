@@ -1,34 +1,26 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import type { Schema } from '../../json-file.ts';
-import {
-  areaRegistry,
-  floorRegistry,
-  labelRegistry,
-  toAreas,
-  toFloors,
-  toLabels
-} from '../../resources.ts';
+import { withHa, type ReadResult } from '../../ha.ts';
+import { toAreas, toFloors, toLabels } from '../../resources.ts';
 import {
   checkListFlags,
   idParameter,
   listFlags,
-  parseResult,
   pick,
   printItems,
-  readHa,
   type ListFlags
 } from './read.ts';
 
-function registryCommand<R, T extends { readonly id: string }>(
+type RegistryName = 'areaRegistry' | 'floorRegistry' | 'labelRegistry';
+
+function registryCommand<N extends RegistryName, T extends { readonly id: string }>(
   label: string,
-  schema: Schema<R>,
-  convert: (registry: R) => readonly T[],
+  name: N,
+  convert: (registry: ReadResult<N>) => readonly T[],
   fields: readonly (keyof T)[],
   details: string
 ) {
   const kind = label.toLowerCase();
-  const command = `config/${kind}_registry/list`;
   const brief = `List ${kind}s, or show one`;
   return buildCommand<ListFlags, [string | undefined], HactlContext>({
     docs: {
@@ -51,28 +43,26 @@ caught.`
     },
     async func(flags, id) {
       checkListFlags(flags, id);
-      const {
-        value: [registry],
-        token
-      } = await readHa(this, [command]);
-      const items = convert(parseResult(schema, registry, command, token));
-      printItems(this, items, id, kind, (item) => pick(item, fields), token, flags);
+      await withHa(this, async ({ read, token }) => {
+        const items = convert(await read(name));
+        printItems(this, items, id, kind, (item) => pick(item, fields), token, flags);
+      });
     }
   });
 }
 
 export const registryRoutes = {
-  areas: registryCommand('Area', areaRegistry, toAreas, ['id', 'name', 'floor'], '"labels"'),
+  areas: registryCommand('Area', 'areaRegistry', toAreas, ['id', 'name', 'floor'], '"labels"'),
   floors: registryCommand(
     'Floor',
-    floorRegistry,
+    'floorRegistry',
     toFloors,
     ['id', 'name', 'level'],
     '"aliases" and "icon"'
   ),
   labels: registryCommand(
     'Label',
-    labelRegistry,
+    'labelRegistry',
     toLabels,
     ['id', 'name', 'description'],
     '"color" and "icon"'

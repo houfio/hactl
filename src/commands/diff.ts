@@ -4,13 +4,8 @@ import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { ConflictError, UsageError } from '../errors.ts';
 import { redactData, redactText } from '../redact.ts';
-import {
-  diffSnapshots,
-  isObject,
-  snapshotFile,
-  targetFingerprint,
-  type SnapshotFile
-} from '../snapshot.ts';
+import { diffSnapshots, snapshotFile, targetFingerprint, type SnapshotFile } from '../snapshot.ts';
+import { isObject } from '../util.ts';
 import { buildSnapshot, readInstance } from './instance.ts';
 import { readJsonInput } from './json-input.ts';
 

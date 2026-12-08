@@ -1,20 +1,17 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { areaRegistry, deviceRegistry, toAreas, toDevices } from '../../resources.ts';
+import { withHa } from '../../ha.ts';
+import { toAreas, toDevices } from '../../resources.ts';
 import {
   checkListFlags,
   filterFlag,
   findById,
   idParameter,
   listFlags,
-  parseResult,
   pick,
   printItems,
-  readHa,
   type ListFlags
 } from './read.ts';
-
-const commands = ['config/device_registry/list', 'config/area_registry/list'] as const;
 
 interface DeviceFlags extends ListFlags {
   readonly area?: string;
@@ -48,24 +45,23 @@ Replace kitchen with an area ID from your instance.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    const {
-      value: [registry, areas],
-      token
-    } = await readHa(this, commands);
-    if (flags.area !== undefined) {
-      findById(toAreas(parseResult(areaRegistry, areas, commands[1], token)), flags.area, 'area');
-    }
-    const devices = toDevices(parseResult(deviceRegistry, registry, commands[0], token)).filter(
-      (device) => flags.area === undefined || device.area === flags.area
-    );
-    printItems(
-      this,
-      devices,
-      id,
-      'device',
-      (device) => pick(device, ['id', 'name', 'area', 'manufacturer', 'model', 'integrations']),
-      token,
-      flags
-    );
+    await withHa(this, async ({ read, token }) => {
+      const [registry, areas] = await Promise.all([read('deviceRegistry'), read('areaRegistry')]);
+      if (flags.area !== undefined) {
+        findById(toAreas(areas), flags.area, 'area');
+      }
+      const devices = toDevices(registry).filter(
+        (device) => flags.area === undefined || device.area === flags.area
+      );
+      printItems(
+        this,
+        devices,
+        id,
+        'device',
+        (device) => pick(device, ['id', 'name', 'area', 'manufacturer', 'model', 'integrations']),
+        token,
+        flags
+      );
+    });
   }
 });

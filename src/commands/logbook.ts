@@ -2,14 +2,13 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { TimeoutError } from '../errors.ts';
+import { parseResult } from '../ha.ts';
 import { hideSecrets, redactData, redactFields, redactState } from '../redact.ts';
-import { compact } from '../resources.ts';
-import { parseWindow } from '../window.ts';
-import { listFlags, parseResult } from './get/read.ts';
+import { compact, nullableText } from '../resources.ts';
+import { iso, parseWindow } from '../window.ts';
+import { listFlags } from './get/read.ts';
 import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
-
-const nullableText = 'string | null';
 
 const logbookEntry = type({
   when: 'number',
@@ -45,10 +44,6 @@ interface LogbookFlags {
 
 type Attributes = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
 
-const text = (value: string | null | undefined) => value ?? undefined;
-
-const iso = (epoch: number) => new Date(epoch * 1000).toISOString();
-
 /** HA's context_* fields become "cause"; context_user_id is the causing user. */
 function causeOf(
   entry: typeof logbookEntry.infer,
@@ -72,10 +67,10 @@ function causeOf(
     event: entry.context_event_type,
     service,
     entity: entry.context_entity_id,
-    name: text(entry.context_name),
-    message: text(entry.context_message),
+    name: entry.context_name ?? undefined,
+    message: entry.context_message ?? undefined,
     state,
-    source: text(entry.context_source),
+    source: entry.context_source ?? undefined,
     user: entry.context_user_id
   });
   return Object.keys(cause).length === 0 ? undefined : cause;
@@ -88,16 +83,16 @@ function mapEntry(
   const entity = entry.entity_id;
   const state =
     entry.state === undefined || entry.state === null || entity === undefined
-      ? text(entry.state)
+      ? (entry.state ?? undefined)
       : redactState(entity, entry.state, attributes.get(entity));
   return compact({
     time: iso(entry.when),
-    name: text(entry.name),
-    message: text(entry.message),
+    name: entry.name ?? undefined,
+    message: entry.message ?? undefined,
     entity,
     state,
     domain: entry.domain,
-    source: text(entry.source),
+    source: entry.source ?? undefined,
     context: entry.context_id,
     run: entry.run_id,
     cause: causeOf(entry, attributes)
@@ -211,14 +206,10 @@ Replace the example IDs and context with ones from your instance.
       const attributes: Attributes = new Map(
         current.map((state) => [state.entity_id, state.attributes])
       );
-      await checkTargets(
-        read,
-        {
-          ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
-          ...(flags.device !== undefined ? { device: flags.device } : {})
-        },
-        token
-      );
+      await checkTargets(read, {
+        ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
+        ...(flags.device !== undefined ? { device: flags.device } : {})
+      });
       const parameters: Record<string, unknown> = {
         start_time: window.start.toISOString(),
         end_time: window.end.toISOString()

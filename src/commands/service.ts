@@ -1,18 +1,9 @@
 import { type } from 'arktype';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import type { Schema } from '../json-file.ts';
-import {
-  areaRegistry,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  services,
-  states as stateList
-} from '../resources.ts';
+import { parseResult, type HaReader } from '../ha.ts';
+import type { services } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
 
 const responseResult = type({ response: 'unknown' });
 
@@ -67,21 +58,6 @@ export function buildServiceData(flags: ServiceFlags): Record<string, unknown> {
   };
 }
 
-export type Read = (command: string) => Promise<unknown>;
-
-/** Sends each read once, so checks running side by side share its result. */
-export function readOnce(session: HaSession): Read {
-  const sent = new Map<string, Promise<unknown>>();
-  return (command) => {
-    let result = sent.get(command);
-    if (result === undefined) {
-      result = session.send(command);
-      sent.set(command, result);
-    }
-    return result;
-  };
-}
-
 /** Waits for all, then fails with the first failure in argument order, so the error doesn't depend on timing. */
 export async function inOrder<T extends readonly unknown[]>(promises: {
   readonly [K in keyof T]: Promise<T[K]>;
@@ -98,36 +74,26 @@ export async function inOrder<T extends readonly unknown[]>(promises: {
 }
 
 /** Fails on a target flag HA would silently ignore. Ids in --data are not checked. */
-export async function checkTargets(read: Read, flags: ServiceFlags, token: Secret): Promise<void> {
+export async function checkTargets(read: HaReader, flags: ServiceFlags): Promise<void> {
   const check = (kind: string, wanted: readonly string[], known: readonly string[]) => {
     const missing = wanted.find((id) => !known.includes(id));
     if (missing !== undefined) {
       throw new NotFoundError(`${kind} "${missing}" does not exist`);
     }
   };
-  const list = async <T>(schema: Schema<T>, command: string) =>
-    parseResult(schema, await read(command), command, token);
   const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
   const [states, areas, devices, floors, labels] = await inOrder([
-    entities.length > 0 ? list(stateList, 'get_states') : Promise.resolve([]),
-    flags.area !== undefined
-      ? list(areaRegistry, 'config/area_registry/list')
-      : Promise.resolve([]),
-    flags.device !== undefined
-      ? list(deviceRegistry, 'config/device_registry/list')
-      : Promise.resolve([]),
-    flags.floor !== undefined
-      ? list(floorRegistry, 'config/floor_registry/list')
-      : Promise.resolve([]),
-    flags.label !== undefined
-      ? list(labelRegistry, 'config/label_registry/list')
-      : Promise.resolve([])
+    entities.length > 0 ? read('states') : Promise.resolve([]),
+    flags.area !== undefined ? read('areaRegistry') : Promise.resolve([]),
+    flags.device !== undefined ? read('deviceRegistry') : Promise.resolve([]),
+    flags.floor !== undefined ? read('floorRegistry') : Promise.resolve([]),
+    flags.label !== undefined ? read('labelRegistry') : Promise.resolve([])
   ]);
   if (entities.length > 0) {
     const current = states.map((state) => state.entity_id);
     if (!entities.every((id) => current.includes(id))) {
       // Disabled entities have a registry entry but no state.
-      const registry = await list(entityRegistry, 'config/entity_registry/list');
+      const registry = await read('entityRegistry');
       check('entity', entities, [...current, ...registry.map((entry) => entry.entity_id)]);
     }
   }
@@ -165,13 +131,12 @@ export const strings = (value: unknown): string[] =>
   [value].flat().filter((item): item is string => typeof item === 'string');
 
 const extractResult = type({ referenced_entities: 'string[]' });
-const memberStates = type({ entity_id: 'string', attributes: 'Record<string, unknown>' }).array();
 const targetKeys = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id'] as const;
 
 /** Entities covered by a target: named ids, extract_from_target references, and group/scene members. */
 export async function targetedEntities(
   session: HaSession,
-  read: Read,
+  read: HaReader,
   domain: string,
   data: Readonly<Record<string, unknown>>,
   token: Secret
@@ -191,13 +156,10 @@ export async function targetedEntities(
     Object.keys(target).length === 0
       ? { referenced_entities: [] }
       : session.send('extract_from_target', { target }),
-    read('get_states')
+    read('states')
   ]);
   const members = new Map(
-    parseResult(memberStates, states, 'get_states', token).map((state) => [
-      state.entity_id,
-      strings(state.attributes['entity_id'])
-    ])
+    states.map((state) => [state.entity_id, strings(state.attributes['entity_id'])])
   );
   const inDomain = (id: string) => domain === 'homeassistant' || id.startsWith(`${domain}.`);
   const targeted = new Set([
@@ -234,11 +196,10 @@ export async function callForResponse(
 
 /** What HA says a service returns, or undefined when it does not list the service. */
 export async function responseSupport(
-  read: Read,
-  { domain, service }: ServiceId,
-  token: Secret
+  read: HaReader,
+  { domain, service }: ServiceId
 ): Promise<'required' | 'optional' | 'none' | undefined> {
-  const all = parseResult(services, await read('get_services'), 'get_services', token);
+  const all: typeof services.infer = await read('services');
   // Own keys only: `constructor` is a valid service name.
   const inDomain = Object.hasOwn(all, domain) ? all[domain] : undefined;
   if (inDomain === undefined || !Object.hasOwn(inDomain, service)) {

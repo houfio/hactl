@@ -26,9 +26,11 @@ import {
   type DashboardReadResult
 } from '../dashboards.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { withHa } from '../ha.ts';
 import { hasRedactionPlaceholder, redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
-import { openHa } from '../ws.ts';
+import type { Secret } from '../secret.ts';
+import type { HaSession } from '../ws.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
 import { readJsonInput } from './json-input.ts';
 
@@ -98,8 +100,6 @@ async function applyDashboard(
   const parsedPatch =
     flags.patch === undefined ? undefined : await readDashboardPatch(context, flags.patch);
   const active = await resolveActiveContext(context);
-  const { token } = active;
-  const session = await openHa(context.connect, active);
   const reviewHint = `Review the dashboard with \`hactl get dashboards ${urlPath}\` before retrying.`;
   const checkGuard = (live: DashboardReadResult): void => {
     if (flags.ifHash !== undefined) {
@@ -123,7 +123,7 @@ async function applyDashboard(
       );
     }
   };
-  const inspect = async (recheck: boolean) => {
+  const inspect = async (session: HaSession, token: Secret, recheck: boolean) => {
     const dashboard = recheck
       ? (await listDashboards(session, token)).find((item) => item.id === urlPath)
       : await findDashboard(session, token, urlPath);
@@ -142,125 +142,127 @@ async function applyDashboard(
     const live = await readDashboardBody(session, token, dashboard, false);
     return { dashboard, live };
   };
-  try {
-    const { dashboard, live } = await inspect(false);
-    checkGuard(live);
-    let desired: Record<string, unknown>;
-    if (parsedFile !== undefined) {
-      desired = parsedFile;
-    } else {
-      if (live.absent) {
-        throw new ConflictError(
-          `dashboard "${urlPath}" has no saved body to patch`,
-          'Pass --file with --if-absent to save its first body.'
-        );
+  await withHa(
+    context,
+    async ({ session, token }) => {
+      const { dashboard, live } = await inspect(session, token, false);
+      checkGuard(live);
+      let desired: Record<string, unknown>;
+      if (parsedFile !== undefined) {
+        desired = parsedFile;
+      } else {
+        if (live.absent) {
+          throw new ConflictError(
+            `dashboard "${urlPath}" has no saved body to patch`,
+            'Pass --file with --if-absent to save its first body.'
+          );
+        }
+        if (typeof live.body === 'string') {
+          throw new ConflictError(
+            `dashboard "${urlPath}" has a string body and cannot be patched`,
+            'Replace it with --file and --if-hash instead.'
+          );
+        }
+        desired = applyDashboardPatch(live.body, parsedPatch!);
       }
-      if (typeof live.body === 'string') {
-        throw new ConflictError(
-          `dashboard "${urlPath}" has a string body and cannot be patched`,
-          'Replace it with --file and --if-hash instead.'
-        );
-      }
-      desired = applyDashboardPatch(live.body, parsedPatch!);
-    }
-    const desiredHash = configHash(desired);
-    const issues = unknownRefs(
-      dashboardReferencesOf(desired),
-      await liveReferences(session, token)
-    );
-    if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
-      const ref = issues[0]!;
-      throw new NotFoundError(
-        `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
-        'Pass --allow-unknown-refs to write the config anyway.'
+      const desiredHash = configHash(desired);
+      const issues = unknownRefs(
+        dashboardReferencesOf(desired),
+        await liveReferences(session, token)
       );
-    }
-    const operation = live.absent
-      ? 'create'
-      : typeof live.body !== 'string' && live.hash === desiredHash
-        ? 'noop'
-        : 'update';
-    if (flags.dryRun === true) {
-      printJson(
-        context,
-        redactData(
+      if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
+        const ref = issues[0]!;
+        throw new NotFoundError(
+          `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
+          'Pass --allow-unknown-refs to write the config anyway.'
+        );
+      }
+      const operation = live.absent
+        ? 'create'
+        : typeof live.body !== 'string' && live.hash === desiredHash
+          ? 'noop'
+          : 'update';
+      if (flags.dryRun === true) {
+        printJson(
+          context,
+          redactData(
+            compact({
+              operation,
+              kind: 'dashboard',
+              id: urlPath,
+              currentHash: live.absent ? undefined : live.hash,
+              bodyAbsent: live.absent ? true : undefined,
+              nextHash: desiredHash,
+              diff: configDiff(live.absent ? {} : live.body, desired, token),
+              issues: issues.map((issue) =>
+                compact({ path: issue.path, kind: issue.kind, reference: issue.id })
+              )
+            }),
+            token
+          )
+        );
+        return;
+      }
+      if (operation === 'noop') {
+        printJson(
+          context,
           compact({
             operation,
             kind: 'dashboard',
             id: urlPath,
-            currentHash: live.absent ? undefined : live.hash,
-            bodyAbsent: live.absent ? true : undefined,
-            nextHash: desiredHash,
-            diff: configDiff(live.absent ? {} : live.body, desired, token),
-            issues: issues.map((issue) =>
-              compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-            )
-          }),
-          token
-        )
-      );
-      return;
-    }
-    if (operation === 'noop') {
+            hash: live.absent ? desiredHash : live.hash,
+            verified: true
+          })
+        );
+        return;
+      }
+      const latest = (await inspect(session, token, true)).live;
+      checkGuard(latest);
+      let backupId: string | undefined;
+      if (!latest.absent) {
+        if (JSON.stringify(latest.body).includes(token.reveal())) {
+          throw new HaError(
+            `the stored dashboard "${urlPath}" contains the active token, so no backup was written`,
+            'Remove the token from the dashboard before applying.'
+          );
+        }
+        backupId = newBackupId(context.now());
+        await writeBackup(backupsFolder(context), {
+          backupId,
+          context: active.context.name,
+          url: baseUrl(active.context),
+          kind: 'dashboard',
+          id: urlPath,
+          createdAt: context.now().toISOString(),
+          config: latest.body
+        });
+      }
+      const rollbackHint =
+        backupId === undefined
+          ? undefined
+          : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
+      await saveDashboardBody(session, active, urlPath, desired);
+      const saved = await readDashboardBody(session, token, dashboard, false);
+      if (saved.absent || saved.hash !== desiredHash) {
+        throw new HaError(
+          `the saved dashboard "${urlPath}" does not match what was sent`,
+          rollbackHint
+        );
+      }
       printJson(
         context,
         compact({
           operation,
           kind: 'dashboard',
           id: urlPath,
-          hash: live.absent ? desiredHash : live.hash,
+          hash: saved.hash,
+          backupId,
           verified: true
         })
       );
-      return;
-    }
-    const latest = (await inspect(true)).live;
-    checkGuard(latest);
-    let backupId: string | undefined;
-    if (!latest.absent) {
-      if (JSON.stringify(latest.body).includes(token.reveal())) {
-        throw new HaError(
-          `the stored dashboard "${urlPath}" contains the active token, so no backup was written`,
-          'Remove the token from the dashboard before applying.'
-        );
-      }
-      backupId = newBackupId(context.now());
-      await writeBackup(backupsFolder(context), {
-        backupId,
-        context: active.context.name,
-        url: baseUrl(active.context),
-        kind: 'dashboard',
-        id: urlPath,
-        createdAt: context.now().toISOString(),
-        config: latest.body
-      });
-    }
-    const rollbackHint =
-      backupId === undefined
-        ? undefined
-        : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
-    await saveDashboardBody(session, active, urlPath, desired);
-    const saved = await readDashboardBody(session, token, dashboard, false);
-    if (saved.absent || saved.hash !== desiredHash) {
-      throw new HaError(
-        `the saved dashboard "${urlPath}" does not match what was sent`,
-        rollbackHint
-      );
-    }
-    printJson(
-      context,
-      compact({
-        operation,
-        kind: 'dashboard',
-        id: urlPath,
-        hash: saved.hash,
-        backupId,
-        verified: true
-      })
-    );
-  } finally {
-    session.close();
-  }
+    },
+    active
+  );
 }
 
 export const applyCommand = buildCommand<ApplyFlags, [string, string], HactlContext>({
@@ -453,15 +455,16 @@ Replace the example IDs with ones from your instance.
     }
     let issues: readonly { path: string; kind: string; id: string }[] = [];
     if (body !== undefined) {
-      const session = await openHa(this.connect, active);
-      try {
-        if (current === null) {
-          await rejectYamlCollision(session, token, kind, id);
-        }
-        issues = unknownRefs(referencesOf(body), await liveReferences(session, token));
-      } finally {
-        session.close();
-      }
+      await withHa(
+        this,
+        async ({ session }) => {
+          if (current === null) {
+            await rejectYamlCollision(session, token, kind, id);
+          }
+          issues = unknownRefs(referencesOf(body), await liveReferences(session, token));
+        },
+        active
+      );
       if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
         const ref = issues[0]!;
         throw new NotFoundError(

@@ -1,16 +1,15 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { configEntries, toIntegrations } from '../../resources.ts';
+import { withHa } from '../../ha.ts';
+import { toIntegrations } from '../../resources.ts';
 import {
   checkListFlags,
   filterFlag,
   idParameter,
   type ListFlags,
   listFlags,
-  parseResult,
   pick,
-  printItems,
-  readHa
+  printItems
 } from './read.ts';
 
 interface IntegrationFlags extends ListFlags {
@@ -52,22 +51,21 @@ caught.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    const { value: results, token } = await readHa(this, ['config_entries/get']);
-    const entries = toIntegrations(
-      parseResult(configEntries, results[0], 'config_entries/get', token)
-    ).filter(
-      (entry) =>
-        (flags.domain === undefined || entry.domain === flags.domain) &&
-        (flags.status === undefined || entry.state === flags.status)
-    );
-    printItems(
-      this,
-      entries,
-      id,
-      'integration',
-      (entry) => pick(entry, ['id', 'domain', 'title', 'state', 'reason', 'disabled']),
-      token,
-      flags
-    );
+    await withHa(this, async ({ read, token }) => {
+      const entries = toIntegrations(await read('configEntries')).filter(
+        (entry) =>
+          (flags.domain === undefined || entry.domain === flags.domain) &&
+          (flags.status === undefined || entry.state === flags.status)
+      );
+      printItems(
+        this,
+        entries,
+        id,
+        'integration',
+        (entry) => pick(entry, ['id', 'domain', 'title', 'state', 'reason', 'disabled']),
+        token,
+        flags
+      );
+    });
   }
 });

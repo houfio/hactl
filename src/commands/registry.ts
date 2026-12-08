@@ -11,20 +11,11 @@ import {
   NotFoundError,
   UsageError
 } from '../errors.ts';
-import type { Schema } from '../json-file.ts';
+import { parseResult, readHa, withHa } from '../ha.ts';
 import { redactData } from '../redact.ts';
-import {
-  areaRegistry,
-  compact,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  states
-} from '../resources.ts';
+import { compact, type ReadName } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
-import { openHa, type HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
+import type { HaSession } from '../ws.ts';
 import { adminHint } from './integration.ts';
 
 const hashPattern = /^[a-f0-9]{64}$/i;
@@ -93,38 +84,22 @@ async function sendRegistry(
   }
 }
 
-async function readList<T>(
-  session: HaSession,
-  token: ActiveContext['token'],
-  command: string,
-  schema: Schema<readonly T[]>
-): Promise<readonly T[]> {
-  return parseResult(schema, await session.send(command), command, token);
-}
-
 type Kind = 'area' | 'floor' | 'label' | 'entity' | 'device';
 type Operation = 'create' | 'update' | 'delete';
 type RawRecord = Record<string, unknown>;
 type Triple = readonly [string, string, number | null];
 
-const listCommand: Record<Kind, string> = {
-  area: 'config/area_registry/list',
-  floor: 'config/floor_registry/list',
-  label: 'config/label_registry/list',
-  entity: 'config/entity_registry/list',
-  device: 'config/device_registry/list'
+const listRead: Record<Kind, ReadName> = {
+  area: 'areaRegistry',
+  floor: 'floorRegistry',
+  label: 'labelRegistry',
+  entity: 'entityRegistry',
+  device: 'deviceRegistry'
 };
 
-const listSchema: Record<Kind, Schema<readonly RawRecord[]>> = {
-  area: areaRegistry as Schema<readonly RawRecord[]>,
-  floor: floorRegistry as Schema<readonly RawRecord[]>,
-  label: labelRegistry as Schema<readonly RawRecord[]>,
-  entity: entityRegistry as Schema<readonly RawRecord[]>,
-  device: deviceRegistry as Schema<readonly RawRecord[]>
-};
-
+/** One fresh list read: callers also use it to verify a write, so it is never cached. */
 const listOf = (session: HaSession, active: ActiveContext, kind: Kind) =>
-  readList(session, active.token, listCommand[kind], listSchema[kind]);
+  readHa(session, active.token, listRead[kind]) as Promise<readonly RawRecord[]>;
 
 /** Compare a requested value against a stored one; lists ignore HA's null alias markers. */
 const sameField = (requested: unknown, current: unknown): boolean => {
@@ -735,7 +710,7 @@ async function planEntityUpdate(
       ? listOf(session, active, 'area')
       : Promise.resolve(undefined),
     given(flags.label) ? listOf(session, active, 'label') : Promise.resolve(undefined),
-    wantsRename ? readList(session, active.token, 'get_states', states) : Promise.resolve(undefined)
+    wantsRename ? readHa(session, active.token, 'states') : Promise.resolve(undefined)
   ]);
 
   checkRefs(
@@ -949,95 +924,96 @@ async function runPlan(
   previewHint: string
 ): Promise<void> {
   const active = await resolveActiveContext(ctx);
-  const session = await openHa(ctx.connect, active);
-  try {
-    const plan = await build(session, active);
-    if (flags.dryRun === true) {
+  await withHa(
+    ctx,
+    async ({ session }) => {
+      const plan = await build(session, active);
+      if (flags.dryRun === true) {
+        printJson(
+          ctx,
+          redactData(
+            compact({
+              operation: plan.operation,
+              kind: plan.kind,
+              id: plan.id,
+              before: plan.before,
+              after: plan.after,
+              affected: plan.operation === 'delete' ? plan.affected : undefined,
+              entityId:
+                plan.entityId === undefined
+                  ? undefined
+                  : { ...plan.entityId, referencesNotUpdated: true },
+              problem: plan.problem,
+              changed: plan.changed,
+              hash: plan.hash,
+              unavailable: plan.unavailable.length === 0 ? undefined : plan.unavailable
+            }),
+            active.token
+          )
+        );
+        return;
+      }
+      if (plan.problem !== undefined) {
+        throw new ConflictError(plan.problem);
+      }
+      if (plan.hash === undefined) {
+        throw new HaError(
+          `${plan.unavailable.join(' and ')} could not be read, so the ${plan.operation} of "${plan.id ?? plan.kind}" cannot be checked`
+        );
+      }
+      if (plan.hash !== (flags.ifHash as string).toLowerCase()) {
+        throw new ConflictError(
+          `the registry changed since the --if-hash hash was made`,
+          `Preview it again with \`${previewHint}\`.`
+        );
+      }
+      const result =
+        plan.write === undefined
+          ? undefined
+          : await sendRegistry(session, active, plan.write.command, plan.write.params);
+      const check = await plan.verify(result);
+      if (check.stillPresent === true) {
+        throw new HaError(
+          `Home Assistant accepted the delete of "${plan.id}", but the record still exists`
+        );
+      }
+      if (check.differing.length > 0) {
+        throw new HaError(
+          `the ${plan.operation} of "${plan.id ?? 'the record'}" did not persist: ${check.differing.join(', ')} read back differently`
+        );
+      }
+      const writeResult = result as Record<string, unknown> | undefined;
       printJson(
         ctx,
         redactData(
           compact({
             operation: plan.operation,
             kind: plan.kind,
-            id: plan.id,
+            id:
+              plan.operation === 'create' && writeResult !== undefined
+                ? ((writeResult[`${plan.kind}_id`] ?? writeResult['entity_id'] ?? plan.id) as
+                    | string
+                    | null)
+                : plan.id,
             before: plan.before,
-            after: plan.after,
-            affected: plan.operation === 'delete' ? plan.affected : undefined,
-            entityId:
-              plan.entityId === undefined
-                ? undefined
-                : { ...plan.entityId, referencesNotUpdated: true },
-            problem: plan.problem,
-            changed: plan.changed,
-            hash: plan.hash,
-            unavailable: plan.unavailable.length === 0 ? undefined : plan.unavailable
+            after: plan.operation === 'delete' ? null : (check.after ?? plan.after),
+            affected: plan.affected,
+            requireRestart:
+              typeof writeResult?.['require_restart'] === 'boolean'
+                ? (writeResult['require_restart'] as boolean)
+                : undefined,
+            reloadDelay:
+              typeof writeResult?.['reload_delay'] === 'number'
+                ? (writeResult['reload_delay'] as number)
+                : undefined,
+            verified: true
           }),
           active.token
         )
       );
-      return;
-    }
-    if (plan.problem !== undefined) {
-      throw new ConflictError(plan.problem);
-    }
-    if (plan.hash === undefined) {
-      throw new HaError(
-        `${plan.unavailable.join(' and ')} could not be read, so the ${plan.operation} of "${plan.id ?? plan.kind}" cannot be checked`
-      );
-    }
-    if (plan.hash !== (flags.ifHash as string).toLowerCase()) {
-      throw new ConflictError(
-        `the registry changed since the --if-hash hash was made`,
-        `Preview it again with \`${previewHint}\`.`
-      );
-    }
-    const result =
-      plan.write === undefined
-        ? undefined
-        : await sendRegistry(session, active, plan.write.command, plan.write.params);
-    const check = await plan.verify(result);
-    if (check.stillPresent === true) {
-      throw new HaError(
-        `Home Assistant accepted the delete of "${plan.id}", but the record still exists`
-      );
-    }
-    if (check.differing.length > 0) {
-      throw new HaError(
-        `the ${plan.operation} of "${plan.id ?? 'the record'}" did not persist: ${check.differing.join(', ')} read back differently`
-      );
-    }
-    const writeResult = result as Record<string, unknown> | undefined;
-    printJson(
-      ctx,
-      redactData(
-        compact({
-          operation: plan.operation,
-          kind: plan.kind,
-          id:
-            plan.operation === 'create' && writeResult !== undefined
-              ? ((writeResult[`${plan.kind}_id`] ?? writeResult['entity_id'] ?? plan.id) as
-                  | string
-                  | null)
-              : plan.id,
-          before: plan.before,
-          after: plan.operation === 'delete' ? null : (check.after ?? plan.after),
-          affected: plan.affected,
-          requireRestart:
-            typeof writeResult?.['require_restart'] === 'boolean'
-              ? (writeResult['require_restart'] as boolean)
-              : undefined,
-          reloadDelay:
-            typeof writeResult?.['reload_delay'] === 'number'
-              ? (writeResult['reload_delay'] as number)
-              : undefined,
-          verified: true
-        }),
-        active.token
-      )
-    );
-  } finally {
-    session.close();
-  }
+    },
+    active
+  );
 }
 
 const requiredNameFlag = {

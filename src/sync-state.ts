@@ -5,14 +5,15 @@ import type { ContextDefinition } from './contexts.ts';
 import { ConfigError } from './errors.ts';
 import { isNotFound } from './json-file.ts';
 import { stateFolder } from './paths.ts';
-import { bytesHash, object, type Fingerprint, type Resource } from './sync-workspace.ts';
+import type { Fingerprint, Resource } from './sync-workspace.ts';
+import { isObject, sha256 } from './util.ts';
 
 export interface Target {
   readonly context: string;
   readonly url: string;
 }
 
-export interface EnrolledRoute {
+interface EnrolledRoute {
   readonly ssh: string | null;
   readonly install: ContextDefinition['install'];
   configRoot?: string;
@@ -43,11 +44,10 @@ export type Outcome =
   | 'divergent'
   | 'unavailable';
 export type Operation = 'create' | 'update' | 'delete';
-export type Exact = Fingerprint;
 
 export interface PlanItem extends Resource {
   readonly outcome: Outcome;
-  readonly expected: Exact | 'unavailable';
+  readonly expected: Fingerprint | 'unavailable';
   readonly desired: Fingerprint;
   readonly operation?: Operation;
   readonly blocked?: boolean;
@@ -82,7 +82,7 @@ export interface Journal extends Target {
 
 export const syncFolder = (context: HactlContext) =>
   join(stateFolder(context.env, context.homedir), 'sync');
-const hash = (value: string) => bytesHash(Buffer.from(value));
+const hash = (value: string) => sha256(Buffer.from(value));
 export const enrollmentPath = (folder: string, root: string) =>
   join(folder, 'workspaces', `${hash(root)}.json`);
 export const intentPath = (folder: string, id: string) => join(folder, 'intents', `${id}.json`);
@@ -114,7 +114,7 @@ export async function load<T>(path: string): Promise<T | undefined> {
   } catch {
     throw new ConfigError('invalid JSON in private sync state');
   }
-  if (!object(data) || data['version'] !== 1)
+  if (!isObject(data) || data['version'] !== 1)
     throw new ConfigError('unsupported private sync state');
   return data as T;
 }

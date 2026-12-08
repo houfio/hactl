@@ -10,6 +10,7 @@ import {
   TimeoutError,
   UsageError
 } from '../errors.ts';
+import { haReader, parseResult } from '../ha.ts';
 import {
   collectSecrets,
   hideSecrets,
@@ -18,12 +19,11 @@ import {
   redactKnownError,
   redactState
 } from '../redact.ts';
-import { compact, states as stateList } from '../resources.ts';
+import { compact } from '../resources.ts';
 import { parseDuration, startDurationTimer } from '../window.ts';
 import { openHa } from '../ws.ts';
-import { parseResult } from './get/read.ts';
 import { adminHint } from './integration.ts';
-import { checkTargets, readOnce, targetedEntities, type ServiceFlags } from './service.ts';
+import { checkTargets, targetedEntities, type ServiceFlags } from './service.ts';
 
 const currentStates = type({
   entity_id: 'string',
@@ -283,8 +283,8 @@ Replace the example IDs with ones from your instance.
     let cancelTimer: (() => void) | undefined;
     let secrets: ReadonlySet<string> = new Set();
     try {
-      const read = readOnce(session);
-      const current = parseResult(stateList, await read('get_states'), 'get_states', token);
+      const read = haReader(session, token);
+      const current = await read('states');
       secrets = collectSecrets(current);
       const targets: ServiceFlags = {
         ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
@@ -293,7 +293,7 @@ Replace the example IDs with ones from your instance.
         ...(flags.floor !== undefined ? { floor: flags.floor } : {}),
         ...(flags.label !== undefined ? { label: flags.label } : {})
       };
-      await checkTargets(read, targets, token);
+      await checkTargets(read, targets);
       let covered: Set<string> | undefined;
       if (filtered) {
         const data: Record<string, readonly string[]> = {};

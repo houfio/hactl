@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
@@ -11,6 +11,7 @@ import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { stateFolder } from './paths.ts';
 import { redactData, redactField, redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
+import { isObject, sha256 } from './util.ts';
 
 const strings = (value: unknown): string[] =>
   [value].flat().filter((item): item is string => typeof item === 'string');
@@ -33,9 +34,6 @@ export function entityConfigId(
   return typeof attributes['id'] === 'string' ? attributes['id'] : undefined;
 }
 
-const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
-
 const canonicalize = (value: unknown): unknown =>
   Array.isArray(value)
     ? value.map(canonicalize)
@@ -49,9 +47,7 @@ const canonicalize = (value: unknown): unknown =>
 
 /** SHA-256 hex of the config's canonical JSON: recursively sorted keys, so order never matters. */
 export function configHash(config: unknown): string {
-  return createHash('sha256')
-    .update(JSON.stringify(canonicalize(config)))
-    .digest('hex');
+  return sha256(JSON.stringify(canonicalize(config)));
 }
 
 const sectionKeys: Readonly<Record<string, string>> = {
@@ -358,7 +354,7 @@ export async function readEditorConfig(
   return config;
 }
 
-export function writeConfig(
+function writeConfig(
   fetchFn: typeof fetch,
   active: ActiveContext,
   kind: ConfigKind,
@@ -368,7 +364,7 @@ export function writeConfig(
   return configRequest(fetchFn, active, kind, id, { method: 'POST', body });
 }
 
-export function deleteConfig(
+function deleteConfig(
   fetchFn: typeof fetch,
   active: ActiveContext,
   kind: ConfigKind,

@@ -2,14 +2,12 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { AdminRequiredError, HaCommandError, NotFoundError, UsageError } from '../errors.ts';
+import { parseResult } from '../ha.ts';
 import { hideSecrets, hideServiceCodes, hideStates, redactData, redactFields } from '../redact.ts';
-import { compact, entityRegistry, type states as stateList } from '../resources.ts';
+import { compact, entityRegistry, nullableText, type states as stateList } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
 import { withRecordedSession } from './recorded.ts';
-
-const nullableText = 'string | null';
 
 const traceItem = type({
   run_id: 'string',
@@ -57,8 +55,6 @@ interface Target {
 }
 
 const tracedEntity = /^(automation|script)\.[a-z0-9_]+$/;
-
-const text = (value: string | null | undefined) => value ?? undefined;
 
 /** Maps `<domain>.<item_id>` back to an entity id, with the raw id as fallback. */
 function entityNames(
@@ -129,10 +125,10 @@ function runOf(item: typeof traceItem.infer): Run {
     run: item.run_id,
     start: item.timestamp.start,
     state: item.state,
-    finish: text(item.timestamp.finish),
-    execution: text(item.script_execution),
-    trigger: text(item.trigger),
-    lastStep: text(item.last_step),
+    finish: item.timestamp.finish ?? undefined,
+    execution: item.script_execution ?? undefined,
+    trigger: item.trigger ?? undefined,
+    lastStep: item.last_step ?? undefined,
     error: item.error,
     notTriggered: item.not_triggered === true ? true : undefined
   });
@@ -336,12 +332,7 @@ Replace the example IDs with ones from your instance.
       );
     }
     await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
-      const registry = parseResult(
-        entityRegistry,
-        await read('config/entity_registry/list'),
-        'config/entity_registry/list',
-        token
-      );
+      const registry = await read('entityRegistry');
       const entityOf = entityNames(registry);
 
       if (flags.context !== undefined) {

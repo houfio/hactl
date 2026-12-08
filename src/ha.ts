@@ -1,9 +1,14 @@
 import { type } from 'arktype';
-import { unauthorizedHint, type ActiveContext } from './active.ts';
+import { resolveActiveContext, unauthorizedHint, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
+import type { HactlContext } from './context.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from './errors.ts';
+import type { Schema } from './json-file.ts';
 import { redactText } from './redact.ts';
+import { reads, type ReadName } from './resources.ts';
+import type { Secret } from './secret.ts';
+import { openHa, type HaSession } from './ws.ts';
 
 const timeoutMs = 10_000;
 
@@ -112,4 +117,77 @@ export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): P
     throw notHa(active.context, '/api/config');
   }
   return body;
+}
+
+export function parseResult<T>(
+  schema: Schema<T>,
+  data: unknown,
+  command: string,
+  token: Secret
+): T {
+  const result = schema(data);
+  if (result instanceof type.errors) {
+    throw new HaError(
+      `${command} returned an unexpected result: ${redactText(result.summary, token)}`
+    );
+  }
+  return result;
+}
+
+export type { ReadName };
+
+export type ReadResult<N extends ReadName> = (typeof reads)[N][1]['infer'];
+
+/** Sends `name`'s command once and returns its parsed result. */
+export function readHa<N extends ReadName>(
+  session: HaSession,
+  token: Secret,
+  name: N
+): Promise<ReadResult<N>> {
+  const [command, schema] = reads[name];
+  return session
+    .send(command)
+    .then((data) => parseResult(schema as Schema<ReadResult<N>>, data, command, token));
+}
+
+export type HaReader = <N extends ReadName>(name: N) => Promise<ReadResult<N>>;
+
+/** Each read is sent once per session, so parallel callers share its result. */
+export function haReader(session: HaSession, token: Secret): HaReader {
+  const sent = new Map<ReadName, Promise<unknown>>();
+  return <N extends ReadName>(name: N): Promise<ReadResult<N>> => {
+    let result = sent.get(name);
+    if (result === undefined) {
+      result = readHa(session, token, name);
+      sent.set(name, result);
+    }
+    return result as Promise<ReadResult<N>>;
+  };
+}
+
+export interface Ha {
+  readonly session: HaSession;
+  readonly token: Secret;
+  readonly active: ActiveContext;
+  readonly read: HaReader;
+}
+
+/** Runs `use` with one WebSocket session to the active context, always closing it. */
+export async function withHa<T>(
+  context: HactlContext,
+  use: (ha: Ha) => Promise<T>,
+  active?: ActiveContext
+): Promise<T> {
+  const resolved = active ?? (await resolveActiveContext(context));
+  const session = await openHa(context.connect, resolved);
+  try {
+    return await use({
+      session,
+      token: resolved.token,
+      active: resolved,
+      read: haReader(session, resolved.token)
+    });
+  } finally {
+    session.close();
+  }
 }

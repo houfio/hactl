@@ -1,6 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { HactlError } from './errors.ts';
 import type { Secret } from './secret.ts';
+import { isObject } from './util.ts';
 
 const hidden = 'REDACTED';
 
@@ -449,9 +450,6 @@ export function hideStates(value: unknown): unknown {
   }
   return mapped;
 }
-
-const isObject = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 export function hideEditorServiceCodes(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(hideEditorServiceCodes);

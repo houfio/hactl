@@ -1,62 +1,14 @@
-import { type } from 'arktype';
-import { resolveActiveContext, type ActiveContext } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { printJson } from '../../context.ts';
 import {
   AdminRequiredError,
   HaCommandError,
-  HaError,
   NotFoundError,
   UnauthorizedError,
   UsageError
 } from '../../errors.ts';
-import type { Schema } from '../../json-file.ts';
-import { redactData, redactText } from '../../redact.ts';
+import { redactData } from '../../redact.ts';
 import type { Secret } from '../../secret.ts';
-import { openHa, type HaSession } from '../../ws.ts';
-
-/** Runs `use` with one WebSocket session to the active context; `token` is for redaction. */
-export async function withHa<T>(
-  context: HactlContext,
-  use: (session: HaSession, token: Secret) => Promise<T>,
-  active?: ActiveContext
-): Promise<{ readonly value: T; readonly token: Secret }> {
-  const resolved = active ?? (await resolveActiveContext(context));
-  const { token } = resolved;
-  const session = await openHa(context.connect, resolved);
-  try {
-    return { value: await use(session, token), token };
-  } finally {
-    session.close();
-  }
-}
-
-/** Sends `commands` over one session and returns their results. */
-export const readHa = (
-  context: HactlContext,
-  commands: readonly string[],
-  active?: ActiveContext
-) =>
-  withHa(
-    context,
-    (session) => Promise.all(commands.map((command) => session.send(command))),
-    active
-  );
-
-export function parseResult<T>(
-  schema: Schema<T>,
-  data: unknown,
-  command: string,
-  token: Secret
-): T {
-  const result = schema(data);
-  if (result instanceof type.errors) {
-    throw new HaError(
-      `${command} returned an unexpected result: ${redactText(result.summary, token)}`
-    );
-  }
-  return result;
-}
 
 /** Prints one item by id, or the count or redacted summaries of a list. */
 export function printItems<T extends { readonly id: string }>(

@@ -14,15 +14,19 @@ import {
   UnreachableError,
   UsageError
 } from '../errors.ts';
-import { getConfig, getJson } from '../ha.ts';
-import type { Schema } from '../json-file.ts';
+import {
+  getConfig,
+  getJson,
+  parseResult,
+  readHa,
+  withHa,
+  type ReadResult,
+  type ReadName
+} from '../ha.ts';
 import { redactData, redactText } from '../redact.ts';
-import { compact, deviceRegistry, entityRegistry } from '../resources.ts';
+import { compact, nullableText } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
-import { openHa, type HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
-
-const nullableText = 'string | null';
+import type { HaSession } from '../ws.ts';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 const configEntry = type({
@@ -137,9 +141,9 @@ interface Impact {
 
 async function impactOf(session: HaSession, active: ActiveContext, id: string): Promise<Impact> {
   const entry = await readConfigEntry(session, active, id);
-  const readRegistry = async <T>(command: string, schema: Schema<T>): Promise<T | undefined> => {
+  const readRegistry = async <N extends ReadName>(name: N): Promise<ReadResult<N> | undefined> => {
     try {
-      return parseResult(schema, await session.send(command), command, active.token);
+      return await readHa(session, active.token, name);
     } catch (error) {
       if (error instanceof HaCommandError) {
         return undefined;
@@ -148,8 +152,8 @@ async function impactOf(session: HaSession, active: ActiveContext, id: string): 
     }
   };
   const [entities, devices] = await Promise.all([
-    readRegistry('config/entity_registry/list', entityRegistry),
-    readRegistry('config/device_registry/list', deviceRegistry)
+    readRegistry('entityRegistry'),
+    readRegistry('deviceRegistry')
   ]);
   const removedEntities = entities
     ?.filter((entity) => entity.config_entry_id === id)
@@ -221,42 +225,48 @@ Replace the example entry ID with one from your instance.
   async func(this: HactlContext, _flags, id) {
     const active = await resolveActiveContext(this);
     const { token } = active;
-    const session = await openHa(this.connect, active);
-    try {
-      const entry = await readConfigEntry(session, active, id);
-      if (entry.supports_unload === false) {
-        throw new ConflictError(
-          `integration "${id}" cannot be reloaded: Home Assistant reports it does not support unloading`,
-          'Only a Home Assistant restart reloads it.'
-        );
-      }
-      if ((entry.disabled_by ?? null) !== null) {
-        throw new ConflictError(
-          `integration "${id}" cannot be reloaded: it is disabled by ${entry.disabled_by}`,
-          'Enable it in Home Assistant first.'
-        );
-      }
-      const command = `POST ${entryApi(id, '/reload')}`;
-      let result: unknown;
-      try {
-        result = await entryRequest(this.fetch, active, id, '/reload', 'POST');
-      } catch (error) {
-        if (error instanceof UnreachableError || error instanceof TimeoutError) {
-          throw new HaError(
-            `the reload request for "${id}" may have reached Home Assistant: the outcome is unknown (${await outcomeOf(session, active, id)})`
+    await withHa(
+      this,
+      async ({ session }) => {
+        const entry = await readConfigEntry(session, active, id);
+        if (entry.supports_unload === false) {
+          throw new ConflictError(
+            `integration "${id}" cannot be reloaded: Home Assistant reports it does not support unloading`,
+            'Only a Home Assistant restart reloads it.'
           );
         }
-        throw error;
-      }
-      const { require_restart: requireRestart } = parseResult(restartBody, result, command, token);
-      const after = await readConfigEntry(session, active, id);
-      if (after.state !== 'loaded') {
-        throw new HaError(`the reload of "${id}" left the entry in state ${stateReason(after)}`);
-      }
-      printJson(this, { id, requireRestart, state: after.state });
-    } finally {
-      session.close();
-    }
+        if ((entry.disabled_by ?? null) !== null) {
+          throw new ConflictError(
+            `integration "${id}" cannot be reloaded: it is disabled by ${entry.disabled_by}`,
+            'Enable it in Home Assistant first.'
+          );
+        }
+        const command = `POST ${entryApi(id, '/reload')}`;
+        let result: unknown;
+        try {
+          result = await entryRequest(this.fetch, active, id, '/reload', 'POST');
+        } catch (error) {
+          if (error instanceof UnreachableError || error instanceof TimeoutError) {
+            throw new HaError(
+              `the reload request for "${id}" may have reached Home Assistant: the outcome is unknown (${await outcomeOf(session, active, id)})`
+            );
+          }
+          throw error;
+        }
+        const { require_restart: requireRestart } = parseResult(
+          restartBody,
+          result,
+          command,
+          token
+        );
+        const after = await readConfigEntry(session, active, id);
+        if (after.state !== 'loaded') {
+          throw new HaError(`the reload of "${id}" left the entry in state ${stateReason(after)}`);
+        }
+        printJson(this, { id, requireRestart, state: after.state });
+      },
+      active
+    );
   }
 });
 
@@ -335,90 +345,91 @@ Replace the example entry ID and <sha256> with values from your instance and pre
     }
     const active = await resolveActiveContext(this);
     const { token } = active;
-    const session = await openHa(this.connect, active);
-    try {
-      const impact = await impactOf(session, active, id);
-      if (flags.dryRun === true) {
-        const { entry } = impact;
-        printJson(
-          this,
-          redactData(
-            compact({
-              entry: compact({
-                id: entry.entry_id,
-                domain: entry.domain,
-                title: entry.title,
-                state: entry.state,
-                disabledBy: entry.disabled_by ?? undefined,
-                source: entry.source
+    await withHa(
+      this,
+      async ({ session }) => {
+        const impact = await impactOf(session, active, id);
+        if (flags.dryRun === true) {
+          const { entry } = impact;
+          printJson(
+            this,
+            redactData(
+              compact({
+                entry: compact({
+                  id: entry.entry_id,
+                  domain: entry.domain,
+                  title: entry.title,
+                  state: entry.state,
+                  disabledBy: entry.disabled_by ?? undefined,
+                  source: entry.source
+                }),
+                subentries: entry.num_subentries ?? 0,
+                entities:
+                  impact.removedEntities === undefined
+                    ? undefined
+                    : { removed: impact.removedEntities },
+                devices:
+                  impact.removedDevices === undefined || impact.unlinkedDevices === undefined
+                    ? undefined
+                    : { removed: impact.removedDevices, unlinked: impact.unlinkedDevices },
+                hash: impact.hash,
+                unavailable: impact.unavailable.length === 0 ? undefined : impact.unavailable
               }),
-              subentries: entry.num_subentries ?? 0,
-              entities:
-                impact.removedEntities === undefined
-                  ? undefined
-                  : { removed: impact.removedEntities },
-              devices:
-                impact.removedDevices === undefined || impact.unlinkedDevices === undefined
-                  ? undefined
-                  : { removed: impact.removedDevices, unlinked: impact.unlinkedDevices },
-              hash: impact.hash,
-              unavailable: impact.unavailable.length === 0 ? undefined : impact.unavailable
-            }),
-            token
-          )
-        );
-        return;
-      }
-      if (impact.hash === undefined) {
-        throw new HaError(
-          `the ${impact.unavailable.join(' and ')} registry could not be read, so the impact of deleting "${id}" cannot be checked`
-        );
-      }
-      if (impact.hash !== (flags.ifHash as string).toLowerCase()) {
-        throw new ConflictError(
-          `the impact of deleting "${id}" changed since the --if-hash hash was made`,
-          `Preview it again with \`hactl integration delete ${id} --dry-run\`.`
-        );
-      }
-      let result: unknown;
-      try {
-        result = await entryRequest(this.fetch, active, id, '', 'DELETE');
-      } catch (error) {
-        if (error instanceof UnreachableError || error instanceof TimeoutError) {
+              token
+            )
+          );
+          return;
+        }
+        if (impact.hash === undefined) {
           throw new HaError(
-            `the delete request for "${id}" may have reached Home Assistant: the outcome is unknown (${await outcomeOf(session, active, id)})`
+            `the ${impact.unavailable.join(' and ')} registry could not be read, so the impact of deleting "${id}" cannot be checked`
           );
         }
-        throw error;
-      }
-      const { require_restart: requireRestart } = parseResult(
-        restartBody,
-        result,
-        `DELETE ${entryApi(id)}`,
-        token
-      );
-      const stillThere = await readConfigEntry(session, active, id).then(
-        () => true,
-        (error: unknown) => {
-          if (error instanceof NotFoundError) {
-            return false;
+        if (impact.hash !== (flags.ifHash as string).toLowerCase()) {
+          throw new ConflictError(
+            `the impact of deleting "${id}" changed since the --if-hash hash was made`,
+            `Preview it again with \`hactl integration delete ${id} --dry-run\`.`
+          );
+        }
+        let result: unknown;
+        try {
+          result = await entryRequest(this.fetch, active, id, '', 'DELETE');
+        } catch (error) {
+          if (error instanceof UnreachableError || error instanceof TimeoutError) {
+            throw new HaError(
+              `the delete request for "${id}" may have reached Home Assistant: the outcome is unknown (${await outcomeOf(session, active, id)})`
+            );
           }
+          throw error;
+        }
+        const { require_restart: requireRestart } = parseResult(
+          restartBody,
+          result,
+          `DELETE ${entryApi(id)}`,
+          token
+        );
+        const stillThere = await readConfigEntry(session, active, id).then(
+          () => true,
+          (error: unknown) => {
+            if (error instanceof NotFoundError) {
+              return false;
+            }
+            throw new HaError(
+              `cannot verify the removal of "${id}": ${
+                error instanceof Error ? redactText(error.message, token) : String(error)
+              }`
+            );
+          }
+        );
+        if (stillThere) {
           throw new HaError(
-            `cannot verify the removal of "${id}": ${
-              error instanceof Error ? redactText(error.message, token) : String(error)
-            }`
+            `Home Assistant accepted the removal of "${id}", but the entry still exists`
           );
         }
-      );
-      if (stillThere) {
-        throw new HaError(
-          `Home Assistant accepted the removal of "${id}", but the entry still exists`
-        );
-      }
-      printJson(this, { id, requireRestart, verified: true });
-    } finally {
-      session.close();
-    }
+        printJson(this, { id, requireRestart, verified: true });
+      },
+      active
+    );
   }
 });
 

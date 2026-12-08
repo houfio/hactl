@@ -88,8 +88,18 @@ test('targeted entities count without the context, filtered by domain, with memb
     referenced_entities: ['light.group', 'media_player.speaker']
   };
   ha.results['get_states'] = [
-    { entity_id: 'light.group', attributes: { entity_id: ['light.member', 'light.nested'] } },
-    { entity_id: 'light.nested', attributes: { entity_id: ['switch.deep', 'light.group'] } }
+    {
+      entity_id: 'light.group',
+      state: 'off',
+      attributes: { entity_id: ['light.member', 'light.nested'] },
+      last_changed: 'x'
+    },
+    {
+      entity_id: 'light.nested',
+      state: 'off',
+      attributes: { entity_id: ['switch.deep', 'light.group'] },
+      last_changed: 'x'
+    }
   ];
   after(
     5,
@@ -190,8 +200,8 @@ test('targets and data are combined, and a target flag wins over data', async ()
 test('--entity all on its own is sent as a string and targets the whole domain', async () => {
   const { call, ha, sent, after } = await setup();
   ha.results['get_states'] = [
-    { entity_id: 'light.a', attributes: {} },
-    { entity_id: 'switch.b', attributes: {} }
+    { entity_id: 'light.a', state: 'off', attributes: {}, last_changed: 'x' },
+    { entity_id: 'switch.b', state: 'off', attributes: {}, last_changed: 'x' }
   ];
   after(5, change('light.a', 'on'), change('switch.b', 'on'));
   const result = await call('light.turn_on', '--entity', 'all', '--wait', '0.05');

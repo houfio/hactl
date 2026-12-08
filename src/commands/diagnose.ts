@@ -1,15 +1,10 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
+import { withHa, type Ha } from '../ha.ts';
 import { redactData } from '../redact.ts';
 import {
-  configEntries,
-  deviceRegistry,
-  entityRegistry,
-  repairIssues,
-  states,
   toDevices,
   toEntities,
   toIntegrations,
@@ -19,16 +14,7 @@ import {
   type Integration,
   type Repair
 } from '../resources.ts';
-import type { Secret } from '../secret.ts';
-import { openHa, type HaSession } from '../ws.ts';
-import {
-  filterFlag,
-  findById,
-  idParameter,
-  listFlags,
-  optionalRead,
-  parseResult
-} from './get/read.ts';
+import { filterFlag, findById, idParameter, listFlags, optionalRead } from './get/read.ts';
 import { coreLogTail } from './logs.ts';
 import { relatedOf } from './related.ts';
 
@@ -57,8 +43,7 @@ interface Target {
 }
 
 async function diagnoseTarget(
-  session: HaSession,
-  token: Secret,
+  { session, token, read }: Ha,
   target: Target,
   limit: number,
   optional: Optional
@@ -67,50 +52,25 @@ async function diagnoseTarget(
   let device: Device | undefined;
   let domains: readonly string[] = [];
   if (target.kind === 'entity') {
-    const commands = [
-      'get_states',
-      'config/entity_registry/list',
-      'config/device_registry/list'
-    ] as const;
-    const [current, registry, devices] = await Promise.all(
-      commands.map((command) => session.send(command))
-    );
-    const deviceFile = parseResult(deviceRegistry, devices, commands[2], token);
-    entity = findById(
-      toEntities(
-        parseResult(states, current, commands[0], token),
-        parseResult(entityRegistry, registry, commands[1], token),
-        deviceFile,
-        { all: true }
-      ),
-      target.id,
-      'entity'
-    );
+    const [current, registry, devices] = await Promise.all([
+      read('states'),
+      read('entityRegistry'),
+      read('deviceRegistry')
+    ]);
+    entity = findById(toEntities(current, registry, devices, { all: true }), target.id, 'entity');
     const deviceId = entity.device;
     device =
-      deviceId === undefined
-        ? undefined
-        : toDevices(deviceFile).find((item) => item.id === deviceId);
+      deviceId === undefined ? undefined : toDevices(devices).find((item) => item.id === deviceId);
     domains = entity.integration === undefined ? [] : [entity.integration];
   } else if (target.kind === 'device') {
-    const deviceFile = parseResult(
-      deviceRegistry,
-      await session.send('config/device_registry/list'),
-      'config/device_registry/list',
-      token
-    );
-    device = findById(toDevices(deviceFile), target.id, 'device');
+    device = findById(toDevices(await read('deviceRegistry')), target.id, 'device');
     domains = device.integrations;
   } else {
     domains = [target.id];
   }
   const domain = domains[0];
 
-  const entryFile = await optional('integrations', () => session.send('config_entries/get'));
-  const entries =
-    entryFile === undefined
-      ? undefined
-      : parseResult(configEntries, entryFile, 'config_entries/get', token);
+  const entries = await optional('integrations', () => read('configEntries'));
   let integration: Bundle['integration'];
   if (entries !== undefined) {
     if (target.kind === 'integration') {
@@ -123,13 +83,11 @@ async function diagnoseTarget(
     integration = domain === undefined ? undefined : { domain, entries: toIntegrations(linked) };
   }
 
-  const issueFile = await optional('repairs', () => session.send('repairs/list_issues'));
+  const issueFile = await optional('repairs', () => read('repairIssues'));
   const repairs =
     issueFile === undefined
       ? undefined
-      : toRepairs(parseResult(repairIssues, issueFile, 'repairs/list_issues', token)).filter(
-          (issue) => domains.includes(issue.domain)
-        );
+      : toRepairs(issueFile).filter((issue) => domains.includes(issue.domain));
 
   const related = await optional('related', async () => {
     if (entity !== undefined) {
@@ -241,22 +199,17 @@ Replace the example entity and device IDs and integration domain with your own.
       );
     }
     const limit = flags.limit ?? defaultLimit;
-    const active = await resolveActiveContext(this);
-    const { token } = active;
     const unavailable = new Set<string>();
     const optional: Optional = (name, read) => optionalRead(unavailable, name, read);
-    const session = await openHa(this.connect, active);
-    try {
-      const bundle = await diagnoseTarget(session, token, target, limit, optional);
+    await withHa(this, async (ha) => {
+      const bundle = await diagnoseTarget(ha, target, limit, optional);
       printJson(
         this,
         redactData(
           unavailable.size === 0 ? bundle : { ...bundle, unavailable: [...unavailable].sort() },
-          token
+          ha.token
         )
       );
-    } finally {
-      session.close();
-    }
+    });
   }
 });

@@ -1,7 +1,7 @@
 import { type } from 'arktype';
 import { redactState } from './redact.ts';
 
-const nullableText = 'string | null';
+export const nullableText = 'string | null';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 export const states = type({
@@ -55,7 +55,7 @@ export const areaRegistry = type({
   'modified_at?': 'number'
 }).array();
 
-export const floorRegistry = type({
+const floorRegistry = type({
   floor_id: 'string',
   name: 'string',
   'level?': 'number | null',
@@ -64,7 +64,7 @@ export const floorRegistry = type({
   'modified_at?': 'number'
 }).array();
 
-export const labelRegistry = type({
+const labelRegistry = type({
   label_id: 'string',
   name: 'string',
   'description?': nullableText,
@@ -97,7 +97,7 @@ export const services = type({ '[string]': { '[string]': serviceDefinition } });
 export const translations = type({ resources: 'Record<string, string>' });
 
 /** HA adds fields over time; extra ones are ignored. */
-export const configEntries = type({
+const configEntries = type({
   entry_id: 'string',
   domain: 'string',
   'title?': 'string',
@@ -120,11 +120,27 @@ const repairIssue = type({
   'translation_placeholders?': 'Record<string, unknown> | null'
 });
 
-export const repairIssues = type({ issues: repairIssue.array() });
+const repairIssues = type({ issues: repairIssue.array() });
 
 export const relatedResult = type({ '[string]': 'string[]' });
 
-export const coreConfig = type({ version: 'string', state: 'string' });
+const coreConfig = type({ version: 'string', state: 'string' });
+
+/** The standard reads: each name's WebSocket command and result schema. */
+export const reads = {
+  states: ['get_states', states],
+  entityRegistry: ['config/entity_registry/list', entityRegistry],
+  deviceRegistry: ['config/device_registry/list', deviceRegistry],
+  areaRegistry: ['config/area_registry/list', areaRegistry],
+  floorRegistry: ['config/floor_registry/list', floorRegistry],
+  labelRegistry: ['config/label_registry/list', labelRegistry],
+  services: ['get_services', services],
+  configEntries: ['config_entries/get', configEntries],
+  repairIssues: ['repairs/list_issues', repairIssues],
+  coreConfig: ['get_config', coreConfig]
+} as const;
+
+export type ReadName = keyof typeof reads;
 
 interface ServiceField {
   readonly id: string;
@@ -230,7 +246,6 @@ export function compact<T extends object>(value: T): Compact<T> {
 }
 
 const byId = <T extends { readonly id: string }>(a: T, b: T) => a.id.localeCompare(b.id);
-const text = (value: string | null | undefined) => value ?? undefined;
 const flag = (value: string | null | undefined): true | undefined =>
   value === undefined || value === null ? undefined : true;
 
@@ -240,7 +255,7 @@ export function toAreas(registry: typeof areaRegistry.infer): Area[] {
       compact({
         id: area.area_id,
         name: area.name,
-        floor: text(area.floor_id),
+        floor: area.floor_id ?? undefined,
         labels: area.labels
       })
     )
@@ -255,7 +270,7 @@ export function toFloors(registry: typeof floorRegistry.infer): Floor[] {
         name: floor.name,
         level: floor.level ?? undefined,
         aliases: floor.aliases,
-        icon: text(floor.icon)
+        icon: floor.icon ?? undefined
       })
     )
     .sort(byId);
@@ -267,9 +282,9 @@ export function toLabels(registry: typeof labelRegistry.infer): Label[] {
       compact({
         id: label.label_id,
         name: label.name,
-        description: text(label.description),
-        color: text(label.color),
-        icon: text(label.icon)
+        description: label.description ?? undefined,
+        color: label.color ?? undefined,
+        icon: label.icon ?? undefined
       })
     )
     .sort(byId);
@@ -280,10 +295,10 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
     .map((device) =>
       compact({
         id: device.id,
-        name: text(device.name_by_user) ?? text(device.name),
-        area: text(device.area_id),
-        manufacturer: text(device.manufacturer),
-        model: text(device.model),
+        name: device.name_by_user ?? device.name ?? undefined,
+        area: device.area_id ?? undefined,
+        manufacturer: device.manufacturer ?? undefined,
+        model: device.model ?? undefined,
         integrations: [...new Set((device.identifiers ?? []).map(([domain]) => domain))].sort(),
         labels: device.labels,
         disabled: flag(device.disabled_by)
@@ -307,21 +322,21 @@ export function toEntities(
     .map((id) => {
       const state = stateOf.get(id);
       const entry = entryOf.get(id);
-      const device = text(entry?.device_id);
+      const device = entry?.device_id ?? undefined;
       const friendlyName = state?.attributes['friendly_name'];
       const owner = device === undefined ? undefined : deviceOf.get(device);
-      const ownArea = text(entry?.area_id);
-      const area = ownArea ?? text(owner?.area_id);
+      const ownArea = entry?.area_id ?? undefined;
+      const area = ownArea ?? owner?.area_id ?? undefined;
       const areaFrom: Entity['areaFrom'] =
         area === undefined ? undefined : ownArea === undefined ? 'device' : 'entity';
       return compact({
         id,
         // The entity's own short name: a device's main entity has none and takes the device's.
         name:
-          text(entry?.name) ??
-          text(entry?.original_name) ??
+          entry?.name ??
+          entry?.original_name ??
           (entry?.has_entity_name === true && owner !== undefined
-            ? (text(owner.name_by_user) ?? text(owner.name))
+            ? (owner.name_by_user ?? owner.name)
             : undefined) ??
           (typeof friendlyName === 'string' ? friendlyName : undefined),
         state: state === undefined ? undefined : redactState(id, state.state, state.attributes),
@@ -347,7 +362,7 @@ export function toIntegrations(entries: typeof configEntries.infer): Integration
         domain: entry.domain,
         title: entry.title,
         state: entry.state,
-        reason: text(entry.reason),
+        reason: entry.reason ?? undefined,
         disabled: flag(entry.disabled_by),
         source: entry.source,
         supportsUnload: entry.supports_unload ?? undefined,
@@ -373,7 +388,7 @@ export function toRepairs(file: typeof repairIssues.infer): Repair[] {
         isFixable: issue.is_fixable ?? undefined,
         ignored: issue.ignored,
         created: issue.created,
-        translationKey: text(issue.translation_key),
+        translationKey: issue.translation_key ?? undefined,
         translationPlaceholders: issue.translation_placeholders ?? undefined
       })
     )
@@ -408,7 +423,7 @@ export function toServices(
               : 'required';
         const key = `component.${domain}.services.${name}`;
         const labelled = (own: string | null | undefined, path: string) =>
-          text(own) || texts[`${key}.${path}`] || undefined;
+          (own ?? undefined) || texts[`${key}.${path}`] || undefined;
         return compact({
           id: `${domain}.${name}`,
           name: labelled(service.name, 'name'),

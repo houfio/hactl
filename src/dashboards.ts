@@ -1,11 +1,12 @@
 import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
-import { parseResult } from './commands/get/read.ts';
 import { configHash, referencesOf, type Reference } from './config-store.ts';
 import { AdminRequiredError, HaCommandError, HaError, NotFoundError } from './errors.ts';
+import { parseResult } from './ha.ts';
 import { redactData, redactText } from './redact.ts';
 import { compact } from './resources.ts';
 import type { Secret } from './secret.ts';
+import { isObject } from './util.ts';
 import type { HaSession } from './ws.ts';
 
 const dashboardEntrySchema = type({
@@ -60,9 +61,6 @@ export function redactDashboardBody(body: DashboardBody, token: Secret): unknown
 export type DashboardReadResult =
   | { readonly absent: true }
   | { readonly absent: false; readonly body: DashboardBody; readonly hash: string };
-
-const isPlainObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** Named dashboards from HA's dashboard list, sorted by URL path (`id`). */
 export async function listDashboards(
@@ -131,7 +129,7 @@ export async function readDashboardBody(
   try {
     // force: true bypasses HA's root-mtime YAML cache so edits to !include'd files are read.
     const raw = await session.send('lovelace/config', { url_path: dashboard.id, force: true });
-    if (!isPlainObject(raw) && typeof raw !== 'string') {
+    if (!isObject(raw) && typeof raw !== 'string') {
       throw new HaError(
         `lovelace/config returned an unexpected body for dashboard "${dashboard.id}"`
       );

@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
@@ -27,10 +26,11 @@ import { backupsFolder, newBackupId, writeBackup } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import { isNotFound } from '../json-file.ts';
+import { pathExists } from '../json-file.ts';
 import { stateFolder } from '../paths.ts';
 import { redactText } from '../redact.ts';
 import { locked } from '../state-files.ts';
+import { sha256 } from '../util.ts';
 
 const sha256Pattern = /^[0-9a-f]{64}$/i;
 
@@ -38,15 +38,6 @@ interface PullFlags {
   readonly out?: string;
   readonly dryRun?: boolean;
 }
-
-const exists = async (path: string): Promise<boolean> =>
-  lstat(path).then(
-    () => true,
-    (exc: unknown) => {
-      if (isNotFound(exc)) return false;
-      throw exc;
-    }
-  );
 
 const pullCommand = buildCommand<PullFlags, [string], HactlContext>({
   docs: {
@@ -110,7 +101,7 @@ Replace the example domain with one from your instance:
         );
       }
       out = resolve(this.cwd, flags.out);
-      if (await exists(out)) {
+      if (await pathExists(out)) {
         throw new UsageError(`--out ${flags.out} already exists`);
       }
     }
@@ -156,7 +147,7 @@ Replace the example domain with one from your instance:
       if (written.absent || written.hash !== manifest.hash) {
         throw new HaError('the exported files did not match the remote manifest');
       }
-      if (await exists(outDir)) {
+      if (await pathExists(outDir)) {
         throw new ConflictError(`--out ${flags.out as string} appeared during export`);
       }
       await rename(temp, outDir);
@@ -222,9 +213,7 @@ async function pushLocked(
 ): Promise<void> {
   const { token } = active;
   const state = join(stateFolder(context.env, context.homedir), 'components');
-  const lock = createHash('sha256')
-    .update(JSON.stringify([scope.target, scope.install, domain]))
-    .digest('hex');
+  const lock = sha256(JSON.stringify([scope.target, scope.install, domain]));
   await locked(state, lock, async () => {
     const written = [...diff.added, ...diff.changed];
     const result = await pushComponent({

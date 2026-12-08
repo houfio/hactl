@@ -1,13 +1,8 @@
 import type { ActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
+import { withHa, type ReadResult } from '../ha.ts';
 import {
-  areaRegistry,
   compact,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  states,
   toAreas,
   toDevices,
   toEntities,
@@ -21,22 +16,13 @@ import {
 } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { SnapshotFile } from '../snapshot.ts';
-import { findById, parseResult, pick, readHa } from './get/read.ts';
-
-const commands = [
-  'get_states',
-  'config/entity_registry/list',
-  'config/device_registry/list',
-  'config/area_registry/list',
-  'config/floor_registry/list',
-  'config/label_registry/list'
-] as const;
+import { findById, pick } from './get/read.ts';
 
 /** The six reads entity lists, snapshots and diffs all need. */
 interface InstanceData {
-  readonly current: typeof states.infer;
-  readonly registry: typeof entityRegistry.infer;
-  readonly deviceRegistry: typeof deviceRegistry.infer;
+  readonly current: ReadResult<'states'>;
+  readonly registry: ReadResult<'entityRegistry'>;
+  readonly deviceRegistry: ReadResult<'deviceRegistry'>;
   readonly devices: readonly Device[];
   readonly areas: readonly Area[];
   readonly floors: readonly Floor[];
@@ -47,21 +33,32 @@ export async function readInstance(
   context: HactlContext,
   active?: ActiveContext
 ): Promise<{ readonly data: InstanceData; readonly token: Secret }> {
-  const { value: results, token } = await readHa(context, commands, active);
-  const registry = parseResult(entityRegistry, results[1], commands[1], token);
-  const deviceRegistryList = parseResult(deviceRegistry, results[2], commands[2], token);
-  return {
-    data: {
-      current: parseResult(states, results[0], commands[0], token),
-      registry,
-      deviceRegistry: deviceRegistryList,
-      devices: toDevices(deviceRegistryList),
-      areas: toAreas(parseResult(areaRegistry, results[3], commands[3], token)),
-      floors: toFloors(parseResult(floorRegistry, results[4], commands[4], token)),
-      labels: toLabels(parseResult(labelRegistry, results[5], commands[5], token))
+  return withHa(
+    context,
+    async ({ read, token }) => {
+      const [current, registry, deviceRegistry, areas, floors, labels] = await Promise.all([
+        read('states'),
+        read('entityRegistry'),
+        read('deviceRegistry'),
+        read('areaRegistry'),
+        read('floorRegistry'),
+        read('labelRegistry')
+      ]);
+      return {
+        data: {
+          current,
+          registry,
+          deviceRegistry,
+          devices: toDevices(deviceRegistry),
+          areas: toAreas(areas),
+          floors: toFloors(floors),
+          labels: toLabels(labels)
+        },
+        token
+      };
     },
-    token
-  };
+    active
+  );
 }
 
 /** Entity filters `snapshot`/`diff` scope records share with `get entities`. */

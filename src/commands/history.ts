@@ -2,10 +2,11 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { TimeoutError } from '../errors.ts';
+import { parseResult } from '../ha.ts';
 import { hideSecrets, redactData, redactState } from '../redact.ts';
 import { compact } from '../resources.ts';
-import { parseWindow } from '../window.ts';
-import { listFlags, parseResult } from './get/read.ts';
+import { iso, parseWindow } from '../window.ts';
+import { listFlags } from './get/read.ts';
 import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
 
@@ -26,8 +27,6 @@ interface HistoryFlags {
   readonly attributes?: boolean;
   readonly limit?: number;
 }
-
-const iso = (epoch: number) => new Date(epoch * 1000).toISOString();
 
 export const historyCommand = buildCommand<HistoryFlags, string[], HactlContext>({
   docs: {
@@ -118,7 +117,7 @@ Replace the example IDs with ones from your instance.
     const window = parseWindow(this.now(), flags);
     await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
       const attributes = new Map(current.map((state) => [state.entity_id, state.attributes]));
-      await checkTargets(read, { entity: entityIds }, token);
+      await checkTargets(read, { entity: entityIds });
       const parameters: Record<string, unknown> = {
         start_time: window.start.toISOString(),
         end_time: window.end.toISOString(),

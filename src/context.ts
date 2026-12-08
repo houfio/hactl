@@ -12,8 +12,9 @@ import {
 } from './ssh.ts';
 import { openHttpStream, type HttpStream } from './stream.ts';
 import { readTokenInput } from './token-input.ts';
+import { jsonText } from './util.ts';
 
-export interface Output {
+interface Output {
   readonly write: (text: string) => void;
 }
 
@@ -87,5 +88,5 @@ export function buildProcessContext(): HactlContext {
 }
 
 export function printJson(context: HactlContext, value: unknown): void {
-  context.process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+  context.process.stdout.write(jsonText(value));
 }

@@ -6,9 +6,10 @@ import {
   readDashboardBody,
   redactDashboardBody
 } from '../../dashboards.ts';
+import { withHa } from '../../ha.ts';
 import { redactData } from '../../redact.ts';
 import { compact } from '../../resources.ts';
-import { checkListFlags, listFlags, withHa, type ListFlags } from './read.ts';
+import { checkListFlags, listFlags, type ListFlags } from './read.ts';
 
 export const dashboardsCommand = buildCommand<ListFlags, [string | undefined], HactlContext>({
   docs: {
@@ -65,32 +66,34 @@ Replace the example URL path with one from your instance.
   },
   async func(this: HactlContext, flags, urlPath) {
     checkListFlags(flags, urlPath);
-    const { value, token } = await withHa(this, async (session, activeToken) => {
-      if (urlPath === undefined) {
-        const dashboards = await listDashboards(session, activeToken);
-        if (flags.count === true) {
-          return { count: dashboards.length };
+    await withHa(this, async ({ session, token }) => {
+      const value = await (async () => {
+        if (urlPath === undefined) {
+          const dashboards = await listDashboards(session, token);
+          if (flags.count === true) {
+            return { count: dashboards.length };
+          }
+          return flags.limit === undefined ? dashboards : dashboards.slice(0, flags.limit);
         }
-        return flags.limit === undefined ? dashboards : dashboards.slice(0, flags.limit);
-      }
-      const dashboard = await findDashboard(session, activeToken, urlPath);
-      const body = await readDashboardBody(session, activeToken, dashboard);
-      if (body.absent) {
+        const dashboard = await findDashboard(session, token, urlPath);
+        const body = await readDashboardBody(session, token, dashboard);
+        if (body.absent) {
+          return compact({
+            id: dashboard.id,
+            title: dashboard.title,
+            mode: dashboard.mode,
+            bodyAbsent: true
+          });
+        }
         return compact({
           id: dashboard.id,
           title: dashboard.title,
           mode: dashboard.mode,
-          bodyAbsent: true
+          hash: body.hash,
+          config: redactDashboardBody(body.body, token)
         });
-      }
-      return compact({
-        id: dashboard.id,
-        title: dashboard.title,
-        mode: dashboard.mode,
-        hash: body.hash,
-        config: redactDashboardBody(body.body, activeToken)
-      });
+      })();
+      printJson(this, redactData(value, token));
     });
-    printJson(this, redactData(value, token));
   }
 });

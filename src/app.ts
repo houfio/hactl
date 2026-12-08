@@ -34,6 +34,7 @@ import { watchCommand } from './commands/watch.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
 import { redactText } from './redact.ts';
+import { errorMessage } from './util.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
@@ -44,7 +45,7 @@ function formatFailure(exc: unknown): string {
   if (exc instanceof HactlError) {
     return redactText(exc.format());
   }
-  const message = exc instanceof Error ? exc.message : String(exc);
+  const message = errorMessage(exc);
   return `internal_error: ${redactText(message)}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
 }
 

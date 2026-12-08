@@ -2,27 +2,20 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { UsageError } from '../errors.ts';
-import type { Schema } from '../json-file.ts';
+import { withHa, type HaReader } from '../ha.ts';
 import { redactData } from '../redact.ts';
 import {
-  areaRegistry,
-  configEntries,
-  deviceRegistry,
-  entityRegistry,
-  floorRegistry,
-  labelRegistry,
-  services,
-  states,
   toDevices,
   toEntities,
   toFloors,
   toIntegrations,
   toLabels,
-  toServices
+  toServices,
+  type ReadName
 } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { listFlags, parseResult, withHa } from './get/read.ts';
+import { listFlags } from './get/read.ts';
 import { serviceTexts } from './get/services.ts';
 
 const defaultLimit = 20;
@@ -30,14 +23,14 @@ const defaultLimit = 20;
 const kinds = ['entity', 'device', 'area', 'floor', 'label', 'service', 'integration'] as const;
 type Kind = (typeof kinds)[number];
 
-const registryCommand = {
-  device: 'config/device_registry/list',
-  area: 'config/area_registry/list',
-  floor: 'config/floor_registry/list',
-  label: 'config/label_registry/list',
-  service: 'get_services',
-  integration: 'config_entries/get'
-} as const;
+const registryRead = {
+  device: 'deviceRegistry',
+  area: 'areaRegistry',
+  floor: 'floorRegistry',
+  label: 'labelRegistry',
+  service: 'services',
+  integration: 'configEntries'
+} as const satisfies Record<string, ReadName>;
 
 interface SearchFlags {
   readonly type?: readonly Kind[];
@@ -75,40 +68,32 @@ function lower(values: readonly (string | undefined)[]): string[] {
 
 async function collect(
   session: HaSession,
+  read: HaReader,
   token: Secret,
   wanted: ReadonlySet<Kind>,
   all: boolean
 ): Promise<Item[]> {
   const needsAreas = wanted.has('entity') || wanted.has('device') || wanted.has('area');
-  const commands = new Set<string>();
+  const names = new Set<ReadName>();
   if (wanted.has('entity')) {
-    for (const command of [
-      'get_states',
-      'config/entity_registry/list',
-      'config/device_registry/list'
-    ]) {
-      commands.add(command);
+    for (const name of ['states', 'entityRegistry', 'deviceRegistry'] as const) {
+      names.add(name);
     }
   }
   for (const kind of wanted) {
     if (kind !== 'entity') {
-      commands.add(registryCommand[kind]);
+      names.add(registryRead[kind]);
     }
   }
   if (needsAreas) {
-    commands.add('config/area_registry/list');
+    names.add('areaRegistry');
   }
-  const list = [...commands];
-  const [results, texts] = await Promise.all([
-    Promise.all(list.map((command) => session.send(command))),
+  const [, texts] = await Promise.all([
+    Promise.all([...names].map((name) => read(name))),
     wanted.has('service') ? serviceTexts(session, token) : Promise.resolve({})
   ]);
-  const raw = new Map(list.map((command, index) => [command, results[index]]));
-  const got = <T>(schema: Schema<T>, command: string): T =>
-    parseResult(schema, raw.get(command), command, token);
-
   const areas = needsAreas
-    ? got(areaRegistry, 'config/area_registry/list').map((area) => ({
+    ? (await read('areaRegistry')).map((area) => ({
         id: area.area_id,
         name: area.name,
         aliases: area.aliases ?? []
@@ -133,16 +118,16 @@ async function collect(
   };
   if (wanted.has('entity')) {
     for (const entity of toEntities(
-      got(states, 'get_states'),
-      got(entityRegistry, 'config/entity_registry/list'),
-      got(deviceRegistry, 'config/device_registry/list'),
+      await read('states'),
+      await read('entityRegistry'),
+      await read('deviceRegistry'),
       { all }
     )) {
       add('entity', entity, areaFields(entity.area));
     }
   }
   if (wanted.has('device')) {
-    for (const device of toDevices(got(deviceRegistry, 'config/device_registry/list'))) {
+    for (const device of toDevices(await read('deviceRegistry'))) {
       if (device.disabled === true && !all) {
         continue;
       }
@@ -155,22 +140,22 @@ async function collect(
     }
   }
   if (wanted.has('floor')) {
-    for (const floor of toFloors(got(floorRegistry, 'config/floor_registry/list'))) {
+    for (const floor of toFloors(await read('floorRegistry'))) {
       add('floor', floor, floor.aliases ?? []);
     }
   }
   if (wanted.has('label')) {
-    for (const label of toLabels(got(labelRegistry, 'config/label_registry/list'))) {
+    for (const label of toLabels(await read('labelRegistry'))) {
       add('label', label, [label.description]);
     }
   }
   if (wanted.has('service')) {
-    for (const service of toServices(got(services, 'get_services'), texts)) {
+    for (const service of toServices(await read('services'), texts)) {
       add('service', service, [service.description]);
     }
   }
   if (wanted.has('integration')) {
-    for (const entry of toIntegrations(got(configEntries, 'config_entries/get'))) {
+    for (const entry of toIntegrations(await read('configEntries'))) {
       add('integration', { id: entry.id, name: entry.title }, [entry.domain]);
     }
   }
@@ -237,8 +222,8 @@ caught.
     const tokens = trimmed.toLowerCase().split(/\s+/);
     const wanted = new Set<Kind>(flags.type ?? kinds);
     const limit = flags.limit ?? defaultLimit;
-    await withHa(this, async (session, token) => {
-      const items = await collect(session, token, wanted, flags.all === true);
+    await withHa(this, async ({ session, token, read }) => {
+      const items = await collect(session, read, token, wanted, flags.all === true);
       const hits = items
         .filter((item) => tokens.every((word) => item.fields.some((f) => f.includes(word))))
         .map((item) => ({

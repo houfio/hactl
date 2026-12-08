@@ -2,15 +2,14 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
+import { withHa } from '../ha.ts';
 import { redactData } from '../redact.ts';
-import { openHa } from '../ws.ts';
 import {
   buildServiceData,
   callForResponse,
   checkTargets,
   explain,
   inOrder,
-  readOnce,
   responseSupport,
   serviceFlags,
   serviceParameter,
@@ -56,31 +55,32 @@ Replace the example entity IDs with ones from your instance.
   },
   async func(flags, service) {
     const active = await resolveActiveContext(this);
-    const { token } = active;
     const data = buildServiceData(flags);
     const id = `${service.domain}.${service.service}`;
-    const session = await openHa(this.connect, active);
-    try {
-      const read = readOnce(session);
-      await inOrder([
-        responseSupport(read, service, token).then((support) => {
-          if (support === undefined) {
-            throw new NotFoundError(`service "${id}" does not exist`);
-          }
-          if (support !== 'required') {
-            throw new UsageError(
-              `"${id}" is not marked as requiring a response`,
-              `Run it with \`hactl call ${id}\`.`
-            );
-          }
-        }),
-        checkTargets(read, flags, token)
-      ]);
-      printJson(this, redactData(await callForResponse(session, service, data, token), token));
-    } catch (error) {
-      throw explain(service, error as Error);
-    } finally {
-      session.close();
-    }
+    await withHa(
+      this,
+      async ({ session, token, read }) => {
+        try {
+          await inOrder([
+            responseSupport(read, service).then((support) => {
+              if (support === undefined) {
+                throw new NotFoundError(`service "${id}" does not exist`);
+              }
+              if (support !== 'required') {
+                throw new UsageError(
+                  `"${id}" is not marked as requiring a response`,
+                  `Run it with \`hactl call ${id}\`.`
+                );
+              }
+            }),
+            checkTargets(read, flags)
+          ]);
+          printJson(this, redactData(await callForResponse(session, service, data, token), token));
+        } catch (error) {
+          throw explain(service, error as Error);
+        }
+      },
+      active
+    );
   }
 });

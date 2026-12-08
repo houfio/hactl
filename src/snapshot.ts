@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
+import { isObject, sha256 } from './util.ts';
 
 const item = type({ id: 'string', '[string]': 'unknown' });
 
@@ -32,9 +32,7 @@ export type SnapshotFile = typeof snapshotFile.infer;
 
 /** Credential-free provenance: a hash of the context name and normalized URL, not either raw value. */
 export function targetFingerprint(context: ContextDefinition): string {
-  return createHash('sha256')
-    .update(JSON.stringify([context.name, baseUrl(context)]))
-    .digest('hex');
+  return sha256(JSON.stringify([context.name, baseUrl(context)]));
 }
 
 type Item = SnapshotFile['entities'][number];
@@ -63,9 +61,6 @@ interface SnapshotDiff {
   readonly floors?: SectionDiff;
   readonly labels?: SectionDiff;
 }
-
-export const isObject = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `{before}`/`{after}` with the side the item lacks left out, so JSON null stays meaningful. */
 const change = (

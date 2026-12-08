@@ -3,11 +3,10 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { HaError, TimeoutError, UsageError } from '../errors.ts';
+import { withHa } from '../ha.ts';
 import { collectSecrets, hideSecrets, redactData, redactText } from '../redact.ts';
-import { states as stateList } from '../resources.ts';
 import type { Secret } from '../secret.ts';
-import { openHa, type HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
+import type { HaSession } from '../ws.ts';
 
 // Below the reply timeout, so HA gets to report that it gave up.
 const renderSeconds = 5;
@@ -120,30 +119,30 @@ Replace the example entity ID with your own; for the input example, use a file y
       throw new UsageError('the template is empty');
     }
     const active = await resolveActiveContext(this);
-    const { token } = active;
-    const session = await openHa(this.connect, active);
     let secrets: ReadonlySet<string> = new Set();
-    try {
-      // Rendered text no longer says where a value came from, so the secrets are looked up first.
-      secrets = collectSecrets(
-        parseResult(stateList, await session.send('get_states'), 'get_states', token)
-      );
-      const { result, warnings } = await render(session, template);
-      for (const warning of warnings) {
-        const text = redactText(String(hideSecrets(warning, secrets, token)), token);
-        this.process.stderr.write(`warning: ${text}\n`);
-      }
-      const safe = hideSecrets(result, secrets, token);
-      if (typeof safe !== 'string') {
-        printJson(this, redactData(safe, token));
-      } else if (safe !== '') {
-        const text = redactText(safe, token);
-        this.process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
-      }
-    } catch (error) {
-      throw explain(error as Error, secrets, token);
-    } finally {
-      session.close();
-    }
+    await withHa(
+      this,
+      async ({ session, token, read }) => {
+        try {
+          // Rendered text no longer says where a value came from, so the secrets are looked up first.
+          secrets = collectSecrets(await read('states'));
+          const { result, warnings } = await render(session, template);
+          for (const warning of warnings) {
+            const text = redactText(String(hideSecrets(warning, secrets, token)), token);
+            this.process.stderr.write(`warning: ${text}\n`);
+          }
+          const safe = hideSecrets(result, secrets, token);
+          if (typeof safe !== 'string') {
+            printJson(this, redactData(safe, token));
+          } else if (safe !== '') {
+            const text = redactText(safe, token);
+            this.process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
+          }
+        } catch (error) {
+          throw explain(error as Error, secrets, token);
+        }
+      },
+      active
+    );
   }
 });

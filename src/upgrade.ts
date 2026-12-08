@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { access, chmod, constants, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { type } from 'arktype';
@@ -13,6 +13,7 @@ import {
   UsageError
 } from './errors.ts';
 import { runTool } from './run.ts';
+import { errorMessage, sha256 } from './util.ts';
 
 const apiBase = 'https://api.github.com/repos/houfio/hactl/releases';
 const lookupTimeoutMs = 10_000;
@@ -38,8 +39,7 @@ export function parseVersion(raw: string): string {
 }
 
 function describeCause(exc: unknown): string {
-  const cause = exc instanceof Error && exc.cause instanceof Error ? exc.cause : exc;
-  return cause instanceof Error ? cause.message : String(cause);
+  return errorMessage(exc instanceof Error && exc.cause instanceof Error ? exc.cause : exc);
 }
 
 async function lookup(context: HactlContext, requested: string | undefined) {
@@ -116,7 +116,7 @@ export async function upgrade(
   if (asset.digest === null || !asset.digest.startsWith('sha256:')) {
     throw new DownloadFailedError(`GitHub lists no SHA-256 digest for ${asset.name}`);
   }
-  if (createHash('sha256').update(bytes).digest('hex') !== asset.digest.slice('sha256:'.length)) {
+  if (sha256(bytes) !== asset.digest.slice('sha256:'.length)) {
     throw new DownloadFailedError(`${asset.name} does not match its published digest`);
   }
 

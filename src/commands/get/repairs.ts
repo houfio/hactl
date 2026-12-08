@@ -1,15 +1,14 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { repairIssues, toRepairs } from '../../resources.ts';
+import { withHa } from '../../ha.ts';
+import { toRepairs } from '../../resources.ts';
 import {
   checkListFlags,
   filterFlag,
   idParameter,
   type ListFlags,
   listFlags,
-  parseResult,
-  printItems,
-  readHa
+  printItems
 } from './read.ts';
 
 interface RepairFlags extends ListFlags {
@@ -54,14 +53,13 @@ Replace mqtt/broker_deprecated with an issue ID from your instance.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    const { value: results, token } = await readHa(this, ['repairs/list_issues']);
-    const issues = toRepairs(
-      parseResult(repairIssues, results[0], 'repairs/list_issues', token)
-    ).filter(
-      (issue) =>
-        (flags.domain === undefined || issue.domain === flags.domain) &&
-        (flags.severity === undefined || issue.severity === flags.severity)
-    );
-    printItems(this, issues, id, 'repairs issue', (issue) => issue, token, flags);
+    await withHa(this, async ({ read, token }) => {
+      const issues = toRepairs(await read('repairIssues')).filter(
+        (issue) =>
+          (flags.domain === undefined || issue.domain === flags.domain) &&
+          (flags.severity === undefined || issue.severity === flags.severity)
+      );
+      printItems(this, issues, id, 'repairs issue', (issue) => issue, token, flags);
+    });
   }
 });

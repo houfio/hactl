@@ -14,6 +14,7 @@ import {
   type SshRunner
 } from './ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
+import { errorMessage, sha256 } from './util.ts';
 
 export const componentDomainPattern = /^[a-z0-9_]+$/;
 export const maxComponentFiles = 2000;
@@ -192,7 +193,7 @@ manifest_of "$dir"`;
 }
 
 /** Streams the component tree as an uncompressed tar on stdout; same resolve/refuse contract, 4 = absent. */
-export function exportScript(domain: string): string {
+function exportScript(domain: string): string {
   return `${resolveScript(domain)}
 [ -e "$dir" ] || exit ${absent}
 cd "$dir" || exit 5
@@ -200,20 +201,16 @@ exec tar -cf - --exclude=__pycache__ --exclude='*.pyc' .`;
 }
 
 /** The write script's exit code for a live tree that no longer matches the caller's guard. */
-export const guardMismatch = 20;
+const guardMismatch = 20;
 /** The write script's exit code when the resolved /config root is not the enrolled one. */
-export const routeMismatch = 21;
+const routeMismatch = 21;
 
 /**
  * Stages an uploaded tar (`manifest` lines plus `files/<path>` payloads) and swaps
  * its files into the component dir, but only when the live tree still equals the
  * expected state: `absent` or a manifest hash. Each moved file prints `moved <path>`.
  */
-export function writeScript(
-  domain: string,
-  expected: 'absent' | string,
-  expectedRoot?: string
-): string {
+function writeScript(domain: string, expected: 'absent' | string, expectedRoot?: string): string {
   return `${resolveScript(domain)}
 if [ -n ${shellQuote(expectedRoot ?? '')} ] && [ "$root" != ${shellQuote(expectedRoot ?? '')} ]; then exit ${routeMismatch}; fi
 mkdir -p "$base" || exit 5
@@ -284,7 +281,7 @@ export async function localManifest(root: string): Promise<ComponentManifest> {
     if ((exc as NodeJS.ErrnoException).code === 'ENOENT') {
       return { absent: true };
     }
-    throw fail(exc instanceof Error ? exc.message : String(exc));
+    throw fail(errorMessage(exc));
   }
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw fail('is a symlink or not a directory');
@@ -295,7 +292,7 @@ export async function localManifest(root: string): Promise<ComponentManifest> {
     try {
       entries = await readdir(dir);
     } catch (exc) {
-      throw fail(exc instanceof Error ? exc.message : String(exc));
+      throw fail(errorMessage(exc));
     }
     await Promise.all(
       entries.map(async (name) => {
@@ -308,7 +305,7 @@ export async function localManifest(root: string): Promise<ComponentManifest> {
         try {
           entry = await lstat(child);
         } catch (exc) {
-          throw fail(exc instanceof Error ? exc.message : String(exc));
+          throw fail(errorMessage(exc));
         }
         if (entry.isSymbolicLink()) {
           throw fail(`contains a symlink: ${childRel}`);
@@ -340,9 +337,7 @@ export async function localManifest(root: string): Promise<ComponentManifest> {
       files.map(async (file) => ({
         path: file.path,
         size: file.size,
-        sha256: createHash('sha256')
-          .update(await readFile(file.full))
-          .digest('hex')
+        sha256: sha256(await readFile(file.full))
       }))
     )
   );
@@ -355,7 +350,7 @@ export const componentBytesManifest = (entries: readonly TarEntry[]): ComponentF
   entries.map((entry) => ({
     path: entry.path,
     size: entry.bytes.length,
-    sha256: createHash('sha256').update(entry.bytes).digest('hex')
+    sha256: sha256(entry.bytes)
   }));
 
 export const sameComponentFiles = (
@@ -446,7 +441,7 @@ export function diffManifests(desired: ComponentManifest, live: ComponentManifes
   };
 }
 
-export const movedLines = (stdout: Buffer): Set<string> =>
+const movedLines = (stdout: Buffer): Set<string> =>
   new Set(
     stdout
       .toString('utf8')
@@ -455,14 +450,14 @@ export const movedLines = (stdout: Buffer): Set<string> =>
       .map((line) => line.slice('moved '.length))
   );
 
-export interface WriteOutcome {
+interface WriteOutcome {
   readonly verified: string[];
   readonly unknown: string[];
   readonly untouched: string[];
 }
 
 /** Reports how far an ambiguous write got, per file: read-back result wins, else the moved lines. */
-export function classifyWrite(
+function classifyWrite(
   written: readonly string[],
   desired: ComponentManifest,
   live: ComponentManifest,
@@ -496,7 +491,7 @@ export function classifyWrite(
   return outcome;
 }
 
-export interface TransferResult {
+interface TransferResult {
   readonly code: number;
   readonly stdout: Buffer;
   readonly stderr: string;
@@ -506,7 +501,7 @@ export interface TransferResult {
  * One SSH call carrying a tar of `manifest` (`<sha256>  <path>` lines) plus `files/<path>`;
  * the remote script stages, verifies, rechecks the guard and moves each file into place.
  */
-export async function transferComponent(
+async function transferComponent(
   sshBytes: SshBytesRunner,
   scope: ComponentScope,
   domain: string,

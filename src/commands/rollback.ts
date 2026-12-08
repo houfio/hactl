@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
@@ -34,9 +33,10 @@ import {
   type DashboardBody
 } from '../dashboards.ts';
 import { ConfigError, ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { withHa } from '../ha.ts';
 import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
-import { openHa } from '../ws.ts';
+import { sha256 } from '../util.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
 
 interface RollbackFlags {
@@ -80,12 +80,12 @@ async function rollbackComponent(
   const restore: string[] = [];
   let unchanged = 0;
   for (const { path, bytes } of files) {
-    const sha256 = createHash('sha256').update(bytes).digest('hex');
-    if (desiredFiles.get(path)?.sha256 === sha256) {
+    const hash = sha256(bytes);
+    if (desiredFiles.get(path)?.sha256 === hash) {
       unchanged += 1;
     } else {
       restore.push(path);
-      desiredFiles.set(path, { path, size: bytes.length, sha256 });
+      desiredFiles.set(path, { path, size: bytes.length, sha256: hash });
     }
   }
   const desiredList = [...desiredFiles.values()];
@@ -181,74 +181,74 @@ async function rollbackDashboard(
   if (!isDashboardBody(backup.config)) {
     throw new ConfigError(`backup "${backup.backupId}" does not contain a valid dashboard body`);
   }
-  const { token } = active;
   const { id: urlPath, config } = backup;
   const previewHint = `Review the live dashboard with \`hactl rollback ${backup.backupId} --dry-run\` before retrying.`;
-  const session = await openHa(context.connect, active);
-  try {
-    const dashboard = await findDashboard(session, token, urlPath);
-    await assertNotRecoveryMode(session, token);
-    if (dashboard.mode !== 'storage') {
-      throw new ConflictError(
-        `dashboard "${urlPath}" is in YAML mode and cannot be restored with hactl rollback`
-      );
-    }
-    const live = await readDashboardBody(session, token, dashboard, false);
-    const nextHash = configHash(config);
-    if (flags.dryRun === true) {
-      const issues = unknownRefs(
-        dashboardReferencesOf(config),
-        await liveReferences(session, token)
-      );
+  await withHa(
+    context,
+    async ({ session, token }) => {
+      const dashboard = await findDashboard(session, token, urlPath);
+      await assertNotRecoveryMode(session, token);
+      if (dashboard.mode !== 'storage') {
+        throw new ConflictError(
+          `dashboard "${urlPath}" is in YAML mode and cannot be restored with hactl rollback`
+        );
+      }
+      const live = await readDashboardBody(session, token, dashboard, false);
+      const nextHash = configHash(config);
+      if (flags.dryRun === true) {
+        const issues = unknownRefs(
+          dashboardReferencesOf(config),
+          await liveReferences(session, token)
+        );
+        printJson(
+          context,
+          redactData(
+            compact({
+              operation: 'rollback',
+              kind: 'dashboard',
+              id: urlPath,
+              currentHash: live.absent ? undefined : live.hash,
+              bodyAbsent: live.absent ? true : undefined,
+              nextHash,
+              diff: configDiff(live.absent ? {} : live.body, config, token),
+              issues: issues.map((issue) =>
+                compact({ path: issue.path, kind: issue.kind, reference: issue.id })
+              )
+            }),
+            token
+          )
+        );
+        return;
+      }
+      if (live.absent || live.hash !== flags.ifHash!.toLowerCase()) {
+        throw new ConflictError(
+          live.absent
+            ? `dashboard "${urlPath}" has no saved body, so --if-hash cannot match`
+            : `dashboard "${urlPath}" changed since the --if-hash hash was read`,
+          previewHint
+        );
+      }
+      await saveDashboardBody(session, active, urlPath, config);
+      const saved = await readDashboardBody(session, token, dashboard, false);
+      if (saved.absent || saved.hash !== nextHash) {
+        throw new HaError(
+          `the restored dashboard "${urlPath}" does not match the backup`,
+          `The backup file is still in the state folder. ${previewHint}`
+        );
+      }
       printJson(
         context,
-        redactData(
-          compact({
-            operation: 'rollback',
-            kind: 'dashboard',
-            id: urlPath,
-            currentHash: live.absent ? undefined : live.hash,
-            bodyAbsent: live.absent ? true : undefined,
-            nextHash,
-            diff: configDiff(live.absent ? {} : live.body, config, token),
-            issues: issues.map((issue) =>
-              compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-            )
-          }),
-          token
-        )
+        compact({
+          operation: 'rollback',
+          kind: 'dashboard',
+          id: urlPath,
+          hash: saved.hash,
+          verified: true
+        })
       );
-      return;
-    }
-    if (live.absent || live.hash !== flags.ifHash!.toLowerCase()) {
-      throw new ConflictError(
-        live.absent
-          ? `dashboard "${urlPath}" has no saved body, so --if-hash cannot match`
-          : `dashboard "${urlPath}" changed since the --if-hash hash was read`,
-        previewHint
-      );
-    }
-    await saveDashboardBody(session, active, urlPath, config);
-    const saved = await readDashboardBody(session, token, dashboard, false);
-    if (saved.absent || saved.hash !== nextHash) {
-      throw new HaError(
-        `the restored dashboard "${urlPath}" does not match the backup`,
-        `The backup file is still in the state folder. ${previewHint}`
-      );
-    }
-    printJson(
-      context,
-      compact({
-        operation: 'rollback',
-        kind: 'dashboard',
-        id: urlPath,
-        hash: saved.hash,
-        verified: true
-      })
-    );
-  } finally {
-    session.close();
-  }
+    },
+    active
+  );
 }
 
 export const rollbackCommand = buildCommand<RollbackFlags, [string], HactlContext>({
@@ -357,7 +357,6 @@ Replace the example ID and <sha256> with values from your instance and preview.
       throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
     }
     const active = await resolveActiveContext(this);
-    const { token } = active;
     const backup = await readBackup(backupsFolder(this), backupId);
     if (backup === undefined) {
       throw new NotFoundError(`backup "${backupId}" does not exist`);
@@ -381,31 +380,32 @@ Replace the example ID and <sha256> with values from your instance and preview.
     const readCurrent = () => readEditorConfig(this.fetch, active, kind, id);
     if (dryRun === true) {
       const current = await readCurrent();
-      const session = await openHa(this.connect, active);
-      try {
-        const issues = unknownRefs(referencesOf(config), await liveReferences(session, token));
-        const [before, after] = comparableConfigs(kind, current ?? {}, config);
-        printJson(
-          this,
-          redactData(
-            compact({
-              operation: 'rollback',
-              kind,
-              id,
-              currentHash: current === null ? undefined : configHash(current),
-              currentAbsent: current === null ? true : undefined,
-              nextHash: configHash(config),
-              diff: configDiff(before, after, token),
-              issues: issues.map((issue) =>
-                compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-              )
-            }),
-            token
-          )
-        );
-      } finally {
-        session.close();
-      }
+      await withHa(
+        this,
+        async ({ session, token }) => {
+          const issues = unknownRefs(referencesOf(config), await liveReferences(session, token));
+          const [before, after] = comparableConfigs(kind, current ?? {}, config);
+          printJson(
+            this,
+            redactData(
+              compact({
+                operation: 'rollback',
+                kind,
+                id,
+                currentHash: current === null ? undefined : configHash(current),
+                currentAbsent: current === null ? true : undefined,
+                nextHash: configHash(config),
+                diff: configDiff(before, after, token),
+                issues: issues.map((issue) =>
+                  compact({ path: issue.path, kind: issue.kind, reference: issue.id })
+                )
+              }),
+              token
+            )
+          );
+        },
+        active
+      );
       return;
     }
     const previewHint = `Review the live config with \`hactl rollback ${backupId} --dry-run\` before retrying.`;
@@ -416,12 +416,13 @@ Replace the example ID and <sha256> with values from your instance and preview.
     };
     if (ifHash === undefined) {
       await requireAbsent();
-      const session = await openHa(this.connect, active);
-      try {
-        await rejectYamlCollision(session, token, kind, id);
-      } finally {
-        session.close();
-      }
+      await withHa(
+        this,
+        async ({ session, token }) => {
+          await rejectYamlCollision(session, token, kind, id);
+        },
+        active
+      );
       await requireAbsent();
     } else {
       const current = await readCurrent();

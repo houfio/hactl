@@ -13,11 +13,11 @@ import {
   UsageError
 } from '../errors.ts';
 import { getConfig } from '../ha.ts';
+import { parseResult, withHa } from '../ha.ts';
 import { createLineRedactor, redactText } from '../redact.ts';
 import type { Secret } from '../secret.ts';
 import type { HttpResponse } from '../stream.ts';
 import { openHa, type HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
 
 const sourceLines = 100;
 const firstEventMs = 10_000;
@@ -213,15 +213,17 @@ async function checkAppOnSession(
   source: string,
   flags: LogFlags
 ): Promise<void> {
-  const { token } = active;
-  const session = await openHa(context.connect, active);
-  try {
-    await checkApp(session, source, token);
-  } catch (error) {
-    throw explain(error, flags);
-  } finally {
-    session.close();
-  }
+  await withHa(
+    context,
+    async ({ session, token }) => {
+      try {
+        await checkApp(session, source, token);
+      } catch (error) {
+        throw explain(error, flags);
+      }
+    },
+    active
+  );
 }
 
 async function sourceLog(

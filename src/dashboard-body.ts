@@ -5,12 +5,13 @@ import { isScalar, parseAllDocuments, parseDocument, visit } from 'yaml';
 import type { HactlContext } from './context.ts';
 import { UsageError } from './errors.ts';
 import { isNotFound } from './json-file.ts';
+import { errorMessage } from './util.ts';
 
 export const MAX_DASHBOARD_INPUT_BYTES = 1024 * 1024;
 export const MAX_DASHBOARD_DEPTH = 32;
-export const MAX_DASHBOARD_NODES = 50_000;
+const MAX_DASHBOARD_NODES = 50_000;
 export const MAX_DASHBOARD_PATCH_OPS = 500;
-export const MAX_DASHBOARD_ALIASES = 50;
+const MAX_DASHBOARD_ALIASES = 50;
 
 const redactionPlaceholder = 'REDACTED';
 
@@ -44,7 +45,7 @@ async function readBoundedText(
     throw new UsageError(
       isNotFound(exc)
         ? `file "${path}" does not exist`
-        : `cannot read "${path}": ${exc instanceof Error ? exc.message : String(exc)}`
+        : `cannot read "${path}": ${errorMessage(exc)}`
     );
   }
   const source = path === '-' ? 'standard input' : `"${path}"`;
@@ -151,9 +152,7 @@ export function parseDashboardYaml(text: string, source: string): Record<string,
   try {
     value = doc.toJS({ maxAliasCount: MAX_DASHBOARD_ALIASES });
   } catch (exc) {
-    throw new UsageError(
-      `${source} cannot be expanded: ${exc instanceof Error ? exc.message : String(exc)}`
-    );
+    throw new UsageError(`${source} cannot be expanded: ${errorMessage(exc)}`);
   }
   if (!isPlainObject(value)) {
     throw new UsageError(`${source} must contain a YAML mapping, not a scalar or list`);

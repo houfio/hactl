@@ -40,7 +40,7 @@ import {
   redactText
 } from './redact.ts';
 import type { Secret } from './secret.ts';
-import { save } from './state-files.ts';
+import { jsonBytes, save } from './state-files.ts';
 import { enrollmentPath, type Enrollment, type Operation } from './sync-state.ts';
 import type { Body, Entry, Fingerprint, Resource, Workspace } from './sync-workspace.ts';
 import { openHa, type HaSession } from './ws.ts';
@@ -68,7 +68,7 @@ export function desiredOf(workspace: Workspace, entry: Entry): Desired {
   return { type: 'body', body: workspace.files.get(entry.file)!.body };
 }
 
-export function normalized({ kind, id }: Resource, body: Body): unknown {
+function normalized({ kind, id }: Resource, body: Body): unknown {
   const input = { ...body };
   if (kind !== 'script' && Object.hasOwn(input, 'id')) {
     if (input['id'] !== id) throw new ConfigError('editor body ID does not match its sync entry');
@@ -208,12 +208,7 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
 }
 
 /** Extra plan-time blocking conditions that depend on live state, per kind. */
-export function planBlocked(
-  ref: Resource,
-  desired: Desired,
-  live: Live,
-  token: Secret
-): string | undefined {
+export function planBlocked(desired: Desired, live: Live, token: Secret): string | undefined {
   if (desired.type !== 'tree' || live.state !== 'present' || !('files' in live.body)) return;
   const omitted = diffManifests(desired.manifest, live.body as PresentManifest).omitted;
   if (omitted.length > 0) {
@@ -340,6 +335,6 @@ export async function exportLive(
   return {
     type: 'file',
     file: file ?? `${ref.kind}-${ref.id}.json`,
-    bytes: Buffer.from(`${JSON.stringify(body, null, 2)}\n`)
+    bytes: jsonBytes(body)
   };
 }

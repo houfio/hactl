@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import type { HactlContext } from '../context.ts';
 import { UsageError } from '../errors.ts';
 import { isNotFound } from '../json-file.ts';
+import { errorMessage } from '../util.ts';
 
 export async function readJsonInput(context: HactlContext, path: string, parseHint: string) {
   let text: string;
@@ -13,7 +14,7 @@ export async function readJsonInput(context: HactlContext, path: string, parseHi
     throw new UsageError(
       isNotFound(exc)
         ? `file "${path}" does not exist`
-        : `cannot read "${path}": ${exc instanceof Error ? exc.message : String(exc)}`
+        : `cannot read "${path}": ${errorMessage(exc)}`
     );
   }
   const source = path === '-' ? 'standard input' : `"${path}"`;

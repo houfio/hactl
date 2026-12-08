@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { link, mkdir, open, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { ConflictError } from './errors.ts';
+import { jsonText } from './util.ts';
 
-export const jsonBytes = (value: unknown) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+export const jsonBytes = (value: unknown) => Buffer.from(jsonText(value));
 
 async function syncDir(directory: string): Promise<void> {
   if (process.platform === 'win32') return;

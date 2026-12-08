@@ -4,17 +4,16 @@ import { resolveActiveContext } from '../active.ts';
 import { changedAttributes, type Attributes } from '../attributes.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
+import { parseResult, withHa } from '../ha.ts';
 import { redactData, redactState } from '../redact.ts';
 import type { Secret } from '../secret.ts';
-import { openHa, type HaSession } from '../ws.ts';
-import { parseResult } from './get/read.ts';
+import type { HaSession } from '../ws.ts';
 import {
   buildServiceData,
   callForResponse,
   checkTargets,
   explain,
   inOrder,
-  readOnce,
   responseSupport,
   serviceFlags,
   serviceParameter,
@@ -211,56 +210,57 @@ Replace the example service and target IDs with ones from your instance.
       throw new UsageError('--dry-run cannot be combined with --response');
     }
     const active = await resolveActiveContext(this);
-    const { token } = active;
     const data = buildServiceData(flags);
-    const session = await openHa(this.connect, active);
     const id = `${service.domain}.${service.service}`;
-    try {
-      const read = readOnce(session);
-      const seconds = flags.wait ?? defaultWaitSeconds;
-      const watching = flags.response !== true && flags.dryRun !== true;
-      const [, , targeted, log] = await inOrder([
-        responseSupport(read, service, token).then((support) => {
-          if (support === 'required') {
-            throw new UsageError(
-              `"${id}" requires a response`,
-              `Run it with \`hactl query ${id}\`.`
+    await withHa(
+      this,
+      async ({ session, token, read }) => {
+        try {
+          const seconds = flags.wait ?? defaultWaitSeconds;
+          const watching = flags.response !== true && flags.dryRun !== true;
+          const [, , targeted, log] = await inOrder([
+            responseSupport(read, service).then((support) => {
+              if (support === 'required') {
+                throw new UsageError(
+                  `"${id}" requires a response`,
+                  `Run it with \`hactl query ${id}\`.`
+                );
+              }
+              if (support === undefined && flags.dryRun === true) {
+                // HA would say this itself, but a dry run sends nothing.
+                throw new NotFoundError(`service "${id}" does not exist`);
+              }
+            }),
+            checkTargets(read, flags),
+            flags.dryRun === true || (watching && seconds > 0)
+              ? // Targeted entities' changes count even without the call's context, which HA drops after 5 seconds.
+                targetedEntities(session, read, service.domain, data, token)
+              : Promise.resolve(new Set(strings(data['entity_id']))),
+            watching ? logStateChanges(session) : Promise.resolve(undefined)
+          ]);
+          let output: unknown;
+          if (flags.dryRun === true) {
+            const entities = [...targeted].sort();
+            output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
+          } else if (flags.response === true) {
+            output = await callForResponse(session, service, data, token);
+          } else {
+            output = await callAndWatch(
+              session,
+              service,
+              data,
+              seconds,
+              targeted,
+              log as StateLog,
+              token
             );
           }
-          if (support === undefined && flags.dryRun === true) {
-            // HA would say this itself, but a dry run sends nothing.
-            throw new NotFoundError(`service "${id}" does not exist`);
-          }
-        }),
-        checkTargets(read, flags, token),
-        flags.dryRun === true || (watching && seconds > 0)
-          ? // Targeted entities' changes count even without the call's context, which HA drops after 5 seconds.
-            targetedEntities(session, read, service.domain, data, token)
-          : Promise.resolve(new Set(strings(data['entity_id']))),
-        watching ? logStateChanges(session) : Promise.resolve(undefined)
-      ]);
-      let output: unknown;
-      if (flags.dryRun === true) {
-        const entities = [...targeted].sort();
-        output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
-      } else if (flags.response === true) {
-        output = await callForResponse(session, service, data, token);
-      } else {
-        output = await callAndWatch(
-          session,
-          service,
-          data,
-          seconds,
-          targeted,
-          log as StateLog,
-          token
-        );
-      }
-      printJson(this, redactData(output, token));
-    } catch (error) {
-      throw explain(service, error as Error);
-    } finally {
-      session.close();
-    }
+          printJson(this, redactData(output, token));
+        } catch (error) {
+          throw explain(service, error as Error);
+        }
+      },
+      active
+    );
   }
 });

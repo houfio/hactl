@@ -4,6 +4,7 @@ import { type } from 'arktype';
 import { ConfigError } from './errors.ts';
 import { isNotFound, readJsonFile, writeJsonFile } from './json-file.ts';
 import { configFolder, globalSettingsPath } from './paths.ts';
+import { errorMessage } from './util.ts';
 
 /** Any folder may set these, so nothing here may affect where a token goes, how a host is reached, or what runs. */
 export const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
@@ -38,7 +39,7 @@ export async function findProjectFile(cwd: string): Promise<string | undefined> 
 }
 
 function settingsIoError(path: string, exc: unknown): ConfigError {
-  return new ConfigError(`${path}: ${exc instanceof Error ? exc.message : String(exc)}`);
+  return new ConfigError(`${path}: ${errorMessage(exc)}`);
 }
 
 async function loadSettingsFile(path: string): Promise<Settings | undefined> {
