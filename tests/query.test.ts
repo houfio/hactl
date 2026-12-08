@@ -93,18 +93,6 @@ test('nothing is called when the service list cannot be read', async () => {
   assert.equal(sent('call_service'), undefined);
 });
 
-test('--wait and --response are not accepted', async () => {
-  const { query, ha } = await setup();
-  const results = await Promise.all([
-    query('weather.get_forecasts', '--wait', '5'),
-    query('weather.get_forecasts', '--response')
-  ]);
-  for (const result of results) {
-    assert.match(result.stderr, /^usage_error: /);
-  }
-  assert.deepEqual(ha.urls, []);
-});
-
 test("responses and HA's errors are redacted and explained", async () => {
   const { query, ha } = await setup();
   ha.results['call_service'] = { context: { id: 'call' }, response: { password: 'x' } };

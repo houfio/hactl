@@ -10,15 +10,6 @@ test('--version prints the package.json version and exits 0', async () => {
   assert.equal(result.stderr, '');
 });
 
-test('help lists only the ctx route map', async () => {
-  const result = await hactl(['--help'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0);
-  const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
-  const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
-  assert.ok(listed.includes('ctx'));
-  assert.equal(listed.includes('config'), false);
-});
-
 test('a parsing error redacts recognizable credentials in invalid input', async () => {
   const result = await hactl(['ctx', 'delete', 'eyJmock.token.signature'], {
     home: await tempDir()

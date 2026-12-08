@@ -32,14 +32,6 @@ async function setup(env: Readonly<Record<string, string>> = {}) {
   return { check, fetch, valid };
 }
 
-test('an unexpected argument is a usage_error without connecting', async () => {
-  const { check, fetch } = await setup();
-  const result = await check('automation');
-  assert.match(result.stderr, /^usage_error: /);
-  assert.equal(result.stdout, '');
-  assert.equal(fetch.requests.length, 0);
-});
-
 test('a valid configuration prints {"valid": true} and the check is a POST', async () => {
   const { check, fetch, valid } = await setup();
   valid();

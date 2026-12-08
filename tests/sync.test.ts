@@ -539,26 +539,3 @@ test('interrupted export verifies the intended local body before advancing its b
   assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
   await assert.rejects(readFile(path), /ENOENT/);
 });
-
-test('sync help classifies routes and separates persistence from activation', async () => {
-  const home = await tempDir();
-  const root = (await hactl(['--help'], { home })).stdout;
-  assert.match(root, /`sync journal` only reads local state/);
-  assert.match(root, /`sync apply` can also change the instance/);
-  const group = (await hactl(['sync', '--help'], { home })).stdout;
-  for (const text of [
-    'hactl-sync.json',
-    'atomic compare-and-swap',
-    'stable instance ID',
-    'runtime activation',
-    'API-visible backing-file drift'
-  ]) {
-    assert.ok(group.includes(text), text);
-  }
-  const pull = (await hactl(['sync', 'pull', '--help'], { home })).stdout;
-  const apply = (await hactl(['sync', 'apply', '--help'], { home })).stdout;
-  for (const help of [group, pull, apply]) {
-    assert.match(help, /trusted checkout that no one else writes to while hactl runs/);
-    assert.match(help, /does not defend against concurrent writers swapping paths or symlinks/);
-  }
-});

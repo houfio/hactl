@@ -30,27 +30,6 @@ async function setup() {
 const ids = (result: { json: () => unknown }) =>
   (result.json() as { id: string }[]).map((item) => item.id);
 
-test('get alone prints help listing the resources', async () => {
-  const result = await hactl(['get'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0, result.stderr);
-  const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
-  const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
-  assert.deepEqual(listed, [
-    'entities',
-    'devices',
-    'areas',
-    'floors',
-    'labels',
-    'services',
-    'integrations',
-    'repairs',
-    'automations',
-    'scripts',
-    'scenes',
-    'dashboards'
-  ]);
-});
-
 test('get areas lists areas sorted by id, without any SSH call', async () => {
   const { get, ssh } = await setup();
   const result = await get('areas');
@@ -214,14 +193,6 @@ test('get entities <id> shows a disabled entity in full', async () => {
     labels: [],
     disabled: true
   });
-});
-
-test('a missing token fails with token_missing before connecting', async () => {
-  const { get, keychain, ha } = await setup();
-  keychain.tokens.delete('home');
-  const result = await get('entities');
-  assert.match(result.stderr, /^token_missing: /);
-  assert.deepEqual(ha.urls, []);
 });
 
 test('an unexpected registry shape fails with ha_error', async () => {

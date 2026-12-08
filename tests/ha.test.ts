@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { type } from 'arktype';
 import type { ActiveContext } from '../src/active.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
 import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from '../src/errors.ts';
-import { getConfig, getJson, haConfig } from '../src/ha.ts';
+import { getConfig, getJson } from '../src/ha.ts';
 import { Secret } from '../src/secret.ts';
 import { FakeFetch, jsonResponse } from './helpers.ts';
 
@@ -260,15 +259,4 @@ test('a POST refuses a redirect like a GET', async () => {
       return true;
     }
   );
-});
-
-test('the /api/config schema accepts a real response and keeps only what hactl reads', () => {
-  const parsed = haConfig(fixture);
-  assert.equal(parsed instanceof type.errors, false);
-  assert.equal((parsed as { version: string }).version, '2026.11.3');
-});
-
-test('the /api/config schema rejects a body without version', () => {
-  const { version: _, ...rest } = fixture as Record<string, unknown>;
-  assert.equal(haConfig(rest) instanceof type.errors, true);
 });

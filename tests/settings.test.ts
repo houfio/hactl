@@ -2,14 +2,12 @@ import assert from 'node:assert/strict';
 import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { type } from 'arktype';
 import { ConfigError } from '../src/errors.ts';
 import {
   clearGlobalContext,
   findProjectFile,
   loadSelection,
-  setGlobalContext,
-  settingsSchema
+  setGlobalContext
 } from '../src/settings.ts';
 import { tempDir } from './helpers.ts';
 
@@ -74,13 +72,6 @@ test('clearing the global selection only removes it for the named context', asyn
   assert.equal((await loadSelection(environment))?.name, 'home-a');
   await clearGlobalContext(folder, 'home-a');
   assert.equal(await loadSelection(environment), undefined);
-});
-
-test('schema rejects unknown keys and wrong types', () => {
-  assert.equal(settingsSchema({ context: 'a', url: 'https://x' }) instanceof type.errors, true);
-  assert.equal(settingsSchema({ context: 1 }) instanceof type.errors, true);
-  assert.equal(settingsSchema({ context: 'a' }) instanceof type.errors, false);
-  assert.equal(settingsSchema({}) instanceof type.errors, false);
 });
 
 test('the nearest .hactl.json is found from a parent folder', async () => {

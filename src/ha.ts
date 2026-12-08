@@ -26,7 +26,7 @@ import { openHa, type HaSession } from './ws.ts';
 const timeoutMs = 10_000;
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
-export const haConfig = type({ version: 'string', state: 'string', components: 'string[]' });
+const haConfig = type({ version: 'string', state: 'string', components: 'string[]' });
 export type HaConfig = typeof haConfig.infer;
 
 interface JsonRequest {

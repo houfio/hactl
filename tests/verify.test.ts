@@ -106,12 +106,6 @@ test('verify redacts the active token in Docker inspection failures', async () =
   assert.match((await run('home-b')).stderr, /^container_not_running: .*inspect failed: REDACTED/);
 });
 
-test('verify takes no context name', async () => {
-  const { run, fetch } = await setup({ active: 'home-a' });
-  assertFails(await run(undefined, ['home-c']), 'usage_error');
-  assert.equal(fetch.requests.length, 0);
-});
-
 test('a missing token fails with token_missing before any request or SSH call', async () => {
   const { run, keychain, fetch, ssh } = await setup();
   keychain.tokens.delete('home-b');

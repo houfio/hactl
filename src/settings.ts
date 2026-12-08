@@ -7,7 +7,7 @@ import { configFolder, globalSettingsPath } from './paths.ts';
 import { errorMessage } from './util.ts';
 
 /** Any folder may set these, so nothing here may affect where a token goes, how a host is reached, or what runs. */
-export const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
+const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
 type Settings = typeof settingsSchema.infer;
 
 const projectFileName = '.hactl.json';

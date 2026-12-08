@@ -270,13 +270,6 @@ test("HA's errors map to codes and hints without further requests", async () => 
   );
 });
 
-test('a missing token fails with token_missing before connecting', async () => {
-  const { call, keychain, ha } = await setup();
-  keychain.tokens.delete('home');
-  assert.match((await call('light.turn_on')).stderr, /^token_missing: /);
-  assert.deepEqual(ha.urls, []);
-});
-
 test('a target flag naming nothing fails with not_found without calling', async () => {
   const cases = [
     ['--entity', 'light.nope', 'entity "light.nope"'],

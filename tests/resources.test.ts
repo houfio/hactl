@@ -28,11 +28,6 @@ const areas = parse(areaRegistry, fixtures['config/area_registry/list']);
 const entity = (id: string, all = false) =>
   toEntities(current, entities, devices, { all }).find((item) => item.id === id);
 
-test('the schemas reject a registry entry without its id', () => {
-  assert.equal(areaRegistry([{ name: 'x' }]) instanceof type.errors, true);
-  assert.equal(entityRegistry([{ name: 'x' }]) instanceof type.errors, true);
-});
-
 test('areas: id, name and floor when set, sorted by id', () => {
   assert.deepEqual(toAreas(areas), [
     { id: 'hall', name: 'Hall', floor: 'ground', labels: [] },

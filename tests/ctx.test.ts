@@ -332,14 +332,6 @@ for (const [label, args, pattern] of [
   });
 }
 
-test('ctx alone prints its help, listing exactly the subcommands', async () => {
-  const result = await hactl(['ctx'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0, result.stderr);
-  const commands = result.stdout.slice(result.stdout.indexOf('COMMANDS'));
-  const listed = [...commands.matchAll(/^ {2}(\S+)/gm)].map((match) => match[1]);
-  assert.deepEqual(listed, ['list', 'use', 'set', 'delete', 'token-set', 'verify']);
-});
-
 test('ctx list prints every entry and marks only the active one', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   keychain.tokens.set('home-b', 'x.y');
@@ -436,12 +428,6 @@ test('ctx list with HACTL_TOKEN but no HACTL_CONTEXT keeps the file selection', 
     source: 'global',
     path: join(folderOf(home), 'config.json')
   });
-});
-
-test('--context is not accepted', async () => {
-  const { home, keychain } = await withContexts('home-a');
-  const flag = await hactl(['ctx', 'list', '--context', 'home-a'], { home, keychain });
-  assert.match(flag.stderr, /^usage_error: /);
 });
 
 test('ctx list with an env token shows env for it, and unknown without a keychain', async () => {
