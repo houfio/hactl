@@ -1,4 +1,4 @@
-import { buildCommand, buildRouteMap } from '@stricli/core';
+import { buildCommand, buildRouteMap, type FlagParametersForType } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
 import { configHash } from '../config-store.ts';
@@ -16,9 +16,9 @@ import { redactData } from '../redact.ts';
 import { compact, type ReadName } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
 import type { HaSession } from '../ws.ts';
+import { parseHash, requireDryRunOrHash } from './guard.ts';
 import { adminHint } from './integration.ts';
 
-const hashPattern = /^[a-f0-9]{64}$/i;
 const entityIdPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
 interface GuardFlags {
@@ -34,7 +34,7 @@ const guardFlags = {
   },
   ifHash: {
     kind: 'parsed',
-    parse: String,
+    parse: parseHash,
     optional: true,
     brief: 'Approve the write with the hash a --dry-run printed',
     placeholder: 'sha256'
@@ -46,15 +46,6 @@ const kebab = (name: string): string => name.replaceAll(/[A-Z]/g, (c) => `-${c.t
 /** stricli parses an absent variadic flag to [] — "given" means a real value or true. */
 const given = (value: unknown): boolean =>
   Array.isArray(value) ? value.length > 0 : value !== undefined && value !== false;
-
-function guard({ dryRun, ifHash }: GuardFlags): void {
-  if ((dryRun === true) === (ifHash !== undefined)) {
-    throw new UsageError('exactly one of --dry-run or --if-hash <sha256> is required');
-  }
-  if (ifHash !== undefined && !hashPattern.test(ifHash)) {
-    throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
-  }
-}
 
 function refuseBoth(flags: Record<string, unknown>, ...pairs: readonly [string, string][]): void {
   for (const [a, b] of pairs) {
@@ -141,6 +132,20 @@ interface Plan {
   readonly verify: (writeResult: unknown) => Promise<Verification>;
 }
 
+const plan = (
+  init: Pick<
+    Plan,
+    'operation' | 'kind' | 'id' | 'before' | 'after' | 'changed' | 'hash' | 'write' | 'verify'
+  > &
+    Partial<Pick<Plan, 'affected' | 'entityId' | 'problem' | 'unavailable'>>
+): Plan => ({
+  affected: {},
+  entityId: undefined,
+  problem: undefined,
+  unavailable: [],
+  ...init
+});
+
 function hashOf(
   active: ActiveContext,
   kind: Kind,
@@ -194,10 +199,13 @@ const idField: Record<Kind, string> = {
   device: 'id'
 };
 
+const modifiedAt = (record: RawRecord): number | null =>
+  typeof record['modified_at'] === 'number' ? record['modified_at'] : null;
+
 const tri = (kind: Kind, record: RawRecord): Triple => [
   kind,
   String(record[idField[kind]]),
-  typeof record['modified_at'] === 'number' ? (record['modified_at'] as number) : null
+  modifiedAt(record)
 ];
 
 /** The records a delete clears, grouped by kind with sorted ids; also feeds the hash. */
@@ -291,6 +299,148 @@ const deviceRecord = (d: RawRecord): RawRecord =>
     disabled: d['disabled_by'] != null || undefined
   }) as RawRecord;
 
+type FieldSpec =
+  | {
+      readonly t: 'value';
+      readonly key: string;
+      readonly flag: string;
+      readonly clear?: string | undefined;
+    }
+  | { readonly t: 'list'; readonly key: string; readonly flag: string; readonly clear: string }
+  | { readonly t: 'toggle'; readonly key: string; readonly on: string; readonly off: string };
+
+const value = (key: string, flag: string, clear?: string): FieldSpec => ({
+  t: 'value',
+  key,
+  flag,
+  clear
+});
+const list = (key: string, flag: string, clear: string): FieldSpec => ({
+  t: 'list',
+  key,
+  flag,
+  clear
+});
+const toggle = (key: string, on: string, off: string): FieldSpec => ({ t: 'toggle', key, on, off });
+
+/** Each kind's writable fields in request-key order: the order feeds the hash and the write params. */
+const fields: Record<Kind, readonly FieldSpec[]> = {
+  area: [
+    value('name', 'name'),
+    value('floor_id', 'floor', 'clearFloor'),
+    list('labels', 'label', 'clearLabels'),
+    value('icon', 'icon', 'clearIcon'),
+    list('aliases', 'alias', 'clearAliases')
+  ],
+  floor: [
+    value('name', 'name'),
+    value('level', 'level', 'clearLevel'),
+    value('icon', 'icon', 'clearIcon'),
+    list('aliases', 'alias', 'clearAliases')
+  ],
+  label: [
+    value('name', 'name'),
+    value('color', 'color', 'clearColor'),
+    value('description', 'description', 'clearDescription'),
+    value('icon', 'icon', 'clearIcon')
+  ],
+  entity: [
+    value('name', 'name', 'clearName'),
+    value('icon', 'icon', 'clearIcon'),
+    value('area_id', 'area', 'clearArea'),
+    list('labels', 'label', 'clearLabels'),
+    list('aliases', 'alias', 'clearAliases'),
+    toggle('hidden_by', 'hide', 'unhide'),
+    toggle('disabled_by', 'disable', 'enable')
+  ],
+  device: [
+    value('name_by_user', 'name', 'clearName'),
+    value('area_id', 'area', 'clearArea'),
+    list('labels', 'label', 'clearLabels'),
+    toggle('disabled_by', 'disable', 'enable')
+  ]
+};
+
+/** Builds the update/create request from the field table. */
+function requestOf(spec: readonly FieldSpec[], flags: object): Record<string, unknown> {
+  const f = flags as Record<string, unknown>;
+  const request: Record<string, unknown> = {};
+  for (const field of spec) {
+    if (field.t === 'value') {
+      const cleared = field.clear !== undefined && f[field.clear] === true;
+      if (f[field.flag] !== undefined || cleared) {
+        request[field.key] = cleared ? null : f[field.flag];
+      }
+    } else if (field.t === 'list') {
+      const cleared = f[field.clear] === true;
+      if (given(f[field.flag]) || cleared) {
+        request[field.key] = cleared ? [] : (f[field.flag] ?? []);
+      }
+    } else if (f[field.on] === true || f[field.off] === true) {
+      request[field.key] = f[field.on] === true ? 'user' : null;
+    }
+  }
+  return request;
+}
+
+/** The order flag conflicts are reported in when several pairs clash at once. */
+const refuseOrder: Record<Kind, readonly string[]> = {
+  area: ['floor', 'icon', 'alias', 'label'],
+  floor: ['level', 'icon', 'alias'],
+  label: ['color', 'icon', 'description'],
+  entity: ['name', 'icon', 'area', 'label', 'alias', 'hide', 'disable', 'newId'],
+  device: ['name', 'area', 'label', 'disable']
+};
+
+/** Update preconditions: no flag combined with its counterpart, and at least one field flag given. */
+function checkUpdateFlags(
+  kind: Kind,
+  flags: object,
+  extra: readonly [string, string][] = []
+): void {
+  const f = flags as Record<string, unknown>;
+  const pairs: [string, string][] = [...extra];
+  const keys: string[] = extra.flat();
+  for (const field of fields[kind]) {
+    if (field.t === 'toggle') {
+      pairs.push([field.on, field.off]);
+      keys.push(field.on, field.off);
+    } else {
+      keys.push(field.flag);
+      if (field.clear !== undefined) {
+        pairs.push([field.flag, field.clear]);
+        keys.push(field.clear);
+      }
+    }
+  }
+  const order = refuseOrder[kind];
+  refuseBoth(f, ...pairs.sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)));
+  if (keys.every((key) => !given(f[key]))) {
+    throw new UsageError('at least one field flag is required');
+  }
+}
+
+/** The registry refs a request makes: the floor or area assignment, plus its labels. */
+function refsOf(request: Record<string, unknown>): { kind: Kind; id: string }[] {
+  return [
+    ...(typeof request['floor_id'] === 'string'
+      ? [{ kind: 'floor' as const, id: request['floor_id'] }]
+      : []),
+    ...(typeof request['area_id'] === 'string'
+      ? [{ kind: 'area' as const, id: request['area_id'] }]
+      : []),
+    ...((request['labels'] as string[] | undefined) ?? []).map((id) => ({
+      kind: 'label' as const,
+      id
+    }))
+  ];
+}
+
+/** The stored values for the request keys. */
+function currentOf(record: RawRecord, request: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(Object.keys(request).map((key) => [key, record[key] ?? null]));
+}
+
 interface ListFlags extends GuardFlags {
   readonly name?: string;
   readonly icon?: string;
@@ -323,25 +473,17 @@ interface LabelFlags extends GuardFlags {
 }
 
 // --name is required on create, optional on update; create has no clear flags.
-interface AreaCreateFlags extends GuardFlags {
+type AreaCreateFlags = Omit<
+  AreaFlags,
+  'name' | 'clearFloor' | 'clearIcon' | 'clearAliases' | 'clearLabels'
+> & { readonly name: string };
+type FloorCreateFlags = Omit<FloorFlags, 'name' | 'clearLevel' | 'clearIcon' | 'clearAliases'> & {
   readonly name: string;
-  readonly floor?: string;
-  readonly icon?: string;
-  readonly alias?: readonly string[];
-  readonly label?: readonly string[];
-}
-interface FloorCreateFlags extends GuardFlags {
-  readonly name: string;
-  readonly level?: number;
-  readonly icon?: string;
-  readonly alias?: readonly string[];
-}
-interface LabelCreateFlags extends GuardFlags {
-  readonly name: string;
-  readonly color?: string;
-  readonly icon?: string;
-  readonly description?: string;
-}
+};
+type LabelCreateFlags = Omit<
+  LabelFlags,
+  'name' | 'clearColor' | 'clearIcon' | 'clearDescription'
+> & { readonly name: string };
 
 type SimpleKind = 'area' | 'floor' | 'label';
 
@@ -351,125 +493,57 @@ const simpleRecord: Record<SimpleKind, (r: RawRecord) => RawRecord> = {
   label: labelRecord
 };
 
-/** Which flags each kind accepts and how they map to HA's update payload. */
-function requestOf(
-  kind: SimpleKind,
-  flags: AreaFlags & FloorFlags & LabelFlags
-): Record<string, unknown> {
-  const request: Record<string, unknown> = {};
-  if (flags.name !== undefined) {
-    request['name'] = flags.name;
+/** Which registries a delete reads, and the records of theirs that lose the deleted record. */
+const dependents: Record<
+  SimpleKind,
+  { readonly kinds: readonly Kind[]; readonly matches: (record: RawRecord, id: string) => boolean }
+> = {
+  area: { kinds: ['device', 'entity'], matches: (r, id) => r['area_id'] === id },
+  floor: { kinds: ['area'], matches: (r, id) => r['floor_id'] === id },
+  label: {
+    kinds: ['area', 'device', 'entity'],
+    matches: (r, id) => Array.isArray(r['labels']) && (r['labels'] as unknown[]).includes(id)
   }
-  if (kind === 'area') {
-    if (flags.floor !== undefined || flags.clearFloor === true) {
-      request['floor_id'] = flags.clearFloor === true ? null : flags.floor;
-    }
-    if (given(flags.label) || flags.clearLabels === true) {
-      request['labels'] = flags.clearLabels === true ? [] : (flags.label ?? []);
-    }
-  }
-  if (kind === 'floor') {
-    if (flags.level !== undefined || flags.clearLevel === true) {
-      request['level'] = flags.clearLevel === true ? null : flags.level;
-    }
-  }
-  if (kind === 'label') {
-    if (flags.color !== undefined || flags.clearColor === true) {
-      request['color'] = flags.clearColor === true ? null : flags.color;
-    }
-    if (flags.description !== undefined || flags.clearDescription === true) {
-      request['description'] = flags.clearDescription === true ? null : flags.description;
-    }
-  }
-  if (flags.icon !== undefined || flags.clearIcon === true) {
-    request['icon'] = flags.clearIcon === true ? null : flags.icon;
-  }
-  if (given(flags.alias) || flags.clearAliases === true) {
-    request['aliases'] = flags.clearAliases === true ? [] : (flags.alias ?? []);
-  }
-  return request;
-}
-
-/** The stored values for the request keys. */
-function currentOf(record: RawRecord, request: Record<string, unknown>): Record<string, unknown> {
-  return Object.fromEntries(Object.keys(request).map((key) => [key, record[key] ?? null]));
-}
+};
 
 async function planSimple(
   session: HaSession,
   active: ActiveContext,
   kind: SimpleKind,
   operation: Operation,
-  flags: AreaFlags & FloorFlags & LabelFlags,
+  flags: object,
   id: string | null
 ): Promise<Plan> {
-  const request = requestOf(kind, flags);
-  const needed = new Set<Kind>([kind]);
-  if (kind === 'area' && ('floor_id' in request || given(flags.label))) {
-    if ('floor_id' in request && request['floor_id'] !== null) {
-      needed.add('floor');
-    }
-    if (given(flags.label)) {
-      needed.add('label');
-    }
-  }
+  const request = requestOf(fields[kind], flags);
+  const needed = new Set<Kind>([kind, ...refsOf(request).map((ref) => ref.kind)]);
   if (operation === 'delete') {
-    for (const k of {
-      area: ['entity', 'device'],
-      floor: ['area'],
-      label: ['area', 'device', 'entity']
-    }[kind]) {
-      needed.add(k as Kind);
+    for (const k of dependents[kind].kinds) {
+      needed.add(k);
     }
   }
   const registries = new Map(
     await Promise.all([...needed].map(async (k) => [k, await listOf(session, active, k)] as const))
   );
-  const list = registries.get(kind) ?? [];
+  const records = registries.get(kind) ?? [];
 
   if (operation === 'create') {
-    const name = flags.name as string;
-    checkRefs(
-      [
-        ...(typeof request['floor_id'] === 'string'
-          ? [{ kind: 'floor' as const, id: request['floor_id'] }]
-          : []),
-        ...((request['labels'] as string[] | undefined) ?? []).map((l) => ({
-          kind: 'label' as const,
-          id: l
-        }))
-      ],
-      registries
-    );
-    const clash = list.find(
+    const name = request['name'] as string;
+    checkRefs(refsOf(request), registries);
+    const clash = records.find(
       (r) => typeof r['name'] === 'string' && r['name'].toLowerCase() === name.toLowerCase()
     );
-    const after = compact({
-      id: null,
-      name,
-      ...(kind === 'area' ? { floorId: text(request['floor_id']) } : {}),
-      ...(kind === 'floor' ? { level: (request['level'] as number | undefined) ?? undefined } : {}),
-      ...(kind === 'label'
-        ? { color: text(request['color']), description: text(request['description']) }
-        : {}),
-      icon: text(request['icon']),
-      ...(kind !== 'label' ? { aliases: request['aliases'] ?? [] } : {}),
-      ...(kind === 'area' ? { labels: request['labels'] ?? [] } : {})
-    }) as RawRecord;
+    const after = simpleRecord[kind]({ ...request, [idField[kind]]: null });
     const problem =
       clash === undefined
         ? undefined
         : `the name "${name}" is already used by ${kind} "${String(clash[idField[kind]])}"`;
-    return {
+    return plan({
       operation,
       kind,
       id: null,
       before: null,
       after,
-      affected: {},
-      entityId: undefined,
       problem,
-      unavailable: [],
       changed: true,
       hash:
         problem === undefined
@@ -491,82 +565,48 @@ async function planSimple(
           simpleRecord[kind]
         );
       }
-    };
+    });
   }
 
-  const target = requireRecord(list, idField[kind], kind, id as string);
-  const modifiedAt = typeof target['modified_at'] === 'number' ? target['modified_at'] : null;
+  const target = requireRecord(records, idField[kind], kind, id as string);
+  const targetModifiedAt = modifiedAt(target);
 
   if (operation === 'delete') {
-    const { affected, triples } = affectedOf(
-      kind === 'area'
-        ? ['device', 'entity']
-        : kind === 'floor'
-          ? ['area']
-          : ['area', 'device', 'entity'],
-      (k) => {
-        const records = registries.get(k) ?? [];
-        if (kind === 'floor') {
-          return records.filter((r) => r['floor_id'] === id);
-        }
-        if (kind === 'area') {
-          return records.filter((r) => r['area_id'] === id);
-        }
-        return records.filter(
-          (r) => Array.isArray(r['labels']) && (r['labels'] as unknown[]).includes(id)
-        );
-      }
+    const { affected, triples } = affectedOf(dependents[kind].kinds, (k) =>
+      (registries.get(k) ?? []).filter((r) => dependents[kind].matches(r, id as string))
     );
-    return {
+    return plan({
       operation,
       kind,
       id,
       before: simpleRecord[kind](target),
       after: null,
       affected,
-      entityId: undefined,
-      problem: undefined,
-      unavailable: [],
       changed: true,
-      hash: hashOf(active, kind, operation, id, {}, modifiedAt, triples),
+      hash: hashOf(active, kind, operation, id, {}, targetModifiedAt, triples),
       write: { command: `config/${kind}_registry/delete`, params: { [`${kind}_id`]: id } },
       verify: async () => {
-        const records = await listOf(session, active, kind);
+        const remaining = await listOf(session, active, kind);
         return {
           after: null,
           differing: [],
-          stillPresent: records.some((r) => r[idField[kind]] === id)
+          stillPresent: remaining.some((r) => r[idField[kind]] === id)
         };
       }
-    };
+    });
   }
 
-  checkRefs(
-    [
-      ...(typeof request['floor_id'] === 'string'
-        ? [{ kind: 'floor' as const, id: request['floor_id'] }]
-        : []),
-      ...((request['labels'] as string[] | undefined) ?? []).map((l) => ({
-        kind: 'label' as const,
-        id: l
-      }))
-    ],
-    registries
-  );
+  checkRefs(refsOf(request), registries);
   const differing = diffFields(request, currentOf(target, request));
   const write = Object.fromEntries(differing.map((key) => [key, request[key]]));
-  return {
+  return plan({
     operation,
     kind,
     id,
     before: simpleRecord[kind](target),
     after: simpleRecord[kind]({ ...target, ...request }),
-    affected: {},
-    entityId: undefined,
-    problem: undefined,
-    unavailable: [],
     changed: differing.length > 0,
-    hash: hashOf(active, kind, operation, id, request, modifiedAt, []),
+    hash: hashOf(active, kind, operation, id, request, targetModifiedAt, []),
     write:
       differing.length === 0
         ? undefined
@@ -584,7 +624,7 @@ async function planSimple(
         (r) => currentOf(r, request),
         simpleRecord[kind]
       )
-  };
+  });
 }
 
 interface EntityFlags extends GuardFlags {
@@ -651,48 +691,17 @@ async function getEntity(
   }
 }
 
-function entityRequest(flags: EntityFlags): Record<string, unknown> {
-  const request: Record<string, unknown> = {};
-  if (flags.name !== undefined || flags.clearName === true) {
-    request['name'] = flags.clearName === true ? null : flags.name;
-  }
-  if (flags.icon !== undefined || flags.clearIcon === true) {
-    request['icon'] = flags.clearIcon === true ? null : flags.icon;
-  }
-  if (flags.area !== undefined || flags.clearArea === true) {
-    request['area_id'] = flags.clearArea === true ? null : flags.area;
-  }
-  if (given(flags.label) || flags.clearLabels === true) {
-    request['labels'] = flags.clearLabels === true ? [] : (flags.label ?? []);
-  }
-  if (given(flags.alias) || flags.clearAliases === true) {
-    request['aliases'] = flags.clearAliases === true ? [] : (flags.alias ?? []);
-  }
-  if (flags.hide === true || flags.unhide === true) {
-    request['hidden_by'] = flags.hide === true ? 'user' : null;
-  }
-  if (flags.disable === true || flags.enable === true) {
-    request['disabled_by'] = flags.disable === true ? 'user' : null;
-  }
-  return request;
-}
-
-function deviceRequest(flags: DeviceFlags): Record<string, unknown> {
-  const request: Record<string, unknown> = {};
-  if (flags.name !== undefined || flags.clearName === true) {
-    request['name_by_user'] = flags.clearName === true ? null : flags.name;
-  }
-  if (flags.area !== undefined || flags.clearArea === true) {
-    request['area_id'] = flags.clearArea === true ? null : flags.area;
-  }
-  if (given(flags.label) || flags.clearLabels === true) {
-    request['labels'] = flags.clearLabels === true ? [] : (flags.label ?? []);
-  }
-  if (flags.disable === true || flags.enable === true) {
-    request['disabled_by'] = flags.disable === true ? 'user' : null;
-  }
-  return request;
-}
+/** The entity's stored values for the request keys, including its current entity_id. */
+const entityStored = (record: RawRecord): Record<string, unknown> => ({
+  name: record['name'] ?? null,
+  icon: record['icon'] ?? null,
+  area_id: record['area_id'] ?? null,
+  labels: record['labels'] ?? [],
+  aliases: record['aliases'] ?? [],
+  hidden_by: record['hidden_by'] ?? null,
+  disabled_by: record['disabled_by'] ?? null,
+  new_entity_id: record['entity_id']
+});
 
 async function planEntityUpdate(
   session: HaSession,
@@ -700,7 +709,7 @@ async function planEntityUpdate(
   flags: EntityFlags,
   id: string
 ): Promise<Plan> {
-  const request = entityRequest(flags);
+  const request = requestOf(fields.entity, flags);
   const wantsRename = flags.newId !== undefined || flags.automaticId === true;
 
   const [target, entities, areas, labels, stateList] = await Promise.all([
@@ -714,15 +723,7 @@ async function planEntityUpdate(
   ]);
 
   checkRefs(
-    [
-      ...(typeof request['area_id'] === 'string'
-        ? [{ kind: 'area' as const, id: request['area_id'] }]
-        : []),
-      ...((request['labels'] as string[] | undefined) ?? []).map((l) => ({
-        kind: 'label' as const,
-        id: l
-      }))
-    ],
+    refsOf(request),
     new Map<Kind, readonly RawRecord[] | undefined>([
       ['area', areas],
       ['label', labels]
@@ -786,16 +787,7 @@ async function planEntityUpdate(
     request['new_entity_id'] = newEntityId;
   }
 
-  const current: Record<string, unknown> = {
-    name: target['name'] ?? null,
-    icon: target['icon'] ?? null,
-    area_id: target['area_id'] ?? null,
-    labels: target['labels'] ?? [],
-    aliases: target['aliases'] ?? [],
-    hidden_by: target['hidden_by'] ?? null,
-    disabled_by: target['disabled_by'] ?? null,
-    new_entity_id: target['entity_id']
-  };
+  const current = entityStored(target);
   const differing = diffFields(
     Object.fromEntries(Object.entries(request).filter(([key]) => key in current)),
     current
@@ -807,21 +799,19 @@ async function planEntityUpdate(
     ...request,
     entity_id: newEntityId ?? target['entity_id']
   });
-  const modifiedAt = typeof target['modified_at'] === 'number' ? target['modified_at'] : null;
-  return {
+  return plan({
     operation: 'update',
     kind: 'entity',
     id,
     before: entityRecord(target),
     after,
-    affected: {},
     entityId,
     problem,
     unavailable,
     changed: differing.length > 0,
     hash:
       problem === undefined && unavailable.length === 0
-        ? hashOf(active, 'entity', 'update', id, request, modifiedAt, [])
+        ? hashOf(active, 'entity', 'update', id, request, modifiedAt(target), [])
         : undefined,
     write:
       problem === undefined && differing.length > 0
@@ -834,16 +824,7 @@ async function planEntityUpdate(
         throw new HaError(`cannot verify the update of "${id}": the entity no longer exists`);
       }
       const stored = await getEntity(session, active, String(renamed['entity_id']));
-      const storedCurrent: Record<string, unknown> = {
-        name: stored['name'] ?? null,
-        icon: stored['icon'] ?? null,
-        area_id: stored['area_id'] ?? null,
-        labels: stored['labels'] ?? [],
-        aliases: stored['aliases'] ?? [],
-        hidden_by: stored['hidden_by'] ?? null,
-        disabled_by: stored['disabled_by'] ?? null,
-        new_entity_id: stored['entity_id']
-      };
+      const storedCurrent = entityStored(stored);
       return {
         after: entityRecord(stored),
         differing: diffFields(
@@ -852,7 +833,7 @@ async function planEntityUpdate(
         ).map((key) => displayName[key] ?? key)
       };
     }
-  };
+  });
 }
 
 async function planDeviceUpdate(
@@ -861,7 +842,7 @@ async function planDeviceUpdate(
   flags: DeviceFlags,
   id: string
 ): Promise<Plan> {
-  const request = deviceRequest(flags);
+  const request = requestOf(fields.device, flags);
   const [devices, areas, labels] = await Promise.all([
     listOf(session, active, 'device'),
     'area_id' in request && request['area_id'] !== null
@@ -870,36 +851,23 @@ async function planDeviceUpdate(
     given(flags.label) ? listOf(session, active, 'label') : Promise.resolve(undefined)
   ]);
   checkRefs(
-    [
-      ...(typeof request['area_id'] === 'string'
-        ? [{ kind: 'area' as const, id: request['area_id'] }]
-        : []),
-      ...((request['labels'] as string[] | undefined) ?? []).map((l) => ({
-        kind: 'label' as const,
-        id: l
-      }))
-    ],
+    refsOf(request),
     new Map<Kind, readonly RawRecord[] | undefined>([
       ['area', areas],
       ['label', labels]
     ])
   );
   const target = requireRecord(devices, 'id', 'device', id);
-  const modifiedAt = typeof target['modified_at'] === 'number' ? target['modified_at'] : null;
   const differing = diffFields(request, currentOf(target, request));
   const write = Object.fromEntries(differing.map((key) => [key, request[key]]));
-  return {
+  return plan({
     operation: 'update',
     kind: 'device',
     id,
     before: deviceRecord(target),
     after: deviceRecord({ ...target, ...request }),
-    affected: {},
-    entityId: undefined,
-    problem: undefined,
-    unavailable: [],
     changed: differing.length > 0,
-    hash: hashOf(active, 'device', 'update', id, request, modifiedAt, []),
+    hash: hashOf(active, 'device', 'update', id, request, modifiedAt(target), []),
     write:
       differing.length === 0
         ? undefined
@@ -914,7 +882,7 @@ async function planDeviceUpdate(
         (r) => currentOf(r, request),
         deviceRecord
       )
-  };
+  });
 }
 
 async function runPlan(
@@ -927,59 +895,59 @@ async function runPlan(
   await withHa(
     ctx,
     async ({ session }) => {
-      const plan = await build(session, active);
+      const planned = await build(session, active);
       if (flags.dryRun === true) {
         printJson(
           ctx,
           redactData(
             compact({
-              operation: plan.operation,
-              kind: plan.kind,
-              id: plan.id,
-              before: plan.before,
-              after: plan.after,
-              affected: plan.operation === 'delete' ? plan.affected : undefined,
+              operation: planned.operation,
+              kind: planned.kind,
+              id: planned.id,
+              before: planned.before,
+              after: planned.after,
+              affected: planned.operation === 'delete' ? planned.affected : undefined,
               entityId:
-                plan.entityId === undefined
+                planned.entityId === undefined
                   ? undefined
-                  : { ...plan.entityId, referencesNotUpdated: true },
-              problem: plan.problem,
-              changed: plan.changed,
-              hash: plan.hash,
-              unavailable: plan.unavailable.length === 0 ? undefined : plan.unavailable
+                  : { ...planned.entityId, referencesNotUpdated: true },
+              problem: planned.problem,
+              changed: planned.changed,
+              hash: planned.hash,
+              unavailable: planned.unavailable.length === 0 ? undefined : planned.unavailable
             }),
             active.token
           )
         );
         return;
       }
-      if (plan.problem !== undefined) {
-        throw new ConflictError(plan.problem);
+      if (planned.problem !== undefined) {
+        throw new ConflictError(planned.problem);
       }
-      if (plan.hash === undefined) {
+      if (planned.hash === undefined) {
         throw new HaError(
-          `${plan.unavailable.join(' and ')} could not be read, so the ${plan.operation} of "${plan.id ?? plan.kind}" cannot be checked`
+          `${planned.unavailable.join(' and ')} could not be read, so the ${planned.operation} of "${planned.id ?? planned.kind}" cannot be checked`
         );
       }
-      if (plan.hash !== (flags.ifHash as string).toLowerCase()) {
+      if (planned.hash !== (flags.ifHash as string)) {
         throw new ConflictError(
           `the registry changed since the --if-hash hash was made`,
           `Preview it again with \`${previewHint}\`.`
         );
       }
       const result =
-        plan.write === undefined
+        planned.write === undefined
           ? undefined
-          : await sendRegistry(session, active, plan.write.command, plan.write.params);
-      const check = await plan.verify(result);
+          : await sendRegistry(session, active, planned.write.command, planned.write.params);
+      const check = await planned.verify(result);
       if (check.stillPresent === true) {
         throw new HaError(
-          `Home Assistant accepted the delete of "${plan.id}", but the record still exists`
+          `Home Assistant accepted the delete of "${planned.id}", but the record still exists`
         );
       }
       if (check.differing.length > 0) {
         throw new HaError(
-          `the ${plan.operation} of "${plan.id ?? 'the record'}" did not persist: ${check.differing.join(', ')} read back differently`
+          `the ${planned.operation} of "${planned.id ?? 'the record'}" did not persist: ${check.differing.join(', ')} read back differently`
         );
       }
       const writeResult = result as Record<string, unknown> | undefined;
@@ -987,17 +955,17 @@ async function runPlan(
         ctx,
         redactData(
           compact({
-            operation: plan.operation,
-            kind: plan.kind,
+            operation: planned.operation,
+            kind: planned.kind,
             id:
-              plan.operation === 'create' && writeResult !== undefined
-                ? ((writeResult[`${plan.kind}_id`] ?? writeResult['entity_id'] ?? plan.id) as
+              planned.operation === 'create' && writeResult !== undefined
+                ? ((writeResult[`${planned.kind}_id`] ?? writeResult['entity_id'] ?? planned.id) as
                     | string
                     | null)
-                : plan.id,
-            before: plan.before,
-            after: plan.operation === 'delete' ? null : (check.after ?? plan.after),
-            affected: plan.affected,
+                : planned.id,
+            before: planned.before,
+            after: planned.operation === 'delete' ? null : (check.after ?? planned.after),
+            affected: planned.affected,
             requireRestart:
               typeof writeResult?.['require_restart'] === 'boolean'
                 ? (writeResult['require_restart'] as boolean)
@@ -1079,6 +1047,81 @@ const createLabelFlag = {
   brief: 'Label ID; repeat for more'
 } as const;
 
+const floorFlag = {
+  kind: 'parsed',
+  parse: String,
+  optional: true,
+  brief: 'Floor ID',
+  placeholder: 'floor-id'
+} as const;
+
+const levelFlag = {
+  kind: 'parsed',
+  parse: (input: string): number => {
+    if (!/^-?\d+$/.test(input)) {
+      throw new UsageError(`--level must be a whole number, not "${input}"`);
+    }
+    return Number(input);
+  },
+  optional: true,
+  brief: 'Level, a whole number',
+  placeholder: 'level'
+} as const;
+
+const labelThemeColors = new Set([
+  'primary',
+  'accent',
+  'disabled',
+  'red',
+  'pink',
+  'purple',
+  'deep-purple',
+  'indigo',
+  'blue',
+  'light-blue',
+  'cyan',
+  'teal',
+  'green',
+  'light-green',
+  'lime',
+  'yellow',
+  'amber',
+  'orange',
+  'deep-orange',
+  'brown',
+  'light-grey',
+  'grey',
+  'dark-grey',
+  'blue-grey',
+  'black',
+  'white'
+]);
+
+const parseColor = (input: string): string => {
+  if (!/^#[0-9a-f]{6}$/i.test(input) && !labelThemeColors.has(input)) {
+    throw new UsageError(
+      `--color must be a #RRGGBB hex color or a theme color name, not "${input}"`
+    );
+  }
+  return input;
+};
+
+const colorFlag = {
+  kind: 'parsed',
+  parse: parseColor,
+  optional: true,
+  brief: '#RRGGBB or a theme color name',
+  placeholder: 'color'
+} as const;
+
+const descriptionFlag = {
+  kind: 'parsed',
+  parse: String,
+  optional: true,
+  brief: 'Description',
+  placeholder: 'text'
+} as const;
+
 const idPositional = (placeholder: string, brief: string) =>
   ({
     kind: 'tuple',
@@ -1147,7 +1190,7 @@ Replace the example ID with one from your instance.
       )
     },
     async func(flags, id) {
-      guard(flags);
+      requireDryRunOrHash(flags);
       await runPlan(
         this,
         flags,
@@ -1158,10 +1201,65 @@ Replace the example ID with one from your instance.
   });
 }
 
-const areaCreateCommand = buildCommand<AreaCreateFlags, [], HactlContext>({
-  docs: {
-    brief: 'Create an area after preview',
-    fullDescription: `Create an area after preview
+function createCommand<F extends GuardFlags>(
+  kind: SimpleKind,
+  fullDescription: string,
+  fieldFlags: FlagParametersForType<Omit<F, keyof GuardFlags>, HactlContext>
+) {
+  return buildCommand<F, [], HactlContext>({
+    docs: {
+      brief: `Create ${kind === 'area' ? 'an' : 'a'} ${kind} after preview`,
+      fullDescription
+    },
+    parameters: {
+      flags: { ...guardFlags, ...fieldFlags } as FlagParametersForType<F, HactlContext>,
+      positional: { kind: 'tuple', parameters: [] }
+    },
+    async func(flags) {
+      requireDryRunOrHash(flags);
+      await runPlan(
+        this,
+        flags,
+        (session, active) => planSimple(session, active, kind, 'create', flags, null),
+        `hactl registry ${kind} create --dry-run`
+      );
+    }
+  });
+}
+
+function updateCommand<F extends GuardFlags>(
+  kind: SimpleKind,
+  fullDescription: string,
+  fieldFlags: FlagParametersForType<Omit<F, keyof GuardFlags>, HactlContext>
+) {
+  return buildCommand<F, [string], HactlContext>({
+    docs: {
+      brief: `Update ${kind === 'area' ? 'an' : 'a'} ${kind} after preview`,
+      fullDescription
+    },
+    parameters: {
+      flags: { ...guardFlags, ...fieldFlags } as FlagParametersForType<F, HactlContext>,
+      positional: idPositional(
+        `${kind}-id`,
+        `${kind.charAt(0).toUpperCase()}${kind.slice(1)} ID to update`
+      )
+    },
+    async func(flags, id) {
+      requireDryRunOrHash(flags);
+      checkUpdateFlags(kind, flags);
+      await runPlan(
+        this,
+        flags,
+        (session, active) => planSimple(session, active, kind, 'update', flags, id),
+        `hactl registry ${kind} update ${id} --dry-run`
+      );
+    }
+  });
+}
+
+const areaCreateCommand = createCommand<AreaCreateFlags>(
+  'area',
+  `Create an area after preview
 
 Creates an area with --name and optional --floor, --icon, --alias and --label
 flags. The floor and labels must exist (otherwise not_found). A name already in
@@ -1171,40 +1269,19 @@ ${createApprovalHelp}
 
 Replace the example values with ones for your instance.
 
-  hactl registry area create --name Kitchen --floor upstairs --dry-run`
-  },
-  parameters: {
-    flags: {
-      ...guardFlags,
-      name: requiredNameFlag,
-      floor: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Floor ID',
-        placeholder: 'floor-id'
-      },
-      icon: iconFlag.icon,
-      alias: createAliasFlag,
-      label: createLabelFlag
-    },
-    positional: { kind: 'tuple', parameters: [] }
-  },
-  async func(flags) {
-    guard(flags);
-    await runPlan(
-      this,
-      flags,
-      (session, active) => planSimple(session, active, 'area', 'create', flags, null),
-      'hactl registry area create --dry-run'
-    );
+  hactl registry area create --name Kitchen --floor upstairs --dry-run`,
+  {
+    name: requiredNameFlag,
+    floor: floorFlag,
+    icon: iconFlag.icon,
+    alias: createAliasFlag,
+    label: createLabelFlag
   }
-});
+);
 
-const areaUpdateCommand = buildCommand<AreaFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Update an area after preview',
-    fullDescription: `Update an area after preview
+const areaUpdateCommand = updateCommand<AreaFlags>(
+  'area',
+  `Update an area after preview
 
 Updates area <area-id>, changing only the given fields: --name,
 --floor/--clear-floor, --icon/--clear-icon, --alias/--clear-aliases and
@@ -1215,63 +1292,20 @@ ${updateApprovalHelp}
 
 Replace the example IDs with ones from your instance.
 
-  hactl registry area update kitchen --floor upstairs --dry-run`
-  },
-  parameters: {
-    flags: {
-      ...guardFlags,
-      name: optionalNameFlag,
-      floor: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Floor ID',
-        placeholder: 'floor-id'
-      },
-      clearFloor: { kind: 'boolean', optional: true, brief: 'Remove the floor assignment' },
-      ...iconFlag,
-      ...aliasFlags,
-      ...labelFlags
-    },
-    positional: idPositional('area-id', 'Area ID to update')
-  },
-  async func(flags, id) {
-    guard(flags);
-    refuseBoth(
-      flags as unknown as Record<string, unknown>,
-      ['floor', 'clearFloor'],
-      ['icon', 'clearIcon'],
-      ['alias', 'clearAliases'],
-      ['label', 'clearLabels']
-    );
-    if (
-      [
-        'name',
-        'floor',
-        'clearFloor',
-        'icon',
-        'clearIcon',
-        'alias',
-        'clearAliases',
-        'label',
-        'clearLabels'
-      ].every((key) => !given((flags as unknown as Record<string, unknown>)[key]))
-    ) {
-      throw new UsageError('at least one field flag is required');
-    }
-    await runPlan(
-      this,
-      flags,
-      (session, active) => planSimple(session, active, 'area', 'update', flags, id),
-      `hactl registry area update ${id} --dry-run`
-    );
+  hactl registry area update kitchen --floor upstairs --dry-run`,
+  {
+    name: optionalNameFlag,
+    floor: floorFlag,
+    clearFloor: { kind: 'boolean', optional: true, brief: 'Remove the floor assignment' },
+    ...iconFlag,
+    ...aliasFlags,
+    ...labelFlags
   }
-});
+);
 
-const floorCreateCommand = buildCommand<FloorCreateFlags, [], HactlContext>({
-  docs: {
-    brief: 'Create a floor after preview',
-    fullDescription: `Create a floor after preview
+const floorCreateCommand = createCommand<FloorCreateFlags>(
+  'floor',
+  `Create a floor after preview
 
 Creates a floor with --name and optional --level (whole number), --icon and
 --alias flags. A name already in use is reported in the preview with no approval
@@ -1281,44 +1315,18 @@ ${createApprovalHelp}
 
 Replace the example values with ones for your instance.
 
-  hactl registry floor create --name "Top floor" --level 2 --dry-run`
-  },
-  parameters: {
-    flags: {
-      ...guardFlags,
-      name: requiredNameFlag,
-      level: {
-        kind: 'parsed',
-        parse: (input: string): number => {
-          if (!/^-?\d+$/.test(input)) {
-            throw new UsageError(`--level must be a whole number, not "${input}"`);
-          }
-          return Number(input);
-        },
-        optional: true,
-        brief: 'Level, a whole number',
-        placeholder: 'level'
-      },
-      icon: iconFlag.icon,
-      alias: createAliasFlag
-    },
-    positional: { kind: 'tuple', parameters: [] }
-  },
-  async func(flags) {
-    guard(flags);
-    await runPlan(
-      this,
-      flags,
-      (session, active) => planSimple(session, active, 'floor', 'create', flags, null),
-      'hactl registry floor create --dry-run'
-    );
+  hactl registry floor create --name "Top floor" --level 2 --dry-run`,
+  {
+    name: requiredNameFlag,
+    level: levelFlag,
+    icon: iconFlag.icon,
+    alias: createAliasFlag
   }
-});
+);
 
-const floorUpdateCommand = buildCommand<FloorFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Update a floor after preview',
-    fullDescription: `Update a floor after preview
+const floorUpdateCommand = updateCommand<FloorFlags>(
+  'floor',
+  `Update a floor after preview
 
 Updates floor <floor-id>, changing only the given fields: --name,
 --level/--clear-level, --icon/--clear-icon and --alias/--clear-aliases; repeated
@@ -1328,96 +1336,19 @@ ${updateApprovalHelp}
 
 Replace the example ID with one from your instance.
 
-  hactl registry floor update upstairs --level 2 --dry-run`
-  },
-  parameters: {
-    flags: {
-      ...guardFlags,
-      name: optionalNameFlag,
-      level: {
-        kind: 'parsed',
-        parse: (input: string): number => {
-          if (!/^-?\d+$/.test(input)) {
-            throw new UsageError(`--level must be a whole number, not "${input}"`);
-          }
-          return Number(input);
-        },
-        optional: true,
-        brief: 'Level, a whole number',
-        placeholder: 'level'
-      },
-      clearLevel: { kind: 'boolean', optional: true, brief: 'Remove the level' },
-      ...iconFlag,
-      ...aliasFlags
-    },
-    positional: idPositional('floor-id', 'Floor ID to update')
-  },
-  async func(flags, id) {
-    guard(flags);
-    refuseBoth(
-      flags as unknown as Record<string, unknown>,
-      ['level', 'clearLevel'],
-      ['icon', 'clearIcon'],
-      ['alias', 'clearAliases']
-    );
-    if (
-      ['name', 'level', 'clearLevel', 'icon', 'clearIcon', 'alias', 'clearAliases'].every(
-        (key) => !given((flags as unknown as Record<string, unknown>)[key])
-      )
-    ) {
-      throw new UsageError('at least one field flag is required');
-    }
-    await runPlan(
-      this,
-      flags,
-      (session, active) => planSimple(session, active, 'floor', 'update', flags, id),
-      `hactl registry floor update ${id} --dry-run`
-    );
+  hactl registry floor update upstairs --level 2 --dry-run`,
+  {
+    name: optionalNameFlag,
+    level: levelFlag,
+    clearLevel: { kind: 'boolean', optional: true, brief: 'Remove the level' },
+    ...iconFlag,
+    ...aliasFlags
   }
-});
+);
 
-const labelThemeColors = new Set([
-  'primary',
-  'accent',
-  'disabled',
-  'red',
-  'pink',
-  'purple',
-  'deep-purple',
-  'indigo',
-  'blue',
-  'light-blue',
-  'cyan',
-  'teal',
-  'green',
-  'light-green',
-  'lime',
-  'yellow',
-  'amber',
-  'orange',
-  'deep-orange',
-  'brown',
-  'light-grey',
-  'grey',
-  'dark-grey',
-  'blue-grey',
-  'black',
-  'white'
-]);
-
-const parseColor = (input: string): string => {
-  if (!/^#[0-9a-f]{6}$/i.test(input) && !labelThemeColors.has(input)) {
-    throw new UsageError(
-      `--color must be a #RRGGBB hex color or a theme color name, not "${input}"`
-    );
-  }
-  return input;
-};
-
-const labelCreateCommand = buildCommand<LabelCreateFlags, [], HactlContext>({
-  docs: {
-    brief: 'Create a label after preview',
-    fullDescription: `Create a label after preview
+const labelCreateCommand = createCommand<LabelCreateFlags>(
+  'label',
+  `Create a label after preview
 
 Creates a label with --name and optional --color (#RRGGBB or a theme color name),
 --icon and --description. A name already in use is reported in the preview with
@@ -1427,45 +1358,18 @@ ${createApprovalHelp}
 
 Replace the example values with ones for your instance.
 
-  hactl registry label create --name outdoor --color green --dry-run`
-  },
-  parameters: {
-    flags: {
-      ...guardFlags,
-      name: requiredNameFlag,
-      color: {
-        kind: 'parsed',
-        parse: parseColor,
-        optional: true,
-        brief: '#RRGGBB or a theme color name',
-        placeholder: 'color'
-      },
-      icon: iconFlag.icon,
-      description: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Description',
-        placeholder: 'text'
-      }
-    },
-    positional: { kind: 'tuple', parameters: [] }
-  },
-  async func(flags) {
-    guard(flags);
-    await runPlan(
-      this,
-      flags,
-      (session, active) => planSimple(session, active, 'label', 'create', flags, null),
-      'hactl registry label create --dry-run'
-    );
+  hactl registry label create --name outdoor --color green --dry-run`,
+  {
+    name: requiredNameFlag,
+    color: colorFlag,
+    icon: iconFlag.icon,
+    description: descriptionFlag
   }
-});
+);
 
-const labelUpdateCommand = buildCommand<LabelFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Update a label after preview',
-    fullDescription: `Update a label after preview
+const labelUpdateCommand = updateCommand<LabelFlags>(
+  'label',
+  `Update a label after preview
 
 Updates label <label-id>, changing only the given fields: --name,
 --color/--clear-color (#RRGGBB or a theme color name), --icon/--clear-icon and
@@ -1475,55 +1379,16 @@ ${updateApprovalHelp}
 
 Replace the example ID with one from your instance.
 
-  hactl registry label update night --color '#336699' --dry-run`
-  },
-  parameters: {
-    flags: {
-      ...guardFlags,
-      name: optionalNameFlag,
-      color: {
-        kind: 'parsed',
-        parse: parseColor,
-        optional: true,
-        brief: '#RRGGBB or a theme color name',
-        placeholder: 'color'
-      },
-      clearColor: { kind: 'boolean', optional: true, brief: 'Remove the color' },
-      ...iconFlag,
-      description: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Description',
-        placeholder: 'text'
-      },
-      clearDescription: { kind: 'boolean', optional: true, brief: 'Remove the description' }
-    },
-    positional: idPositional('label-id', 'Label ID to update')
-  },
-  async func(flags, id) {
-    guard(flags);
-    refuseBoth(
-      flags as unknown as Record<string, unknown>,
-      ['color', 'clearColor'],
-      ['icon', 'clearIcon'],
-      ['description', 'clearDescription']
-    );
-    if (
-      ['name', 'color', 'clearColor', 'icon', 'clearIcon', 'description', 'clearDescription'].every(
-        (key) => !given((flags as unknown as Record<string, unknown>)[key])
-      )
-    ) {
-      throw new UsageError('at least one field flag is required');
-    }
-    await runPlan(
-      this,
-      flags,
-      (session, active) => planSimple(session, active, 'label', 'update', flags, id),
-      `hactl registry label update ${id} --dry-run`
-    );
+  hactl registry label update night --color '#336699' --dry-run`,
+  {
+    name: optionalNameFlag,
+    color: colorFlag,
+    clearColor: { kind: 'boolean', optional: true, brief: 'Remove the color' },
+    ...iconFlag,
+    description: descriptionFlag,
+    clearDescription: { kind: 'boolean', optional: true, brief: 'Remove the description' }
   }
-});
+);
 
 const entityUpdateCommand = buildCommand<EntityFlags, [string], HactlContext>({
   docs: {
@@ -1585,43 +1450,11 @@ Replace the example entity ID with one from your instance.
     positional: idPositional('entity-id', 'Entity ID to update')
   },
   async func(flags, id) {
-    guard(flags);
+    requireDryRunOrHash(flags);
     if (!entityIdPattern.test(id)) {
       throw new UsageError(`the target must be an entity ID such as light.name, not "${id}"`);
     }
-    refuseBoth(
-      flags as unknown as Record<string, unknown>,
-      ['name', 'clearName'],
-      ['icon', 'clearIcon'],
-      ['area', 'clearArea'],
-      ['label', 'clearLabels'],
-      ['alias', 'clearAliases'],
-      ['hide', 'unhide'],
-      ['disable', 'enable'],
-      ['newId', 'automaticId']
-    );
-    if (
-      [
-        'name',
-        'clearName',
-        'icon',
-        'clearIcon',
-        'area',
-        'clearArea',
-        'label',
-        'clearLabels',
-        'alias',
-        'clearAliases',
-        'hide',
-        'unhide',
-        'disable',
-        'enable',
-        'newId',
-        'automaticId'
-      ].every((key) => !given((flags as unknown as Record<string, unknown>)[key]))
-    ) {
-      throw new UsageError('at least one field flag is required');
-    }
+    checkUpdateFlags('entity', flags, [['newId', 'automaticId']]);
     await runPlan(
       this,
       flags,
@@ -1660,21 +1493,8 @@ Replace the example IDs with ones from your instance.
     positional: idPositional('device-id', 'Device ID to update')
   },
   async func(flags, id) {
-    guard(flags);
-    refuseBoth(
-      flags as unknown as Record<string, unknown>,
-      ['name', 'clearName'],
-      ['area', 'clearArea'],
-      ['label', 'clearLabels'],
-      ['disable', 'enable']
-    );
-    if (
-      ['name', 'clearName', 'area', 'clearArea', 'label', 'clearLabels', 'disable', 'enable'].every(
-        (key) => !given((flags as unknown as Record<string, unknown>)[key])
-      )
-    ) {
-      throw new UsageError('at least one field flag is required');
-    }
+    requireDryRunOrHash(flags);
+    checkUpdateFlags('device', flags);
     await runPlan(
       this,
       flags,
