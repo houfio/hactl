@@ -59,6 +59,23 @@ function webSocketUrl(context: ContextDefinition): string {
   return `${baseUrl(context).replace(/^http/, 'ws')}/api/websocket`;
 }
 
+/** Opens a session unless `closed` wins the race; a session that arrives late is closed again. */
+export async function openHaUnlessClosed(
+  connect: Connect,
+  active: ActiveContext,
+  closed: Promise<void>
+): Promise<HaSession | undefined> {
+  const connecting = openHa(connect, active);
+  const session = await Promise.race([connecting, closed.then(() => undefined)]);
+  if (session === undefined) {
+    void connecting.then(
+      (c) => c.close(),
+      () => undefined
+    );
+  }
+  return session;
+}
+
 /** Opens an authenticated session with the context's HA WebSocket API. */
 export function openHa(
   connect: Connect,

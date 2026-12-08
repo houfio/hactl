@@ -178,20 +178,17 @@ Replace the example entity and device IDs and integration domain with your own.
     positional: { kind: 'tuple', parameters: [idParameter('Entity ID to diagnose')] }
   },
   async func(flags, entityId) {
-    const target: Target | undefined =
-      entityId !== undefined
-        ? { kind: 'entity', id: entityId }
-        : flags.device !== undefined
-          ? { kind: 'device', id: flags.device }
-          : flags.integration !== undefined
-            ? { kind: 'integration', id: flags.integration }
-            : undefined;
-    const chosen = [entityId, flags.device, flags.integration].filter(
-      (value) => value !== undefined
-    );
-    if (chosen.length > 1) {
+    const targets: Target[] = [
+      ...(entityId === undefined ? [] : [{ kind: 'entity' as const, id: entityId }]),
+      ...(flags.device === undefined ? [] : [{ kind: 'device' as const, id: flags.device }]),
+      ...(flags.integration === undefined
+        ? []
+        : [{ kind: 'integration' as const, id: flags.integration }])
+    ];
+    if (targets.length > 1) {
       throw new UsageError('pass only one of an entity ID, --device or --integration');
     }
+    const target = targets[0];
     if (target === undefined) {
       throw new UsageError(
         'diagnose needs a target: an entity ID, --device or --integration',

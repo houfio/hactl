@@ -44,9 +44,9 @@ async function checkSsh(
       ssh,
       target,
       `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`,
-      token
+      { token }
     );
-    if (inspect.code !== 0 || inspect.stdout.trim() !== 'true') {
+    if (inspect.code !== 0 || inspect.stdout.toString('utf8').trim() !== 'true') {
       const detail = redactText(inspect.stderr.trim(), token);
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
@@ -57,7 +57,7 @@ async function checkSsh(
       ssh,
       target,
       `docker exec ${shellQuote(install.container)} test -r ${versionFile}`,
-      token
+      { token }
     );
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
@@ -67,7 +67,7 @@ async function checkSsh(
     }
     return;
   }
-  const read = await runRemote(ssh, target, `test -r ${versionFile}`, token);
+  const read = await runRemote(ssh, target, `test -r ${versionFile}`, { token });
   if (read.code !== 0) {
     throw new ConfigDirMissingError(
       `${target} has no readable ${versionFile}`,

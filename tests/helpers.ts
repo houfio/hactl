@@ -5,10 +5,10 @@ import { run } from '@stricli/core';
 import { app } from '../src/app.ts';
 import type { HactlContext } from '../src/context.ts';
 import type { Keychain } from '../src/keychain/index.ts';
-import type { ToolBytesResult, ToolResult } from '../src/run.ts';
+import type { ToolResult } from '../src/run.ts';
 import { Secret } from '../src/secret.ts';
 import type { Connect } from '../src/socket.ts';
-import type { SshBytesRunner, SshRunner } from '../src/ssh.ts';
+import type { SshRunner } from '../src/ssh.ts';
 import type { HttpStream } from '../src/stream.ts';
 
 export function tempDir(): Promise<string> {
@@ -43,7 +43,6 @@ interface RunOptions {
   readonly tokenInput?: string;
   readonly fetch?: FakeFetch;
   readonly ssh?: FakeSsh;
-  readonly sshBytes?: FakeSsh;
   readonly ha?: FakeHa;
   readonly httpStream?: HttpStream;
   readonly stdoutClosed?: () => Promise<void>;
@@ -89,17 +88,18 @@ export class FakeSsh {
     readonly command: string;
     readonly input?: Uint8Array;
   }[] = [];
-  respond: (command: string) => Partial<ToolResult> = () => ({});
-  respondBytes: (command: string, input?: Uint8Array) => Partial<ToolBytesResult> = () => ({});
+  respond: (command: string) => Partial<{ code: number; stdout: string; stderr: string }> =
+    () => ({});
+  respondBytes: (command: string, input?: Uint8Array) => Partial<ToolResult> = () => ({});
 
-  run: SshRunner = async (target, command) => {
-    this.calls.push({ target, command });
-    return { code: 0, stdout: '', stderr: '', ...this.respond(command) };
-  };
-
-  runBytes: SshBytesRunner = async (target, command, input) => {
+  run: SshRunner = async (target, command, input) => {
     this.calls.push({ target, command, ...(input === undefined ? {} : { input }) });
-    return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...this.respondBytes(command, input) };
+    // The tar upload carries stdin; the tree export is the one no-input binary read.
+    if (input !== undefined || command.includes('tar -cf -')) {
+      return { code: 0, stdout: Buffer.alloc(0), stderr: '', ...this.respondBytes(command, input) };
+    }
+    const r = this.respond(command);
+    return { code: 0, stderr: '', ...r, stdout: Buffer.from(r.stdout ?? '', 'utf8') };
   };
 }
 
@@ -218,7 +218,6 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     readStdin: async () => options.stdin ?? '',
     fetch: (options.fetch ?? new FakeFetch()).fetch,
     ssh: (options.ssh ?? new FakeSsh()).run,
-    sshBytes: (options.sshBytes ?? options.ssh ?? new FakeSsh()).runBytes,
     connect: (options.ha ?? new FakeHa()).connect,
     httpStream:
       options.httpStream ??

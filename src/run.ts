@@ -23,23 +23,17 @@ export async function findOnPath(
 
 export interface ToolResult {
   readonly code: number;
-  readonly stdout: string;
-  readonly stderr: string;
-}
-
-export interface ToolBytesResult {
-  readonly code: number;
   readonly stdout: Buffer;
   readonly stderr: string;
 }
 
 /** Secrets only ever travel through `input` (stdin), never through `args`; HACTL_TOKEN stays out of the child's environment. */
-export function runToolBytes(
+export function runTool(
   path: string,
   args: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
-  input?: Uint8Array
-): Promise<ToolBytesResult> {
+  input?: Uint8Array | string
+): Promise<ToolResult> {
   return new Promise((resolve, reject) => {
     const { HACTL_TOKEN: _token, ...childEnv } = env;
     const child = spawn(path, args, { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -69,19 +63,4 @@ export function runToolBytes(
       child.stdin.end(input);
     }
   });
-}
-
-export async function runTool(
-  path: string,
-  args: readonly string[],
-  env: Readonly<Record<string, string | undefined>>,
-  input?: string
-): Promise<ToolResult> {
-  const result = await runToolBytes(
-    path,
-    args,
-    env,
-    input === undefined ? undefined : Buffer.from(input, 'utf8')
-  );
-  return { code: result.code, stdout: result.stdout.toString('utf8'), stderr: result.stderr };
 }

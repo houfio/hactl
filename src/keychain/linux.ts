@@ -13,12 +13,12 @@ export function linuxKeychain(
     const result = await runTool(path, ['lookup', ...attributes(context)], env);
     // `secret-tool lookup` exits 1 with no output when nothing matches.
     if (result.code !== 0) {
-      if (result.stdout === '' && result.stderr.trim() === '') {
+      if (result.stdout.length === 0 && result.stderr.trim() === '') {
         return undefined;
       }
       throw toolFailed('secret-tool', 'read the token', result);
     }
-    const value = result.stdout.replace(/\r?\n$/, '');
+    const value = result.stdout.toString('utf8').replace(/\r?\n$/, '');
     return value === '' ? undefined : new Secret(value);
   };
 

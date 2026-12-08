@@ -125,7 +125,7 @@ Replace the example domain with one from your instance:
       requireShareablePath(file.path, token);
     }
     const outDir = out as string;
-    const entries = await fetchComponentTree(this.sshBytes, scope, domain, token);
+    const entries = await fetchComponentTree(this.ssh, scope, domain, token);
     if (!sameComponentFiles(componentBytesManifest(entries), manifest.files)) {
       throw new HaError(
         `${describeComponent(scope, domain)} changed during export; nothing was written`
@@ -190,7 +190,6 @@ async function pushLocked(
     const written = [...diff.added, ...diff.changed];
     const result = await pushComponent({
       ssh: context.ssh,
-      sshBytes: context.sshBytes,
       scope,
       domain,
       token,

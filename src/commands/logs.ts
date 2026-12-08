@@ -17,7 +17,7 @@ import { parseResult, withHa } from '../ha.ts';
 import { createLineRedactor, redactText } from '../redact.ts';
 import type { Secret } from '../secret.ts';
 import type { HttpResponse } from '../stream.ts';
-import { openHa, type HaSession } from '../ws.ts';
+import { openHaUnlessClosed, type HaSession } from '../ws.ts';
 
 const sourceLines = 100;
 const firstEventMs = 10_000;
@@ -98,13 +98,8 @@ async function coreLog(
   closed: Promise<void>
 ): Promise<void> {
   const { token } = active;
-  const connecting = openHa(context.connect, active);
-  const session = await Promise.race([connecting, closed]);
+  const session = await openHaUnlessClosed(context.connect, active, closed);
   if (session === undefined) {
-    void connecting.then(
-      (connection) => connection.close(),
-      () => undefined
-    );
     return;
   }
   const redact = createLineRedactor(token);
@@ -138,13 +133,13 @@ async function coreLog(
       await Promise.race([closed, session.lost()]);
     }
   } catch (error) {
-    throw explain(error, flags);
+    throw explain(error, flags.integration);
   } finally {
     session.close();
   }
 }
 
-function explain(error: unknown, { integration }: LogFlags): unknown {
+function explain(error: unknown, integration: string | undefined): unknown {
   if (!(error instanceof HaCommandError)) {
     return error;
   }
@@ -207,25 +202,6 @@ async function checkSupervisor(
   }
 }
 
-async function checkAppOnSession(
-  context: HactlContext,
-  active: ActiveContext,
-  source: string,
-  flags: LogFlags
-): Promise<void> {
-  await withHa(
-    context,
-    async ({ session, token }) => {
-      try {
-        await checkApp(session, source, token);
-      } catch (error) {
-        throw explain(error, flags);
-      }
-    },
-    active
-  );
-}
-
 async function sourceLog(
   context: HactlContext,
   active: ActiveContext,
@@ -242,7 +218,16 @@ async function sourceLog(
   const opening = openLog(context, active, path);
   const startup = Promise.allSettled([
     checkSupervisor(context, active, source),
-    source === 'supervisor' ? Promise.resolve() : checkAppOnSession(context, active, source, flags),
+    source === 'supervisor'
+      ? Promise.resolve()
+      : withHa(
+          context,
+          ({ session }) =>
+            checkApp(session, source, token).catch((error: unknown) => {
+              throw explain(error, flags.integration);
+            }),
+          active
+        ),
     opening
   ]);
   const settled = await Promise.race([startup, closed]);

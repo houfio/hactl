@@ -58,6 +58,15 @@ const haEvent = type({
   'context?': { 'id?': 'string', 'parent_id?': 'string | null' }
 });
 
+/** The target filters resolved through extract_from_target: flag name -> target key. */
+const targetKeys = [
+  ['entity', 'entity_id'],
+  ['device', 'device_id'],
+  ['area', 'area_id'],
+  ['floor', 'floor_id'],
+  ['label', 'label_id']
+] as const;
+
 interface WatchFlags {
   readonly event?: string;
   readonly entity?: readonly string[];
@@ -70,6 +79,9 @@ interface WatchFlags {
   readonly timeout?: { readonly ms: bigint; readonly text: string };
   readonly until?: string;
 }
+
+const targetFlag = (brief: string, placeholder: string) =>
+  ({ kind: 'parsed', variadic: true, brief, parse: String, placeholder, optional: true }) as const;
 
 const parseCount = (input: string): number => {
   const count = Number(input);
@@ -159,54 +171,12 @@ Replace the example IDs with ones from your instance.
         placeholder: 'type',
         optional: true
       },
-      entity: {
-        kind: 'parsed',
-        variadic: true,
-        brief: 'Entity ID to watch (repeatable)',
-        parse: String,
-        placeholder: 'entity_id',
-        optional: true
-      },
-      device: {
-        kind: 'parsed',
-        variadic: true,
-        brief: 'Watch entities of this device (repeatable)',
-        parse: String,
-        placeholder: 'device_id',
-        optional: true
-      },
-      domain: {
-        kind: 'parsed',
-        variadic: true,
-        brief: 'Domain of entities to watch (repeatable)',
-        parse: String,
-        placeholder: 'domain',
-        optional: true
-      },
-      area: {
-        kind: 'parsed',
-        variadic: true,
-        brief: 'Watch entities in this area (repeatable)',
-        parse: String,
-        placeholder: 'area_id',
-        optional: true
-      },
-      floor: {
-        kind: 'parsed',
-        variadic: true,
-        brief: 'Watch entities on this floor (repeatable)',
-        parse: String,
-        placeholder: 'floor_id',
-        optional: true
-      },
-      label: {
-        kind: 'parsed',
-        variadic: true,
-        brief: 'Watch entities with this label (repeatable)',
-        parse: String,
-        placeholder: 'label_id',
-        optional: true
-      },
+      entity: targetFlag('Entity ID to watch (repeatable)', 'entity_id'),
+      device: targetFlag('Watch entities of this device (repeatable)', 'device_id'),
+      domain: targetFlag('Domain of entities to watch (repeatable)', 'domain'),
+      area: targetFlag('Watch entities in this area (repeatable)', 'area_id'),
+      floor: targetFlag('Watch entities on this floor (repeatable)', 'floor_id'),
+      label: targetFlag('Watch entities with this label (repeatable)', 'label_id'),
       count: {
         kind: 'parsed',
         brief: 'Stop after this many printed lines (positive whole number)',
@@ -233,12 +203,7 @@ Replace the example IDs with ones from your instance.
   async func(this: HactlContext, flags) {
     const eventMode = flags.event !== undefined;
     const filtered =
-      flags.entity !== undefined ||
-      flags.device !== undefined ||
-      flags.domain !== undefined ||
-      flags.area !== undefined ||
-      flags.floor !== undefined ||
-      flags.label !== undefined;
+      flags.domain !== undefined || targetKeys.some(([flag]) => flags[flag] !== undefined);
     if (eventMode && filtered) {
       throw new UsageError(
         '--entity, --device, --domain, --area, --floor and --label filter state_changed; they cannot be combined with --event'
@@ -286,28 +251,21 @@ Replace the example IDs with ones from your instance.
       const read = haReader(session, token);
       const current = await read('states');
       secrets = collectSecrets(current);
-      const targets: ServiceFlags = {
-        ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
-        ...(flags.area !== undefined ? { area: flags.area } : {}),
-        ...(flags.device !== undefined ? { device: flags.device } : {}),
-        ...(flags.floor !== undefined ? { floor: flags.floor } : {}),
-        ...(flags.label !== undefined ? { label: flags.label } : {})
-      };
+      const targets: ServiceFlags = Object.fromEntries(
+        targetKeys.flatMap(([flag]) => {
+          const given = flags[flag];
+          return given === undefined ? [] : [[flag, given]];
+        })
+      );
       await checkTargets(read, targets);
       let covered: Set<string> | undefined;
       if (filtered) {
-        const data: Record<string, readonly string[]> = {};
-        for (const [given, key] of [
-          [flags.entity, 'entity_id'],
-          [flags.area, 'area_id'],
-          [flags.device, 'device_id'],
-          [flags.floor, 'floor_id'],
-          [flags.label, 'label_id']
-        ] as const) {
-          if (given !== undefined) {
-            data[key] = given;
-          }
-        }
+        const data = Object.fromEntries(
+          targetKeys.flatMap(([flag, key]) => {
+            const given = flags[flag];
+            return given === undefined ? [] : [[key, given]];
+          })
+        );
         covered = await targetedEntities(session, read, 'homeassistant', data, token);
         for (const domain of flags.domain ?? []) {
           const ids = current

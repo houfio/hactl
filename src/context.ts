@@ -4,12 +4,7 @@ import { text } from 'node:stream/consumers';
 import type { CommandContext } from '@stricli/core';
 import { createKeychain, type Keychain } from './keychain/index.ts';
 import { connectWebSocket, type Connect } from './socket.ts';
-import {
-  createSshBytesRunner,
-  createSshRunner,
-  type SshBytesRunner,
-  type SshRunner
-} from './ssh.ts';
+import { createSshRunner, type SshRunner } from './ssh.ts';
 import { openHttpStream, type HttpStream } from './stream.ts';
 import { readTokenInput } from './token-input.ts';
 import { jsonText } from './util.ts';
@@ -35,7 +30,6 @@ export interface HactlContext extends CommandContext {
   readonly readStdin: () => Promise<string>;
   readonly fetch: typeof fetch;
   readonly ssh: SshRunner;
-  readonly sshBytes: SshBytesRunner;
   readonly connect: Connect;
   readonly httpStream: HttpStream;
   /** Resolves when the reader of standard output closes it. */
@@ -60,7 +54,6 @@ export function buildProcessContext(): HactlContext {
     readStdin: () => text(process.stdin),
     fetch: globalThis.fetch,
     ssh: createSshRunner(process.env),
-    sshBytes: createSshBytesRunner(process.env),
     connect: connectWebSocket,
     httpStream: openHttpStream,
     stdoutClosed: () =>

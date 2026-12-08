@@ -99,10 +99,6 @@ function dashboardFile(file: string): string[] {
   return relativePath(file, 'dashboard');
 }
 
-function componentDir(dir: string): string[] {
-  return relativePath(dir, 'directory');
-}
-
 async function checkedFile(root: string, file: string, parts: string[]) {
   let location = root;
   for (const [index, part] of parts.entries()) {
@@ -223,7 +219,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
         throw new ConfigError('only custom-component entries can own a directory');
       }
       const dir = item['dir'];
-      const parts = componentDir(dir);
+      const parts = relativePath(dir, 'directory');
       const info = await checkedDir(root, dir, parts);
       const inode = `${info.dev}:${info.ino}`;
       if (paths.has(dir.toLowerCase()) || inodes.has(inode)) {

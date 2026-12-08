@@ -89,13 +89,7 @@ const targetOf = (active: ActiveContext): Target => ({
   context: active.context.name,
   url: baseUrl(active.context)
 });
-const targetOutput = ({ context, url }: Target): Target => ({ context, url });
 const lineage = ({ revision, baseline }: Enrollment) => configHash([revision, baseline]);
-
-const journalRef = (op: { readonly kind: Resource['kind']; readonly id: string }): Resource => ({
-  kind: op.kind,
-  id: op.id
-});
 
 async function setBaseline(
   folder: string,
@@ -366,7 +360,8 @@ export async function planSync(context: HactlContext) {
     const plan: Plan = {
       version: 1,
       normalization: 1,
-      ...targetOutput(enrollment),
+      context: enrollment.context,
+      url: enrollment.url,
       id: randomUUID(),
       enrollment: enrollment.id,
       input: workspace.digest,
@@ -448,7 +443,8 @@ export async function planSync(context: HactlContext) {
       redactData(
         {
           planId: plan.id,
-          ...targetOutput(plan),
+          context: plan.context,
+          url: plan.url,
           note: 'Redacted review, not a deployable export.',
           outcomes: review
         },
@@ -594,7 +590,8 @@ async function executeWrite(
     if (current.body !== null) {
       await save(preimagePath(folder, journal.id, index), {
         version: 1,
-        ...journalRef(op),
+        kind: op.kind,
+        id: op.id,
         config: current.body
       });
     }
@@ -689,7 +686,6 @@ async function executeComponentWrite(
   const written = [...diff.added, ...diff.changed];
   const result = await pushComponent({
     ssh: context.ssh,
-    sshBytes: context.sshBytes,
     scope,
     domain: item.id,
     token,
@@ -776,7 +772,8 @@ export async function applySync(context: HactlContext, id: string, approval: str
       id: randomUUID(),
       planId: id,
       enrollment: enrollment.id,
-      ...targetOutput(enrollment),
+      context: enrollment.context,
+      url: enrollment.url,
       phase: 'preflight',
       operations: plan.items.flatMap((item) =>
         item.operation === undefined
@@ -890,7 +887,8 @@ export async function inspectJournal(context: HactlContext, id: string) {
     redactData({
       journalId: journal.id,
       planId: journal.planId,
-      ...targetOutput(journal),
+      context: journal.context,
+      url: journal.url,
       phase: journal.phase,
       operations: journal.operations.map((op) => ({
         kind: op.kind,

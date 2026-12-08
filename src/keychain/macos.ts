@@ -36,7 +36,9 @@ export function macosKeychain(
   return {
     async get(context) {
       const result = await find(context, 'read');
-      return result === undefined ? undefined : new Secret(result.stdout.replace(/\r?\n$/, ''));
+      return result === undefined
+        ? undefined
+        : new Secret(result.stdout.toString('utf8').replace(/\r?\n$/, ''));
     },
 
     async has(context) {

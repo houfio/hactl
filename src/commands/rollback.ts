@@ -134,7 +134,6 @@ async function rollbackComponent(
   const backupBytes = new Map(files.map((file) => [file.path, file.bytes]));
   const result = await pushComponent({
     ssh: context.ssh,
-    sshBytes: context.sshBytes,
     scope,
     domain,
     token,

@@ -62,7 +62,7 @@ test("other exit codes are the remote command's and come back to the caller", as
   ssh.respond = () => ({ code: 1, stderr: 'nope' });
   assert.deepEqual(await runRemote(ssh.run, 'lex@server', 'false'), {
     code: 1,
-    stdout: '',
+    stdout: Buffer.alloc(0),
     stderr: 'nope'
   });
 });
@@ -83,7 +83,7 @@ test('ssh runs non-interactively with a connect timeout and -- before the target
     `for a in "$@"; do printf '%s\\n' "$a" >> '${log}'; done\necho remote-out\nexit 3\n`
   );
   const result = await createSshRunner({ PATH: folder })('lex@server', "cat '/config/.HA_VERSION'");
-  assert.deepEqual(result, { code: 3, stdout: 'remote-out\n', stderr: '' });
+  assert.deepEqual(result, { code: 3, stdout: Buffer.from('remote-out\n'), stderr: '' });
   assert.deepEqual((await readFile(log, 'utf8')).trimEnd().split('\n'), [
     '-o',
     'BatchMode=yes',
@@ -105,6 +105,10 @@ test('a child process does not inherit HACTL_TOKEN', async () => {
 });
 
 test("ssh's own error text is redacted", async () => {
-  const ssh = async () => ({ code: 255, stdout: '', stderr: 'denied password=hunter2\n' });
+  const ssh = async () => ({
+    code: 255,
+    stdout: Buffer.alloc(0),
+    stderr: 'denied password=hunter2\n'
+  });
   await assert.rejects(runRemote(ssh, 'host', 'true'), /denied password=REDACTED/);
 });

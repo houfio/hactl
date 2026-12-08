@@ -75,20 +75,25 @@ export async function inOrder<T extends readonly unknown[]>(promises: {
 
 /** Fails on a target flag HA would silently ignore. Ids in --data are not checked. */
 export async function checkTargets(read: HaReader, flags: ServiceFlags): Promise<void> {
+  const registries = [
+    ['area', flags.area, 'areaRegistry', 'area_id'],
+    ['device', flags.device, 'deviceRegistry', 'id'],
+    ['floor', flags.floor, 'floorRegistry', 'floor_id'],
+    ['label', flags.label, 'labelRegistry', 'label_id']
+  ] as const;
+  const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
+  const [states, ...lists] = await inOrder([
+    entities.length > 0 ? read('states') : Promise.resolve([]),
+    ...registries.map(([, wanted, name]) =>
+      wanted === undefined ? Promise.resolve([]) : read(name)
+    )
+  ]);
   const check = (kind: string, wanted: readonly string[], known: readonly string[]) => {
     const missing = wanted.find((id) => !known.includes(id));
     if (missing !== undefined) {
       throw new NotFoundError(`${kind} "${missing}" does not exist`);
     }
   };
-  const entities = (flags.entity ?? []).filter((id) => id !== 'all' && id !== 'none');
-  const [states, areas, devices, floors, labels] = await inOrder([
-    entities.length > 0 ? read('states') : Promise.resolve([]),
-    flags.area !== undefined ? read('areaRegistry') : Promise.resolve([]),
-    flags.device !== undefined ? read('deviceRegistry') : Promise.resolve([]),
-    flags.floor !== undefined ? read('floorRegistry') : Promise.resolve([]),
-    flags.label !== undefined ? read('labelRegistry') : Promise.resolve([])
-  ]);
   if (entities.length > 0) {
     const current = states.map((state) => state.entity_id);
     if (!entities.every((id) => current.includes(id))) {
@@ -97,34 +102,15 @@ export async function checkTargets(read: HaReader, flags: ServiceFlags): Promise
       check('entity', entities, [...current, ...registry.map((entry) => entry.entity_id)]);
     }
   }
-  if (flags.area !== undefined) {
-    check(
-      'area',
-      flags.area,
-      areas.map((area) => area.area_id)
-    );
-  }
-  if (flags.device !== undefined) {
-    check(
-      'device',
-      flags.device,
-      devices.map((device) => device.id)
-    );
-  }
-  if (flags.floor !== undefined) {
-    check(
-      'floor',
-      flags.floor,
-      floors.map((floor) => floor.floor_id)
-    );
-  }
-  if (flags.label !== undefined) {
-    check(
-      'label',
-      flags.label,
-      labels.map((label) => label.label_id)
-    );
-  }
+  registries.forEach(([kind, wanted, , key], index) => {
+    if (wanted !== undefined) {
+      check(
+        kind,
+        wanted,
+        lists[index]!.map((record) => (record as Record<string, unknown>)[key] as string)
+      );
+    }
+  });
 }
 
 export const strings = (value: unknown): string[] =>

@@ -6,14 +6,7 @@ import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
 import { pathExists } from './json-file.ts';
 import { hasRedactionPlaceholder, redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
-import {
-  requireSshTarget,
-  runRemote,
-  runRemoteBytes,
-  shellQuote,
-  type SshBytesRunner,
-  type SshRunner
-} from './ssh.ts';
+import { requireSshTarget, runRemote, shellQuote, type SshRunner } from './ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
 import { errorMessage, sha256 } from './util.ts';
 
@@ -246,15 +239,13 @@ export async function remoteManifest(
   domain: string,
   token?: Secret
 ): Promise<ComponentManifest> {
-  const result = await runRemote(
-    ssh,
-    scope.target,
-    remoteCommand(scope, manifestScript(domain)),
+  const result = await runRemote(ssh, scope.target, remoteCommand(scope, manifestScript(domain)), {
     token
-  );
+  });
   const describe = `custom_components/${domain} on ${scope.target}`;
+  const stdout = result.stdout.toString('utf8');
   if (result.code === absent) {
-    const root = parseRoot(result.stdout);
+    const root = parseRoot(stdout);
     return { absent: true, ...(root === undefined ? {} : { root }) };
   }
   const refusal = refusals[result.code];
@@ -268,7 +259,7 @@ export async function remoteManifest(
       'Check that the SSH route can read the Home Assistant configuration folder.'
     );
   }
-  return parseManifest(result.stdout, describe);
+  return parseManifest(stdout, describe);
 }
 
 /** Reads a local component tree with the same exclusions, refusals and bounds as the remote side. */
@@ -365,18 +356,14 @@ export const sameComponentFiles = (
 
 /** Streams the tree as tar and parses it; exit codes map to the same refusals as remoteManifest. */
 export async function fetchComponentTree(
-  sshBytes: SshBytesRunner,
+  ssh: SshRunner,
   scope: ComponentScope,
   domain: string,
   token?: Secret
 ): Promise<TarEntry[]> {
-  const result = await runRemoteBytes(
-    sshBytes,
-    scope.target,
-    remoteCommand(scope, exportScript(domain)),
-    undefined,
+  const result = await runRemote(ssh, scope.target, remoteCommand(scope, exportScript(domain)), {
     token
-  );
+  });
   if (result.code !== 0) {
     if (result.code === absent) {
       throw new NotFoundError(`${describeComponent(scope, domain)} is not present`);
@@ -503,7 +490,7 @@ interface TransferResult {
  * the remote script stages, verifies, rechecks the guard and moves each file into place.
  */
 async function transferComponent(
-  sshBytes: SshBytesRunner,
+  ssh: SshRunner,
   scope: ComponentScope,
   domain: string,
   desired: PresentManifest,
@@ -527,7 +514,7 @@ async function transferComponent(
     ],
     mtimeSeconds
   );
-  return sshBytes(
+  return ssh(
     scope.target,
     remoteCommand(scope, writeScript(domain, expected, expectedRoot)),
     archive
@@ -536,7 +523,6 @@ async function transferComponent(
 
 export interface ComponentPush {
   readonly ssh: SshRunner;
-  readonly sshBytes: SshBytesRunner;
   readonly scope: ComponentScope;
   readonly domain: string;
   readonly token: Secret;
@@ -577,7 +563,7 @@ export type ComponentPushResult =
  * 'unverified'.
  */
 export async function pushComponent(args: ComponentPush): Promise<ComponentPushResult> {
-  const { sshBytes, scope, domain, token, desired, live } = args;
+  const { ssh, scope, domain, token, desired, live } = args;
   const describe = describeComponent(scope, domain);
   const diff = diffManifests(desired, live);
   const written = [...diff.added, ...diff.changed];
@@ -587,7 +573,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
   try {
     const replaced = new Map<string, Buffer>();
     if (diff.changed.length > 0) {
-      const entries = await fetchComponentTree(sshBytes, scope, domain, token);
+      const entries = await fetchComponentTree(ssh, scope, domain, token);
       if (manifestHash(componentBytesManifest(entries)) !== (live.absent ? '' : live.hash)) {
         throw new ConflictError(`${describe} changed while its files were read`);
       }
@@ -609,7 +595,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     return { type: 'refused', error };
   }
   const result = await transferComponent(
-    sshBytes,
+    ssh,
     scope,
     domain,
     desired,

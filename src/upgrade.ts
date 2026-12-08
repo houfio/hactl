@@ -126,7 +126,7 @@ export async function upgrade(
     await writeFile(temp, bytes);
     await chmod(temp, 0o755);
     const check = await runTool(temp, ['--version'], context.env).catch(() => undefined);
-    if (check?.code !== 0 || check.stdout.trim() !== version) {
+    if (check?.code !== 0 || check.stdout.toString('utf8').trim() !== version) {
       throw new DownloadFailedError(
         `the downloaded binary did not report version ${version}` +
           (check?.stderr.trim() ? `: ${check.stderr.trim()}` : '')

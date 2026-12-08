@@ -39,17 +39,16 @@ async function existing(read: HaReader, kind: Kind): Promise<Set<string>> {
   if (kind === 'integration') {
     return new Set((await read('configEntries')).map((entry) => entry.entry_id));
   }
-  let ids: string[];
-  if (kind === 'device') {
-    ids = (await read('deviceRegistry')).map((device) => device.id);
-  } else if (kind === 'area') {
-    ids = (await read('areaRegistry')).map((area) => area.area_id);
-  } else if (kind === 'floor') {
-    ids = (await read('floorRegistry')).map((floor) => floor.floor_id);
-  } else {
-    ids = (await read('labelRegistry')).map((label) => label.label_id);
-  }
-  return new Set(ids);
+  const registry = {
+    device: ['deviceRegistry', 'id'],
+    area: ['areaRegistry', 'area_id'],
+    floor: ['floorRegistry', 'floor_id'],
+    label: ['labelRegistry', 'label_id']
+  } as const;
+  const [name, key] = registry[kind as keyof typeof registry];
+  return new Set(
+    (await read(name)).map((entry) => (entry as Record<string, unknown>)[key] as string)
+  );
 }
 
 export async function relatedOf(

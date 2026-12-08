@@ -88,10 +88,9 @@ async function collect(
   if (needsAreas) {
     names.add('areaRegistry');
   }
-  const [, texts] = await Promise.all([
-    Promise.all([...names].map((name) => read(name))),
-    wanted.has('service') ? serviceTexts(session, token) : Promise.resolve({})
-  ]);
+  const textsP = wanted.has('service') ? serviceTexts(session, token) : Promise.resolve({});
+  await Promise.all([...names].map((name) => read(name)));
+  const texts = await textsP;
   const areas = needsAreas
     ? (await read('areaRegistry')).map((area) => ({
         id: area.area_id,

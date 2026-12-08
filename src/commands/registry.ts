@@ -323,14 +323,14 @@ const list = (key: string, flag: string, clear: string): FieldSpec => ({
 });
 const toggle = (key: string, on: string, off: string): FieldSpec => ({ t: 'toggle', key, on, off });
 
-/** Each kind's writable fields in request-key order: the order feeds the hash and the write params. */
+// Field order is also the order flag conflicts and differing fields are reported in.
 const fields: Record<Kind, readonly FieldSpec[]> = {
   area: [
     value('name', 'name'),
     value('floor_id', 'floor', 'clearFloor'),
-    list('labels', 'label', 'clearLabels'),
     value('icon', 'icon', 'clearIcon'),
-    list('aliases', 'alias', 'clearAliases')
+    list('aliases', 'alias', 'clearAliases'),
+    list('labels', 'label', 'clearLabels')
   ],
   floor: [
     value('name', 'name'),
@@ -341,8 +341,8 @@ const fields: Record<Kind, readonly FieldSpec[]> = {
   label: [
     value('name', 'name'),
     value('color', 'color', 'clearColor'),
-    value('description', 'description', 'clearDescription'),
-    value('icon', 'icon', 'clearIcon')
+    value('icon', 'icon', 'clearIcon'),
+    value('description', 'description', 'clearDescription')
   ],
   entity: [
     value('name', 'name', 'clearName'),
@@ -383,15 +383,6 @@ function requestOf(spec: readonly FieldSpec[], flags: object): Record<string, un
   return request;
 }
 
-/** The order flag conflicts are reported in when several pairs clash at once. */
-const refuseOrder: Record<Kind, readonly string[]> = {
-  area: ['floor', 'icon', 'alias', 'label'],
-  floor: ['level', 'icon', 'alias'],
-  label: ['color', 'icon', 'description'],
-  entity: ['name', 'icon', 'area', 'label', 'alias', 'hide', 'disable', 'newId'],
-  device: ['name', 'area', 'label', 'disable']
-};
-
 /** Update preconditions: no flag combined with its counterpart, and at least one field flag given. */
 function checkUpdateFlags(
   kind: Kind,
@@ -413,8 +404,7 @@ function checkUpdateFlags(
       }
     }
   }
-  const order = refuseOrder[kind];
-  refuseBoth(f, ...pairs.sort(([a], [b]) => order.indexOf(a) - order.indexOf(b)));
+  refuseBoth(f, ...pairs);
   if (keys.every((key) => !given(f[key]))) {
     throw new UsageError('at least one field flag is required');
   }

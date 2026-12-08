@@ -1,18 +1,15 @@
 import type { ContextDefinition } from './contexts.ts';
 import { SshFailedError, SshNotConfiguredError } from './errors.ts';
 import { redactText } from './redact.ts';
-import { findOnPath, runTool, runToolBytes, type ToolBytesResult, type ToolResult } from './run.ts';
+import { findOnPath, runTool, type ToolResult } from './run.ts';
 import type { Secret } from './secret.ts';
 
 /** Runs one remote command; any exit code comes back as is, so callers can tell ssh's own 255 apart. */
-export type SshRunner = (target: string, command: string) => Promise<ToolResult>;
-
-/** The byte-capable variant for transfers, whose input and output are not text. */
-export type SshBytesRunner = (
+export type SshRunner = (
   target: string,
   command: string,
   input?: Uint8Array
-) => Promise<ToolBytesResult>;
+) => Promise<ToolResult>;
 
 /** `ssh` exits with 255 when it fails itself, as opposed to the remote command failing. */
 const sshFailure = 255;
@@ -32,24 +29,12 @@ function sshArgs(target: string, command: string): readonly string[] {
 }
 
 export function createSshRunner(env: Readonly<Record<string, string | undefined>>): SshRunner {
-  return async (target, command) => {
-    const path = await findOnPath('ssh', env);
-    if (path === undefined) {
-      throw new SshFailedError(`ssh to ${target} failed: \`ssh\` was not found on PATH`);
-    }
-    return runTool(path, sshArgs(target, command), env);
-  };
-}
-
-export function createSshBytesRunner(
-  env: Readonly<Record<string, string | undefined>>
-): SshBytesRunner {
   return async (target, command, input) => {
     const path = await findOnPath('ssh', env);
     if (path === undefined) {
       throw new SshFailedError(`ssh to ${target} failed: \`ssh\` was not found on PATH`);
     }
-    return runToolBytes(path, sshArgs(target, command), env, input);
+    return runTool(path, sshArgs(target, command), env, input);
   };
 }
 
@@ -94,22 +79,9 @@ export async function runRemote(
   ssh: SshRunner,
   target: string,
   command: string,
-  token?: Secret
+  options: { readonly input?: Uint8Array; readonly token?: Secret | undefined } = {}
 ): Promise<ToolResult> {
-  const result = await ssh(target, command);
-  checkSshResult(result, target, token);
-  return result;
-}
-
-/** The byte-capable variant of {@link runRemote}; `input` goes to the remote command's stdin. */
-export async function runRemoteBytes(
-  ssh: SshBytesRunner,
-  target: string,
-  command: string,
-  input?: Uint8Array,
-  token?: Secret
-): Promise<ToolBytesResult> {
-  const result = await ssh(target, command, input);
-  checkSshResult(result, target, token);
+  const result = await ssh(target, command, options.input);
+  checkSshResult(result, target, options.token);
   return result;
 }

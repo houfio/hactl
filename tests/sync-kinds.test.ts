@@ -396,7 +396,7 @@ test('component update verifies read-back and marks restartRequired', async () =
   assert.equal(JSON.parse(applied.stdout).restartRequired, true);
   const journal = await f.inspect(JSON.parse(applied.stdout).journalId);
   assert.equal(journal.operations[0].restartRequired, true);
-  // read-back ran the manifest script (ssh, not sshBytes) after the transfer
+  // read-back ran the manifest script (text, not bytes) after the transfer
   assert.ok(f.ssh.calls.length >= 3);
   // no HA write commands were sent for the component op
   assert.equal(f.ha.sent.filter((m) => m['type'] === 'lovelace/config/save').length, 0);

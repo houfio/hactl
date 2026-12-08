@@ -285,9 +285,18 @@ export async function exportLive(
   file: string | undefined
 ): Promise<ExportPayload> {
   const { token } = io.active;
+  const requireDeployable = (body: unknown): void => {
+    const shown = redactData(body, token);
+    if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
+      throw new ConflictError(
+        'shared redaction would prevent a deployable export; no local body or baseline was written',
+        'Remove credentials or redaction placeholders from the HA config before exporting.'
+      );
+    }
+  };
   if (kindFamily(ref) === 'component') {
     const scope = componentScope(io.active.context, ref.id);
-    const entries = await fetchComponentTree(io.context.sshBytes, scope, ref.id, token);
+    const entries = await fetchComponentTree(io.context.ssh, scope, ref.id, token);
     const tree = componentBytesManifest(entries);
     if (manifestHash(tree) !== (live.body as PresentManifest).hash) {
       throw new ConflictError(`${describeComponent(scope, ref.id)} changed during export`);
@@ -306,13 +315,7 @@ export async function exportLive(
     };
   }
   if (ref.kind === 'dashboard') {
-    const shown = redactData(live.body, token);
-    if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
-      throw new ConflictError(
-        'shared redaction would prevent a deployable export; no local body or baseline was written',
-        'Remove credentials or redaction placeholders from the HA config before exporting.'
-      );
-    }
+    requireDeployable(live.body);
     const yamlText = `${stringify(live.body)}\n`;
     const reparsed = parseDashboardYaml(yamlText, `dashboard "${ref.id}" export`);
     if (configHash(reparsed) !== configHash(live.body)) {
@@ -324,13 +327,7 @@ export async function exportLive(
       bytes: Buffer.from(yamlText, 'utf8')
     };
   }
-  const shown = redactData(hideEditorServiceCodes(live.body), token);
-  if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
-    throw new ConflictError(
-      'shared redaction would prevent a deployable export; no local body or baseline was written',
-      'Remove credentials or redaction placeholders from the HA config before exporting.'
-    );
-  }
+  requireDeployable(hideEditorServiceCodes(live.body));
   const body = live.body as Body;
   return {
     type: 'file',
