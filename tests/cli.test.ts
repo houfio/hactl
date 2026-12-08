@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import pkg from '../package.json' with { type: 'json' };
 import { hactl, tempDir } from './helpers.ts';
+
+test('a reader closing standard output early does not crash the process', async () => {
+  const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
+  const child = spawn(
+    process.execPath,
+    ['--import', path('../scripts/register-ark.ts'), path('../src/cli.ts'), '--help'],
+    { stdio: ['ignore', 'pipe', 'pipe'] }
+  );
+  child.stdout.destroy();
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => (stderr += chunk));
+  assert.deepEqual(await once(child, 'close'), [0, null]);
+  assert.equal(stderr, '');
+});
 
 test('--version prints the package.json version and exits 0', async () => {
   const result = await hactl(['--version'], { home: await tempDir() });

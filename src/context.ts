@@ -58,12 +58,10 @@ export function buildProcessContext(): HactlContext {
     httpStream: openHttpStream,
     stdoutClosed: () =>
       new Promise((resolve) => {
-        // Without a listener, writing to a closed pipe would crash.
         process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-          if (error.code !== 'EPIPE') {
-            throw error;
+          if (error.code === 'EPIPE') {
+            resolve();
           }
-          resolve();
         });
       }),
     onInterrupt(listener) {
