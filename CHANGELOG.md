@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.12.0](https://github.com/houfio/hactl/compare/v0.11.0...v0.12.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* diagnose without a target, --approve <hash> on registry and integration delete, and the components push preimage output field are gone.
+* **snapshot:** refuse to diff a snapshot against another instance
+* **rollback:** require --if-hash or --if-absent guard before restoring ([#61](https://github.com/houfio/hactl/issues/61))
+
+### Features
+
+* add guarded git sync workflow ([#72](https://github.com/houfio/hactl/issues/72)) ([fee4c92](https://github.com/houfio/hactl/commit/fee4c929eface1875caadf080706e65af3588579))
+* **components:** add allowlisted custom component pull and push over SSH ([3ba9e3c](https://github.com/houfio/hactl/commit/3ba9e3cc61c6e3161ca5aa1adc2e8f110f1140fa))
+* **dashboards:** add dashboard read, apply and rollback commands ([#70](https://github.com/houfio/hactl/issues/70)) ([b5f9cfd](https://github.com/houfio/hactl/commit/b5f9cfdb31ef8bf758f958407c947a0820966ef4))
+* fold instance diagnose into overview and unify guards and backups ([0097aaa](https://github.com/houfio/hactl/commit/0097aaa28098e26965024b0104c33effde02bd7d))
+* **integration:** reload and remove config entries with reviewed impact ([b236a82](https://github.com/houfio/hactl/commit/b236a82c2d834949017e789d68e804df94a69f50))
+* **logbook:** add --limit to keep only the newest entries ([ef4a4a0](https://github.com/houfio/hactl/commit/ef4a4a0fba002a8f8b35819c53219d17dcaafd04))
+* **registry:** change areas, floors, labels and entity and device metadata ([ce46c81](https://github.com/houfio/hactl/commit/ce46c8189ef44a8bf7458f6fc4a774172d8f0b59))
+* **rollback:** require --if-hash or --if-absent guard before restoring ([#61](https://github.com/houfio/hactl/issues/61)) ([91d24cc](https://github.com/houfio/hactl/commit/91d24ccc3458c2620391a4f809c5205025d1e0c5))
+* **snapshot:** refuse to diff a snapshot against another instance ([15c5ef3](https://github.com/houfio/hactl/commit/15c5ef3a65f0ccdd3049ba3807d5c3fea7771bf8))
+* **sync:** add dashboard and custom-component sync kinds ([303fbf4](https://github.com/houfio/hactl/commit/303fbf4b338d55ff9bbe52bb3d54de86a7623ad9))
+
+
+### Bug Fixes
+
+* clean errors for snapshot --out, registry-less entities and empty windows ([9138170](https://github.com/houfio/hactl/commit/9138170e1192ddb4463b7461924639125aed1d5a))
+* **logbook:** accept entries whose source is null ([c2bd98c](https://github.com/houfio/hactl/commit/c2bd98c9673959921053c53590ba65b589f208c7))
+* match the HA service-to-action rename and ignore non-service action values ([8030f7f](https://github.com/houfio/hactl/commit/8030f7fbccb9024e6953ecba97a087169a08a59f))
+* **watch:** explain that other event types need an admin token ([ce07ee5](https://github.com/houfio/hactl/commit/ce07ee5056b402f8068e5d6216dfaa4358c1d209))
+
 ## [0.11.0](https://github.com/houfio/hactl/compare/v0.10.0...v0.11.0) (2026-12-06)
 
 
