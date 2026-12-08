@@ -32,11 +32,15 @@ An entity update SHALL accept a new entity ID or `--automatic-id`, which uses th
 - **THEN** the preview reports the collision and gives no approval hash
 
 ### Requirement: Preview and guarded registry writes
-`--dry-run` SHALL print the redacted before and after states and, for a delete, the records it clears, without writing. A write SHALL require `--approve <hash>` from that preview, covering the active target, operation, request and modification times of the target and affected records. The command SHALL recheck the hash and references immediately before writing and fail with `conflict` on a mismatch.
+`--dry-run` SHALL print the redacted before and after states, a `hash` and, for a delete, the records it clears, without writing. A write SHALL require `--if-hash <sha256>` with that preview's hash, covering the active target, operation, request and modification times of the target and affected records; exactly one of `--dry-run` or `--if-hash` is required. The command SHALL recheck the hash and references immediately before writing and fail with `conflict` on a mismatch.
 
 #### Scenario: Relationship changes after a delete preview
 - **WHEN** an area is assigned to a floor after the floor's delete was previewed
 - **THEN** the old hash fails with `conflict` and the floor is not deleted
+
+#### Scenario: Neither preview nor guard
+- **WHEN** the user runs `hactl registry area delete kitchen` without `--dry-run` or `--if-hash`
+- **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Verify registry changes
 A matching no-op SHALL send no write. After a write, the command SHALL read the target back, or confirm its absence after a delete, and print `{ operation, kind, id, before, after, affected, verified: true }`. A read-back that does not match the request SHALL fail with `ha_error` naming the differing fields. No local preimage is kept, and the output SHALL NOT suggest that a deleted record can be recreated with its ID.

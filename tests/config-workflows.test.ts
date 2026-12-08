@@ -7,7 +7,8 @@ import {
   configHash,
   referencesOf,
   sameConfig,
-  writeBackup
+  writeBackup,
+  type EditorBackup
 } from '../src/config-store.ts';
 import {
   FakeFetch,
@@ -240,6 +241,10 @@ test('apply rejects a file that is not a JSON object, before connecting', async 
   const array = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
   assert.equal(array.exitCode, -4);
   assert.match(array.stderr, /must contain a JSON object/);
+  await writeFile(join(home, 'cfg.json'), JSON.stringify({ alias: 'REDACTED' }));
+  const placeholder = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
+  assert.equal(placeholder.exitCode, -4);
+  assert.match(placeholder.stderr, /"REDACTED" placeholder/);
   const missing = await run(['apply', 'automation', 'a1', '--file', 'gone.json']);
   assert.equal(missing.exitCode, -4);
   assert.match(missing.stderr, /does not exist/);
@@ -598,10 +603,7 @@ test('read-back rejects a changed script ID and names an existing backup only', 
   await Promise.all([verify(), verify({ id: 'script-id', alias: 'Before', sequence: [] })]);
 });
 
-async function backupForRollback(
-  state: string,
-  overrides: Partial<Parameters<typeof writeBackup>[1]> = {}
-) {
+async function backupForRollback(state: string, overrides: Partial<EditorBackup> = {}) {
   const backup = {
     backupId: '20251231T000000Z-aabbcc',
     context: 'home',

@@ -26,7 +26,7 @@ import {
   type DashboardReadResult
 } from '../dashboards.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
-import { redactData } from '../redact.ts';
+import { hasRedactionPlaceholder, redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { openHa } from '../ws.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
@@ -59,6 +59,11 @@ async function readConfigInput(context: HactlContext, file: string): Promise<unk
   if (typeof body !== 'object' || body === null || Array.isArray(body)) {
     throw new UsageError(
       `${source} must contain a JSON object, the kind HA stores for this config`
+    );
+  }
+  if (hasRedactionPlaceholder(body)) {
+    throw new UsageError(
+      `${source} contains a "REDACTED" placeholder; replace redacted values before applying`
     );
   }
   return body;
@@ -274,8 +279,9 @@ checks live entities for the same config ID and fails with conflict if one alrea
 exists without an editor config. --delete on a missing editor config fails with
 not_found. --file <path|-> gives the config as JSON — a single object of the kind
 HA stores, e.g. {"trigger": ..., "action": ...} for an automation; - reads standard
-input. Anything but a JSON object is a usage_error before connecting; YAML is not
-accepted. --delete (instead of --file) removes the config. One of the two is required.
+input. Anything but a JSON object, or an object holding a REDACTED placeholder, is a
+usage_error before connecting; YAML is not accepted.
+--delete (instead of --file) removes the config. One of the two is required.
 
 For \`dashboard\`: <id> is the exact URL path from \`hactl get dashboards\`. Unlisted
 paths fail with not_found; the default dashboard is excluded and never targeted.

@@ -32,7 +32,7 @@ const entityIdPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
 interface GuardFlags {
   readonly dryRun?: boolean;
-  readonly approve?: string;
+  readonly ifHash?: string;
 }
 
 const guardFlags = {
@@ -41,12 +41,12 @@ const guardFlags = {
     optional: true,
     brief: 'Print the preview without writing'
   },
-  approve: {
+  ifHash: {
     kind: 'parsed',
     parse: String,
     optional: true,
     brief: 'Approve the write with the hash a --dry-run printed',
-    placeholder: 'hash'
+    placeholder: 'sha256'
   }
 } as const;
 
@@ -56,12 +56,12 @@ const kebab = (name: string): string => name.replaceAll(/[A-Z]/g, (c) => `-${c.t
 const given = (value: unknown): boolean =>
   Array.isArray(value) ? value.length > 0 : value !== undefined && value !== false;
 
-function guard({ dryRun, approve }: GuardFlags): void {
-  if ((dryRun === true) === (approve !== undefined)) {
-    throw new UsageError('exactly one of --dry-run or --approve <hash> is required');
+function guard({ dryRun, ifHash }: GuardFlags): void {
+  if ((dryRun === true) === (ifHash !== undefined)) {
+    throw new UsageError('exactly one of --dry-run or --if-hash <sha256> is required');
   }
-  if (approve !== undefined && !hashPattern.test(approve)) {
-    throw new UsageError('--approve must be a 64-digit hexadecimal SHA-256 hash');
+  if (ifHash !== undefined && !hashPattern.test(ifHash)) {
+    throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
   }
 }
 
@@ -985,9 +985,9 @@ async function runPlan(
         `${plan.unavailable.join(' and ')} could not be read, so the ${plan.operation} of "${plan.id ?? plan.kind}" cannot be checked`
       );
     }
-    if (plan.hash !== (flags.approve as string).toLowerCase()) {
+    if (plan.hash !== (flags.ifHash as string).toLowerCase()) {
       throw new ConflictError(
-        `the registry changed since the --approve hash was made`,
+        `the registry changed since the --if-hash hash was made`,
         `Preview it again with \`${previewHint}\`.`
       );
     }
@@ -1112,9 +1112,9 @@ const idPositional = (placeholder: string, brief: string) =>
 const redactionHelp = `Credentials are printed as REDACTED; a secret without a recognizable name or
 shape cannot be caught.`;
 
-const createApprovalHelp = `Exactly one of --dry-run or --approve <hash> is required. --dry-run only reads
+const createApprovalHelp = `Exactly one of --dry-run or --if-hash <sha256> is required. --dry-run only reads
 and prints { "operation", "kind", "id", "before", "after", "problem", "changed",
-"hash" } (absent fields omitted). --approve <hash> needs an admin token,
+"hash" } (absent fields omitted). --if-hash <sha256> needs an admin token,
 rechecks the hash immediately before writing, fails with conflict on mismatch
 or a name clash, and prints { "operation", "kind", "id", "before", "after",
 "affected", "verified": true } after reading the created record back.
@@ -1123,9 +1123,9 @@ ${redactionHelp}`;
 
 const updateApprovalHelp = `At least one field flag is required; combining a flag with its --clear-*
 counterpart or opposing toggle fails with usage_error, and an unknown ID fails
-with not_found. Exactly one of --dry-run or --approve <hash> is required.
+with not_found. Exactly one of --dry-run or --if-hash <sha256> is required.
 --dry-run only reads and prints { "operation", "kind", "id", "before", "after",
-"changed", "hash" } (absent fields omitted). --approve <hash> needs an admin
+"changed", "hash" } (absent fields omitted). --if-hash <sha256> needs an admin
 token, rechecks the hash covering the request and modification time immediately
 before writing, fails with conflict on mismatch, writes nothing when stored
 values already match, and prints { "operation", "kind", "id", "before", "after",
@@ -1134,10 +1134,10 @@ of the previous state.
 
 ${redactionHelp}`;
 
-const deleteApprovalHelp = `An unknown ID fails with not_found. Exactly one of --dry-run or --approve
-<hash> is required. --dry-run only reads and prints { "operation", "kind", "id",
+const deleteApprovalHelp = `An unknown ID fails with not_found. Exactly one of --dry-run or --if-hash
+<sha256> is required. --dry-run only reads and prints { "operation", "kind", "id",
 "before", "after", "affected", "changed", "hash" } (absent fields omitted).
---approve <hash> needs an admin token, rechecks the hash covering the target and
+--if-hash <sha256> needs an admin token, rechecks the hash covering the target and
 affected records immediately before deleting, fails with conflict on mismatch,
 and prints { "operation", "kind", "id", "before", "after", "affected",
 "verified": true } after confirming the record is gone. The output is the only
@@ -1565,7 +1565,7 @@ one for the pending name and area. The preview adds "entityId" with the
 resulting ID and reports a collision or a different domain in "problem" (with no
 "hash") — automations, scripts and dashboards still referring to the old ID are
 not updated. If Home Assistant cannot propose an ID, "unavailable" lists
-"automaticId", no "hash" is given, and --approve fails with ha_error. Enabling a
+"automaticId", no "hash" is given, and --if-hash fails with ha_error. Enabling a
 disabled entity may report "requireRestart" or "reloadDelay".
 
 ${updateApprovalHelp}
@@ -1781,7 +1781,7 @@ export const registryRoutes = buildRouteMap<
 Creates, updates and deletes areas, floors and labels, and updates entity and
 device metadata — the organization \`hactl get\` and \`hactl search\` report.
 Exact IDs come from \`hactl get areas\`, \`floors\`, \`labels\`, \`entities\` and
-\`devices\`. Every command requires --dry-run or --approve <hash>: the dry run
+\`devices\`. Every command requires --dry-run or --if-hash <sha256>: the dry run
 prints the redacted before/after state, the records a delete clears, and a hash;
 the approval rechecks it immediately before writing. All writes need an admin
 token. See each command's --help.`

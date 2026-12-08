@@ -1,5 +1,15 @@
+import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
+import {
+  componentScope,
+  manifestHash,
+  pushComponent,
+  remoteManifest,
+  type ComponentFile,
+  type PresentManifest
+} from '../components.ts';
 import {
   backupsFolder,
   comparableConfigs,
@@ -10,7 +20,8 @@ import {
   readEditorConfig,
   referencesOf,
   sameConfig,
-  type Backup
+  type ComponentBackup,
+  type EditorBackup
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
@@ -38,10 +49,128 @@ const isDashboardBody = (value: unknown): value is DashboardBody =>
   typeof value === 'string' ||
   (typeof value === 'object' && value !== null && !Array.isArray(value));
 
+async function rollbackComponent(
+  context: HactlContext,
+  active: ActiveContext,
+  backup: ComponentBackup,
+  flags: RollbackFlags
+): Promise<void> {
+  if (flags.ifAbsent === true) {
+    throw new UsageError(
+      'component rollback requires --if-hash <sha256>; --if-absent is not supported for components'
+    );
+  }
+  const domain = backup.id;
+  const { token } = active;
+  const scope = componentScope(active.context, domain);
+  if (backup.ssh !== scope.target || !isDeepStrictEqual(backup.install, scope.install)) {
+    throw new UsageError(
+      `backup "${backup.backupId}" requires SSH target "${backup.ssh}" and its recorded install`,
+      `Set the SSH target with \`hactl ctx set ${active.context.name} --ssh ${backup.ssh}\`.`
+    );
+  }
+  const files = backup.files.map((file) => ({
+    path: file.path,
+    bytes: Buffer.from(file.base64, 'base64')
+  }));
+  const live = await remoteManifest(context.ssh, scope, domain, token);
+  const desiredFiles = new Map<string, ComponentFile>(
+    (live.absent ? [] : live.files).map((file) => [file.path, file] as [string, ComponentFile])
+  );
+  const restore: string[] = [];
+  let unchanged = 0;
+  for (const { path, bytes } of files) {
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    if (desiredFiles.get(path)?.sha256 === sha256) {
+      unchanged += 1;
+    } else {
+      restore.push(path);
+      desiredFiles.set(path, { path, size: bytes.length, sha256 });
+    }
+  }
+  const desiredList = [...desiredFiles.values()];
+  const desired: PresentManifest = {
+    absent: false,
+    hash: manifestHash(desiredList),
+    files: desiredList
+  };
+  if (flags.dryRun === true) {
+    printJson(
+      context,
+      redactData(
+        compact({
+          kind: 'custom-component',
+          id: domain,
+          currentHash: live.absent ? undefined : live.hash,
+          currentAbsent: live.absent ? true : undefined,
+          restore,
+          unchanged
+        }),
+        token
+      )
+    );
+    return;
+  }
+  const previewHint = `Review the live component with \`hactl rollback ${backup.backupId} --dry-run\` before retrying.`;
+  if (live.absent || live.hash !== flags.ifHash!.toLowerCase()) {
+    throw new ConflictError(
+      live.absent
+        ? `component "${domain}" is not present, so --if-hash cannot match`
+        : `component "${domain}" changed since the --if-hash hash was read`,
+      previewHint
+    );
+  }
+  if (restore.length === 0) {
+    printJson(context, {
+      kind: 'custom-component',
+      id: domain,
+      hash: live.hash,
+      restored: [],
+      restartRequired: false
+    });
+    return;
+  }
+  const backupBytes = new Map(files.map((file) => [file.path, file.bytes]));
+  const result = await pushComponent({
+    ssh: context.ssh,
+    sshBytes: context.sshBytes,
+    scope,
+    domain,
+    token,
+    desired,
+    bytes: async () =>
+      new Map(restore.map((path) => [path, backupBytes.get(path)!] as [string, Buffer])),
+    live,
+    expected: flags.ifHash!.toLowerCase(),
+    mtime: Math.floor(context.now().getTime() / 1000),
+    unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
+  });
+  if (result.type === 'refused') {
+    const error = result.error as Error;
+    throw result.mismatch === 'guard' && error instanceof ConflictError
+      ? new ConflictError(error.message, previewHint)
+      : error;
+  }
+  if (result.type === 'unverified') throw result.error;
+  printJson(
+    context,
+    redactData(
+      {
+        kind: 'custom-component',
+        id: domain,
+        hash: result.hash,
+        restored: [...result.added, ...result.changed],
+        restartRequired: true
+      },
+      token
+    )
+  );
+}
+
 async function rollbackDashboard(
   context: HactlContext,
   active: ActiveContext,
-  backup: Backup,
+  backup: EditorBackup,
   flags: RollbackFlags
 ): Promise<void> {
   if (flags.ifAbsent === true) {
@@ -124,15 +253,15 @@ async function rollbackDashboard(
 
 export const rollbackCommand = buildCommand<RollbackFlags, [string], HactlContext>({
   docs: {
-    brief: 'Restore an automation, script, scene or dashboard from an apply backup',
-    fullDescription: `Restore an automation, script, scene or dashboard from an apply backup
+    brief: 'Restore an automation, script, scene, dashboard or component from a backup',
+    fullDescription: `Restore an automation, script, scene, dashboard or component from a backup
 
-Reads a backup that \`hactl apply\` wrote as private recovery data in the hactl state
-folder: ~/.local/state/hactl/backups/<backupId>.json, or under
-$XDG_STATE_HOME/hactl/backups. The backup's context name and normalized URL must
-match the active context, or rollback fails with usage_error before contacting Home
-Assistant. A missing backup ID fails with not_found; invalid backup JSON or fields
-fail with config_error.
+Reads a backup that \`hactl apply\` or \`hactl components push\` wrote as private
+recovery data in the hactl state folder: ~/.local/state/hactl/backups/<backupId>.json,
+or under $XDG_STATE_HOME/hactl/backups. The backup's context name and normalized URL
+must match the active context, or rollback fails with usage_error before contacting
+Home Assistant. A component backup's SSH target and install must match too. A missing
+backup ID fails with not_found; invalid backup JSON or fields fail with config_error.
 
 Rollback needs an administrator token (for the editor config API or Lovelace
 WebSocket save); an authorization refusal fails with ha_error.
@@ -143,6 +272,11 @@ WebSocket save); an authorization refusal fails with ha_error.
   supported; rollback never clears a dashboard body or changes dashboard metadata).
   YAML-mode dashboards fail with conflict, and Home Assistant's recovery mode fails
   with ha_error.
+- For custom-component backups: a restore requires --if-hash <sha256> of the live
+  manifest (--if-absent is not supported), and the domain must be in the context's
+  component allowlist. The backup's files are laid over the live tree without
+  removing any, pushed over SSH with the hash rechecked remotely and verified by
+  read-back. Success prints {kind, id, hash, restored, restartRequired: true}.
 Rollback checks the expectation immediately before writing. A mismatch or a
 conflicting YAML-defined ID fails with conflict without writing. An unavailable
 read is an error, not absence. The check is client-side and cannot prevent a change
@@ -155,7 +289,10 @@ After writing, the config or dashboard body is read back and compared as with ap
 body). A mismatch fails with ha_error after the write. Success prints JSON
 {operation: "rollback", kind, id, hash, verified: true} with the read-back hash.
 
---dry-run writes nothing. It prints redacted JSON
+--dry-run writes nothing. For a component backup it prints redacted JSON
+{kind, id, currentHash | currentAbsent: true, restore, unchanged}: the live manifest
+hash, the backup paths differing from live, and the count matching. For other backups
+it prints
 {operation, kind, id, currentHash, currentAbsent, bodyAbsent, nextHash, diff, issues}.
 "currentHash" is the exact canonical hash of the stored config or dashboard body.
 For a missing editor config, "currentAbsent": true appears instead; for a confirmed
@@ -184,21 +321,22 @@ Replace the example ID and <sha256> with values from your instance and preview.
         kind: 'parsed',
         parse: String,
         optional: true,
-        brief: 'Restore only if the live config or dashboard body has this canonical hash',
+        brief:
+          'Restore only if the live config, dashboard body or component manifest has this hash',
         placeholder: 'sha256'
       },
       ifAbsent: {
         kind: 'boolean',
         optional: true,
         brief:
-          'Restore only if the editor config is confirmed absent (not supported for dashboards)'
+          'Restore only if the editor config is confirmed absent (only for automations, scripts and scenes)'
       }
     },
     positional: {
       kind: 'tuple',
       parameters: [
         {
-          brief: 'Backup ID from hactl apply',
+          brief: 'Backup ID from hactl apply or hactl components push',
           placeholder: 'backup-id',
           parse: String
         }
@@ -233,6 +371,10 @@ Replace the example ID and <sha256> with values from your instance and preview.
     }
     if (backup.kind === 'dashboard') {
       await rollbackDashboard(this, active, backup, flags);
+      return;
+    }
+    if (backup.kind === 'custom-component') {
+      await rollbackComponent(this, active, backup, flags);
       return;
     }
     const { kind, id, config } = backup;

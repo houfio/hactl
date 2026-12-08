@@ -24,6 +24,7 @@ import {
   remoteCommand,
   remoteManifest
 } from '../src/components.ts';
+import { writeBackup, type ComponentBackup } from '../src/config-store.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
 import { HaError, SshFailedError, SshNotConfiguredError, UsageError } from '../src/errors.ts';
 import { parseTar, tarBytes } from '../src/tar.ts';
@@ -655,7 +656,7 @@ test('push refuses live files missing from the source', async () => {
   assert.equal(ssh.calls.length, 1);
 });
 
-test('a noop push writes nothing and saves no preimage', async () => {
+test('a noop push writes nothing and saves no backup', async () => {
   const { run, ssh, state } = await setup();
   const source = await tree({ 'a.py': 'x' });
   const live = remoteComponent({ 'a.py': 'x' });
@@ -675,7 +676,7 @@ test('a noop push writes nothing and saves no preimage', async () => {
   assert.deepEqual(json.added, []);
   assert.deepEqual(json.changed, []);
   assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
-  await assert.rejects(readdir(join(state, 'hactl', 'components', 'preimages')));
+  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
 });
 
 test('push --if-absent uploads a manifest and files tar, then verifies by hash', async () => {
@@ -691,10 +692,10 @@ test('push --if-absent uploads a manifest and files tar, then verifies by hash',
   const now = new Date('2026-12-07T18:00:00.000Z');
   const result = await run(['components', 'push', 'my_int', '--from', source, '--if-absent'], now);
   assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { hash: string; restartRequired: boolean; preimage: string };
-  assert.equal(json.hash, desired.hash);
-  assert.equal(json.restartRequired, true);
-  assert.match(json.preimage, /^\d{8}T\d{6}Z-[0-9a-f]{6}$/);
+  const json = result.json() as Record<string, unknown>;
+  assert.equal(json['hash'], desired.hash);
+  assert.equal(json['restartRequired'], true);
+  assert.equal(json['backupId'], undefined);
   assert.ok(uploaded);
   const mtimes: number[] = [];
   for (let offset = 0; offset + 512 <= uploaded.length;) {
@@ -727,7 +728,7 @@ test('push --if-absent uploads a manifest and files tar, then verifies by hash',
   assert.equal(sent.get('files/sub/b.py')?.toString('utf8'), 'yy');
 });
 
-test('push saves a preimage of the replaced files with private modes', async () => {
+test('push writes a 0600 backup of the replaced files and prints its backupId', async () => {
   const { run, ssh, state } = await setup();
   const source = await tree({ 'a.py': 'new', 'b.py': 'b' });
   const live = remoteComponent({ 'a.py': 'old', 'b.py': 'b' });
@@ -752,23 +753,29 @@ test('push saves a preimage of the replaced files with private modes', async () 
     live.hash
   ]);
   assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { preimage: string; changed: string[] };
+  const json = result.json() as { backupId: string; changed: string[] };
   assert.deepEqual(json.changed, ['a.py']);
-  const root = join(state, 'hactl', 'components', 'preimages', json.preimage);
-  const saved = JSON.parse(await readFile(join(root, 'manifest.json'), 'utf8')) as {
+  assert.match(json.backupId, /^\d{8}T\d{6}Z-[0-9a-f]{6}$/);
+  const backupPath = join(state, 'hactl', 'backups', `${json.backupId}.json`);
+  const saved = JSON.parse(await readFile(backupPath, 'utf8')) as {
     context: string;
-    domain: string;
+    url: string;
+    kind: string;
+    id: string;
+    ssh: string;
+    install: unknown;
     manifest: { absent: boolean; hash: string };
-    replaced: string[];
+    files: { path: string; base64: string }[];
   };
   assert.equal(saved.context, 'home');
-  assert.equal(saved.domain, 'my_int');
+  assert.equal(saved.url, 'https://ha.example');
+  assert.equal(saved.kind, 'custom-component');
+  assert.equal(saved.id, 'my_int');
+  assert.equal(saved.ssh, 'lex@host');
+  assert.deepEqual(saved.install, { type: 'docker', container: 'ha' });
   assert.equal(saved.manifest.hash, live.hash);
-  assert.deepEqual(saved.replaced, ['a.py']);
-  assert.equal(await readFile(join(root, 'files', 'a.py'), 'utf8'), 'old');
-  assert.equal(((await stat(join(root, 'manifest.json'))).mode & 0o777).toString(8), '600');
-  assert.equal(((await stat(join(root, 'files', 'a.py'))).mode & 0o777).toString(8), '600');
-  assert.equal(((await stat(join(root, 'files'))).mode & 0o777).toString(8), '700');
+  assert.deepEqual(saved.files, [{ path: 'a.py', base64: Buffer.from('old').toString('base64') }]);
+  assert.equal(((await stat(backupPath)).mode & 0o777).toString(8), '600');
 });
 
 test('push fails before writing when a replaced file contains the token', async () => {
@@ -788,7 +795,7 @@ test('push fails before writing when a replaced file contains the token', async 
   ]);
   assert.match(result.stderr, /^ha_error.*active token/);
   assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
-  await assert.rejects(readdir(join(state, 'hactl', 'components', 'preimages')));
+  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
 });
 
 test('an interrupted write classifies verified, unknown and untouched files', async () => {
@@ -818,7 +825,7 @@ test('an interrupted write classifies verified, unknown and untouched files', as
   assert.match(result.stderr, /verified: a\.py/);
   assert.match(result.stderr, /untouched: b\.py/);
   assert.match(result.stderr, /unknown: none/);
-  assert.match(result.stderr, /preimage "\d{8}T\d{6}Z-[0-9a-f]{6}"/);
+  assert.match(result.stderr, /backup "\d{8}T\d{6}Z-[0-9a-f]{6}"/);
   assert.equal(ssh.calls.length, 4);
 });
 
@@ -882,4 +889,142 @@ test('push refuses a missing --from directory', async () => {
     '--if-absent'
   ]);
   assert.match(result.stderr, /usage_error.*no such directory/);
+});
+
+async function componentBackup(state: string, overrides: Partial<ComponentBackup> = {}) {
+  const backup = {
+    backupId: '20251231T000000Z-aabbcc',
+    context: 'home',
+    url: 'https://ha.example',
+    kind: 'custom-component' as const,
+    id: 'my_int',
+    createdAt: '2025-12-31T00:00:00.000Z',
+    ssh: 'lex@host',
+    install: { type: 'docker' as const, container: 'ha' },
+    manifest: { absent: true },
+    files: [] as { path: string; base64: string }[],
+    ...overrides
+  };
+  const folder = join(state, 'hactl', 'backups');
+  await mkdir(folder, { recursive: true });
+  await writeBackup(folder, backup);
+  return backup.backupId;
+}
+
+const b64 = (content: string) => Buffer.from(content).toString('base64');
+
+test('rollback --dry-run previews the files to restore over the live manifest', async () => {
+  const { run, ssh, state } = await setup();
+  const live = remoteComponent({ 'a.py': 'new', 'b.py': 'b' });
+  const backup = await componentBackup(state, {
+    files: [
+      { path: 'a.py', base64: b64('old') },
+      { path: 'b.py', base64: b64('b') },
+      { path: 'gone.py', base64: b64('x') }
+    ]
+  });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  const result = await run(['rollback', backup, '--dry-run']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    kind: 'custom-component',
+    id: 'my_int',
+    currentHash: live.hash,
+    restore: ['a.py', 'gone.py'],
+    unchanged: 1
+  });
+  assert.equal(ssh.calls.length, 1);
+});
+
+test('rollback lays the backup files over the live tree and verifies by read-back', async () => {
+  const { run, ssh, state } = await setup();
+  const live = remoteComponent({ 'a.py': 'new', 'added.py': 'kept' });
+  const desired = remoteComponent({ 'a.py': 'old', 'added.py': 'kept' });
+  const backup = await componentBackup(state, {
+    files: [{ path: 'a.py', base64: b64('old') }]
+  });
+  answerManifests(
+    ssh,
+    { code: 0, stdout: live.manifestOut },
+    { code: 0, stdout: desired.manifestOut }
+  );
+  let uploaded: Buffer | undefined;
+  ssh.respondBytes = (_command, input) => {
+    if (input === undefined) return { code: 0, stdout: live.archive };
+    uploaded = Buffer.from(input as Uint8Array);
+    return { code: 0, stdout: Buffer.from('moved a.py\n') };
+  };
+  const result = await run(['rollback', backup, '--if-hash', live.hash]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    kind: 'custom-component',
+    id: 'my_int',
+    hash: desired.hash,
+    restored: ['a.py'],
+    restartRequired: true
+  });
+  assert.ok(uploaded);
+  const sent = new Map(parseTar(uploaded).map((entry) => [entry.path, entry.bytes]));
+  assert.equal(sent.get('files/a.py')?.toString('utf8'), 'old');
+  assert.equal(sent.has('files/added.py'), false);
+});
+
+test('rollback fails conflict when the live hash differs from --if-hash', async () => {
+  const { run, ssh, state } = await setup();
+  const live = remoteComponent({ 'a.py': 'new' });
+  const backup = await componentBackup(state, {
+    files: [{ path: 'a.py', base64: b64('old') }]
+  });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  const result = await run(['rollback', backup, '--if-hash', 'f'.repeat(64)]);
+  assert.match(result.stderr, /^conflict.*changed since the --if-hash hash was read/);
+  assert.equal(ssh.calls.length, 1);
+});
+
+test('rollback refuses a backup bound to another SSH target before connecting', async () => {
+  const { run, ssh, state } = await setup();
+  const backup = await componentBackup(state, { ssh: 'root@other' });
+  const result = await run(['rollback', backup, '--dry-run']);
+  assert.match(result.stderr, /^usage_error.*root@other/);
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('rollback refuses --if-absent for a component backup', async () => {
+  const { run, ssh, state } = await setup();
+  const backup = await componentBackup(state);
+  const result = await run(['rollback', backup, '--if-absent']);
+  assert.match(result.stderr, /^usage_error.*--if-absent is not supported for components/);
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('a backup whose files already match live restores nothing', async () => {
+  const { run, ssh, state } = await setup();
+  const live = remoteComponent({ 'a.py': 'x' });
+  const backup = await componentBackup(state, {
+    files: [{ path: 'a.py', base64: b64('x') }]
+  });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  const result = await run(['rollback', backup, '--if-hash', live.hash]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    kind: 'custom-component',
+    id: 'my_int',
+    hash: live.hash,
+    restored: [],
+    restartRequired: false
+  });
+  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
+});
+
+test('rollback fails ha_error when a file it would overwrite contains the token', async () => {
+  const { run, ssh, state } = await setup();
+  const live = remoteComponent({ 'a.py': 'secret token-value here' });
+  const backup = await componentBackup(state, {
+    files: [{ path: 'a.py', base64: b64('old') }]
+  });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  const result = await run(['rollback', backup, '--if-hash', live.hash]);
+  assert.match(result.stderr, /^ha_error.*active token/);
+  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
 });

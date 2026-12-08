@@ -104,8 +104,8 @@ Then read with \`hactl get\` and \`hactl query\`, act with \`hactl call\` and se
 \`hactl overview\` summarizes the instance, \`hactl search\` finds resources by text,
 \`hactl related\` shows resources related to one and \`hactl traces\` follows automation
 and script runs. \`hactl watch\` streams live events. \`hactl check\` validates YAML without
-applying it, and \`hactl diagnose\` summarizes instance health or collects details
-about one target. \`hactl apply\` and \`hactl rollback\` manage editor-managed
+applying it, and \`hactl diagnose\` collects details about one entity, device or
+integration. \`hactl apply\` and \`hactl rollback\` manage editor-managed
 automation, script and scene configs and storage-mode dashboard bodies,
 \`hactl integration\` reloads or removes config entries, and \`hactl registry\`
 changes area, floor, label, entity and device metadata after a previewed approval.

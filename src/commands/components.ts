@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { resolveActiveContext } from '../active.ts';
+import { resolveActiveContext, type ActiveContext } from '../active.ts';
 import {
   componentBytesManifest,
   componentScope,
@@ -23,13 +23,13 @@ import {
   type ComponentScope,
   type PresentManifest
 } from '../components.ts';
-import { newBackupId } from '../config-store.ts';
+import { backupsFolder, newBackupId, writeBackup } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
+import { baseUrl } from '../contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { isNotFound } from '../json-file.ts';
 import { stateFolder } from '../paths.ts';
 import { redactText } from '../redact.ts';
-import type { Secret } from '../secret.ts';
 import { locked } from '../state-files.ts';
 
 const sha256Pattern = /^[0-9a-f]{64}$/i;
@@ -218,15 +218,14 @@ async function pushLocked(
   desired: PresentManifest,
   live: ComponentManifest,
   diff: ComponentDiff,
-  token: Secret,
-  contextName: string
+  active: ActiveContext
 ): Promise<void> {
+  const { token } = active;
   const state = join(stateFolder(context.env, context.homedir), 'components');
   const lock = createHash('sha256')
     .update(JSON.stringify([scope.target, scope.install, domain]))
     .digest('hex');
   await locked(state, lock, async () => {
-    const preimage = newBackupId(context.now());
     const written = [...diff.added, ...diff.changed];
     const result = await pushComponent({
       ssh: context.ssh,
@@ -247,26 +246,36 @@ async function pushLocked(
       live,
       expected: flags.ifAbsent === true ? 'absent' : (flags.ifHash as string).toLowerCase(),
       mtime: Math.floor(context.now().getTime() / 1000),
-      preimageDir: join(state, 'preimages', preimage),
-      preimageMeta: {
-        version: 1,
-        context: contextName,
-        target: scope.target,
-        install: scope.install,
-        domain,
-        manifest: live,
-        createdAt: context.now().toISOString()
+      saveBackup: async (replaced) => {
+        if (replaced.size === 0) return undefined;
+        const backupId = newBackupId(context.now());
+        await writeBackup(backupsFolder(context), {
+          backupId,
+          context: active.context.name,
+          url: baseUrl(active.context),
+          kind: 'custom-component',
+          id: domain,
+          createdAt: context.now().toISOString(),
+          ssh: scope.target,
+          install: scope.install,
+          manifest: live,
+          files: [...replaced.entries()].map(([path, body]) => ({
+            path,
+            base64: body.toString('base64')
+          }))
+        });
+        return backupId;
       },
-      preimageRef: preimage,
       unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
     });
     if (result.type === 'refused') {
-      throw result.mismatch === 'guard' && result.error instanceof ConflictError
+      const error = result.error as Error;
+      throw result.mismatch === 'guard' && error instanceof ConflictError
         ? new ConflictError(
-            result.error.message,
+            error.message,
             `Read it again with \`hactl components pull ${domain} --dry-run\`.`
           )
-        : result.error;
+        : error;
     }
     if (result.type === 'unverified') throw result.error;
     printJson(context, {
@@ -275,7 +284,7 @@ async function pushLocked(
       added: diff.added.map((path) => redactText(path, token)),
       changed: diff.changed.map((path) => redactText(path, token)),
       restartRequired: true,
-      preimage
+      ...(result.backup === undefined ? {} : { backupId: result.backup })
     });
   });
 }
@@ -302,17 +311,18 @@ a file present on the instance but missing from --from fails conflict, because
 hactl never removes live files. When the source has nothing new to write, the
 push is a noop and no remote command runs.
 
-Before writing, the live bytes of every replaced file are saved as a preimage in
-$XDG_STATE_HOME/hactl/components/preimages/<id> (or
-~/.local/state/hactl/components/preimages/<id>), with mode 0700 folders and 0600
-files. A failed or unverifiable write reports which files verified, which are
-unknown and which were left untouched, and names the preimage.
+Before writing, the live bytes of every replaced file are saved as a backup in
+$XDG_STATE_HOME/hactl/backups/<backupId>.json (or
+~/.local/state/hactl/backups/<backupId>.json) — the same private recovery data
+\`hactl apply\` writes, restored with \`hactl rollback\`. A push that only adds
+files writes no backup. A failed or unverifiable write reports which files
+verified, which are unknown and which were left untouched, and names the backup.
 
 A pushed component does not load or reload by itself: restarting Home
 Assistant is a separate manual action.
 
 --dry-run prints {domain, live, hash, added, changed, unchanged} and only reads.
-Success prints {domain, hash, added, changed, restartRequired, preimage}.
+Success prints {domain, hash, added, changed, restartRequired, backupId}.
 Recognizable credentials print as REDACTED, but a secret without a
 recognizable name or shape cannot be caught — review the output before
 sharing it.
@@ -410,18 +420,7 @@ Replace the example domain with one from your instance:
       });
       return;
     }
-    await pushLocked(
-      this,
-      flags,
-      scope,
-      domain,
-      source,
-      desired,
-      live,
-      diff,
-      token,
-      active.context.name
-    );
+    await pushLocked(this, flags, scope, domain, source, desired, live, diff, active);
   }
 });
 

@@ -46,7 +46,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **THEN** the template string is not treated as an unknown entity id
 
 ### Requirement: Config input
-`hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete`, else fail with `usage_error` without connecting. `--file` SHALL hold one JSON object (`-` reads standard input); anything else, including YAML, fails with `usage_error` before connecting.
+`hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete`, else fail with `usage_error` without connecting. `--file` SHALL hold one JSON object (`-` reads standard input); anything else, including YAML, or an object holding a redaction placeholder, fails with `usage_error` before connecting.
 
 #### Scenario: Conflicting file and delete flags
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --delete`
@@ -54,6 +54,10 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 
 #### Scenario: YAML file
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml` and the file holds YAML
+- **THEN** it fails with `usage_error` and opens no connection
+
+#### Scenario: Placeholder copied from output
+- **WHEN** the file holds a value `REDACTED` copied from `hactl get automations` output
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Dry-run preview
@@ -139,3 +143,19 @@ A mutating rollback SHALL require exactly one of `--if-hash <sha256>` or `--if-a
 - **GIVEN** a live YAML-defined script has the backup's config key and a renamed entity ID
 - **WHEN** the editor config is absent and the user attempts rollback with `--if-absent`
 - **THEN** rollback fails with `conflict` without writing
+
+### Requirement: Component rollback
+`hactl rollback <backup-id>` SHALL accept component backups, bound to their context name, normalized URL, SSH target and install, failing with `usage_error` before connecting on a mismatch. `--dry-run` SHALL print the live manifest hash and the redacted backup paths that differ from live. A restore SHALL require `--if-hash` of the live manifest, lay the backup's files over the live tree without removing any, and verify by read-back.
+
+#### Scenario: Restore replaced files
+- **GIVEN** a push replaced `__init__.py` and wrote a backup
+- **WHEN** the user runs rollback for it with the current live manifest hash
+- **THEN** `__init__.py` has its previous bytes, files the push added remain, and the output reports `restartRequired: true`
+
+#### Scenario: Live tree changed after the preview
+- **WHEN** the live manifest hash differs from `--if-hash` at restore time
+- **THEN** rollback fails with `conflict` and changes no file
+
+#### Scenario: Backup for another target
+- **WHEN** the active context's SSH target or install differs from the backup's
+- **THEN** rollback fails with `usage_error` without connecting

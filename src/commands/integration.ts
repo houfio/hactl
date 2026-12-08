@@ -262,7 +262,7 @@ Replace the example entry ID with one from your instance.
 
 interface DeleteFlags {
   readonly dryRun?: boolean;
-  readonly approve?: string;
+  readonly ifHash?: string;
 }
 
 const deleteCommand = buildCommand<DeleteFlags, [string], HactlContext>({
@@ -271,7 +271,7 @@ const deleteCommand = buildCommand<DeleteFlags, [string], HactlContext>({
     fullDescription: `Remove a config entry after reviewing its impact
 
 Removes the exact entry \`hactl get integrations\` lists as <entry-id>, after an
-impact preview guards it. Exactly one of --dry-run and --approve <hash> is
+impact preview guards it. Exactly one of --dry-run and --if-hash <sha256> is
 required; a missing entry fails with not_found.
 
 --dry-run only reads, but even it needs an admin token: Home Assistant guards
@@ -284,7 +284,7 @@ entities the entry owns are removed, a device it is the only entry of is
 removed, and a device shared with other entries is only unlinked. If a registry
 cannot be read, "unavailable" names it and no "hash" is given.
 
---approve <hash> repeats the preview right before deleting and fails with
+--if-hash <sha256> repeats the preview right before deleting and fails with
 conflict when its hash differs, or ha_error if a registry cannot be read, so
 what gets deleted is always the reviewed impact. On success it prints
 { "id", "requireRestart", "verified": true } after checking the entry is gone;
@@ -299,10 +299,10 @@ for editor-managed configs and dashboards. The removal itself needs an admin tok
 too. Credentials are printed as REDACTED; a secret without a recognizable name
 or shape cannot be caught.
 
-Replace the example entry ID and <hash> with values from your instance and preview.
+Replace the example entry ID and <sha256> with values from your instance and preview.
 
   hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --dry-run
-  hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --approve <hash>`
+  hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --if-hash <sha256>`
   },
   parameters: {
     flags: {
@@ -311,12 +311,12 @@ Replace the example entry ID and <hash> with values from your instance and previ
         optional: true,
         brief: 'Print the predicted impact and approval hash without deleting'
       },
-      approve: {
+      ifHash: {
         kind: 'parsed',
         parse: String,
         optional: true,
         brief: 'Approve deletion with the hash a --dry-run printed',
-        placeholder: 'hash'
+        placeholder: 'sha256'
       }
     },
     positional: {
@@ -325,13 +325,13 @@ Replace the example entry ID and <hash> with values from your instance and previ
     }
   },
   async func(this: HactlContext, flags, id) {
-    if ((flags.dryRun === true) === (flags.approve !== undefined)) {
+    if ((flags.dryRun === true) === (flags.ifHash !== undefined)) {
       throw new UsageError(
-        'hactl integration delete requires exactly one of --dry-run or --approve <hash>'
+        'hactl integration delete requires exactly one of --dry-run or --if-hash <sha256>'
       );
     }
-    if (flags.approve !== undefined && !hashPattern.test(flags.approve)) {
-      throw new UsageError('--approve must be a 64-digit hexadecimal SHA-256 hash');
+    if (flags.ifHash !== undefined && !hashPattern.test(flags.ifHash)) {
+      throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
     }
     const active = await resolveActiveContext(this);
     const { token } = active;
@@ -374,9 +374,9 @@ Replace the example entry ID and <hash> with values from your instance and previ
           `the ${impact.unavailable.join(' and ')} registry could not be read, so the impact of deleting "${id}" cannot be checked`
         );
       }
-      if (impact.hash !== (flags.approve as string).toLowerCase()) {
+      if (impact.hash !== (flags.ifHash as string).toLowerCase()) {
         throw new ConflictError(
-          `the impact of deleting "${id}" changed since the --approve hash was made`,
+          `the impact of deleting "${id}" changed since the --if-hash hash was made`,
           `Preview it again with \`hactl integration delete ${id} --dry-run\`.`
         );
       }

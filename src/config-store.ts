@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
 import type { HactlContext } from './context.ts';
+import { install } from './contexts.ts';
 import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
 import { getConfig, getJson } from './ha.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
@@ -229,7 +230,7 @@ export function configDiff(
   );
 }
 
-const backupSchema = type({
+const editorBackup = type({
   backupId: 'string',
   context: 'string',
   url: 'string',
@@ -239,6 +240,23 @@ const backupSchema = type({
   config: 'unknown'
 });
 
+const componentBackup = type({
+  backupId: 'string',
+  context: 'string',
+  url: 'string',
+  kind: `'custom-component'`,
+  id: 'string',
+  createdAt: 'string',
+  ssh: 'string',
+  install,
+  manifest: 'unknown',
+  files: type({ path: 'string', base64: 'string' }).array()
+});
+
+const backupSchema = editorBackup.or(componentBackup);
+
+export type EditorBackup = typeof editorBackup.infer;
+export type ComponentBackup = typeof componentBackup.infer;
 export type Backup = typeof backupSchema.infer;
 
 const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);

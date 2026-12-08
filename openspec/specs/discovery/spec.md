@@ -7,12 +7,12 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 ## Requirements
 
 ### Requirement: Instance overview
-`hactl overview` SHALL read the active context without SSH and print compact JSON: `version`, `state`, `counts` (entities with a state, devices, areas, floors, labels, services), sorted `domains` (`domain`, `total`, nonzero `unavailable` and `unknown`), `unhealthyIntegrations` (`id`, `domain`, `title`, `state`, optional `reason`), and `repairs` (non-ignored issue `total`, `bySeverity` when nonempty). Omit refused or unsupported sections and name them in `unavailable` (`integrations`, `repairs`).
+`hactl overview` SHALL read the active context without SSH and print compact JSON: `version`, `state`, `counts` (entities with a state, devices, areas, floors, labels, services), sorted `domains` (`domain`, `total`, nonzero `unavailable` and `unknown`), `unhealthyIntegrations` (`id`, `domain`, `title`, `state`, optional `reason`), `repairs` (non-ignored `total`, `bySeverity` when nonempty) and the health lists. Refused or unsupported sections are omitted and named in `unavailable`.
 
 #### Scenario: Healthy instance
 - **GIVEN** an instance with 3 lights (1 unavailable), 2 areas, all integrations loaded, and no repairs
 - **WHEN** the user runs `hactl overview`
-- **THEN** it prints `version`, `state`, `counts`, `domains` with `light` having `total: 3` and `unavailable: 1`, `unhealthyIntegrations: []`, and `repairs: { "total": 0 }`
+- **THEN** it prints `version`, `state`, `counts`, `domains` with `light` having `total: 3` and `unavailable: 1`, `unhealthyIntegrations: []`, `repairs: { "total": 0 }` and that light in `unavailableEntities`
 
 #### Scenario: Failed integration
 - **GIVEN** a config entry for `mqtt` is in state `setup_error` with reason `Cannot connect`
@@ -73,3 +73,16 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 #### Scenario: Unsupported kind
 - **WHEN** the user runs `hactl related widget foo`
 - **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Overview health lists
+`unavailableEntities` SHALL hold the sorted IDs of entities in state `unavailable` and `recentErrors` the Core log lines containing `ERROR` or `WARNING`, oldest first. `--limit <n>` (default 25) SHALL keep the first `n` IDs and the last `n` lines. When HA refuses the Core log, `recentErrors` SHALL be omitted and `logs` named in `unavailable`.
+
+#### Scenario: Non-admin token
+- **GIVEN** the token is not an admin's and HA refuses the Core log
+- **WHEN** the user runs `hactl overview`
+- **THEN** it succeeds without `recentErrors` and `unavailable` includes `"logs"`
+
+#### Scenario: Bounded lists
+- **GIVEN** 40 entities are `unavailable`
+- **WHEN** the user runs `hactl overview --limit 10`
+- **THEN** `unavailableEntities` holds the first 10 of their sorted IDs

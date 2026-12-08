@@ -262,7 +262,7 @@ A setting SHALL be in the shared schema only if any folder may set it safely: it
 - **THEN** the folder's permissions are no broader than 0700 and `contexts.json`'s are no broader than 0600
 
 ### Requirement: State folder
-The hactl state folder SHALL be `$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when `XDG_STATE_HOME` is unset or empty. It holds `backups/` for `hactl apply` / `hactl rollback`, `components/` for `hactl components` preimages and locks, `sync/` for `hactl sync` state, and any other subfolder a capability defines for its private recovery data. Folders SHALL be created with mode `0700`, and files SHALL be written atomically with mode `0600`.
+The hactl state folder SHALL be `$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when `XDG_STATE_HOME` is unset or empty. It holds `backups/` for the backups `apply` and `components push` write for `rollback`, `components/` for `hactl components` locks, `sync/` for `hactl sync` state, and any other subfolder a capability defines for its private recovery data. Folders SHALL be created with mode `0700`, and files SHALL be written atomically with mode `0600`.
 
 #### Scenario: XDG state set
 - **GIVEN** `XDG_STATE_HOME=/tmp/s`

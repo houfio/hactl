@@ -280,7 +280,7 @@ test('plans store no raw bodies; redacted exports, placeholders and token-bearin
     /new-credential|abc\.def\.ghi|password/
   );
   const apply = await f.apply(review.planId);
-  assert.match(apply.stderr, /active token/);
+  assert.match(apply.stderr, /ha_error.*active token/);
   assert.doesNotMatch(apply.stderr, /abc\.def\.ghi/);
   assert.equal((await f.inspect(journalId(apply.stderr))).operations[0].outcome, 'failed');
   await assert.rejects(readdir(join(f.privateRoot, 'preimages')), /ENOENT/);

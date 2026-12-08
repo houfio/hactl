@@ -8,7 +8,6 @@ import {
   configEntries,
   deviceRegistry,
   entityRegistry,
-  isUnhealthyEntry,
   repairIssues,
   states,
   toDevices,
@@ -34,7 +33,6 @@ import { coreLogTail } from './logs.ts';
 import { relatedOf } from './related.ts';
 
 const defaultLimit = 25;
-const errorLines = /\b(?:ERROR|WARNING)\b/;
 
 interface DiagnoseFlags {
   readonly device?: string;
@@ -49,13 +47,6 @@ interface Bundle {
   readonly repairs?: readonly Repair[];
   readonly related?: Readonly<Record<string, readonly string[]>>;
   readonly logs?: readonly string[];
-}
-
-interface InstanceBundle {
-  readonly unhealthyIntegrations?: readonly Integration[];
-  readonly unavailableEntities: readonly string[];
-  readonly repairs?: readonly Repair[];
-  readonly recentErrors?: readonly string[];
 }
 
 type Optional = <T>(name: string, read: () => Promise<T>) => Promise<T | undefined>;
@@ -184,71 +175,22 @@ async function diagnoseTarget(
   };
 }
 
-async function diagnoseInstance(
-  session: HaSession,
-  token: Secret,
-  limit: number,
-  optional: Optional
-): Promise<InstanceBundle> {
-  const current = parseResult(states, await session.send('get_states'), 'get_states', token);
-  const unavailableEntities = current
-    .filter((state) => state.state === 'unavailable')
-    .map((state) => state.entity_id)
-    .sort()
-    .slice(0, limit);
-
-  const entryFile = await optional('integrations', () => session.send('config_entries/get'));
-  const unhealthy =
-    entryFile === undefined
-      ? undefined
-      : toIntegrations(
-          parseResult(configEntries, entryFile, 'config_entries/get', token).filter(
-            isUnhealthyEntry
-          )
-        ).slice(0, limit);
-
-  const issueFile = await optional('repairs', () => session.send('repairs/list_issues'));
-  const repairs =
-    issueFile === undefined
-      ? undefined
-      : toRepairs(parseResult(repairIssues, issueFile, 'repairs/list_issues', token))
-          .filter((issue) => issue.ignored !== true)
-          .slice(0, limit);
-
-  const recentErrors = await optional('logs', async () =>
-    (await coreLogTail(session, undefined, token))
-      .filter((line) => errorLines.test(line))
-      .slice(-limit)
-  );
-
-  return {
-    ...(unhealthy === undefined ? {} : { unhealthyIntegrations: unhealthy }),
-    unavailableEntities,
-    ...(repairs === undefined ? {} : { repairs }),
-    ...(recentErrors === undefined ? {} : { recentErrors })
-  };
-}
-
 export const diagnoseCommand = buildCommand<DiagnoseFlags, [string | undefined], HactlContext>({
   docs: {
-    brief: 'Collect troubleshooting details for the instance or one target',
-    fullDescription: `Collect troubleshooting details for the instance or one target
+    brief: 'Collect troubleshooting details for one entity, device or integration',
+    fullDescription: `Collect troubleshooting details for one entity, device or integration
 
 Prints one JSON object. <id> (an entity ID), --device and --integration are mutually
-exclusive. Use \`hactl get entities\`, \`hactl get devices\` or \`hactl get integrations\`
-to find entity IDs, device IDs or integration domains.
+exclusive and exactly one is required; without a target it fails with usage_error and
+points to \`hactl overview\`. Use \`hactl get entities\`, \`hactl get devices\` or
+\`hactl get integrations\` to find entity IDs, device IDs or integration domains.
 
-With a target, the bundle can include "entity", "device", "integration" (domain and
-matching config entries), "repairs" (matching issues, including ignored ones), "related"
-(resource IDs by kind) and "logs" (recent Core lines for the first matching domain).
---limit caps only "logs" in this mode. An unknown entity or device fails with not_found;
-so does an integration domain with no matching entries, if entries could be read.
-
-Without a target, the bundle includes "unavailableEntities" (IDs in state "unavailable")
-and, when accessible, "unhealthyIntegrations" (not loaded and not manually disabled),
-"repairs" (non-ignored issues) and "recentErrors" (Core lines containing ERROR or WARNING).
---limit caps each of those arrays. Entity IDs, config entries and issues sort by ID;
-log lines are oldest first. The default limit in both modes is ${defaultLimit}.
+The bundle can include "entity", "device", "integration" (domain and matching config
+entries), "repairs" (matching issues, including ignored ones), "related" (resource IDs
+by kind) and "logs" (recent Core lines for the first matching domain, needing an admin
+token). --limit caps only "logs" (default ${defaultLimit}). An unknown entity or device
+fails with not_found; so does an integration domain with no matching entries, if entries
+could be read.
 
 Only reads: it changes nothing and needs no SSH. Use \`hactl check\` to validate YAML,
 \`hactl related\` to see what refers to a resource, and \`hactl traces\` to inspect stored
@@ -264,8 +206,7 @@ Replace the example entity and device IDs and integration domain with your own.
 
   hactl diagnose sensor.kitchen_temp
   hactl diagnose --device 3b85b62854284a0891d755d769367098
-  hactl diagnose --integration mqtt
-  hactl diagnose`
+  hactl diagnose --integration mqtt`
   },
   parameters: {
     flags: {
@@ -273,7 +214,7 @@ Replace the example entity and device IDs and integration domain with your own.
       integration: filterFlag('Integration domain to diagnose, e.g. mqtt', 'domain'),
       limit: {
         ...listFlags.limit,
-        brief: `Cap log lines for a target or each list for the instance (positive whole number, default ${defaultLimit})`
+        brief: `Cap log lines (positive whole number, default ${defaultLimit})`
       }
     },
     positional: { kind: 'tuple', parameters: [idParameter('Entity ID to diagnose')] }
@@ -287,11 +228,17 @@ Replace the example entity and device IDs and integration domain with your own.
           : flags.integration !== undefined
             ? { kind: 'integration', id: flags.integration }
             : undefined;
-    if (
-      [entityId, flags.device, flags.integration].filter((chosen) => chosen !== undefined).length >
-      1
-    ) {
+    const chosen = [entityId, flags.device, flags.integration].filter(
+      (value) => value !== undefined
+    );
+    if (chosen.length > 1) {
       throw new UsageError('pass only one of an entity ID, --device or --integration');
+    }
+    if (target === undefined) {
+      throw new UsageError(
+        'diagnose needs a target: an entity ID, --device or --integration',
+        'Use `hactl overview` for instance health.'
+      );
     }
     const limit = flags.limit ?? defaultLimit;
     const active = await resolveActiveContext(this);
@@ -300,10 +247,7 @@ Replace the example entity and device IDs and integration domain with your own.
     const optional: Optional = (name, read) => optionalRead(unavailable, name, read);
     const session = await openHa(this.connect, active);
     try {
-      const bundle =
-        target === undefined
-          ? await diagnoseInstance(session, token, limit, optional)
-          : await diagnoseTarget(session, token, target, limit, optional);
+      const bundle = await diagnoseTarget(session, token, target, limit, optional);
       printJson(
         this,
         redactData(

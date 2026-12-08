@@ -47,8 +47,9 @@ async function setup() {
     'config_entries/get': entries,
     'repairs/list_issues': issues
   };
+  ha.logs = ['INFO boot done', 'WARNING hue bridge slow', 'ERROR mqtt failed password=hunter2'];
   const ssh = new FakeSsh();
-  const overview = () => hactl(['overview'], { home, keychain, ha, ssh });
+  const overview = (...args: string[]) => hactl(['overview', ...args], { home, keychain, ha, ssh });
   return { overview, ha, ssh };
 }
 
@@ -76,7 +77,9 @@ test('overview snapshots a healthy instance without any SSH call', async () => {
         reason: 'cannot connect'
       }
     ],
-    repairs: { total: 2, bySeverity: { error: 1, warning: 1 } }
+    repairs: { total: 2, bySeverity: { error: 1, warning: 1 } },
+    unavailableEntities: [],
+    recentErrors: ['WARNING hue bridge slow', 'ERROR mqtt failed password=REDACTED']
   });
   assert.deepEqual(ssh.calls, []);
 });
@@ -102,7 +105,9 @@ test('overview counts unavailable and unknown states per domain', async () => {
         reason: 'cannot connect'
       }
     ],
-    repairs: { total: 2, bySeverity: { error: 1, warning: 1 } }
+    repairs: { total: 2, bySeverity: { error: 1, warning: 1 } },
+    unavailableEntities: ['light.attic'],
+    recentErrors: ['WARNING hue bridge slow', 'ERROR mqtt failed password=REDACTED']
   });
 });
 
@@ -139,8 +144,29 @@ test('overview prints repairs total 0 without bySeverity', async () => {
         reason: 'cannot connect'
       }
     ],
-    repairs: { total: 0 }
+    repairs: { total: 0 },
+    unavailableEntities: [],
+    recentErrors: ['WARNING hue bridge slow', 'ERROR mqtt failed password=REDACTED']
   });
+});
+
+test('overview bounds the health lists with --limit', async () => {
+  const { overview, ha } = await setup();
+  ha.results['get_states'] = [
+    { entity_id: 'sensor.c', state: 'unavailable', attributes: {}, last_changed: '2026' },
+    { entity_id: 'light.a', state: 'unavailable', attributes: {}, last_changed: '2026' }
+  ];
+  const result = (await overview('--limit', '1')).json() as Record<string, unknown>;
+  assert.deepEqual(result['unavailableEntities'], ['light.a']);
+  assert.deepEqual(result['recentErrors'], ['ERROR mqtt failed password=REDACTED']);
+});
+
+test('overview omits recentErrors and names logs when the Core log is refused', async () => {
+  const { overview, ha } = await setup();
+  ha.failures['system_log/subscribe_raw'] = { code: 'unauthorized', message: 'Unauthorized' };
+  const result = (await overview()).json() as Record<string, unknown>;
+  assert.equal('recentErrors' in result, false);
+  assert.deepEqual(result['unavailable'], ['logs']);
 });
 
 test('overview redacts an integration error reason containing the token', async () => {

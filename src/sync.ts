@@ -28,7 +28,7 @@ import {
 } from './errors.ts';
 import { isNotFound } from './json-file.ts';
 import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
-import { locked, remove, replaceBytes, save } from './state-files.ts';
+import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
 import {
   desiredOf,
   exportLive,
@@ -539,7 +539,7 @@ function containsLiteral(value: unknown, literal: string): boolean {
 function checkPreimage(sync: Sync, live: unknown) {
   const token = sync.active.token.reveal();
   if (live !== null && live !== undefined && token !== '' && containsLiteral(live, token)) {
-    throw new ConflictError(
+    throw new HaError(
       'stored config contains the active token; no preimage or HA write is allowed'
     );
   }
@@ -755,15 +755,26 @@ async function executeComponentWrite(
     },
     expectedRoot: enrollment.route?.configRoot,
     mtime: Math.floor(context.now().getTime() / 1000),
-    preimageDir: preimageDirPath(folder, journal.id, index),
-    preimageMeta: {
-      version: 1,
-      context: active.context.name,
-      target: scope.target,
-      install: scope.install,
-      domain: item.id,
-      manifest: liveTree,
-      createdAt: context.now().toISOString()
+    saveBackup: async (replaced) => {
+      const dir = preimageDirPath(folder, journal.id, index);
+      await save(join(dir, 'manifest.json'), {
+        version: 1,
+        context: active.context.name,
+        target: scope.target,
+        install: scope.install,
+        domain: item.id,
+        manifest: liveTree,
+        createdAt: context.now().toISOString(),
+        replaced: diff.changed
+      });
+      for (const [relpath, body] of replaced) {
+        const file = join(dir, 'files', ...relpath.split('/'));
+        // eslint-disable-next-line no-await-in-loop -- Private modes per file; order keeps failures simple.
+        await privateDir(dirname(file));
+        // eslint-disable-next-line no-await-in-loop
+        await replaceBytes(file, body, true);
+      }
+      return undefined;
     },
     beforeDispatch: async () => {
       op.outcome = 'in-flight';

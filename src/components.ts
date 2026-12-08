@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { lstat, readdir, readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { ContextDefinition } from './contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
 import { hasRedactionPlaceholder, redactText } from './redact.ts';
@@ -13,7 +13,6 @@ import {
   type SshBytesRunner,
   type SshRunner
 } from './ssh.ts';
-import { privateDir, replaceBytes, save } from './state-files.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
 
 export const componentDomainPattern = /^[a-z0-9_]+$/;
@@ -546,18 +545,21 @@ export interface ComponentPush {
   readonly domain: string;
   readonly token: Secret;
   readonly desired: PresentManifest;
-  /** Read after the preimage, before the guard resolves: the bytes of added + changed files. */
+  /** Read after the backup, before the guard resolves: the bytes of added + changed files. */
   readonly bytes: () => Promise<ReadonlyMap<string, Buffer>>;
   readonly live: ComponentManifest;
-  /** The remote guard; a thunk may re-read live after the preimage is saved. */
+  /** The remote guard; a thunk may re-read live after the backup is saved. */
   readonly expected: 'absent' | string | (() => Promise<'absent' | string>);
   readonly expectedRoot?: string | undefined;
   readonly mtime: number;
-  readonly preimageDir: string;
-  /** Saved as manifest.json with `replaced` added; mode 0700 dirs, 0600 files. */
-  readonly preimageMeta: Readonly<Record<string, unknown>>;
+  /**
+   * Called with the replaced files' live bytes after the token check, before the write.
+   * Returns the backup's reference for the unverified message, or undefined for none.
+   */
+  readonly saveBackup?:
+    | ((replaced: ReadonlyMap<string, Buffer>) => Promise<string | undefined>)
+    | undefined;
   readonly beforeDispatch?: (() => Promise<void>) | undefined;
-  readonly preimageRef?: string | undefined;
   readonly unverifiedHint: string;
 }
 
@@ -567,14 +569,16 @@ export type ComponentPushResult =
       readonly hash: string;
       readonly added: readonly string[];
       readonly changed: readonly string[];
+      readonly backup?: string | undefined;
     }
   | { readonly type: 'refused'; readonly error: unknown; readonly mismatch?: 'route' | 'guard' }
   | { readonly type: 'unverified'; readonly outcome: WriteOutcome; readonly error: HaError };
 
 /**
- * The guarded push shared by `components push` and sync: fetch replaced bytes, save the
- * preimage, then one staged remote write, read back and classify. Nothing before dispatch
- * throws: pre-dispatch failures return 'refused', post-dispatch ambiguity 'unverified'.
+ * The guarded push shared by `components push`, sync and rollback: fetch replaced bytes,
+ * save the backup, then one staged remote write, read back and classify. Nothing before
+ * dispatch throws: pre-dispatch failures return 'refused', post-dispatch ambiguity
+ * 'unverified'.
  */
 export async function pushComponent(args: ComponentPush): Promise<ComponentPushResult> {
   const { sshBytes, scope, domain, token, desired, live } = args;
@@ -583,6 +587,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
   const written = [...diff.added, ...diff.changed];
   let expected: 'absent' | string;
   let bytes: ReadonlyMap<string, Buffer>;
+  let backup: string | undefined;
   try {
     const replaced = new Map<string, Buffer>();
     if (diff.changed.length > 0) {
@@ -596,21 +601,11 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       const secret = Buffer.from(token.reveal(), 'utf8');
       if (secret.length > 0 && [...replaced.values()].some((body) => body.includes(secret))) {
         throw new HaError(
-          `${describe} contains the active token, so no preimage was written and the live files were not changed`
+          `${describe} contains the active token, so no backup was written and the live files were not changed`
         );
       }
     }
-    await save(join(args.preimageDir, 'manifest.json'), {
-      ...args.preimageMeta,
-      replaced: diff.changed
-    });
-    for (const [relpath, body] of replaced) {
-      const file = join(args.preimageDir, 'files', ...relpath.split('/'));
-      // eslint-disable-next-line no-await-in-loop -- Private modes per file; order keeps failures simple.
-      await privateDir(dirname(file));
-      // eslint-disable-next-line no-await-in-loop
-      await replaceBytes(file, body, true);
-    }
+    backup = await args.saveBackup?.(replaced);
     bytes = await args.bytes();
     expected = typeof args.expected === 'function' ? await args.expected() : args.expected;
     await args.beforeDispatch?.();
@@ -640,7 +635,13 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
   }
   const back = await remoteManifest(args.ssh, scope, domain, token).catch(() => undefined);
   if (result.code === 0 && back !== undefined && !back.absent && back.hash === desired.hash) {
-    return { type: 'verified', hash: desired.hash, added: diff.added, changed: diff.changed };
+    return {
+      type: 'verified',
+      hash: desired.hash,
+      added: diff.added,
+      changed: diff.changed,
+      backup
+    };
   }
   const outcome = classifyWrite(written, desired, live, movedLines(result.stdout), back);
   const list = (name: string, paths: readonly string[]) =>
@@ -653,7 +654,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
         'unknown',
         outcome.unknown
       )}; ${list('untouched', outcome.untouched)})${
-        args.preimageRef === undefined ? '' : `; preimage "${args.preimageRef}"`
+        backup === undefined ? '' : `; backup "${backup}"`
       }`,
       args.unverifiedHint
     )

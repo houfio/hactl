@@ -229,13 +229,13 @@ test('the preview names an unreadable registry and gives no hash', async () => {
   assert.deepEqual(preview['devices'], { removed: ['dev-solo'], unlinked: ['dev-shared'] });
 });
 
-test('delete needs exactly one of --dry-run or --approve, checked before connecting', async () => {
+test('delete needs exactly one of --dry-run or --if-hash, checked before connecting', async () => {
   const { run, ha } = await setup();
   await Promise.all(
     [
       ['delete', 'e-1'],
-      ['delete', 'e-1', '--dry-run', '--approve', 'a'.repeat(64)],
-      ['delete', 'e-1', '--approve', 'not-a-hash']
+      ['delete', 'e-1', '--dry-run', '--if-hash', 'a'.repeat(64)],
+      ['delete', 'e-1', '--if-hash', 'not-a-hash']
     ].map(async (args) => {
       const result = await run(...args);
       assert.equal(result.stdout, '', args.join(' '));
@@ -245,7 +245,7 @@ test('delete needs exactly one of --dry-run or --approve, checked before connect
   assert.deepEqual(ha.urls, []);
 });
 
-test('delete --approve deletes and verifies the entry is gone', async () => {
+test('delete --if-hash deletes and verifies the entry is gone', async () => {
   const { run, ha, fetch } = await setup();
   const hash = (await run('delete', 'e-1', '--dry-run')).json() as { hash: string };
   let reads = 0;
@@ -254,7 +254,7 @@ test('delete --approve deletes and verifies the entry is gone', async () => {
       ha.failures['config_entries/get_single'] = { code: 'not_found', message: 'gone' };
     }
   };
-  const result = await run('delete', 'e-1', '--approve', hash.hash);
+  const result = await run('delete', 'e-1', '--if-hash', hash.hash);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), { id: 'e-1', requireRestart: false, verified: true });
   assert.deepEqual(
@@ -263,23 +263,23 @@ test('delete --approve deletes and verifies the entry is gone', async () => {
   );
 });
 
-test('a stale approve hash fails conflict and deletes nothing', async () => {
+test('a stale --if-hash fails conflict and deletes nothing', async () => {
   const { run, ha, fetch } = await setup();
   const hash = (await run('delete', 'e-1', '--dry-run')).json() as { hash: string };
   ha.results['config/entity_registry/list'] = [
     ...entities,
     { entity_id: 'light.new', config_entry_id: 'e-1' }
   ];
-  const result = await run('delete', 'e-1', '--approve', hash.hash);
+  const result = await run('delete', 'e-1', '--if-hash', hash.hash);
   assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /conflict.*changed since the --approve hash/);
+  assert.match(result.stderr, /conflict.*changed since the --if-hash hash/);
   assert.equal(fetch.requests.length, 0);
 });
 
-test('approve fails when the impact cannot be recomputed', async () => {
+test('--if-hash fails when the impact cannot be recomputed', async () => {
   const { run, ha, fetch } = await setup();
   ha.failures['config/device_registry/list'] = { code: 'unknown_command', message: 'x' };
-  const result = await run('delete', 'e-1', '--approve', 'a'.repeat(64));
+  const result = await run('delete', 'e-1', '--if-hash', 'a'.repeat(64));
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /ha_error.*device registry|devices registry/);
   assert.equal(fetch.requests.length, 0);
@@ -288,7 +288,7 @@ test('approve fails when the impact cannot be recomputed', async () => {
 test('an unverifiable removal never claims verified', async () => {
   const { run, ha } = await setup();
   const hash = hashOf({});
-  const present = await run('delete', 'e-1', '--approve', hash);
+  const present = await run('delete', 'e-1', '--if-hash', hash);
   assert.equal(present.exitCode, 1);
   assert.match(present.stderr, /ha_error.*still exists/);
   let reads = 0;
@@ -297,7 +297,7 @@ test('an unverifiable removal never claims verified', async () => {
       ha.failures['config_entries/get_single'] = { code: 'unknown_command', message: 'x' };
     }
   };
-  const unreadable = await run('delete', 'e-1', '--approve', hash);
+  const unreadable = await run('delete', 'e-1', '--if-hash', hash);
   assert.equal(unreadable.exitCode, 1);
   assert.match(unreadable.stderr, /ha_error.*cannot verify/);
 });
@@ -305,7 +305,7 @@ test('an unverifiable removal never claims verified', async () => {
 test('a transport failure on the delete reports an unknown outcome', async () => {
   const fetch = new FakeFetch();
   const { run } = await setup(fetch);
-  const result = await run('delete', 'e-1', '--approve', hashOf({}));
+  const result = await run('delete', 'e-1', '--if-hash', hashOf({}));
   assert.equal(result.exitCode, 1);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /ha_error: .*outcome is unknown.*"loaded"/);

@@ -36,7 +36,7 @@ const url = type('string').narrow((value, context) => {
   );
 });
 
-const install = type({ '+': 'reject', type: "'haos'" }).or({
+export const install = type({ '+': 'reject', type: "'haos'" }).or({
   '+': 'reject',
   type: "'docker'",
   container: nonEmpty

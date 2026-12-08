@@ -161,13 +161,13 @@ const sentOf = (ha: FakeHa, type: string): Record<string, unknown>[] =>
 
 // --- usage errors, before any connection ---
 
-test('every command needs exactly one of --dry-run or --approve', async () => {
+test('every command needs exactly one of --dry-run or --if-hash', async () => {
   const { run, ha } = await setup();
   await Promise.all(
     [
       ['area', 'create', '--name', 'X'],
-      ['area', 'create', '--name', 'X', '--dry-run', '--approve', 'a'.repeat(64)],
-      ['area', 'delete', 'living', '--approve', 'not-a-hash'],
+      ['area', 'create', '--name', 'X', '--dry-run', '--if-hash', 'a'.repeat(64)],
+      ['area', 'delete', 'living', '--if-hash', 'not-a-hash'],
       ['entity', 'update', 'light.kitchen', '--name', 'X']
     ].map(async (args) => {
       const result = await run(...args);
@@ -195,7 +195,7 @@ test('conflicting, missing and invalid field flags fail before connecting', asyn
       ['entity', 'update', 'light.kitchen', '--new-id', 'light.a', '--automatic-id', '--dry-run'],
       ['entity', 'update', 'not-an-id', '--name', 'X', '--dry-run'],
       ['entity', 'update', 'light.kitchen', '--dry-run'],
-      ['device', 'update', 'dev-plug', '--name', 'X', '--clear-name', '--approve', hash],
+      ['device', 'update', 'dev-plug', '--name', 'X', '--clear-name', '--if-hash', hash],
       ['floor', 'update', 'attic', '--label', 'night', '--dry-run']
     ].map(async (args) => {
       const result = await run(...args);
@@ -247,7 +247,7 @@ test('area create previews and writes only the given fields', async () => {
     'chamber',
     '--label',
     'night',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -308,7 +308,7 @@ test('area update sends clears as null or empty lists and replaces lists', async
     '--alias',
     'lounge',
     '--clear-labels',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -327,7 +327,7 @@ test('area delete lists the cleared entities and devices and confirms removal', 
   const plan = preview.json() as Record<string, unknown>;
   assert.equal(plan['operation'], 'delete');
   assert.deepEqual(plan['affected'], { device: ['dev-kitchen'], entity: [] });
-  const done = await run('area', 'delete', 'kitchen', '--approve', plan['hash'] as string);
+  const done = await run('area', 'delete', 'kitchen', '--if-hash', plan['hash'] as string);
   assert.equal(done.exitCode, 0, done.stderr);
   const written = done.json() as Record<string, unknown>;
   assert.equal(written['after'], undefined, 'a deleted record has no after state');
@@ -340,7 +340,7 @@ test('a delete that leaves the record behind reports it', async () => {
   const preview = await run('floor', 'delete', 'attic', '--dry-run');
   const hash = (preview.json() as Record<string, unknown>)['hash'] as string;
   ha.results['config/floor_registry/delete'] = {};
-  const done = await run('floor', 'delete', 'attic', '--approve', hash);
+  const done = await run('floor', 'delete', 'attic', '--if-hash', hash);
   assert.equal(done.exitCode, 1);
   assert.match(done.stderr, /ha_error.*still exists/);
 });
@@ -369,7 +369,7 @@ test('floor create and update handle level, icon and aliases', async () => {
     '--clear-level',
     '--clear-icon',
     '--clear-aliases',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -386,7 +386,7 @@ test('floor create and update handle level, icon and aliases', async () => {
     'update',
     'ground',
     '--clear-level',
-    '--approve',
+    '--if-hash',
     groundPlan['hash'] as string
   );
   assert.equal(cleared.exitCode, 0, cleared.stderr);
@@ -428,7 +428,7 @@ test('label create, update and delete cover color, description and label removal
     'night',
     '--clear-color',
     '--clear-description',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -534,7 +534,7 @@ test('entity update sends every field and reads back by registry id', async () =
     'spots',
     '--hide',
     '--disable',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -568,7 +568,7 @@ test('entity rename previews the new ID and updates by registry id', async () =>
     'light.kitchen',
     '--new-id',
     'light.kitchen_ceiling',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -620,7 +620,7 @@ test('entity update passes through require_restart and reload_delay', async () =
     'update',
     'sensor.unused',
     '--enable',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -629,7 +629,7 @@ test('entity update passes through require_restart and reload_delay', async () =
   assert.equal(written['reloadDelay'], 3);
 });
 
-test('a collision, a cross-domain ID and a live-state ID give no hash and conflict on approve', async () => {
+test('a collision, a cross-domain ID and a live-state ID give no hash and conflict on --if-hash', async () => {
   const { run, ha } = await setup();
   const list = ha.results['config/entity_registry/list'] as Record<string, unknown>[];
   entityGetsInstall(ha, list);
@@ -673,7 +673,7 @@ test('a collision, a cross-domain ID and a live-state ID give no hash and confli
     'sensor.unused',
     '--new-id',
     'sensor.hall_temp',
-    '--approve',
+    '--if-hash',
     'a'.repeat(64)
   );
   assert.equal(refused.exitCode, 1);
@@ -719,7 +719,7 @@ test('automatic-id asks HA for the pending name and area', async () => {
     '--area',
     'kitchen',
     '--automatic-id',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -745,7 +745,7 @@ test('an unavailable automatic-id reports it and gives no hash', async () => {
     'update',
     'light.kitchen',
     '--automatic-id',
-    '--approve',
+    '--if-hash',
     'a'.repeat(64)
   );
   assert.equal(refused.exitCode, 1);
@@ -790,7 +790,7 @@ test('device update sends name_by_user, area, labels and disabled state', async 
     '--label',
     'energy',
     '--disable',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -804,19 +804,19 @@ test('device update sends name_by_user, area, labels and disabled state', async 
 
 // --- guards ---
 
-test('a name already used in the registry gives no hash and conflicts on approve', async () => {
+test('a name already used in the registry gives no hash and conflicts on --if-hash', async () => {
   const { run, ha } = await setup();
   const preview = await run('area', 'create', '--name', 'kitchen', '--dry-run');
   const plan = preview.json() as Record<string, unknown>;
   assert.match(String(plan['problem']), /already used by area "kitchen"/);
   assert.equal(plan['hash'], undefined);
-  const refused = await run('area', 'create', '--name', 'kitchen', '--approve', 'a'.repeat(64));
+  const refused = await run('area', 'create', '--name', 'kitchen', '--if-hash', 'a'.repeat(64));
   assert.equal(refused.exitCode, 1);
   assert.match(refused.stderr, /conflict.*already used/);
   assert.equal(sentOf(ha, 'config/area_registry/create').length, 0);
 });
 
-test('a no-op previews changed:false and approves without writing', async () => {
+test('a no-op previews changed:false and --if-hash writes nothing', async () => {
   const { run, ha } = await setup();
   const preview = await run('area', 'update', 'kitchen', '--name', 'Kitchen', '--dry-run');
   const plan = preview.json() as Record<string, unknown>;
@@ -828,7 +828,7 @@ test('a no-op previews changed:false and approves without writing', async () => 
     'kitchen',
     '--name',
     'Kitchen',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 0, done.stderr);
@@ -849,7 +849,7 @@ test('an affected record assigned after a delete preview makes the hash stale', 
     ...areas,
     { area_id: 'guest', name: 'Guest', floor_id: 'ground', aliases: [], labels: [], modified_at: 5 }
   ];
-  const stale = await run('floor', 'delete', 'ground', '--approve', plan['hash'] as string);
+  const stale = await run('floor', 'delete', 'ground', '--if-hash', plan['hash'] as string);
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /conflict/);
   assert.equal(sentOf(ha, 'config/floor_registry/delete').length, 0);
@@ -876,7 +876,7 @@ test('a changed affected record makes a label-delete hash stale', async () => {
       ? Object.assign({}, record, { modified_at: 77 })
       : record
   );
-  const stale = await run('label', 'delete', 'night', '--approve', plan['hash'] as string);
+  const stale = await run('label', 'delete', 'night', '--if-hash', plan['hash'] as string);
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /conflict/);
   assert.equal(sentOf(ha, 'config/label_registry/delete').length, 0);
@@ -894,7 +894,7 @@ test('a read-back that differs fails ha_error naming the field', async () => {
     'kitchen',
     '--name',
     'Galley',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 1);
@@ -914,7 +914,7 @@ test('an admin-guarded write fails with the admin hint', async () => {
     'kitchen',
     '--name',
     'Galley',
-    '--approve',
+    '--if-hash',
     plan['hash'] as string
   );
   assert.equal(done.exitCode, 1);

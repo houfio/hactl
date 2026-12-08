@@ -16,7 +16,15 @@ import {
   toIntegrations,
   toServices
 } from '../resources.ts';
-import { optionalRead, parseResult, pick, withHa } from './get/read.ts';
+import { listFlags, optionalRead, parseResult, pick, withHa } from './get/read.ts';
+import { coreLogTail } from './logs.ts';
+
+const defaultLimit = 25;
+const errorLines = /\b(?:ERROR|WARNING)\b/;
+
+interface OverviewFlags {
+  readonly limit?: number;
+}
 
 const commands = [
   'get_config',
@@ -28,7 +36,7 @@ const commands = [
   'get_services'
 ] as const;
 
-export const overviewCommand = buildCommand<{}, [], HactlContext>({
+export const overviewCommand = buildCommand<OverviewFlags, [], HactlContext>({
   docs: {
     brief: 'Print a read-only summary of the instance',
     fullDescription: `Print a read-only summary of the instance
@@ -37,28 +45,43 @@ One JSON object: "version" and "state", "counts" of entities (with a state), dev
 areas, floors, labels and services, "domains" (each entity domain with its "total" and,
 when nonzero, "unavailable" and "unknown" state counts, sorted by domain),
 "unhealthyIntegrations" (config entries not loaded and not manually disabled, sorted by
-ID, with "id", "domain", "title", "state" and "reason" when available), and "repairs"
+ID, with "id", "domain", "title", "state" and "reason" when available), "repairs"
 ("total" non-ignored issues plus "bySeverity" when any exist; unstated severity counts
-as warning).
+as warning), "unavailableEntities" (sorted IDs of entities in state "unavailable") and
+"recentErrors" (Core log lines containing ERROR or WARNING, oldest first).
+--limit keeps the first n unavailable IDs and the last n error lines (default ${defaultLimit}).
 
 Only reads: it changes nothing and needs no SSH. If Home Assistant refuses the config
-entries or repairs read, or reports it missing or unsupported, that section is omitted.
-"unavailable" lists "integrations" and/or "repairs" when omitted. Any other read error
-stops the command. Use \`hactl diagnose\` for details of one entity, device or integration.
+entries, repairs or Core log read, or reports it missing or unsupported, that section is
+omitted. "unavailable" lists "integrations", "repairs" and/or "logs" when omitted; the Core
+log needs an admin token. Any other read error stops the command. Use \`hactl diagnose\`
+for details of one entity, device or integration.
 
 Credentials are printed as REDACTED; a secret without a recognizable name or shape cannot be
 caught.`
   },
-  parameters: {},
-  async func() {
+  parameters: {
+    flags: {
+      limit: {
+        ...listFlags.limit,
+        brief: `Cap unavailableEntities and recentErrors (positive whole number, default ${defaultLimit})`
+      }
+    }
+  },
+  async func(flags) {
+    const limit = flags.limit ?? defaultLimit;
     await withHa(this, async (session, token) => {
       const unavailable = new Set<string>();
+      const logLines = optionalRead(unavailable, 'logs', () =>
+        coreLogTail(session, undefined, token)
+      );
       const [config, statesResult, devices, areas, floors, labels, svcs, entries, issues] =
         await Promise.all([
           ...commands.map((command) => session.send(command)),
           optionalRead(unavailable, 'integrations', () => session.send('config_entries/get')),
           optionalRead(unavailable, 'repairs', () => session.send('repairs/list_issues'))
         ] as const);
+      const log = await logLines;
       const current = parseResult(states, statesResult, commands[1], token);
 
       const byDomain = new Map<string, { total: number; unavailable: number; unknown: number }>();
@@ -134,6 +157,14 @@ caught.`
               ).map((entry) => pick(entry, ['id', 'domain', 'title', 'state', 'reason']))
             }),
         ...(repairs === undefined ? {} : { repairs }),
+        unavailableEntities: current
+          .filter((entry) => entry.state === 'unavailable')
+          .map((entry) => entry.entity_id)
+          .sort()
+          .slice(0, limit),
+        ...(log === undefined
+          ? {}
+          : { recentErrors: log.filter((line) => errorLines.test(line)).slice(-limit) }),
         ...(unavailable.size === 0 ? {} : { unavailable: [...unavailable].sort() })
       };
       printJson(this, redactData(overview, token));

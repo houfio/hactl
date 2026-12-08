@@ -39,13 +39,17 @@ A component SHALL be fingerprinted by a sorted manifest of its relative regular 
 - **WHEN** the remote manifest hash differs at dispatch
 - **THEN** push fails with `conflict` and leaves the tree untouched
 
-### Requirement: Private component preimages
-A matching no-op SHALL write nothing. Before replacing existing files, push SHALL save their bytes and the live manifest in the `components/` state subfolder. Raw file and preimage bytes SHALL NOT appear in output or errors.
+### Requirement: Component backups
+A matching no-op SHALL write nothing. Before replacing existing files, push SHALL write a standard backup in `backups/` holding those files' bytes, the live manifest, the context name, normalized URL, SSH target and install, and print its `backupId`; a push that only adds files writes no backup. Raw file and backup bytes SHALL NOT appear in output or errors.
 
 #### Scenario: No-op writes nothing
 - **GIVEN** the desired tree matches the live manifest
 - **WHEN** the user runs `hactl components push <domain> --from <dir> --if-hash <hash>`
-- **THEN** it writes no preimage and changes no remote file
+- **THEN** it writes no backup and changes no remote file
+
+#### Scenario: Replaced file is backed up
+- **WHEN** a push replaces an existing file
+- **THEN** a backup holding that file's previous bytes is written before the replacement and its `backupId` is printed
 
 ### Requirement: Verified persistence and explicit restart
 Push SHALL verify the final remote manifest before reporting success, with `restartRequired: true` for a verified change and `false` for a no-op. A failed or ambiguous transfer SHALL fail, naming verified, unknown and untouched files, and SHALL NOT be retried. The commands SHALL NOT run transferred files, check the configuration, reload or restart HA.

@@ -78,7 +78,7 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 - **THEN** it fails with `timeout` naming 60 seconds
 
 ### Requirement: One-shot diagnostic bundle
-`hactl diagnose [entity-id]` SHALL collect a read-only, redacted triage bundle without SSH. Given `<entity-id>`, `--device` or `--integration` (mutually exclusive), it prints `{ entity, device, integration, repairs, related, logs }`; with no target it prints `{ unhealthyIntegrations, unavailableEntities, repairs, recentErrors }` capped by `--limit` (default 25). Any refused or unsupported sub-read (`logs`, `repairs`, `integrations`, `related`) is omitted and named in `unavailable`.
+`hactl diagnose` SHALL collect a read-only, redacted triage bundle without SSH for exactly one of `<entity-id>`, `--device` or `--integration`, printing `{ entity, device, integration, repairs, related, logs }` with `--limit` (default 25) capping `logs`. Without a target it SHALL fail with `usage_error` before connecting, hinting `hactl overview`. A refused or unsupported sub-read is omitted and named in `unavailable`.
 
 #### Scenario: Diagnose one entity
 - **GIVEN** `sensor.kitchen_temp` is `unavailable` on integration `zigbee` with a `setup_retry` config entry
@@ -98,3 +98,7 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 #### Scenario: Conflicting targets
 - **WHEN** the user runs `hactl diagnose sensor.kitchen_temp --device 8f3c`
 - **THEN** it fails with `usage_error` and opens no connection
+
+#### Scenario: No target
+- **WHEN** the user runs `hactl diagnose`
+- **THEN** it fails with `usage_error`, opens no connection, and the hint names `hactl overview`

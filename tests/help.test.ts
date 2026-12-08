@@ -205,11 +205,12 @@ test('the diagnose help names its targets, output and neighbors', async () => {
     '--integration',
     '"unavailable"',
     'mutually exclusive',
+    'required',
+    'hactl overview',
     'Only reads',
     'hactl check',
     'hactl related',
     'hactl traces',
-    '"unhealthyIntegrations"',
     '--limit caps only "logs"',
     'positive whole number',
     'admin',
@@ -226,9 +227,13 @@ test('the overview, search and related help name their behavior and output', asy
     'read-only summary',
     'counts',
     '"unhealthyIntegrations"',
+    '"unavailableEntities"',
+    '"recentErrors"',
+    '--limit',
     '"unavailable"',
     'missing or unsupported',
     'Any other read error stops the command.',
+    'admin token',
     'no SSH',
     'Only reads',
     'REDACTED'
@@ -285,7 +290,7 @@ test('integration help explains the entry lifecycle and approval flow', async ()
   for (const part of [
     '<entry-id>',
     '--dry-run',
-    '--approve',
+    '--if-hash',
     'hactl get integrations',
     'not_found',
     'unlinked',
@@ -311,7 +316,7 @@ test('registry help explains the fields, approval flow and delete impact', async
     'entities',
     'devices',
     '--dry-run',
-    '--approve',
+    '--if-hash',
     'hash',
     'admin token'
   ]) {
@@ -341,7 +346,7 @@ test('registry help explains the fields, approval flow and delete impact', async
     assert.ok(entity.includes(part), `entity missing ${part}`);
   }
   const del = (await help('registry', 'area', 'delete')).replaceAll('\n', ' ');
-  for (const part of ['entities and devices', 'cleared', '--approve', 'hash']) {
+  for (const part of ['entities and devices', 'cleared', '--if-hash', 'hash']) {
     assert.ok(del.includes(part), `delete missing ${part}`);
   }
   const [areaCreate, floorCreate] = await Promise.all([

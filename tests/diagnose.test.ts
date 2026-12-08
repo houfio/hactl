@@ -17,9 +17,6 @@ interface Bundle {
   readonly related?: Readonly<Record<string, readonly string[]>>;
   readonly logs?: readonly string[];
   readonly unavailable?: readonly string[];
-  readonly unhealthyIntegrations?: readonly { readonly id: string }[];
-  readonly unavailableEntities?: readonly string[];
-  readonly recentErrors?: readonly string[];
 }
 
 const entries = [
@@ -156,58 +153,17 @@ test('diagnose --integration prints the integration bundle', async () => {
   assert.deepEqual(bundle.related, { entity: ['sensor.a', 'sensor.b'] });
 });
 
-test('diagnose with no target triages the instance', async () => {
+test('diagnose with no target fails with usage_error pointing to overview', async () => {
   const { diagnose, ha } = await setup();
-  ha.results['get_states'] = [
-    { entity_id: 'light.b', state: 'on', attributes: {}, last_changed: '2026-01-01T00:00:00Z' },
-    {
-      entity_id: 'sensor.c',
-      state: 'unavailable',
-      attributes: {},
-      last_changed: '2026-01-01T00:00:00Z'
-    },
-    {
-      entity_id: 'light.a',
-      state: 'unavailable',
-      attributes: {},
-      last_changed: '2026-01-01T00:00:00Z'
-    }
-  ];
-  const bundle = (await diagnose()).json() as Bundle;
-  assert.deepEqual(
-    bundle.unhealthyIntegrations?.map((entry) => entry.id),
-    ['e-mqtt']
-  );
-  assert.deepEqual(bundle.unavailableEntities, ['light.a', 'sensor.c']);
-  assert.deepEqual(
-    bundle.repairs?.map((issue) => issue.id),
-    ['hue/bulb_gone']
-  );
-  assert.deepEqual(bundle.recentErrors, [
-    'WARNING hue bridge slow',
-    'ERROR mqtt failed password=REDACTED'
-  ]);
+  const result = await diagnose();
+  assert.match(result.stderr, /^usage_error: /);
+  assert.match(result.stderr, /hactl overview/);
+  assert.equal(result.stdout, '');
+  assert.equal(ha.urls.length, 0);
 });
 
-test('--limit caps each instance section and the log lines', async () => {
-  const { diagnose, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'light.a',
-      state: 'unavailable',
-      attributes: {},
-      last_changed: '2026-01-01T00:00:00Z'
-    },
-    {
-      entity_id: 'sensor.c',
-      state: 'unavailable',
-      attributes: {},
-      last_changed: '2026-01-01T00:00:00Z'
-    }
-  ];
-  const bundle = (await diagnose('--limit', '1')).json() as Bundle;
-  assert.deepEqual(bundle.unavailableEntities, ['light.a']);
-  assert.equal(bundle.recentErrors?.length, 1);
+test('--limit caps the log lines', async () => {
+  const { diagnose } = await setup();
   const entity = (await diagnose('light.kitchen', '--limit', '2')).json() as Bundle;
   assert.deepEqual(entity.logs, ['WARNING hue bridge slow', 'ERROR mqtt failed password=REDACTED']);
 });
@@ -215,9 +171,6 @@ test('--limit caps each instance section and the log lines', async () => {
 test('a non-admin token gets logs omitted with "unavailable": ["logs"]', async () => {
   const { diagnose, ha } = await setup();
   ha.failures['system_log/subscribe_raw'] = { code: 'unauthorized', message: 'Unauthorized' };
-  const bundle = (await diagnose()).json() as Bundle;
-  assert.equal('recentErrors' in bundle, false);
-  assert.deepEqual(bundle.unavailable, ['logs']);
   const entity = (await diagnose('light.kitchen')).json() as Bundle;
   assert.equal('logs' in entity, false);
   assert.deepEqual(entity.unavailable, ['logs']);

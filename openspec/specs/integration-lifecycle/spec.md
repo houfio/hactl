@@ -26,7 +26,7 @@ When the reload request fails after it may have been sent, the command SHALL rer
 - **THEN** the command reports the outcome as unknown without retrying
 
 ### Requirement: Preview config-entry removal
-`hactl integration delete <entry-id> --dry-run` SHALL print, without changing HA, the redacted entry metadata, its subentry count, the entities it owns, the devices that would be removed because it is their only entry, and the devices that would only be unlinked. When the impact is complete it SHALL include an approval `hash`; if a registry read fails, it SHALL name the unavailable data and give no hash.
+`hactl integration delete <entry-id> --dry-run` SHALL print, without changing HA, the redacted entry metadata, its subentry count, the entities it owns, the devices that would be removed because it is their only entry, and the devices that would only be unlinked. When the impact is complete it SHALL include a `hash` for `--if-hash`; if a registry read fails, it SHALL name the unavailable data and give no hash.
 
 #### Scenario: Shared device
 - **GIVEN** a device belongs to the entry and to another entry
@@ -39,7 +39,7 @@ When the reload request fails after it may have been sent, the command SHALL rer
 - **THEN** the entity is listed as removed and the device is not listed
 
 ### Requirement: Guarded config-entry removal
-Without `--dry-run`, delete SHALL require `--approve <hash>`. The hash SHALL cover the active target, entry ID, modification time, state, disabled state and impact. The command SHALL recompute it immediately before deleting and fail with `conflict` on a mismatch. It SHALL verify removal by a `not_found` entry read, print `{ id, requireRestart, verified: true }`, and keep no backup — a removal cannot be undone with `rollback`, and references in automations, scripts and dashboards are not updated.
+Without `--dry-run`, delete SHALL require `--if-hash <sha256>`. The hash SHALL cover the active target, entry ID, modification time, state, disabled state and impact. The command SHALL recompute it immediately before deleting and fail with `conflict` on a mismatch. It SHALL verify removal by a `not_found` entry read, print `{ id, requireRestart, verified: true }` and keep no backup: `rollback` cannot undo it, and references in automations, scripts and dashboards stay.
 
 #### Scenario: Impact changes after the preview
 - **WHEN** a new device joins the entry after the preview

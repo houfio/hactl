@@ -101,22 +101,23 @@ file and output details.
 
 With an admin token, `hactl integration` reloads or removes config entries and
 `hactl registry` creates, updates or deletes areas, floors and labels or updates entity
-and device metadata after a `--dry-run` preview and `--approve <hash>`. See
+and device metadata after a `--dry-run` preview and `--if-hash <sha256>`. See
 `hactl integration --help` and `hactl registry --help` for usage.
 
 ### Troubleshoot
 
 ```bash
+hactl overview
 hactl get integrations --status setup_error
 hactl get repairs --severity critical
-hactl diagnose
+hactl diagnose sensor.kitchen_temp
 hactl check
 ```
 
-`get integrations` lists config entries; `get repairs` lists issues reported by Repairs.
-`diagnose` summarizes instance health, or accepts an entity ID, `--device` or `--integration`
-for a targeted bundle. `check` validates YAML without applying it and needs the
-`config` integration and an admin token. To stream Core logs with an admin token,
+`overview` summarizes instance health; `get integrations` lists config entries;
+`get repairs` lists issues reported by Repairs. `diagnose` collects a targeted bundle
+for an entity ID, `--device` or `--integration`. `check` validates YAML without
+applying it and needs the `config` integration and an admin token. To stream Core logs with an admin token,
 run `hactl logs --follow` and press Ctrl+C to stop.
 
 To look back at what happened, `logbook` prints the logbook over a `--since`/`--until`

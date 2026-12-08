@@ -218,7 +218,7 @@ In a trace, the value of a `code` key in the data of a service call that a step 
 - **THEN** `hactl traces` prints that step's `code` as `REDACTED`
 
 ### Requirement: Private recovery data
-Private recovery data in the state folder — the backups `apply` writes for `rollback`, component push preimages and sync preimages — SHALL hold raw pre-change content so it can be restored exactly, and is never printed. If that content literally contains the active token, the command SHALL write neither it nor the change and SHALL fail with `ha_error`.
+Private recovery data in the state folder — the backups `apply` and `components push` write for `rollback`, and sync preimages — SHALL hold raw pre-change content so it can be restored exactly, and is never printed. If that content literally contains the active token, the command SHALL write neither it nor the change and SHALL fail with `ha_error`.
 
 #### Scenario: Active token refused in backup
 - **GIVEN** an existing automation config literally contains the active `hactl` bearer token
@@ -232,14 +232,14 @@ Private recovery data in the state folder — the backups `apply` writes for `ro
 
 #### Scenario: Active token in a component file
 - **WHEN** a file `components push` would replace literally contains the active token
-- **THEN** push fails with `ha_error` and writes neither the preimage nor any remote file
+- **THEN** push fails with `ha_error` and writes neither the backup nor any remote file
 
 #### Scenario: Active token refused in sync preimage
 - **WHEN** an approved sync operation would back up a config containing the active token
-- **THEN** it writes neither that preimage nor the HA change, and records failure without the token
+- **THEN** it fails with `ha_error`, writes neither that preimage nor the HA change, and records failure without the token
 
 ### Requirement: Deployable exports
-Sync review, journals and errors SHALL use shared redaction. A command writing a deployable local copy — `sync adopt`, `sync pull`, `components pull` — SHALL refuse content that shared redaction would change or that holds a redaction placeholder, writing nothing; this is not a guarantee that the export is safe to commit. Desired `sync` bodies and `apply dashboard` input holding a placeholder SHALL be refused before any write, and redacted review data SHALL NOT be submitted to HA.
+Sync review, journals and errors SHALL use shared redaction. A command writing a deployable local copy — `sync adopt`, `sync pull`, `components pull` — SHALL refuse content that shared redaction would change or that holds a redaction placeholder, writing nothing; this is not a guarantee that the export is safe to commit. Desired `sync` bodies and `apply` input holding a placeholder SHALL be refused before any write, and redacted review data SHALL NOT be submitted to HA.
 
 #### Scenario: Export includes a recognized credential
 - **WHEN** adopt or pull encounters a config that shared redaction would alter
