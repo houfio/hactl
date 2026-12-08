@@ -26,7 +26,7 @@ When the reload request fails after it may have been sent, the command SHALL rer
 - **THEN** the command reports the outcome as unknown without retrying
 
 ### Requirement: Preview config-entry removal
-`hactl integration delete <entry-id> --dry-run` SHALL print, without changing HA, the redacted entry metadata, its subentry count, the entities it owns, the devices that would be removed because it is their only entry, and the devices that would only be unlinked. When the impact is complete it SHALL include a `hash` for `--if-hash`; if a registry read fails, it SHALL name the unavailable data and give no hash.
+`hactl integration delete <entry-id> --dry-run` SHALL print, without changing HA, the redacted entry metadata, its subentry count, the entities it owns, the devices that would be removed because it is their only entry, and the devices that would only be unlinked. It SHALL include a `hash` of that impact for `--if-hash`.
 
 #### Scenario: Shared device
 - **GIVEN** a device belongs to the entry and to another entry
