@@ -66,7 +66,7 @@ The positive count flags (`--limit`, `--lines` and `watch --count`) SHALL accept
 - **THEN** it changes nothing on the instance
 
 ### Requirement: Commands that can change the instance
-`call`, `apply`, `rollback`, `integration` writes, `registry` writes, `components push` and `sync apply` can change HA. `query` SHALL invoke only services HA marks as requiring a response, relying on the integration's claim. Root help SHALL state this classification.
+`call`, `restart`, `apply`, `rollback`, `integration` writes, `registry` writes, `components push` and `sync apply` can change HA. `query` SHALL invoke only services HA marks as requiring a response, relying on the integration's claim. Root help SHALL state this classification.
 
 #### Scenario: Root help classifies commands
 - **WHEN** the user runs `hactl --help`

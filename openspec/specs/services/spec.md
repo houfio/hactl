@@ -132,12 +132,12 @@ Unless the rejection maps to `not_found` under "Service id", a call rejected by 
 - **THEN** it fails with `ha_error` containing that message and a hint naming `hactl get services light.turn_on`, and standard output is empty
 
 ### Requirement: Calls without an answer
-When HA does not answer a sent call, the command SHALL fail with `timeout`, saying the call was sent, with a hint that it may still be running or have succeeded.
+When HA does not answer a sent call, the command SHALL fail with `timeout`, saying the call was sent, with a hint that it may still be running or have succeeded. For `homeassistant.restart`, the hint SHALL name `hactl restart`.
 
 #### Scenario: Restart
 - **GIVEN** HA does not answer `homeassistant.restart` within 10 seconds
 - **WHEN** the user runs `hactl call homeassistant.restart`
-- **THEN** it fails with `timeout`
+- **THEN** it fails with `timeout` and the hint names `hactl restart`
 
 ### Requirement: Optional response data
 With `--response`, `hactl call` SHALL ask HA for the response data of a service whose response is optional and print it as JSON, unchanged apart from redacted credentials, instead of the changed states. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
