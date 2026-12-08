@@ -42,8 +42,8 @@ export const diffCommand = buildCommand<DiffFlags, [string], HactlContext>({
 
 Reads a snapshot file written by \`hactl snapshot\` (<path>, or - for standard
 input), then captures the active context under the snapshot's recorded "scope"
-and prints the field-level JSON diff. Input that is not a version-1 snapshot
-fails usage_error before connecting.
+and prints the field-level JSON diff. Input that is not a snapshot in the
+current format (schemaVersion 2) fails usage_error before connecting.
 
 Before connecting, the snapshot's "targetFingerprint" (a hash of context name
 and normalized URL) is checked: a different name or URL fails conflict unless
