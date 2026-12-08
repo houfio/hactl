@@ -125,7 +125,7 @@ Recognizable secrets print as REDACTED. Others may not.
     const entries = await fetchComponentTree(this.ssh, scope, domain, token);
     if (!sameComponentFiles(componentBytesManifest(entries), manifest.files)) {
       throw new HaError(
-        `${describeComponent(scope, domain)} changed during export; nothing was written`
+        `${describeComponent(scope, domain)} changed during export. Nothing was written`
       );
     }
     for (const entry of entries) {
@@ -217,7 +217,7 @@ async function pushLocked(
           }))
         });
       },
-      unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
+      unverifiedHint: 'Inspect the live component before retrying. It may be partially updated.'
     });
     const verified = requireVerified(
       result,
@@ -336,7 +336,7 @@ Recognizable secrets print as REDACTED. Others may not.
         `${describeComponent(scope, domain)} has files missing from --from: ${diff.omitted
           .map((path) => redactText(path, token))
           .join(', ')}`,
-        'Add them to the source or delete them on the instance; hactl never removes live files.'
+        'Add them to the source or delete them on the instance. hactl never removes live files.'
       );
     }
     checkPushGuard(flags, scope, domain, live);

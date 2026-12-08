@@ -117,7 +117,7 @@ export function parseContextName(input: string): string {
   if (!contextNamePattern.test(input)) {
     throw new UsageError(
       `invalid context name "${input}"`,
-      'Start with a lowercase letter or digit; use only lowercase letters, digits and dashes.'
+      'Start with a lowercase letter or digit. Use only lowercase letters, digits and dashes.'
     );
   }
   return input;

@@ -48,7 +48,7 @@ type ApplyKind = (typeof applyKinds)[number];
 
 const parseKind = (input: string): ApplyKind => {
   if (!(applyKinds as readonly string[]).includes(input)) {
-    throw new UsageError(`<kind> must be ${applyKinds.join(', ')} — not "${input}"`);
+    throw new UsageError(`<kind> must be ${applyKinds.join(', ')}, not "${input}"`);
   }
   return input as ApplyKind;
 };
@@ -62,7 +62,7 @@ async function readConfigInput(context: HactlContext, file: string): Promise<unk
   }
   if (hasRedactionPlaceholder(body)) {
     throw new UsageError(
-      `${source} contains a "REDACTED" placeholder; replace redacted values before applying`
+      `${source} contains a "REDACTED" placeholder. Replace redacted values before applying`
     );
   }
   return body;

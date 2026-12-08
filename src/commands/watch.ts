@@ -182,7 +182,7 @@ Recognizable secrets print as REDACTED. Others may not.
       flags.domain !== undefined || targetKeys.some(([flag]) => flags[flag] !== undefined);
     if (eventMode && filtered) {
       throw new UsageError(
-        '--entity, --device, --domain, --area, --floor and --label filter state_changed; they cannot be combined with --event'
+        '--entity, --device, --domain, --area, --floor and --label filter state_changed. They cannot be combined with --event'
       );
     }
     if (flags.until !== undefined && eventMode) {

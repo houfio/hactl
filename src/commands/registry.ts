@@ -43,7 +43,7 @@ const guardFlags = {
 
 const kebab = (name: string): string => name.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
-/** stricli parses an absent variadic flag to [] — "given" means a real value or true. */
+/** stricli parses an absent variadic flag to [], so "given" means a real value or true. */
 const given = (value: unknown): boolean =>
   Array.isArray(value) ? value.length > 0 : value !== undefined && value !== false;
 
@@ -677,7 +677,7 @@ async function getEntity(
     if (error instanceof HaCommandError && error.haCode === 'not_found') {
       throw new NotFoundError(
         `entity "${id}" has no registry entry`,
-        'Only entities with a unique ID are in the registry; check the ID with `hactl get entities`.'
+        'Only entities with a unique ID are in the registry. Check the ID with `hactl get entities`.'
       );
     }
     throw error;

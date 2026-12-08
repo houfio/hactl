@@ -201,7 +201,7 @@ landed.
         if (entry.supports_unload === false) {
           throw new ConflictError(
             `integration "${id}" cannot be reloaded: Home Assistant reports it does not support unloading`,
-            'Only a Home Assistant restart reloads it.'
+            'Restart Home Assistant to reload it.'
           );
         }
         if ((entry.disabled_by ?? null) !== null) {

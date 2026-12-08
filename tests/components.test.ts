@@ -822,10 +822,10 @@ test('an interrupted write classifies verified, unknown and untouched files', as
     live.hash
   ]);
   assert.match(result.stderr, /^ha_error.*did not verify/);
-  assert.match(result.stderr, /verified: a\.py/);
-  assert.match(result.stderr, /untouched: b\.py/);
-  assert.match(result.stderr, /unknown: none/);
-  assert.match(result.stderr, /backup "\d{8}T\d{6}Z-[0-9a-f]{6}"/);
+  assert.match(result.stderr, /Verified: a\.py/);
+  assert.match(result.stderr, /Untouched: b\.py/);
+  assert.match(result.stderr, /Unknown: none/);
+  assert.match(result.stderr, /Backup "\d{8}T\d{6}Z-[0-9a-f]{6}"/);
   assert.equal(ssh.calls.length, 4);
 });
 
@@ -847,7 +847,7 @@ test('a write whose read-back cannot run lists every file as unknown', async () 
     '--if-hash',
     live.hash
   ]);
-  assert.match(result.stderr, /unknown: a\.py, b\.py/);
+  assert.match(result.stderr, /Unknown: a\.py, b\.py/);
 });
 
 test('a guard failure at the remote recheck is a conflict', async () => {

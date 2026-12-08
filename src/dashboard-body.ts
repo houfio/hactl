@@ -82,7 +82,7 @@ function validateJsonValue(value: unknown, source: string, rejectRedacted: boole
     if (typeof item === 'string') {
       if (rejectRedacted && item.includes(redactionPlaceholder)) {
         throw new UsageError(
-          `${source} contains a "${redactionPlaceholder}" placeholder; replace redacted values before applying`
+          `${source} contains a "${redactionPlaceholder}" placeholder. Replace redacted values before applying`
         );
       }
       return;
@@ -213,7 +213,7 @@ export function parseDashboardPatch(text: string, source: string): JsonPatchOp[]
     parsed = JSON.parse(text);
   } catch {
     throw new UsageError(
-      `${source} is not valid JSON; --patch expects an RFC 6902 JSON Patch array`
+      `${source} is not valid JSON: --patch expects an RFC 6902 JSON Patch array`
     );
   }
   const doc = parseDocument(text, { schema: 'json', strict: true, uniqueKeys: true });
@@ -278,7 +278,7 @@ export function parseDashboardPatch(text: string, source: string): JsonPatchOp[]
       }
       default:
         throw new UsageError(
-          `${at} has unknown op "${op}"; expected add, remove, replace, move, copy or test`
+          `${at} has unknown op "${op}": expected add, remove, replace, move, copy or test`
         );
     }
   }

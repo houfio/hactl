@@ -132,7 +132,7 @@ async function withEnrollment(context: HactlContext, run: (sync: Sync) => Promis
       if (enrollment?.root !== root || !sameTarget(enrollment, target)) {
         throw new ConflictError(
           'workspace is not enrolled for the selected context and URL',
-          'Confirm the target with `hactl sync enroll <context> <url>`; use --replace to change enrollment.'
+          'Confirm the target with `hactl sync enroll <context> <url>`. Use --replace to change enrollment.'
         );
       }
       const io = liveIO(context, active, folder, enrollment);
@@ -172,7 +172,7 @@ export async function enroll(context: HactlContext, name: string, url: string, r
       let enrollment = await load<Enrollment>(path);
       if (enrollment !== undefined && !replace && !sameTarget(enrollment, selected)) {
         throw new ConflictError(
-          'workspace is already enrolled for a different target; use --replace'
+          'workspace is already enrolled for a different target: use --replace'
         );
       }
       if (enrollment === undefined || replace) {
@@ -253,7 +253,7 @@ export async function exportConfig(
       }
       if (!acceptDeletion) {
         throw new ConflictError(
-          'HA deleted this config; pass --accept-deletion to import its absence'
+          'HA deleted this config: pass --accept-deletion to import its absence'
         );
       }
     }
@@ -480,7 +480,7 @@ function checkPreimage(sync: Sync, live: unknown) {
   const token = sync.active.token.reveal();
   if (live !== null && live !== undefined && token !== '' && containsLiteral(live, token)) {
     throw new HaError(
-      'stored config contains the active token; no preimage or HA write is allowed'
+      'stored config contains the active token. No preimage or HA write is allowed'
     );
   }
 }
@@ -726,7 +726,7 @@ async function executeComponentWrite(
       onDispatch();
     },
     unverifiedHint:
-      'Inspect the journal with `hactl sync journal`; the component may be partially updated.'
+      'Inspect the journal with `hactl sync journal`. The component may be partially updated.'
   });
   if (result.type === 'verified') {
     op.outcome = 'verified';
@@ -796,7 +796,7 @@ export async function applySync(context: HactlContext, id: string, approval: str
       if (pending.length > 0) {
         await recoverApply(sync, pending);
         throw new ConflictError(
-          `reconciled an interrupted apply; inspect journal "${pending[0]!.id}"`
+          `reconciled an interrupted apply: inspect journal "${pending[0]!.id}"`
         );
       }
       const workspace = await workspaceOf(sync).catch((error: unknown) => {

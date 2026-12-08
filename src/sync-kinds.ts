@@ -126,7 +126,7 @@ export function liveIO(
 }
 
 const changedRoute =
-  'the config route changed since enrollment; re-enroll with `hactl sync enroll <context> <url> --replace`';
+  'the config route changed since enrollment. Re-enroll with `hactl sync enroll <context> <url> --replace`';
 
 /** The enrolled SSH target and container must still match; the resolved /config root pins on first use. */
 async function checkComponentRoute(io: LiveIO, root: string | undefined): Promise<void> {
@@ -284,7 +284,7 @@ export async function exportLive(
     const shown = redactData(body, token);
     if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
       throw new ConflictError(
-        'shared redaction would prevent a deployable export; no local body or baseline was written',
+        'shared redaction would prevent a deployable export. No local body or baseline was written',
         'Remove credentials or redaction placeholders from the HA config before exporting.'
       );
     }

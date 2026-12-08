@@ -58,7 +58,7 @@ async function rollbackComponent(
 ): Promise<void> {
   if (flags.ifAbsent === true) {
     throw new UsageError(
-      'component rollback requires --if-hash <sha256>; --if-absent is not supported for components'
+      'component rollback requires --if-hash <sha256>. --if-absent is not supported for components'
     );
   }
   const domain = backup.id;
@@ -142,7 +142,7 @@ async function rollbackComponent(
     live,
     expected: flags.ifHash!,
     now: context.now(),
-    unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
+    unverifiedHint: 'Inspect the live component before retrying. It may be partially updated.'
   });
   const verified = requireVerified(result, previewHint);
   printJson(
@@ -168,7 +168,7 @@ async function rollbackDashboard(
 ): Promise<void> {
   if (flags.ifAbsent === true) {
     throw new UsageError(
-      'dashboard rollback requires --if-hash <sha256>; --if-absent is not supported for dashboards'
+      'dashboard rollback requires --if-hash <sha256>. --if-absent is not supported for dashboards'
     );
   }
   if (!isDashboardBody(backup.config)) {

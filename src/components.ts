@@ -388,7 +388,7 @@ export async function fetchComponentTree(
 export function requireShareableText(what: string, text: string, token: Secret): void {
   if (redactText(text, token) !== text || hasRedactionPlaceholder(text)) {
     throw new ConflictError(
-      'shared redaction would prevent a deployable export; no files were written',
+      'shared redaction would prevent a deployable export. No files were written',
       `Remove credentials or redaction placeholders from the ${what} before exporting.`
     );
   }
@@ -398,7 +398,7 @@ export function requireShareableText(what: string, text: string, token: Secret):
 export function requireShareablePath(path: string, token: Secret): void {
   if (redactText(path, token) !== path) {
     throw new ConflictError(
-      'shared redaction would prevent a deployable export; no files were written',
+      'shared redaction would prevent a deployable export. No files were written',
       'Rename the component file or folder that contains credential-like text.'
     );
   }
@@ -610,7 +610,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       mismatch: result.code === routeMismatch ? 'route' : 'guard',
       error: new ConflictError(
         result.code === routeMismatch
-          ? 'the config route changed since enrollment; re-enroll with `hactl sync enroll <context> <url> --replace`'
+          ? 'the config route changed since enrollment. Re-enroll with `hactl sync enroll <context> <url> --replace`'
           : `${describe} changed between the check and the write`
       )
     };
@@ -632,11 +632,11 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     type: 'unverified',
     outcome,
     error: new HaError(
-      `push of "${domain}" did not verify (${list('verified', outcome.verified)}; ${list(
-        'unknown',
+      `push of "${domain}" did not verify. ${list('Verified', outcome.verified)}. ${list(
+        'Unknown',
         outcome.unknown
-      )}; ${list('untouched', outcome.untouched)})${
-        backup === undefined ? '' : `; backup "${backup}"`
+      )}. ${list('Untouched', outcome.untouched)}${
+        backup === undefined ? '' : `. Backup "${backup}"`
       }`,
       args.unverifiedHint
     )

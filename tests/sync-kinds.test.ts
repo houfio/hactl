@@ -369,7 +369,7 @@ test('a changed SSH target or config folder refuses until re-enroll', async () =
   plan = await f.plan();
   assert.equal(plan.outcomes[0].outcome, 'unavailable');
   const pull = await f.run(['pull', 'custom-component', 'my_comp']);
-  assert.match(pull.stderr, /re-enroll/);
+  assert.match(pull.stderr, /Re-enroll/);
 });
 
 test('component update verifies read-back and marks restartRequired', async () => {

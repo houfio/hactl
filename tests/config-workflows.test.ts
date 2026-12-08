@@ -258,7 +258,7 @@ test('apply rejects a file that is not a JSON object, before connecting', async 
   await writeFile(join(home, 'cfg.json'), 'not json {');
   const invalid = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
   assert.equal(invalid.exitCode, -4);
-  assert.match(invalid.stderr, /not valid JSON; YAML is not accepted/);
+  assert.match(invalid.stderr, /not valid JSON: YAML is not accepted/);
   await writeFile(join(home, 'cfg.json'), '[1, 2]');
   const array = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
   assert.equal(array.exitCode, -4);

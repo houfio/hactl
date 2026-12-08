@@ -22,6 +22,6 @@ export async function readJsonInput(context: HactlContext, path: string, parseHi
     const data: unknown = JSON.parse(text);
     return { source, data };
   } catch {
-    throw new UsageError(`${source} is not valid JSON; ${parseHint}`);
+    throw new UsageError(`${source} is not valid JSON: ${parseHint}`);
   }
 }
