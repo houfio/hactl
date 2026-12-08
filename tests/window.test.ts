@@ -105,6 +105,14 @@ test('a start not before the end fails with usage_error', () => {
   );
 });
 
+test('an empty window without --until says --since must be in the past', () => {
+  assert.throws(() => parseWindow(now, { since: '0h' }), /--since must be in the past/);
+  assert.throws(
+    () => parseWindow(now, { since: '0h', until: '1h' }),
+    /--since must be before --until/
+  );
+});
+
 test('a lone --until gives the hour ending there', () => {
   const window = parseWindow(now, { until: '2h' });
   assert.deepEqual(window.end, new Date(now.getTime() - 7_200_000));

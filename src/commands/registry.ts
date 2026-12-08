@@ -675,7 +675,10 @@ async function getEntity(
     ) as RawRecord;
   } catch (error) {
     if (error instanceof HaCommandError && error.haCode === 'not_found') {
-      throw new NotFoundError(`entity "${id}" does not exist`);
+      throw new NotFoundError(
+        `entity "${id}" has no registry entry`,
+        'Only entities with a unique ID are in the registry; check the ID with `hactl get entities`.'
+      );
     }
     throw error;
   }

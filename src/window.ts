@@ -88,9 +88,9 @@ function parseWhen(flag: string, input: string, now: Date): Date {
   throw invalid(flag, input);
 }
 
-/** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */
 export const iso = (epoch: number) => new Date(epoch * 1000).toISOString();
 
+/** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */
 export function parseDuration(flag: string, input: string): bigint {
   const span = durationPattern.exec(input);
   const ms = span === null ? 0n : BigInt(span[1] ?? 0) * BigInt(durations[span[2] ?? ''] ?? 0);
@@ -129,7 +129,9 @@ export function parseWindow(
     throw new UsageError('--since is in the future');
   }
   if (start.getTime() >= end.getTime()) {
-    throw new UsageError('--since must be before --until');
+    throw new UsageError(
+      until === undefined ? '--since must be in the past' : '--since must be before --until'
+    );
   }
   return { start, end };
 }

@@ -203,6 +203,20 @@ test('snapshot fails not_found on an unknown area', async () => {
   assert.match(result.stderr, /not_found.*area "nope"/);
 });
 
+test('snapshot --out to a directory, or under a file, fails usage_error', async () => {
+  const { home, run } = await setup();
+  await mkdir(join(home, 'adir'));
+  const asDir = await run(['snapshot', '--out', 'adir']);
+  assert.equal(asDir.exitCode, -4);
+  assert.match(asDir.stderr, /usage_error: --out "adir" is a directory/);
+  assert.doesNotMatch(asDir.stderr, /internal_error/);
+  await writeFile(join(home, 'afile'), 'x');
+  const underFile = await run(['snapshot', '--out', 'afile/snap.json']);
+  assert.equal(underFile.exitCode, -4);
+  assert.match(underFile.stderr, /usage_error: cannot write --out "afile\/snap\.json"/);
+  assert.doesNotMatch(underFile.stderr, /internal_error/);
+});
+
 test('diff reports state and attribute changes against an --attributes snapshot', async () => {
   const { home, ha, run } = await setup();
   const path = join(home, 'before.json');

@@ -1,10 +1,13 @@
+import { stat } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
+import { UsageError } from '../errors.ts';
 import { writeJsonFile } from '../json-file.ts';
 import { redactData } from '../redact.ts';
 import { targetFingerprint } from '../snapshot.ts';
+import { errorMessage } from '../util.ts';
 import { filterFlag } from './get/read.ts';
 import { buildSnapshot, readInstance } from './instance.ts';
 
@@ -111,7 +114,15 @@ Replace the example scope IDs with ones from your instance.
       printJson(this, safe);
       return;
     }
-    await writeJsonFile(resolve(this.cwd, flags.out), safe);
+    const path = resolve(this.cwd, flags.out);
+    if ((await stat(path).catch(() => undefined))?.isDirectory() === true) {
+      throw new UsageError(`--out "${flags.out}" is a directory`);
+    }
+    try {
+      await writeJsonFile(path, safe);
+    } catch (exc) {
+      throw new UsageError(`cannot write --out "${flags.out}": ${errorMessage(exc)}`);
+    }
     printJson(this, {
       path: flags.out,
       counts: {
