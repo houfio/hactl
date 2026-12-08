@@ -122,6 +122,12 @@ const repairIssue = type({
 
 export const repairIssues = type({ issues: repairIssue.array() });
 
+/** Which integrations offer diagnostics, per `diagnostics/list`. */
+export const diagnosticsList = type({
+  domain: 'string',
+  handlers: { config_entry: 'boolean', device: 'boolean' }
+}).array();
+
 export const relatedResult = type({ '[string]': 'string[]' });
 
 export const coreConfig = type({ version: 'string', state: 'string' });
@@ -137,6 +143,7 @@ export interface ReadResults {
   readonly services: typeof services.infer;
   readonly configEntries: typeof configEntries.infer;
   readonly repairIssues: typeof repairIssues.infer;
+  readonly diagnostics: typeof diagnosticsList.infer;
   readonly coreConfig: typeof coreConfig.infer;
 }
 

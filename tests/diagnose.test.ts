@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, haFixtures, hactl, tempDir } from './helpers.ts';
+import {
+  FakeFetch,
+  FakeHa,
+  FakeKeychain,
+  haFixtures,
+  hactl,
+  jsonResponse,
+  tempDir
+} from './helpers.ts';
 
 const fixtures = await haFixtures();
 
@@ -16,6 +24,12 @@ interface Bundle {
   readonly repairs?: readonly { readonly id: string }[];
   readonly related?: Readonly<Record<string, readonly string[]>>;
   readonly logs?: readonly string[];
+  readonly diagnostics?: readonly {
+    readonly entry: string;
+    readonly domain: string;
+    readonly data: unknown;
+    readonly issues?: unknown;
+  }[];
   readonly unavailable?: readonly string[];
 }
 
@@ -67,8 +81,10 @@ async function setup() {
     'search/related': {}
   };
   ha.logs = ['INFO boot done', 'WARNING hue bridge slow', 'ERROR mqtt failed password=hunter2'];
-  const diagnose = (...args: string[]) => hactl(['diagnose', ...args], { home, keychain, ha });
-  return { diagnose, ha };
+  const fetch = new FakeFetch();
+  const diagnose = (...args: string[]) =>
+    hactl(['diagnose', ...args], { home, keychain, ha, fetch });
+  return { diagnose, ha, fetch };
 }
 
 test('diagnose <entity> prints the entity bundle', async () => {
@@ -184,6 +200,125 @@ test('an unsupported sub-read is omitted and named in "unavailable"', async () =
   assert.equal('related' in bundle, false);
   assert.equal('repairs' in bundle, false);
   assert.deepEqual(bundle.unavailable, ['related', 'repairs']);
+});
+
+const offered = (domain: string, configEntry: boolean, device: boolean) => ({
+  domain,
+  handlers: { config_entry: configEntry, device }
+});
+
+const download = (data: unknown, reported?: unknown) => ({
+  home_assistant: { version: '2026.1.0' },
+  custom_components: { shady: { version: '1.0' } },
+  integration_manifest: { domain: 'hue' },
+  setup_times: {},
+  data,
+  ...(reported === undefined ? {} : { issues: reported })
+});
+
+test("diagnose --integration --diagnostics adds each entry's diagnostics", async () => {
+  const { diagnose, ha, fetch } = await setup();
+  ha.results['diagnostics/list'] = [offered('hue', true, false), offered('mqtt', false, false)];
+  ha.results['config_entries/get'] = [
+    ...entries,
+    { entry_id: 'e-hue2', domain: 'hue', title: 'Second bridge', state: 'loaded' }
+  ];
+  fetch.respond = ({ url }) =>
+    url.endsWith('/api/diagnostics/config_entry/e-hue')
+      ? jsonResponse(
+          download({ bridge: { api_key: 'hue-secret', model: 'BSB002' } }, [
+            { issue_id: 'bulb_gone' }
+          ])
+        )
+      : url.endsWith('/api/diagnostics/config_entry/e-hue2')
+        ? jsonResponse(download({ empty: true }))
+        : jsonResponse({ message: 'nope' }, 404);
+  const bundle = (await diagnose('--integration', 'hue', '--diagnostics')).json() as Bundle;
+  assert.deepEqual(bundle.diagnostics, [
+    {
+      entry: 'e-hue',
+      domain: 'hue',
+      data: { bridge: { api_key: 'REDACTED', model: 'BSB002' } },
+      issues: [{ issue_id: 'bulb_gone' }]
+    },
+    { entry: 'e-hue2', domain: 'hue', data: { empty: true } }
+  ]);
+  assert.equal('unavailable' in bundle, false);
+});
+
+test('diagnose --device --diagnostics adds the device diagnostics of its entries', async () => {
+  const { diagnose, ha, fetch } = await setup();
+  ha.results['diagnostics/list'] = [offered('hue', true, true)];
+  ha.results['config_entries/get'] = [
+    ...entries,
+    { entry_id: 'c1', domain: 'hue', title: 'Hue bridge', state: 'loaded' }
+  ];
+  fetch.respond = ({ url }) =>
+    url.endsWith('/api/diagnostics/config_entry/c1/device/dev-kitchen')
+      ? jsonResponse(download({ device: { serial: 'a1b2' } }))
+      : jsonResponse({ message: 'nope' }, 404);
+  const bundle = (await diagnose('--device', 'dev-kitchen', '--diagnostics')).json() as Bundle;
+  assert.deepEqual(bundle.diagnostics, [
+    { entry: 'c1', domain: 'hue', data: { device: { serial: 'a1b2' } } }
+  ]);
+  assert.equal('unavailable' in bundle, false);
+  assert.ok(
+    fetch.requests.some((request) =>
+      request.url.endsWith('/api/diagnostics/config_entry/c1/device/dev-kitchen')
+    )
+  );
+});
+
+test('--diagnostics skips a device entry whose domain offers no device handler', async () => {
+  const { diagnose, ha, fetch } = await setup();
+  ha.results['diagnostics/list'] = [offered('matter', true, false)];
+  ha.results['config_entries/get'] = [
+    ...entries,
+    { entry_id: 'c3', domain: 'matter', title: 'Matter', state: 'loaded' }
+  ];
+  const bundle = (await diagnose('--device', 'dev-plug', '--diagnostics')).json() as Bundle;
+  assert.equal('diagnostics' in bundle, false);
+  assert.deepEqual(bundle.unavailable, ['diagnostics']);
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('--diagnostics with an entity target fails usage_error without connecting', async () => {
+  const { diagnose, ha, fetch } = await setup();
+  const result = await diagnose('light.kitchen', '--diagnostics');
+  assert.match(result.stderr, /^usage_error: /);
+  assert.match(result.stderr, /--device/);
+  assert.equal(result.stdout, '');
+  assert.equal(ha.urls.length, 0);
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('--diagnostics names unsupported integrations and refused reads in "unavailable"', async () => {
+  const { diagnose, ha, fetch } = await setup();
+  ha.results['diagnostics/list'] = [offered('mqtt', false, false)];
+  let bundle = (await diagnose('--integration', 'mqtt', '--diagnostics')).json() as Bundle;
+  assert.equal('diagnostics' in bundle, false);
+  assert.deepEqual(bundle.unavailable, ['diagnostics']);
+  assert.equal(fetch.requests.length, 0);
+
+  ha.results['diagnostics/list'] = [offered('hue', true, true)];
+  fetch.respond = () => new Response('nope', { status: 401 });
+  bundle = (await diagnose('--integration', 'hue', '--diagnostics')).json() as Bundle;
+  assert.equal('diagnostics' in bundle, false);
+  assert.deepEqual(bundle.unavailable, ['diagnostics']);
+
+  ha.failures['diagnostics/list'] = { code: 'unauthorized', message: 'Unauthorized' };
+  bundle = (await diagnose('--integration', 'hue', '--diagnostics')).json() as Bundle;
+  assert.equal('diagnostics' in bundle, false);
+  assert.deepEqual(bundle.unavailable, ['diagnostics']);
+});
+
+test('without --diagnostics no diagnostics are read', async () => {
+  const { diagnose, ha, fetch } = await setup();
+  const bundle = (await diagnose('--integration', 'hue')).json() as Bundle;
+  assert.equal('diagnostics' in bundle, false);
+  assert.equal('unavailable' in bundle, false);
+  assert.equal(fetch.requests.length, 0);
+  assert.ok(ha.sent.every((message) => message['type'] !== 'diagnostics/list'));
 });
 
 test('conflicting targets are a usage_error without connecting', async () => {
