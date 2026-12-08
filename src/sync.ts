@@ -1,14 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, realpath, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { realpath } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { resolveActiveContext, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
 import { rejectYamlCollision } from './commands/config-refs.ts';
 import {
   componentScope,
   diffManifests,
-  localManifest,
   pushComponent,
+  writeComponentTree,
   type ComponentManifest,
   type PresentManifest
 } from './components.ts';
@@ -27,7 +27,6 @@ import {
   UsageError
 } from './errors.ts';
 import { withHa } from './ha.ts';
-import { pathExists } from './json-file.ts';
 import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
 import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
 import {
@@ -321,7 +320,12 @@ export async function exportConfig(
     if (payload.type === 'file') {
       await replaceBytes(join(workspace.root, payload.file), payload.bytes, create);
     } else if (payload.type === 'dir') {
-      await writeDirExport(workspace.root, payload.dir, payload.manifest.hash, payload.files);
+      await writeComponentTree(
+        join(workspace.root, payload.dir),
+        payload.files,
+        payload.manifest.hash,
+        'replace'
+      );
     }
     if (!manifest.equals(workspace.manifest)) {
       await replaceBytes(join(workspace.root, manifestName), manifest);
@@ -347,47 +351,6 @@ export async function exportConfig(
       )
     );
   });
-}
-
-/** Writes a verified tree to a hidden sibling, then swaps it into place by rename. */
-async function writeDirExport(
-  root: string,
-  dir: string,
-  hash: string,
-  files: ReadonlyMap<string, Buffer>
-): Promise<void> {
-  const target = join(root, dir);
-  await mkdir(dirname(target), { recursive: true });
-  const temp = await mkdtemp(join(dirname(target), `.hactl-sync-${basename(dir)}-`));
-  try {
-    for (const [path, bytes] of files) {
-      const file = join(temp, ...path.split('/'));
-      // eslint-disable-next-line no-await-in-loop -- Sequential writes keep the tree deterministic.
-      await mkdir(dirname(file), { recursive: true });
-      // eslint-disable-next-line no-await-in-loop
-      await writeFile(file, bytes);
-    }
-    const written = await localManifest(temp);
-    if (written.absent || written.hash !== hash) {
-      throw new HaError('the exported files did not match the remote manifest');
-    }
-    const trash = `${temp}-old`;
-    if (await pathExists(target)) {
-      await rename(target, trash);
-      try {
-        await rename(temp, target);
-      } catch (error) {
-        await rename(trash, target);
-        throw error;
-      }
-      await rm(trash, { recursive: true, force: true });
-    } else {
-      await rename(temp, target);
-    }
-  } catch (error) {
-    await rm(temp, { recursive: true, force: true });
-    throw error;
-  }
 }
 
 function drift(baseline: Fingerprint, local: Fingerprint, live: Fingerprint): Outcome {
@@ -739,7 +702,7 @@ async function executeComponentWrite(
       return current.state === 'absent' ? 'absent' : current.hash;
     },
     expectedRoot: enrollment.route?.configRoot,
-    mtime: Math.floor(context.now().getTime() / 1000),
+    now: context.now(),
     saveBackup: async (replaced) => {
       const dir = preimageDirPath(folder, journal.id, index);
       await save(join(dir, 'manifest.json'), {

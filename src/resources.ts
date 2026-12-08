@@ -55,7 +55,7 @@ export const areaRegistry = type({
   'modified_at?': 'number'
 }).array();
 
-const floorRegistry = type({
+export const floorRegistry = type({
   floor_id: 'string',
   name: 'string',
   'level?': 'number | null',
@@ -64,7 +64,7 @@ const floorRegistry = type({
   'modified_at?': 'number'
 }).array();
 
-const labelRegistry = type({
+export const labelRegistry = type({
   label_id: 'string',
   name: 'string',
   'description?': nullableText,
@@ -97,7 +97,7 @@ export const services = type({ '[string]': { '[string]': serviceDefinition } });
 export const translations = type({ resources: 'Record<string, string>' });
 
 /** HA adds fields over time; extra ones are ignored. */
-const configEntries = type({
+export const configEntries = type({
   entry_id: 'string',
   domain: 'string',
   'title?': 'string',
@@ -120,27 +120,27 @@ const repairIssue = type({
   'translation_placeholders?': 'Record<string, unknown> | null'
 });
 
-const repairIssues = type({ issues: repairIssue.array() });
+export const repairIssues = type({ issues: repairIssue.array() });
 
 export const relatedResult = type({ '[string]': 'string[]' });
 
-const coreConfig = type({ version: 'string', state: 'string' });
+export const coreConfig = type({ version: 'string', state: 'string' });
 
-/** The standard reads: each name's WebSocket command and result schema. */
-export const reads = {
-  states: ['get_states', states],
-  entityRegistry: ['config/entity_registry/list', entityRegistry],
-  deviceRegistry: ['config/device_registry/list', deviceRegistry],
-  areaRegistry: ['config/area_registry/list', areaRegistry],
-  floorRegistry: ['config/floor_registry/list', floorRegistry],
-  labelRegistry: ['config/label_registry/list', labelRegistry],
-  services: ['get_services', services],
-  configEntries: ['config_entries/get', configEntries],
-  repairIssues: ['repairs/list_issues', repairIssues],
-  coreConfig: ['get_config', coreConfig]
-} as const;
+/** The standard reads' parsed result per name. */
+export interface ReadResults {
+  readonly states: typeof states.infer;
+  readonly entityRegistry: typeof entityRegistry.infer;
+  readonly deviceRegistry: typeof deviceRegistry.infer;
+  readonly areaRegistry: typeof areaRegistry.infer;
+  readonly floorRegistry: typeof floorRegistry.infer;
+  readonly labelRegistry: typeof labelRegistry.infer;
+  readonly services: typeof services.infer;
+  readonly configEntries: typeof configEntries.infer;
+  readonly repairIssues: typeof repairIssues.infer;
+  readonly coreConfig: typeof coreConfig.infer;
+}
 
-export type ReadName = keyof typeof reads;
+export type ReadName = keyof ReadResults;
 
 interface ServiceField {
   readonly id: string;

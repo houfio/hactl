@@ -1,5 +1,5 @@
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
 import {
@@ -14,25 +14,25 @@ import {
   maxComponentFiles,
   pushComponent,
   remoteManifest,
+  requireVerified,
   requireShareablePath,
   requireShareableText,
   sameComponentFiles,
+  writeComponentTree,
   type ComponentDiff,
   type ComponentManifest,
   type ComponentScope,
   type PresentManifest
 } from '../components.ts';
-import { backupsFolder, newBackupId, writeBackup } from '../config-store.ts';
+import { backUp } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
-import { baseUrl } from '../contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { pathExists } from '../json-file.ts';
 import { stateFolder } from '../paths.ts';
 import { redactText } from '../redact.ts';
 import { locked } from '../state-files.ts';
 import { sha256 } from '../util.ts';
-
-const sha256Pattern = /^[0-9a-f]{64}$/i;
+import { checkLiveGuard, parseHash } from './guard.ts';
 
 interface PullFlags {
   readonly out?: string;
@@ -134,27 +134,12 @@ Replace the example domain with one from your instance:
     for (const entry of entries) {
       requireShareableText('component files', entry.bytes.toString('utf8'), token);
     }
-    const temp = await mkdtemp(join(dirname(outDir), '.hactl-pull-'));
-    try {
-      await Promise.all(
-        entries.map(async (entry) => {
-          const target = join(temp, ...entry.path.split('/'));
-          await mkdir(dirname(target), { recursive: true });
-          await writeFile(target, entry.bytes);
-        })
-      );
-      const written = await localManifest(temp);
-      if (written.absent || written.hash !== manifest.hash) {
-        throw new HaError('the exported files did not match the remote manifest');
-      }
-      if (await pathExists(outDir)) {
-        throw new ConflictError(`--out ${flags.out as string} appeared during export`);
-      }
-      await rename(temp, outDir);
-    } catch (exc) {
-      await rm(temp, { recursive: true, force: true });
-      throw exc;
-    }
+    await writeComponentTree(
+      outDir,
+      new Map(entries.map((entry) => [entry.path, entry.bytes])),
+      manifest.hash,
+      new ConflictError(`--out ${flags.out as string} appeared during export`)
+    );
     printJson(this, {
       domain,
       out: flags.out,
@@ -177,27 +162,14 @@ function checkPushGuard(
   domain: string,
   live: ComponentManifest
 ): void {
-  const name = describeComponent(scope, domain);
-  if (flags.ifHash !== undefined) {
-    if (live.absent) {
-      throw new ConflictError(
-        `${name} is not present, so --if-hash cannot match`,
-        'Pass --if-absent for the first push.'
-      );
-    }
-    if (live.hash !== flags.ifHash.toLowerCase()) {
-      throw new ConflictError(
-        `${name} changed since the --if-hash hash was read`,
-        `Read it again with \`hactl components pull ${domain} --dry-run\`.`
-      );
-    }
-  }
-  if (flags.ifAbsent === true && !live.absent) {
-    throw new ConflictError(
-      `${name} is already present, so --if-absent cannot match`,
-      `Read it with \`hactl components pull ${domain} --dry-run\` and pass --if-hash.`
-    );
-  }
+  checkLiveGuard(live.absent ? null : live.hash, flags, {
+    name: describeComponent(scope, domain),
+    absent: 'is not present',
+    present: 'is already present',
+    hint: `Read it again with \`hactl components pull ${domain} --dry-run\`.`,
+    absentHint: 'Pass --if-absent for the first push.',
+    presentHint: `Read it with \`hactl components pull ${domain} --dry-run\` and pass --if-hash.`
+  });
 }
 
 async function pushLocked(
@@ -233,18 +205,13 @@ async function pushLocked(
           )
         ),
       live,
-      expected: flags.ifAbsent === true ? 'absent' : (flags.ifHash as string).toLowerCase(),
-      mtime: Math.floor(context.now().getTime() / 1000),
+      expected: flags.ifAbsent === true ? 'absent' : (flags.ifHash as string),
+      now: context.now(),
       saveBackup: async (replaced) => {
         if (replaced.size === 0) return undefined;
-        const backupId = newBackupId(context.now());
-        await writeBackup(backupsFolder(context), {
-          backupId,
-          context: active.context.name,
-          url: baseUrl(active.context),
+        return backUp(context, active, {
           kind: 'custom-component',
           id: domain,
-          createdAt: context.now().toISOString(),
           ssh: scope.target,
           install: scope.install,
           manifest: live,
@@ -253,27 +220,20 @@ async function pushLocked(
             base64: body.toString('base64')
           }))
         });
-        return backupId;
       },
       unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
     });
-    if (result.type === 'refused') {
-      const error = result.error as Error;
-      throw result.mismatch === 'guard' && error instanceof ConflictError
-        ? new ConflictError(
-            error.message,
-            `Read it again with \`hactl components pull ${domain} --dry-run\`.`
-          )
-        : error;
-    }
-    if (result.type === 'unverified') throw result.error;
+    const verified = requireVerified(
+      result,
+      `Read it again with \`hactl components pull ${domain} --dry-run\`.`
+    );
     printJson(context, {
       domain,
       hash: desired.hash,
       added: diff.added.map((path) => redactText(path, token)),
       changed: diff.changed.map((path) => redactText(path, token)),
       restartRequired: true,
-      ...(result.backup === undefined ? {} : { backupId: result.backup })
+      ...(verified.backup === undefined ? {} : { backupId: verified.backup })
     });
   });
 }
@@ -338,7 +298,7 @@ Replace the example domain with one from your instance:
       },
       ifHash: {
         kind: 'parsed',
-        parse: String,
+        parse: parseHash,
         optional: true,
         brief: 'Fail conflict unless the live component still has this manifest hash',
         placeholder: 'sha256'
@@ -363,9 +323,6 @@ Replace the example domain with one from your instance:
     }
     if (flags.ifHash !== undefined && flags.ifAbsent === true) {
       throw new UsageError('--if-hash and --if-absent cannot be combined');
-    }
-    if (flags.ifHash !== undefined && !sha256Pattern.test(flags.ifHash)) {
-      throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
     }
     if (flags.dryRun !== true && flags.ifHash === undefined && flags.ifAbsent !== true) {
       throw new UsageError(

@@ -6,7 +6,20 @@ import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from './errors.ts';
 import type { Schema } from './json-file.ts';
 import { redactText } from './redact.ts';
-import { reads, type ReadName } from './resources.ts';
+import {
+  areaRegistry,
+  configEntries,
+  coreConfig,
+  deviceRegistry,
+  entityRegistry,
+  floorRegistry,
+  labelRegistry,
+  repairIssues,
+  services,
+  states,
+  type ReadName,
+  type ReadResults
+} from './resources.ts';
 import type { Secret } from './secret.ts';
 import { openHa, type HaSession } from './ws.ts';
 
@@ -136,7 +149,7 @@ export function parseResult<T>(
 
 export type { ReadName };
 
-export type ReadResult<N extends ReadName> = (typeof reads)[N][1]['infer'];
+export type ReadResult<N extends ReadName> = ReadResults[N];
 
 /** Sends `name`'s command once and returns its parsed result. */
 export function readHa<N extends ReadName>(
@@ -144,10 +157,33 @@ export function readHa<N extends ReadName>(
   token: Secret,
   name: N
 ): Promise<ReadResult<N>> {
-  const [command, schema] = reads[name];
-  return session
-    .send(command)
-    .then((data) => parseResult(schema as Schema<ReadResult<N>>, data, command, token));
+  const send = <T>(command: string, schema: Schema<T>) =>
+    session.send(command).then((data) => parseResult(schema, data, command, token));
+  const result: Promise<unknown> = (() => {
+    switch (name) {
+      case 'states':
+        return send('get_states', states);
+      case 'entityRegistry':
+        return send('config/entity_registry/list', entityRegistry);
+      case 'deviceRegistry':
+        return send('config/device_registry/list', deviceRegistry);
+      case 'areaRegistry':
+        return send('config/area_registry/list', areaRegistry);
+      case 'floorRegistry':
+        return send('config/floor_registry/list', floorRegistry);
+      case 'labelRegistry':
+        return send('config/label_registry/list', labelRegistry);
+      case 'services':
+        return send('get_services', services);
+      case 'configEntries':
+        return send('config_entries/get', configEntries);
+      case 'repairIssues':
+        return send('repairs/list_issues', repairIssues);
+      case 'coreConfig':
+        return send('get_config', coreConfig);
+    }
+  })();
+  return result as Promise<ReadResult<N>>;
 }
 
 export type HaReader = <N extends ReadName>(name: N) => Promise<ReadResult<N>>;

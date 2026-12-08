@@ -6,6 +6,7 @@ import {
   manifestHash,
   pushComponent,
   remoteManifest,
+  requireVerified,
   type ComponentFile,
   type PresentManifest
 } from '../components.ts';
@@ -38,6 +39,7 @@ import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { sha256 } from '../util.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
+import { checkLiveGuard, issueList, parseHash } from './guard.ts';
 
 interface RollbackFlags {
   readonly dryRun?: boolean;
@@ -112,19 +114,18 @@ async function rollbackComponent(
     return;
   }
   const previewHint = `Review the live component with \`hactl rollback ${backup.backupId} --dry-run\` before retrying.`;
-  if (live.absent || live.hash !== flags.ifHash!.toLowerCase()) {
-    throw new ConflictError(
-      live.absent
-        ? `component "${domain}" is not present, so --if-hash cannot match`
-        : `component "${domain}" changed since the --if-hash hash was read`,
-      previewHint
-    );
-  }
+  const liveHash = live.absent ? null : live.hash;
+  checkLiveGuard(liveHash, flags, {
+    name: `component "${domain}"`,
+    absent: 'is not present',
+    present: 'is already present',
+    hint: previewHint
+  });
   if (restore.length === 0) {
     printJson(context, {
       kind: 'custom-component',
       id: domain,
-      hash: live.hash,
+      hash: liveHash as string,
       restored: [],
       restartRequired: false
     });
@@ -141,25 +142,19 @@ async function rollbackComponent(
     bytes: async () =>
       new Map(restore.map((path) => [path, backupBytes.get(path)!] as [string, Buffer])),
     live,
-    expected: flags.ifHash!.toLowerCase(),
-    mtime: Math.floor(context.now().getTime() / 1000),
+    expected: flags.ifHash!,
+    now: context.now(),
     unverifiedHint: 'Inspect the live component before retrying; it may be partially updated.'
   });
-  if (result.type === 'refused') {
-    const error = result.error as Error;
-    throw result.mismatch === 'guard' && error instanceof ConflictError
-      ? new ConflictError(error.message, previewHint)
-      : error;
-  }
-  if (result.type === 'unverified') throw result.error;
+  const verified = requireVerified(result, previewHint);
   printJson(
     context,
     redactData(
       {
         kind: 'custom-component',
         id: domain,
-        hash: result.hash,
-        restored: [...result.added, ...result.changed],
+        hash: verified.hash,
+        restored: [...verified.added, ...verified.changed],
         restartRequired: true
       },
       token
@@ -211,23 +206,19 @@ async function rollbackDashboard(
               bodyAbsent: live.absent ? true : undefined,
               nextHash,
               diff: configDiff(live.absent ? {} : live.body, config, token),
-              issues: issues.map((issue) =>
-                compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-              )
+              issues: issueList(issues)
             }),
             token
           )
         );
         return;
       }
-      if (live.absent || live.hash !== flags.ifHash!.toLowerCase()) {
-        throw new ConflictError(
-          live.absent
-            ? `dashboard "${urlPath}" has no saved body, so --if-hash cannot match`
-            : `dashboard "${urlPath}" changed since the --if-hash hash was read`,
-          previewHint
-        );
-      }
+      checkLiveGuard(live.absent ? null : live.hash, flags, {
+        name: `dashboard "${urlPath}"`,
+        absent: 'has no saved body',
+        present: 'already has a saved body',
+        hint: previewHint
+      });
       await saveDashboardBody(session, active, urlPath, config);
       const saved = await readDashboardBody(session, token, dashboard, false);
       if (saved.absent || saved.hash !== nextHash) {
@@ -319,7 +310,7 @@ Replace the example ID and <sha256> with values from your instance and preview.
       },
       ifHash: {
         kind: 'parsed',
-        parse: String,
+        parse: parseHash,
         optional: true,
         brief:
           'Restore only if the live config, dashboard body or component manifest has this hash',
@@ -352,9 +343,6 @@ Replace the example ID and <sha256> with values from your instance and preview.
       throw new UsageError(
         'hactl rollback requires exactly one of --if-hash <sha256> or --if-absent'
       );
-    }
-    if (ifHash !== undefined && !/^[a-f0-9]{64}$/i.test(ifHash)) {
-      throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
     }
     const active = await resolveActiveContext(this);
     const backup = await readBackup(backupsFolder(this), backupId);
@@ -396,9 +384,7 @@ Replace the example ID and <sha256> with values from your instance and preview.
                 currentAbsent: current === null ? true : undefined,
                 nextHash: configHash(config),
                 diff: configDiff(before, after, token),
-                issues: issues.map((issue) =>
-                  compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-                )
+                issues: issueList(issues)
               }),
               token
             )
@@ -409,11 +395,18 @@ Replace the example ID and <sha256> with values from your instance and preview.
       return;
     }
     const previewHint = `Review the live config with \`hactl rollback ${backupId} --dry-run\` before retrying.`;
-    const requireAbsent = async () => {
-      if ((await readCurrent()) !== null) {
-        throw new ConflictError(`${kind} "${id}" exists, so --if-absent cannot match`, previewHint);
-      }
+    const editorText = {
+      name: `${kind} "${id}"`,
+      absent: 'does not exist',
+      present: 'exists',
+      hint: previewHint
     };
+    const requireAbsent = async () =>
+      checkLiveGuard(
+        (await readCurrent()) === null ? null : 'present',
+        { ifAbsent: true },
+        editorText
+      );
     if (ifHash === undefined) {
       await requireAbsent();
       await withHa(
@@ -426,14 +419,7 @@ Replace the example ID and <sha256> with values from your instance and preview.
       await requireAbsent();
     } else {
       const current = await readCurrent();
-      if (current === null || configHash(current) !== ifHash.toLowerCase()) {
-        throw new ConflictError(
-          current === null
-            ? `${kind} "${id}" does not exist, so --if-hash cannot match`
-            : `${kind} "${id}" changed since the --if-hash hash was read`,
-          previewHint
-        );
-      }
+      checkLiveGuard(current === null ? null : configHash(current), flags, editorText);
     }
     const saved = await persistEditorConfig(
       this.fetch,

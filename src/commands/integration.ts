@@ -11,8 +11,7 @@ import {
   NotFoundError,
   TimeoutError,
   UnauthorizedError,
-  UnreachableError,
-  UsageError
+  UnreachableError
 } from '../errors.ts';
 import {
   getConfig,
@@ -27,6 +26,7 @@ import { redactData, redactText } from '../redact.ts';
 import { compact, nullableText } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
 import type { HaSession } from '../ws.ts';
+import { parseHash, requireDryRunOrHash } from './guard.ts';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 const configEntry = type({
@@ -127,8 +127,6 @@ async function outcomeOf(session: HaSession, active: ActiveContext, id: string):
       : 'the entry could not be reread';
   }
 }
-
-const hashPattern = /^[a-f0-9]{64}$/i;
 
 interface Impact {
   readonly entry: ConfigEntry;
@@ -323,7 +321,7 @@ Replace the example entry ID and <sha256> with values from your instance and pre
       },
       ifHash: {
         kind: 'parsed',
-        parse: String,
+        parse: parseHash,
         optional: true,
         brief: 'Approve deletion with the hash a --dry-run printed',
         placeholder: 'sha256'
@@ -335,14 +333,7 @@ Replace the example entry ID and <sha256> with values from your instance and pre
     }
   },
   async func(this: HactlContext, flags, id) {
-    if ((flags.dryRun === true) === (flags.ifHash !== undefined)) {
-      throw new UsageError(
-        'hactl integration delete requires exactly one of --dry-run or --if-hash <sha256>'
-      );
-    }
-    if (flags.ifHash !== undefined && !hashPattern.test(flags.ifHash)) {
-      throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
-    }
+    requireDryRunOrHash(flags);
     const active = await resolveActiveContext(this);
     const { token } = active;
     await withHa(
@@ -385,7 +376,7 @@ Replace the example entry ID and <sha256> with values from your instance and pre
             `the ${impact.unavailable.join(' and ')} registry could not be read, so the impact of deleting "${id}" cannot be checked`
           );
         }
-        if (impact.hash !== (flags.ifHash as string).toLowerCase()) {
+        if (impact.hash !== (flags.ifHash as string)) {
           throw new ConflictError(
             `the impact of deleting "${id}" changed since the --if-hash hash was made`,
             `Preview it again with \`hactl integration delete ${id} --dry-run\`.`

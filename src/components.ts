@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type { ContextDefinition } from './contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
+import { pathExists } from './json-file.ts';
 import { hasRedactionPlaceholder, redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
 import {
@@ -546,7 +547,7 @@ export interface ComponentPush {
   /** The remote guard; a thunk may re-read live after the backup is saved. */
   readonly expected: 'absent' | string | (() => Promise<'absent' | string>);
   readonly expectedRoot?: string | undefined;
-  readonly mtime: number;
+  readonly now: Date;
   /**
    * Called with the replaced files' live bytes after the token check, before the write.
    * Returns the backup's reference for the unverified message, or undefined for none.
@@ -615,7 +616,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     bytes,
     expected,
     args.expectedRoot,
-    args.mtime
+    Math.floor(args.now.getTime() / 1000)
   );
   if (result.code === routeMismatch || result.code === guardMismatch) {
     return {
@@ -654,4 +655,60 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       args.unverifiedHint
     )
   };
+}
+
+/** The verified push result; guard refusals become ConflictError with `guardHint`, others rethrow. */
+export function requireVerified(
+  result: ComponentPushResult,
+  guardHint: string
+): Extract<ComponentPushResult, { type: 'verified' }> {
+  if (result.type === 'refused') {
+    const error = result.error as Error;
+    throw result.mismatch === 'guard' && error instanceof ConflictError
+      ? new ConflictError(error.message, guardHint)
+      : error;
+  }
+  if (result.type === 'unverified') throw result.error;
+  return result;
+}
+
+/** Writes `files` to a hidden sibling, verifies the tree against `hash`, then moves it to `target`. */
+export async function writeComponentTree(
+  target: string,
+  files: ReadonlyMap<string, Buffer>,
+  hash: string,
+  existing: 'replace' | Error
+): Promise<void> {
+  await mkdir(dirname(target), { recursive: true });
+  const temp = await mkdtemp(join(dirname(target), `.hactl-tree-${basename(target)}-`));
+  try {
+    await Promise.all(
+      [...files.entries()].map(async ([path, bytes]) => {
+        const file = join(temp, ...path.split('/'));
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, bytes);
+      })
+    );
+    const written = await localManifest(temp);
+    if (written.absent || written.hash !== hash) {
+      throw new HaError('the exported files did not match the remote manifest');
+    }
+    if (await pathExists(target)) {
+      if (existing !== 'replace') throw existing;
+      const trash = `${temp}-old`;
+      await rename(target, trash);
+      try {
+        await rename(temp, target);
+      } catch (error) {
+        await rename(trash, target);
+        throw error;
+      }
+      await rm(trash, { recursive: true, force: true });
+    } else {
+      await rename(temp, target);
+    }
+  } catch (error) {
+    await rm(temp, { recursive: true, force: true });
+    throw error;
+  }
 }

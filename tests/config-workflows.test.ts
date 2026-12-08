@@ -315,13 +315,13 @@ test('apply --if-hash fails conflict on a stale hash or a missing resource', asy
   const configs = new Map<string, unknown>([['automation:a1', existing]]);
   const { run, fetch } = await setup(configs);
   const stale = await run(
-    ['apply', 'automation', 'a1', '--file', '-', '--if-hash', 'deadbeef'],
+    ['apply', 'automation', 'a1', '--file', '-', '--if-hash', 'd'.repeat(64)],
     JSON.stringify(automationConfig)
   );
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /conflict/);
   const absent = await run(
-    ['apply', 'automation', 'nope', '--file', '-', '--if-hash', 'deadbeef'],
+    ['apply', 'automation', 'nope', '--file', '-', '--if-hash', 'd'.repeat(64)],
     JSON.stringify(automationConfig)
   );
   assert.equal(absent.exitCode, 1);
@@ -461,7 +461,7 @@ test('apply --dry-run still enforces --if-hash', async () => {
   const existing = saveAsHa('automation', 'a1', automationConfig);
   const { run } = await setup(new Map([['automation:a1', existing]]));
   const result = await run(
-    ['apply', 'automation', 'a1', '--file', '-', '--dry-run', '--if-hash', 'deadbeef'],
+    ['apply', 'automation', 'a1', '--file', '-', '--dry-run', '--if-hash', 'd'.repeat(64)],
     JSON.stringify(automationConfig)
   );
   assert.equal(result.exitCode, 1);
@@ -487,7 +487,7 @@ test('apply --delete backs up, deletes and verifies the config is gone', async (
 test('guarded delete reports an absent config as not_found and a stale hash as conflict', async () => {
   const existing = saveAsHa('automation', 'a1', automationConfig);
   const { run, fetch, state } = await setup(new Map([['automation:a1', existing]]));
-  const guard = ['--delete', '--if-hash', 'deadbeef'];
+  const guard = ['--delete', '--if-hash', 'd'.repeat(64)];
   const args = ['apply', 'automation', 'missing', ...guard];
   const results = await Promise.all([
     run(args),

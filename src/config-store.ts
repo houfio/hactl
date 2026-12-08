@@ -4,7 +4,7 @@ import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
 import type { HactlContext } from './context.ts';
-import { install } from './contexts.ts';
+import { baseUrl, install } from './contexts.ts';
 import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
 import { getConfig, getJson } from './ha.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
@@ -258,7 +258,7 @@ export type Backup = typeof backupSchema.infer;
 const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
 
 /** `<UTC yyyyMMddTHHmmssZ>-<6 random hex>`. */
-export function newBackupId(now: Date): string {
+function newBackupId(now: Date): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   return `${stamp}-${randomBytes(3).toString('hex')}`;
 }
@@ -279,6 +279,32 @@ export async function readBackup(folder: string, backupId: string): Promise<Back
 
 export const backupsFolder = (context: HactlContext): string =>
   join(stateFolder(context.env, context.homedir), 'backups');
+
+/** The backup fields the caller supplies; backUp stamps the id, context, url and time. */
+export type BackupEntry =
+  | Omit<EditorBackup, 'backupId' | 'context' | 'url' | 'createdAt'>
+  | Omit<ComponentBackup, 'backupId' | 'context' | 'url' | 'createdAt'>;
+
+export async function backUp(
+  context: HactlContext,
+  active: ActiveContext,
+  entry: BackupEntry
+): Promise<string> {
+  const backupId = newBackupId(context.now());
+  await writeBackup(backupsFolder(context), {
+    ...entry,
+    backupId,
+    context: active.context.name,
+    url: baseUrl(active.context),
+    createdAt: context.now().toISOString()
+  });
+  return backupId;
+}
+
+export const rollbackHint = (backupId: string | undefined): string | undefined =>
+  backupId === undefined
+    ? undefined
+    : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
 
 const configApiPath = (kind: ConfigKind, id: string): string =>
   `/api/config/${kind}/config/${encodeURIComponent(id)}`;

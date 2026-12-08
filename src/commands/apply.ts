@@ -1,20 +1,19 @@
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import {
-  backupsFolder,
+  backUp,
   comparableConfigs,
   configDiff,
   configHash,
   configKinds,
   fetchConfig,
-  newBackupId,
   persistEditorConfig,
   referencesOf,
+  rollbackHint,
   sameConfig,
-  writeBackup
+  type Reference
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
-import { baseUrl } from '../contexts.ts';
 import { applyDashboardPatch, readDashboardFile, readDashboardPatch } from '../dashboard-body.ts';
 import {
   assertNotRecoveryMode,
@@ -32,6 +31,7 @@ import { compact } from '../resources.ts';
 import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
+import { checkLiveGuard, issueList, parseHash, requireKnownRefs } from './guard.ts';
 import { readJsonInput } from './json-input.ts';
 
 interface ApplyFlags {
@@ -46,8 +46,6 @@ interface ApplyFlags {
 
 const applyKinds = [...configKinds, 'dashboard'] as const;
 type ApplyKind = (typeof applyKinds)[number];
-
-const sha256Pattern = /^[a-f0-9]{64}$/i;
 
 const parseKind = (input: string): ApplyKind => {
   if (!(applyKinds as readonly string[]).includes(input)) {
@@ -71,6 +69,21 @@ async function readConfigInput(context: HactlContext, file: string): Promise<unk
   return body;
 }
 
+/** No backup is written when it would embed the token; the live target stays untouched. */
+const refuseTokenBackup = (
+  name: string,
+  noun: 'config' | 'dashboard',
+  body: unknown,
+  token: Secret
+): void => {
+  if (JSON.stringify(body).includes(token.reveal())) {
+    throw new HaError(
+      `the stored ${name} contains the active token, so no backup was written`,
+      `Remove the token from the ${noun} before applying.`
+    );
+  }
+};
+
 async function applyDashboard(
   context: HactlContext,
   flags: ApplyFlags,
@@ -87,9 +100,6 @@ async function applyDashboard(
   if (flags.ifHash !== undefined && flags.ifAbsent === true) {
     throw new UsageError('--if-hash and --if-absent cannot be combined');
   }
-  if (flags.ifHash !== undefined && !sha256Pattern.test(flags.ifHash)) {
-    throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
-  }
   if (flags.dryRun !== true && flags.ifHash === undefined && flags.ifAbsent !== true) {
     throw new UsageError(
       'hactl apply dashboard requires --if-hash <sha256> or --if-absent (or use --dry-run to preview)'
@@ -101,28 +111,14 @@ async function applyDashboard(
     flags.patch === undefined ? undefined : await readDashboardPatch(context, flags.patch);
   const active = await resolveActiveContext(context);
   const reviewHint = `Review the dashboard with \`hactl get dashboards ${urlPath}\` before retrying.`;
-  const checkGuard = (live: DashboardReadResult): void => {
-    if (flags.ifHash !== undefined) {
-      if (live.absent) {
-        throw new ConflictError(
-          `dashboard "${urlPath}" has no saved body, so --if-hash cannot match`,
-          'Pass --if-absent with --file to save the first body.'
-        );
-      }
-      if (live.hash !== flags.ifHash.toLowerCase()) {
-        throw new ConflictError(
-          `dashboard "${urlPath}" changed since the --if-hash hash was read`,
-          reviewHint
-        );
-      }
-    }
-    if (flags.ifAbsent === true && !live.absent) {
-      throw new ConflictError(
-        `dashboard "${urlPath}" already has a saved body, so --if-absent cannot match`,
-        reviewHint
-      );
-    }
-  };
+  const checkGuard = (live: DashboardReadResult): void =>
+    checkLiveGuard(live.absent ? null : live.hash, flags, {
+      name: `dashboard "${urlPath}"`,
+      absent: 'has no saved body',
+      present: 'already has a saved body',
+      hint: reviewHint,
+      absentHint: 'Pass --if-absent with --file to save the first body.'
+    });
   const inspect = async (session: HaSession, token: Secret, recheck: boolean) => {
     const dashboard = recheck
       ? (await listDashboards(session, token)).find((item) => item.id === urlPath)
@@ -170,13 +166,7 @@ async function applyDashboard(
         dashboardReferencesOf(desired),
         await liveReferences(session, token)
       );
-      if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
-        const ref = issues[0]!;
-        throw new NotFoundError(
-          `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
-          'Pass --allow-unknown-refs to write the config anyway.'
-        );
-      }
+      requireKnownRefs(issues, flags);
       const operation = live.absent
         ? 'create'
         : typeof live.body !== 'string' && live.hash === desiredHash
@@ -194,9 +184,7 @@ async function applyDashboard(
               bodyAbsent: live.absent ? true : undefined,
               nextHash: desiredHash,
               diff: configDiff(live.absent ? {} : live.body, desired, token),
-              issues: issues.map((issue) =>
-                compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-              )
+              issues: issueList(issues)
             }),
             token
           )
@@ -220,33 +208,19 @@ async function applyDashboard(
       checkGuard(latest);
       let backupId: string | undefined;
       if (!latest.absent) {
-        if (JSON.stringify(latest.body).includes(token.reveal())) {
-          throw new HaError(
-            `the stored dashboard "${urlPath}" contains the active token, so no backup was written`,
-            'Remove the token from the dashboard before applying.'
-          );
-        }
-        backupId = newBackupId(context.now());
-        await writeBackup(backupsFolder(context), {
-          backupId,
-          context: active.context.name,
-          url: baseUrl(active.context),
+        refuseTokenBackup(`dashboard "${urlPath}"`, 'dashboard', latest.body, token);
+        backupId = await backUp(context, active, {
           kind: 'dashboard',
           id: urlPath,
-          createdAt: context.now().toISOString(),
           config: latest.body
         });
       }
-      const rollbackHint =
-        backupId === undefined
-          ? undefined
-          : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
       await saveDashboardBody(session, active, urlPath, desired);
       const saved = await readDashboardBody(session, token, dashboard, false);
       if (saved.absent || saved.hash !== desiredHash) {
         throw new HaError(
           `the saved dashboard "${urlPath}" does not match what was sent`,
-          rollbackHint
+          rollbackHint(backupId)
         );
       }
       printJson(
@@ -385,7 +359,7 @@ Replace the example IDs with ones from your instance.
       },
       ifHash: {
         kind: 'parsed',
-        parse: String,
+        parse: parseHash,
         optional: true,
         brief: 'Fail conflict unless the stored config or dashboard body still has this hash',
         placeholder: 'sha256'
@@ -443,17 +417,14 @@ Replace the example IDs with ones from your instance.
     if (deleting && current === null) {
       throw new NotFoundError(`${kind} "${id}" does not exist`);
     }
-    if (flags.ifHash !== undefined && (current === null || configHash(current) !== flags.ifHash)) {
-      throw new ConflictError(
-        current === null
-          ? `${kind} "${id}" does not exist, so --if-hash cannot match`
-          : `${kind} "${id}" changed since the --if-hash hash was read`,
-        current === null
-          ? 'Check the config ID, or omit --if-hash if you intend to create a config.'
-          : `Review the current config and hash with \`hactl get ${kind}s ${id}\` before retrying.`
-      );
-    }
-    let issues: readonly { path: string; kind: string; id: string }[] = [];
+    checkLiveGuard(current === null ? null : configHash(current), flags, {
+      name: `${kind} "${id}"`,
+      absent: 'does not exist',
+      present: 'exists',
+      hint: `Review the current config and hash with \`hactl get ${kind}s ${id}\` before retrying.`,
+      absentHint: 'Check the config ID, or omit --if-hash if you intend to create a config.'
+    });
+    let issues: readonly Reference[] = [];
     if (body !== undefined) {
       await withHa(
         this,
@@ -465,13 +436,7 @@ Replace the example IDs with ones from your instance.
         },
         active
       );
-      if (flags.dryRun !== true && issues.length > 0 && flags.allowUnknownRefs !== true) {
-        const ref = issues[0]!;
-        throw new NotFoundError(
-          `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
-          'Pass --allow-unknown-refs to write the config anyway.'
-        );
-      }
+      requireKnownRefs(issues, flags);
     }
     const operation = deleting
       ? 'delete'
@@ -491,9 +456,7 @@ Replace the example IDs with ones from your instance.
             currentHash: current === null ? undefined : configHash(current),
             nextHash: body === undefined ? undefined : configHash(body),
             diff: configDiff(...comparableConfigs(kind, current ?? {}, deleting ? {} : body)),
-            issues: issues.map((issue) =>
-              compact({ path: issue.path, kind: issue.kind, reference: issue.id })
-            )
+            issues: issueList(issues)
           }),
           token
         )
@@ -506,27 +469,9 @@ Replace the example IDs with ones from your instance.
     }
     let backupId: string | undefined;
     if (current !== null) {
-      if (JSON.stringify(current).includes(token.reveal())) {
-        throw new HaError(
-          `the stored ${kind} "${id}" contains the active token, so no backup was written`,
-          'Remove the token from the config before applying.'
-        );
-      }
-      backupId = newBackupId(this.now());
-      await writeBackup(backupsFolder(this), {
-        backupId,
-        context: active.context.name,
-        url: baseUrl(active.context),
-        kind,
-        id,
-        createdAt: this.now().toISOString(),
-        config: current
-      });
+      refuseTokenBackup(`${kind} "${id}"`, 'config', current, token);
+      backupId = await backUp(this, active, { kind, id, config: current });
     }
-    const rollbackHint =
-      backupId === undefined
-        ? undefined
-        : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
     const saved = await persistEditorConfig(
       this.fetch,
       active,
@@ -538,11 +483,14 @@ Replace the example IDs with ones from your instance.
     let hash: string | undefined;
     if (deleting) {
       if (saved !== null) {
-        throw new HaError(`${kind} "${id}" still exists after the delete`, rollbackHint);
+        throw new HaError(`${kind} "${id}" still exists after the delete`, rollbackHint(backupId));
       }
     } else {
       if (saved === null || !sameConfig(kind, saved, body)) {
-        throw new HaError(`the saved ${kind} "${id}" does not match what was sent`, rollbackHint);
+        throw new HaError(
+          `the saved ${kind} "${id}" does not match what was sent`,
+          rollbackHint(backupId)
+        );
       }
       hash = configHash(saved);
     }
