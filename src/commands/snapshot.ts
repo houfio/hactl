@@ -9,7 +9,7 @@ import { redactData } from '../redact.ts';
 import { targetFingerprint } from '../snapshot.ts';
 import { errorMessage } from '../util.ts';
 import { filterFlag } from './get/read.ts';
-import { buildSnapshot, readInstance } from './instance.ts';
+import { buildSnapshot, entitiesInScope, readInstance } from './instance.ts';
 
 interface SnapshotFlags {
   readonly domain?: string;
@@ -27,11 +27,11 @@ export const snapshotCommand = buildCommand<SnapshotFlags, [], HactlContext>({
     fullDescription: `Capture a redacted point-in-time snapshot of the instance
 
 Prints a JSON snapshot, or writes it with --out:
-{ "schemaVersion": 2, "capturedAt", "targetFingerprint", "scope", "entities",
-"devices", "areas", "floors", "labels" }. "capturedAt" is ISO 8601 UTC. Each
-section is a JSON array sorted by "id" with absent fields omitted, so
-\`hactl diff\` can compare it. Unlike \`hactl overview\`'s counts, this is a
-scoped baseline: fields it does not record are never diffed.
+{ "schemaVersion": 3, "capturedAt", "targetFingerprint", "scope", "entities",
+"devices", "areas", "floors", "labels", "configEntries" }. "capturedAt" is
+ISO 8601 UTC. Each section is a JSON array sorted by "id" with absent fields
+omitted, so \`hactl diff\` can compare it. Unlike \`hactl overview\`'s counts,
+this is a scoped baseline: fields it does not record are never diffed.
 
 "targetFingerprint" is an opaque SHA-256 of the context name and normalized URL.
 The file stores neither URL nor credentials. \`hactl diff\` checks it against the
@@ -43,12 +43,17 @@ guarantee: anyone who can guess the name and URL can confirm the fingerprint.
 not_found, an unknown domain just matches nothing. Normally only entities with
 a state are captured. --all adds registry-only entities. With an entity filter,
 the other sections hold what the filtered entities reference: their devices,
-areas and floors, labels on any of them, plus the filter's own area, floor or
-label. Without filters, every device, area, floor and label is captured.
+areas and floors, labels on any of them, the config entries of the entities
+and devices, plus the filter's own area, floor or label. Without filters,
+every device, area, floor, label and config entry is captured.
 The flags are recorded in "scope" and \`hactl diff\` applies them automatically.
 
 Entities carry { "id", "name", "state", "area", "areaFrom", "device",
-"integration", "disabled" }. Other sections carry their \`hactl get\` list fields.
+"integration", "disabled", "labels", "aliases", "hidden", "icon" }; devices
+{ "id", "name", "area", "manufacturer", "model", "integrations", "labels",
+"disabled", "via", "entryType" }; areas { "id", "name", "floor", "labels",
+"aliases", "icon" }; floors and labels their \`hactl get\` single-item fields;
+config entries { "id", "domain", "title", "state", "disabled" }.
 --attributes adds each entity's attributes, left out by default to keep the
 snapshot compact and quiet, since attribute values change often.
 
@@ -88,17 +93,20 @@ a file before sharing it.
   },
   async func(this: HactlContext, flags) {
     const active = await resolveActiveContext(this);
-    const { data, token } = await readInstance(this, active);
+    const scope = {
+      domain: flags.domain,
+      area: flags.area,
+      floor: flags.floor,
+      label: flags.label,
+      all: flags.all,
+      attributes: flags.attributes
+    };
+    const { data, token } = await readInstance(this, active, (read) =>
+      entitiesInScope(read, scope).map((entity) => entity.id)
+    );
     const snapshot = buildSnapshot(
       data,
-      {
-        domain: flags.domain,
-        area: flags.area,
-        floor: flags.floor,
-        label: flags.label,
-        all: flags.all,
-        attributes: flags.attributes
-      },
+      scope,
       this.now().toISOString(),
       targetFingerprint(active.context)
     );
@@ -123,7 +131,8 @@ a file before sharing it.
         devices: snapshot.devices.length,
         areas: snapshot.areas.length,
         floors: snapshot.floors.length,
-        labels: snapshot.labels.length
+        labels: snapshot.labels.length,
+        configEntries: snapshot.configEntries.length
       }
     });
   }

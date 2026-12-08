@@ -52,9 +52,11 @@ ID and integration, ignoring case. --limit caps the sorted list. --count prints
 {"count": n}. Neither works with an ID, and they cannot be combined.
 
 Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
-"disabled". Absent fields are omitted. An ID adds "labels", "attributes",
-"lastChanged" and "hidden". Recognizable secrets print as REDACTED. Others may
-not. "area" is the entity's own area or its device's. "areaFrom" says which.
+"disabled". Absent fields are omitted. An ID adds "labels", "aliases", "icon",
+"entityCategory", "attributes", "lastChanged" and "hidden" when set — "icon" and
+"entityCategory" are the registry values, not state attributes. Recognizable
+secrets print as REDACTED. Others may not. "area" is the entity's own area or
+its device's. "areaFrom" says which.
 
   hactl get entities --domain light --area kitchen
   hactl get entities --state unavailable
@@ -79,7 +81,12 @@ not. "area" is the entity's own area or its device's. "areaFrom" says which.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    const { data, token } = await readInstance(this);
+    // The registry list omits aliases; a single ID needs its extended entry too.
+    const { data, token } = await readInstance(
+      this,
+      undefined,
+      id === undefined ? undefined : () => [id]
+    );
     const { device } = flags;
     if (device !== undefined) {
       findById(data.devices, device, 'device');

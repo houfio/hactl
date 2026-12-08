@@ -25,6 +25,7 @@ export const entityRegistry = type({
   // The registry stores null markers for computed-name placeholders inside aliases.
   'aliases?': '(string | null)[]',
   'icon?': nullableText,
+  'entity_category?': nullableText,
   'disabled_by?': nullableText,
   'hidden_by?': nullableText,
   'config_entry_id?': nullableText,
@@ -40,6 +41,8 @@ export const deviceRegistry = type({
   'area_id?': nullableText,
   'labels?': 'string[]',
   'disabled_by?': nullableText,
+  'via_device_id?': nullableText,
+  'entry_type?': nullableText,
   'config_entries?': 'string[]',
   'identifiers?': type(['string', 'string']).array(),
   'modified_at?': 'number'
@@ -128,6 +131,31 @@ export const diagnosticsList = type({
   handlers: { config_entry: 'boolean', device: 'boolean' }
 }).array();
 
+/** `config/entity_registry/get_entries`: entity id → extended entry, or null when absent. */
+export const entityEntries = type({
+  '[string]': type({ 'aliases?': '(string | null)[]' }).or('null')
+});
+
+/** `homeassistant/expose_entity/list`: entity id → assistant → exposed. */
+export const exposedEntities = type({
+  exposed_entities: { '[string]': { '[string]': 'boolean' } }
+});
+
+/** A blueprint HA loaded, or the error message when it could not. */
+const blueprintEntry = type({
+  metadata: {
+    name: 'string',
+    domain: 'string',
+    'description?': 'string',
+    'input?': { '[string]': 'unknown' },
+    'source_url?': 'string',
+    'author?': 'string'
+  }
+}).or({ error: 'string' });
+
+/** `blueprint/list` for one domain: path → metadata or load error. */
+export const blueprints = type({ '[string]': blueprintEntry });
+
 export const relatedResult = type({ '[string]': 'string[]' });
 
 export const coreConfig = type({ version: 'string', state: 'string' });
@@ -172,6 +200,8 @@ export interface Area {
   readonly name: string;
   readonly floor?: string;
   readonly labels?: readonly string[];
+  readonly aliases?: readonly string[];
+  readonly icon?: string;
 }
 
 export interface Floor {
@@ -199,6 +229,8 @@ export interface Device {
   readonly integrations: readonly string[];
   readonly labels?: readonly string[];
   readonly disabled?: true;
+  readonly via?: string;
+  readonly entryType?: string;
 }
 
 export interface Integration {
@@ -234,6 +266,9 @@ export interface Entity {
   readonly device?: string;
   readonly integration?: string;
   readonly labels?: readonly string[];
+  readonly aliases?: readonly string[];
+  readonly icon?: string;
+  readonly entityCategory?: string;
   readonly attributes?: Readonly<Record<string, unknown>>;
   readonly lastChanged?: string;
   readonly hidden?: true;
@@ -263,7 +298,9 @@ export function toAreas(registry: typeof areaRegistry.infer): Area[] {
         id: area.area_id,
         name: area.name,
         floor: area.floor_id ?? undefined,
-        labels: area.labels
+        labels: area.labels,
+        aliases: area.aliases,
+        icon: area.icon ?? undefined
       })
     )
     .sort(byId);
@@ -308,18 +345,26 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
         model: device.model ?? undefined,
         integrations: [...new Set((device.identifiers ?? []).map(([domain]) => domain))].sort(),
         labels: device.labels,
-        disabled: flag(device.disabled_by)
+        disabled: flag(device.disabled_by),
+        via: device.via_device_id ?? undefined,
+        entryType: device.entry_type ?? undefined
       })
     )
     .sort(byId);
 }
 
-/** Entities with a state, plus registry-only ones when `all` is set. */
+/**
+ * Entities with a state, plus registry-only ones when `all` is set. The registry list
+ * does not carry aliases, so callers with `aliases` (from get_entries) see them merged.
+ */
 export function toEntities(
   current: typeof states.infer,
   registry: typeof entityRegistry.infer,
   devices: typeof deviceRegistry.infer,
-  options: { readonly all: boolean }
+  options: {
+    readonly all: boolean;
+    readonly aliases?: ReadonlyMap<string, readonly string[]> | undefined;
+  }
 ): Entity[] {
   const stateOf = new Map(current.map((state) => [state.entity_id, state]));
   const entryOf = new Map(registry.map((entry) => [entry.entity_id, entry]));
@@ -336,6 +381,9 @@ export function toEntities(
       const area = ownArea ?? owner?.area_id ?? undefined;
       const areaFrom: Entity['areaFrom'] =
         area === undefined ? undefined : ownArea === undefined ? 'device' : 'entity';
+      const aliases =
+        options.aliases?.get(id) ??
+        (entry?.aliases ?? []).filter((alias): alias is string => alias !== null);
       return compact({
         id,
         // The entity's own short name: a device's main entity has none and takes the device's.
@@ -352,6 +400,9 @@ export function toEntities(
         device,
         integration: entry?.platform,
         labels: entry?.labels,
+        aliases: aliases.length === 0 ? undefined : aliases,
+        icon: entry?.icon ?? undefined,
+        entityCategory: entry?.entity_category ?? undefined,
         attributes: state?.attributes,
         lastChanged: state?.last_changed,
         hidden: flag(entry?.hidden_by),
@@ -399,6 +450,54 @@ export function toRepairs(file: typeof repairIssues.infer): Repair[] {
         translationPlaceholders: issue.translation_placeholders ?? undefined
       })
     )
+    .sort(byId);
+}
+
+export interface ExposedEntity {
+  readonly id: string;
+  readonly assistants: readonly string[];
+}
+
+/** Only entities exposed to at least one assistant; the map's `true` values only. */
+export function toExposedEntities(result: typeof exposedEntities.infer): ExposedEntity[] {
+  return Object.entries(result.exposed_entities)
+    .map(([id, assistants]) => ({
+      id,
+      assistants: Object.keys(assistants)
+        .filter((assistant) => assistants[assistant] === true)
+        .sort()
+    }))
+    .filter((entity) => entity.assistants.length > 0)
+    .sort(byId);
+}
+
+export interface Blueprint {
+  readonly id: string;
+  readonly domain: string;
+  readonly name?: string;
+  readonly error?: string;
+  readonly description?: string;
+  readonly inputs?: Readonly<Record<string, unknown>>;
+  readonly sourceUrl?: string;
+  readonly author?: string;
+}
+
+/** One `blueprint/list` result, with ids as `<domain>/<path>`. */
+export function toBlueprints(domain: string, result: typeof blueprints.infer): Blueprint[] {
+  return Object.entries(result)
+    .map(([path, entry]) => {
+      const metadata = 'metadata' in entry ? entry.metadata : undefined;
+      return compact({
+        id: `${domain}/${path}`,
+        domain,
+        name: metadata?.name,
+        error: 'error' in entry ? entry.error : undefined,
+        description: metadata?.description,
+        inputs: metadata?.input,
+        sourceUrl: metadata?.source_url,
+        author: metadata?.author
+      });
+    })
     .sort(byId);
 }
 

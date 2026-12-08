@@ -66,7 +66,8 @@ test('get areas <id> prints one area', async () => {
   assert.deepEqual((await get('areas', 'kitchen')).json(), {
     id: 'kitchen',
     name: 'Kitchen',
-    labels: []
+    labels: [],
+    aliases: []
   });
 });
 
@@ -191,7 +192,66 @@ test('get entities <id> shows a disabled entity in full', async () => {
     device: 'dev-plug',
     integration: 'matter',
     labels: [],
+    entityCategory: 'diagnostic',
     disabled: true
+  });
+});
+
+test('get entities <id> adds aliases and the registry icon when set', async () => {
+  const { get, ha } = await setup();
+  ha.results['config/entity_registry/get_entries'] = {
+    'light.kitchen': { aliases: ['Worktop', null] }
+  };
+  ha.results['config/entity_registry/list'] = (
+    ha.results['config/entity_registry/list'] as { entity_id: string }[]
+  ).map((entry) =>
+    entry.entity_id === 'light.kitchen'
+      ? Object.assign({}, entry, { icon: 'mdi:ceiling-light' })
+      : entry
+  );
+  const kitchen = (await get('entities', 'light.kitchen')).json() as Record<string, unknown>;
+  assert.deepEqual(kitchen['aliases'], ['Worktop']);
+  assert.equal(kitchen['icon'], 'mdi:ceiling-light');
+  assert.equal('entityCategory' in kitchen, false);
+  const hallTemp = (await get('entities', 'sensor.hall_temp')).json() as Record<string, unknown>;
+  assert.equal('aliases' in hallTemp, false);
+  assert.equal('icon' in hallTemp, false);
+  assert.equal('entityCategory' in hallTemp, false);
+});
+
+test('get devices carries via and entryType when set, and drops them when absent', async () => {
+  const { get, ha } = await setup();
+  ha.results['config/device_registry/list'] = (
+    ha.results['config/device_registry/list'] as { id: string }[]
+  ).map((device) =>
+    device.id === 'dev-plug'
+      ? Object.assign({}, device, { via_device_id: 'dev-kitchen', entry_type: 'service' })
+      : device
+  );
+  const list = (await get('devices')).json() as Record<string, unknown>[];
+  const plug = list.find((device) => device['id'] === 'dev-plug')!;
+  assert.equal(plug['via'], 'dev-kitchen');
+  assert.equal(plug['entryType'], 'service');
+  const kitchen = list.find((device) => device['id'] === 'dev-kitchen')!;
+  assert.equal('via' in kitchen, false);
+  assert.equal('entryType' in kitchen, false);
+});
+
+test('get areas <id> adds aliases and icon when set', async () => {
+  const { get, ha } = await setup();
+  ha.results['config/area_registry/list'] = (
+    ha.results['config/area_registry/list'] as { area_id: string }[]
+  ).map((area) =>
+    area.area_id === 'kitchen'
+      ? Object.assign({}, area, { aliases: ['cook'], icon: 'mdi:silverware' })
+      : area
+  );
+  assert.deepEqual((await get('areas', 'kitchen')).json(), {
+    id: 'kitchen',
+    name: 'Kitchen',
+    labels: [],
+    aliases: ['cook'],
+    icon: 'mdi:silverware'
   });
 });
 
@@ -438,4 +498,145 @@ test('--limit and --count misuse is a usage_error without connecting', async () 
     })
   );
   assert.deepEqual(ha.urls, []);
+});
+
+const blueprintLists: Record<string, unknown> = {
+  automation: {
+    'homeassistant/motion_light.yaml': {
+      metadata: {
+        name: 'Motion-activated Light',
+        domain: 'automation',
+        description: 'Turn on a light when motion is detected.',
+        source_url: 'https://example.test/motion_light.yaml',
+        author: 'Home Assistant',
+        input: {
+          motion_entity: { name: 'Motion Sensor', selector: { entity: {} } },
+          no_motion_wait: { name: 'Wait time', default: 120, selector: { number: {} } }
+        }
+      }
+    },
+    'broken.yaml': { error: 'Invalid blueprint: invalid YAML' }
+  },
+  script: {
+    'homeassistant/confirmable_notification.yaml': {
+      metadata: {
+        name: 'Confirmable Notification',
+        domain: 'script',
+        input: { notify_device: { name: 'Device' } }
+      }
+    }
+  },
+  template: {}
+};
+
+const useBlueprints = (ha: FakeHa) => {
+  ha.onCommand = (command, message) => {
+    if (command === 'blueprint/list') {
+      ha.results['blueprint/list'] = blueprintLists[String(message?.['domain'])] ?? {};
+    }
+  };
+};
+
+test('get blueprints lists all domains sorted by id, with errors', async () => {
+  const { get, ha } = await setup();
+  useBlueprints(ha);
+  assert.deepEqual((await get('blueprints')).json(), [
+    {
+      id: 'automation/broken.yaml',
+      domain: 'automation',
+      error: 'Invalid blueprint: invalid YAML'
+    },
+    {
+      id: 'automation/homeassistant/motion_light.yaml',
+      domain: 'automation',
+      name: 'Motion-activated Light'
+    },
+    {
+      id: 'script/homeassistant/confirmable_notification.yaml',
+      domain: 'script',
+      name: 'Confirmable Notification'
+    }
+  ]);
+  assert.deepEqual((await get('blueprints', '--domain', 'automation')).json(), [
+    {
+      id: 'automation/broken.yaml',
+      domain: 'automation',
+      error: 'Invalid blueprint: invalid YAML'
+    },
+    {
+      id: 'automation/homeassistant/motion_light.yaml',
+      domain: 'automation',
+      name: 'Motion-activated Light'
+    }
+  ]);
+  assert.deepEqual((await get('blueprints', '--count')).json(), { count: 3 });
+  assert.deepEqual(ids(await get('blueprints', '--limit', '1')), ['automation/broken.yaml']);
+});
+
+test('get blueprints <id> shows metadata and inputs, or not_found', async () => {
+  const { get, ha } = await setup();
+  useBlueprints(ha);
+  assert.deepEqual((await get('blueprints', 'automation/homeassistant/motion_light.yaml')).json(), {
+    id: 'automation/homeassistant/motion_light.yaml',
+    domain: 'automation',
+    name: 'Motion-activated Light',
+    description: 'Turn on a light when motion is detected.',
+    sourceUrl: 'https://example.test/motion_light.yaml',
+    author: 'Home Assistant',
+    inputs: {
+      motion_entity: { name: 'Motion Sensor', selector: { entity: {} } },
+      no_motion_wait: { name: 'Wait time', default: 120, selector: { number: {} } }
+    }
+  });
+  const missing = await get('blueprints', 'automation/nope.yaml');
+  assert.match(missing.stderr, /^not_found: blueprint "automation\/nope.yaml"/);
+  const outOfDomain = await get('blueprints', 'script/x.yaml', '--domain', 'automation');
+  assert.match(outOfDomain.stderr, /^not_found/);
+});
+
+test('get blueprints on an empty or unknown domain prints []', async () => {
+  const { get, ha } = await setup();
+  useBlueprints(ha);
+  assert.deepEqual((await get('blueprints', '--domain', 'template')).json(), []);
+  assert.deepEqual((await get('blueprints', '--domain', 'bogus')).json(), []);
+});
+
+test('a refused blueprint list asks for an admin token', async () => {
+  const { get, ha } = await setup();
+  ha.failures['blueprint/list'] = { code: 'unauthorized', message: 'Unauthorized' };
+  const result = await get('blueprints');
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: .*admin token/);
+  assert.match(result.stderr, /ctx token-set home/);
+});
+
+test('get exposed-entities lists only entities exposed to an assistant', async () => {
+  const { get, ha } = await setup();
+  ha.results['homeassistant/expose_entity/list'] = {
+    exposed_entities: {
+      'light.kitchen': { 'cloud.google_assistant': true, conversation: true },
+      'sensor.office': { conversation: true, 'cloud.alexa': false },
+      'switch.quiet': { conversation: false }
+    }
+  };
+  assert.deepEqual((await get('exposed-entities')).json(), [
+    { id: 'light.kitchen', assistants: ['cloud.google_assistant', 'conversation'] },
+    { id: 'sensor.office', assistants: ['conversation'] }
+  ]);
+  assert.deepEqual((await get('exposed-entities', '--count')).json(), { count: 2 });
+  assert.deepEqual(ids(await get('exposed-entities', '--limit', '1')), ['light.kitchen']);
+});
+
+test('get exposed-entities with nothing exposed prints []', async () => {
+  const { get, ha } = await setup();
+  ha.results['homeassistant/expose_entity/list'] = { exposed_entities: {} };
+  assert.deepEqual((await get('exposed-entities')).json(), []);
+});
+
+test('a refused exposure list asks for an admin token', async () => {
+  const { get, ha } = await setup();
+  ha.failures['homeassistant/expose_entity/list'] = { code: 'unauthorized', message: 'Denied' };
+  const result = await get('exposed-entities');
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: .*admin token/);
 });

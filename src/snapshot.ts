@@ -5,7 +5,7 @@ import { isObject, sha256 } from './util.ts';
 
 const item = type({ id: 'string', '[string]': 'unknown' });
 
-const sections = ['entities', 'devices', 'areas', 'floors', 'labels'] as const;
+const sections = ['entities', 'devices', 'areas', 'floors', 'labels', 'configEntries'] as const;
 type Section = (typeof sections)[number];
 
 const snapshotScope = type({
@@ -18,7 +18,7 @@ const snapshotScope = type({
 });
 
 export const snapshotFile = type({
-  schemaVersion: '2',
+  schemaVersion: '3',
   capturedAt: 'string',
   targetFingerprint: '/^[0-9a-f]{64}$/',
   scope: snapshotScope,
@@ -26,7 +26,8 @@ export const snapshotFile = type({
   devices: item.array(),
   areas: item.array(),
   floors: item.array(),
-  labels: item.array()
+  labels: item.array(),
+  configEntries: item.array()
 });
 export type SnapshotFile = typeof snapshotFile.infer;
 
@@ -60,6 +61,7 @@ interface SnapshotDiff {
   readonly areas?: SectionDiff;
   readonly floors?: SectionDiff;
   readonly labels?: SectionDiff;
+  readonly configEntries?: SectionDiff;
 }
 
 /** `{before}`/`{after}` with the side the item lacks left out, so JSON null stays meaningful. */
@@ -116,7 +118,7 @@ function diffItems(before: readonly Item[], after: readonly Item[]): SectionDiff
   };
 }
 
-/** Diffs the five sections of two snapshots; `undefined` when they are identical. */
+/** Diffs the sections of two snapshots; `undefined` when they are identical. */
 export function diffSnapshots(before: SnapshotFile, after: SnapshotFile): SnapshotDiff | undefined {
   const result: { changed: true } & Partial<Record<Section, SectionDiff>> = { changed: true };
   for (const section of sections) {

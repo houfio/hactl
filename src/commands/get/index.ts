@@ -1,9 +1,11 @@
 import { buildRouteMap } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
+import { blueprintsCommand } from './blueprints.ts';
 import { configRoutes } from './configs.ts';
 import { dashboardsCommand } from './dashboards.ts';
 import { devicesCommand } from './devices.ts';
 import { entitiesCommand } from './entities.ts';
+import { exposedEntitiesCommand } from './exposed-entities.ts';
 import { integrationsCommand } from './integrations.ts';
 import { registryRoutes } from './registries.ts';
 import { repairsCommand } from './repairs.ts';
@@ -18,6 +20,8 @@ type Resource =
   | 'services'
   | 'integrations'
   | 'repairs'
+  | 'exposed-entities'
+  | 'blueprints'
   | 'automations'
   | 'scripts'
   | 'scenes'
@@ -31,6 +35,8 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
     services: servicesCommand,
     integrations: integrationsCommand,
     repairs: repairsCommand,
+    'exposed-entities': exposedEntitiesCommand,
+    blueprints: blueprintsCommand,
     ...configRoutes,
     dashboards: dashboardsCommand
   },
@@ -39,8 +45,9 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
     fullDescription: `Read resources from Home Assistant
 
 Read entities, devices, areas, floors, labels, services, integrations, Repairs issues,
-named dashboards and automation, script and scene configs. Fetching stored
-automation, script and scene configs needs an admin token (see
+entities exposed to voice assistants, blueprints, named dashboards and automation,
+script and scene configs. Fetching stored automation, script and scene configs, the
+exposure list and blueprints needs an admin token (see
 \`hactl get automations --help\`).
 Without an ID, a command prints a JSON array of summaries sorted by "id". Automations,
 scripts and scenes sort by "entity", as a summary may have no config "id". With an ID

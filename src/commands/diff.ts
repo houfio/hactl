@@ -6,7 +6,7 @@ import { ConflictError, UsageError } from '../errors.ts';
 import { redactData, redactText } from '../redact.ts';
 import { diffSnapshots, snapshotFile, targetFingerprint, type SnapshotFile } from '../snapshot.ts';
 import { isObject } from '../util.ts';
-import { buildSnapshot, readInstance } from './instance.ts';
+import { buildSnapshot, entitiesInScope, readInstance } from './instance.ts';
 import { readJsonInput } from './json-input.ts';
 
 interface DiffFlags {
@@ -22,9 +22,10 @@ async function readSnapshot(context: HactlContext, path: string): Promise<Snapsh
   );
   const snapshot = snapshotFile(data);
   if (snapshot instanceof type.errors) {
-    if (isObject(data) && data['schemaVersion'] === 1) {
+    const version = isObject(data) ? data['schemaVersion'] : undefined;
+    if (typeof version === 'number' && version !== 3) {
       throw new UsageError(
-        `${source} is a version-1 snapshot, which hactl no longer reads`,
+        `${source} is a version-${version} snapshot, which hactl no longer reads`,
         'Capture a new snapshot with `hactl snapshot`.'
       );
     }
@@ -43,7 +44,7 @@ export const diffCommand = buildCommand<DiffFlags, [string], HactlContext>({
 Reads a snapshot file written by \`hactl snapshot\` (<path>, or - for standard
 input), then captures the active context under the snapshot's recorded "scope"
 and prints the field-level JSON diff. Input that is not a snapshot in the
-current format (schemaVersion 2) fails usage_error before connecting.
+current format (schemaVersion 3) fails usage_error before connecting.
 
 Before connecting, the snapshot's "targetFingerprint" (a hash of context name
 and normalized URL) is checked: a different name or URL fails conflict unless
@@ -53,8 +54,10 @@ An instance replaced at the same URL is not detected. A scoped area, floor or
 label ID gone from the instance fails not_found.
 
 Identical prints exactly { "changed": false }. Otherwise
-{ "changed": true, "entities", "devices", "areas", "floors", "labels" } with the
-sections that differ. "added" and "removed" list full items. "changed" lists
+{ "changed": true, "entities", "devices", "areas", "floors", "labels",
+"configEntries" } with the sections that differ — "configEntries" holds the
+integration config entries of the scoped entities and devices, or all of them
+unscoped. "added" and "removed" list full items. "changed" lists
 { "id", "changes": { <field>: { "before", "after" } } }. Empty lists and absent
 sides are omitted. Attribute changes appear as "attributes.<key>" when
 attributes were captured. Capture time and last-changed timestamps are not
@@ -102,7 +105,9 @@ print as REDACTED. Others may not, so review output before sharing it.
         'Run diff with the context the snapshot was captured from, e.g. via HACTL_CONTEXT, or pass --cross-instance to compare anyway.'
       );
     }
-    const { data, token } = await readInstance(this, active);
+    const { data, token } = await readInstance(this, active, (read) =>
+      entitiesInScope(read, snapshot.scope).map((entity) => entity.id)
+    );
     const live = redactData(
       buildSnapshot(
         data,

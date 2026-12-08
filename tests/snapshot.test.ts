@@ -21,7 +21,7 @@ const homeContext: ContextDefinition = {
 const homeFingerprint = targetFingerprint(homeContext);
 
 const file = (part: Partial<SnapshotFile>): SnapshotFile => ({
-  schemaVersion: 2,
+  schemaVersion: 3,
   capturedAt: '2026-12-06T00:00:00.000Z',
   targetFingerprint: homeFingerprint,
   scope: {},
@@ -30,6 +30,7 @@ const file = (part: Partial<SnapshotFile>): SnapshotFile => ({
   areas: [],
   floors: [],
   labels: [],
+  configEntries: [],
   ...part
 });
 
@@ -117,7 +118,7 @@ test('snapshot prints sorted sections with scope and schemaVersion', async () =>
   const result = await run(['snapshot']);
   assert.equal(result.exitCode, 0, result.stderr);
   const snap = result.json() as SnapshotFile;
-  assert.equal(snap.schemaVersion, 2);
+  assert.equal(snap.schemaVersion, 3);
   assert.equal(snap.targetFingerprint, homeFingerprint);
   assert.match(snap.targetFingerprint, /^[0-9a-f]{64}$/);
   assert.equal(snap.capturedAt, '2026-12-06T10:00:00.000Z');
@@ -134,12 +135,25 @@ test('snapshot prints sorted sections with scope and schemaVersion', async () =>
     area: 'kitchen',
     areaFrom: 'device',
     device: 'dev-kitchen',
-    integration: 'hue'
+    integration: 'hue',
+    labels: ['lights']
   });
   assert.equal(snap.devices.length, 2);
   assert.equal(snap.areas.length, 3);
   assert.equal(snap.floors.length, 2);
   assert.equal(snap.labels.length, 2);
+  assert.deepEqual(
+    snap.configEntries.map((item) => item.id),
+    ['c1', 'c2', 'c3']
+  );
+  assert.deepEqual(
+    snap.configEntries.map((item) => Object.keys(item).sort()),
+    [
+      ['domain', 'id', 'state', 'title'],
+      ['domain', 'id', 'state', 'title'],
+      ['domain', 'id', 'state', 'title']
+    ]
+  );
   assert.ok(snap.entities.every((item) => item['attributes'] === undefined));
 });
 
@@ -163,6 +177,11 @@ test('snapshot --area records the scope and keeps transitively referenced record
     ['ground']
   );
   assert.deepEqual(snap.labels, []);
+  // Only the entries of the scoped entities and their devices are captured.
+  assert.deepEqual(
+    snap.configEntries.map((item) => item.id),
+    ['c1', 'c2']
+  );
 });
 
 test('snapshot --attributes --out writes a redacted file and prints counts', async () => {
@@ -182,13 +201,14 @@ test('snapshot --attributes --out writes a redacted file and prints counts', asy
   const counts = result.json() as { path: string; counts: Record<string, number> };
   assert.equal(counts.path, 'snap.json');
   assert.equal(counts.counts['entities'], states.length + 1);
+  assert.equal(counts.counts['configEntries'], 3);
   const mode = (await stat(path)).mode & 0o777;
   assert.equal(mode, 0o600);
   const raw = await readFile(path, 'utf8');
   assert.ok(!raw.includes('ha.example'), 'raw snapshot leaks the context URL');
   assert.ok(!raw.includes(ha.token), 'raw snapshot leaks the token');
   const snap = JSON.parse(raw) as SnapshotFile;
-  assert.equal(snap.schemaVersion, 2);
+  assert.equal(snap.schemaVersion, 3);
   assert.equal(snap.targetFingerprint, homeFingerprint);
   assert.deepEqual(snap.scope, { attributes: true });
   const door = snap.entities.find((item) => item.id === 'camera.door')!;
@@ -256,6 +276,81 @@ test('diff applies the snapshot scope to the live read', async () => {
   assert.equal((inside.json() as { changed: boolean }).changed, true);
 });
 
+test('diff reports registry writes to aliases, icon, labels and hidden state', async () => {
+  const { home, ha, run } = await setup();
+  const path = join(home, 'before.json');
+  await run(['snapshot', '--out', path]);
+  // The registry reads after `hactl registry entity update`/`area update` writes.
+  ha.results['config/entity_registry/get_entries'] = {
+    'light.kitchen': { aliases: ['Worktop'] }
+  };
+  ha.results['config/entity_registry/list'] = (
+    ha.results['config/entity_registry/list'] as { entity_id: string }[]
+  ).map((entry) =>
+    entry.entity_id === 'light.kitchen'
+      ? Object.assign({}, entry, {
+          icon: 'mdi:ceiling-light',
+          hidden_by: 'user',
+          labels: ['lights', 'night']
+        })
+      : entry
+  );
+  ha.results['config/area_registry/list'] = (
+    ha.results['config/area_registry/list'] as { area_id: string }[]
+  ).map((area) =>
+    area.area_id === 'kitchen'
+      ? Object.assign({}, area, { icon: 'mdi:silverware', aliases: ['cook'] })
+      : area
+  );
+  const result = await run(['diff', path]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    changed: true,
+    entities: {
+      changed: [
+        {
+          id: 'light.kitchen',
+          changes: {
+            labels: { before: ['lights'], after: ['lights', 'night'] },
+            aliases: { after: ['Worktop'] },
+            icon: { after: 'mdi:ceiling-light' },
+            hidden: { after: true }
+          }
+        }
+      ]
+    },
+    areas: {
+      changed: [
+        {
+          id: 'kitchen',
+          changes: {
+            aliases: { before: [], after: ['cook'] },
+            icon: { after: 'mdi:silverware' }
+          }
+        }
+      ]
+    }
+  });
+});
+
+test('diff reports a deleted integration under configEntries.removed', async () => {
+  const { home, ha, run } = await setup();
+  const path = join(home, 'before.json');
+  await run(['snapshot', '--out', path]);
+  // The read after `hactl integration delete c3`.
+  ha.results['config_entries/get'] = (
+    ha.results['config_entries/get'] as { entry_id: string }[]
+  ).filter((entry) => entry.entry_id !== 'c3');
+  const result = await run(['diff', path]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    changed: true,
+    configEntries: {
+      removed: [{ id: 'c3', domain: 'zha', title: 'Zigbee', state: 'loaded' }]
+    }
+  });
+});
+
 test('diff fails not_found when the snapshot scope area no longer exists', async () => {
   const { home, ha, run } = await setup();
   const path = join(home, 'hall.json');
@@ -283,11 +378,19 @@ test('diff fails usage_error on invalid files without connecting', async () => {
   const bad = await run(['diff', garbage]);
   assert.equal(bad.exitCode, -4);
   assert.match(bad.stderr, /usage_error.*not valid JSON/);
-  const version = join(home, 'v3.json');
-  await writeFile(version, JSON.stringify({ ...file({}), schemaVersion: 3 }));
+  const stale2 = join(home, 'v2.json');
+  await writeFile(
+    stale2,
+    JSON.stringify({ ...file({}), configEntries: undefined, schemaVersion: 2 })
+  );
+  const version2 = await run(['diff', stale2]);
+  assert.equal(version2.exitCode, -4);
+  assert.match(version2.stderr, /usage_error.*version-2 snapshot/);
+  const version = join(home, 'v4.json');
+  await writeFile(version, JSON.stringify({ ...file({}), schemaVersion: 4 }));
   const wrong = await run(['diff', version]);
   assert.equal(wrong.exitCode, -4);
-  assert.match(wrong.stderr, /usage_error.*not a snapshot/);
+  assert.match(wrong.stderr, /usage_error.*version-4 snapshot/);
   const legacy = join(home, 'v1.json');
   const { targetFingerprint: _fingerprint, ...v1shape } = file({});
   await writeFile(legacy, JSON.stringify({ ...v1shape, schemaVersion: 1 }));

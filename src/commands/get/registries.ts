@@ -51,7 +51,13 @@ Recognizable secrets print as REDACTED. Others may not.`
 }
 
 export const registryRoutes = {
-  areas: registryCommand('Area', 'areaRegistry', toAreas, ['id', 'name', 'floor'], '"labels"'),
+  areas: registryCommand(
+    'Area',
+    'areaRegistry',
+    toAreas,
+    ['id', 'name', 'floor'],
+    '"labels", "aliases" and "icon"'
+  ),
   floors: registryCommand(
     'Floor',
     'floorRegistry',

@@ -267,6 +267,8 @@ export async function haFixtures(): Promise<Record<string, unknown>> {
     'config/floor_registry/list': floors,
     'config/label_registry/list': labels,
     get_services: services,
-    'config_entries/get': entries
+    'config_entries/get': entries,
+    // The registry list omits aliases; get_entries has none by default.
+    'config/entity_registry/get_entries': {}
   };
 }

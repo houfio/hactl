@@ -30,9 +30,9 @@ const entity = (id: string, all = false) =>
 
 test('areas: id, name and floor when set, sorted by id', () => {
   assert.deepEqual(toAreas(areas), [
-    { id: 'hall', name: 'Hall', floor: 'ground', labels: [] },
-    { id: 'kitchen', name: 'Kitchen', labels: [] },
-    { id: 'living', name: 'Living room', floor: 'ground', labels: [] }
+    { id: 'hall', name: 'Hall', floor: 'ground', labels: [], aliases: [] },
+    { id: 'kitchen', name: 'Kitchen', labels: [], aliases: [] },
+    { id: 'living', name: 'Living room', floor: 'ground', labels: [], aliases: [] }
   ]);
 });
 
