@@ -149,7 +149,8 @@ omitted when empty. --dry-run cannot combine with --wait or --response.
 
 Home Assistant answers when the service is done. After 10 seconds without an
 answer the command fails with timeout and the call may still succeed, as with
-homeassistant.restart or a long script.
+homeassistant.restart or a long script. For a restart, \`hactl restart\` waits
+until Home Assistant runs again.
 
 Recognizable secrets print as REDACTED. Others may not.
 

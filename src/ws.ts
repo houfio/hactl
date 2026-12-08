@@ -147,10 +147,14 @@ export function openHa(
           const reason = `no answer to ${command} within ${timeoutMs / 1000} seconds`;
           // HA answers a call only when the service is done, so silence is not a lost connection.
           if (command === 'call_service') {
+            const restarting =
+              parameters?.['domain'] === 'homeassistant' && parameters?.['service'] === 'restart';
             fail(
               new TimeoutError(
                 `the call was sent, but there was ${reason}`,
-                'Use `hactl get entities` to check affected states. The service may still be running or have succeeded.'
+                restarting
+                  ? 'The restart may still succeed: `hactl restart` waits for Home Assistant to come back.'
+                  : 'Use `hactl get entities` to check affected states. The service may still be running or have succeeded.'
               )
             );
           } else {

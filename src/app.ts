@@ -23,6 +23,7 @@ import { overviewCommand } from './commands/overview.ts';
 import { queryCommand } from './commands/query.ts';
 import { registryRoutes } from './commands/registry.ts';
 import { relatedCommand } from './commands/related.ts';
+import { restartCommand } from './commands/restart.ts';
 import { rollbackCommand } from './commands/rollback.ts';
 import { searchCommand } from './commands/search.ts';
 import { snapshotCommand } from './commands/snapshot.ts';
@@ -73,6 +74,7 @@ const root = buildRouteMap({
     registry: registryRoutes,
     query: queryCommand,
     call: callCommand,
+    restart: restartCommand,
     overview: overviewCommand,
     search: searchCommand,
     related: relatedCommand,
@@ -103,7 +105,7 @@ Assistant profile, then set up a context (see \`hactl ctx --help\`).
 \`hactl get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`logbook\`, \`history\`,
 \`traces\`, \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\`, \`diff\` and
 \`sync journal\` only read. \`snapshot --out\` and \`components pull --out\` write only
-local files. \`hactl call\`, \`apply\`, \`rollback\`, \`integration\`, \`registry\`,
+local files. \`hactl call\`, \`restart\`, \`apply\`, \`rollback\`, \`integration\`, \`registry\`,
 \`components push\` and \`sync apply\` change the instance, except with \`--dry-run\`.
 \`query\` calls only services HA marks as requiring a response. \`ctx\`, \`upgrade\`,
 \`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\` change only this machine.

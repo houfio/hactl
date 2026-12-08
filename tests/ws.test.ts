@@ -103,6 +103,26 @@ test('missing replies fail with timeout for long-running commands and unreachabl
   );
 });
 
+test('an unanswered homeassistant.restart call times out naming `hactl restart`', async () => {
+  const ha = new FakeHa();
+  const connect: typeof ha.connect = (url, events) => {
+    const socket = ha.connect(url, events);
+    return {
+      ...socket,
+      send: (data) => void (data.includes('call_service') || socket.send(data))
+    };
+  };
+  const session = await openHa(connect, active(), 20);
+  await assert.rejects(
+    session.send('call_service', { domain: 'homeassistant', service: 'restart' }),
+    (error: unknown) => {
+      assert.ok(error instanceof TimeoutError);
+      assert.match(error.hint ?? '', /hactl restart/);
+      return true;
+    }
+  );
+});
+
 test('a rejected token fails with unauthorized and a token-set hint', async () => {
   const ha = new FakeHa();
   ha.token = 'other';

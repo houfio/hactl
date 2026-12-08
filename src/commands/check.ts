@@ -31,8 +31,8 @@ On success, prints {"valid": true} as JSON, adding "warnings" as a string if
 non-empty. An invalid configuration fails config_invalid with no output, the
 error text on standard error. Use && to run a reload only on success.
 Reload one integration's YAML with its reload service, such as \`hactl call
-automation.reload\`. For changes that require a restart, use \`hactl call
-homeassistant.restart\`.
+automation.reload\`. For changes that require a restart, \`hactl call
+homeassistant.restart\` sends one and \`hactl restart\` waits it out.
 
 Secrets in Home Assistant's error and warning text print as REDACTED. Others
 may not be caught.
