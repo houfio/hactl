@@ -29,13 +29,7 @@ function parseTimeout(input: string): number {
   return seconds;
 }
 
-/**
- * Calls homeassistant.restart, waits for that connection to be closed by HA — proof the old
- * process went away — then reconnects until `get_config` answers RUNNING. A call error before
- * the close is the refusal (an invalid configuration), so it fails at once. A locally timed-out
- * call is not a disconnect: HA may not have restarted at all, so a later RUNNING must not count.
- * Failures while polling are expected: HA is down, or up but not yet RUNNING.
- */
+/** RUNNING counts only after HA itself closed the call's connection; a local timeout is not that. */
 async function restartAndWait(
   connect: Connect,
   active: ActiveContext,
@@ -86,7 +80,7 @@ async function restartAndWait(
           : outcome;
       }
       if (outcome === 'closed' || outcome instanceof UnreachableError) {
-        // HA dropped the session — the old process is going away; start polling.
+        // HA closed the session: the old process is stopping.
       } else if (outcome instanceof Error && !(outcome instanceof TimeoutError)) {
         throw outcome;
       } else if (

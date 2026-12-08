@@ -31,14 +31,10 @@ interface InstanceData {
   readonly floors: readonly Floor[];
   readonly labels: readonly Label[];
   readonly integrations: readonly Integration[];
-  /** Entity aliases, fetched per id via get_entries — the registry list omits them. */
   readonly aliases?: ReadonlyMap<string, readonly string[]>;
 }
 
-/**
- * The registry list cannot carry aliases, so `aliasIds` names the entity IDs to fetch
- * them for via config/entity_registry/get_entries, computed from the first reads.
- */
+/** `aliasIds` picks the entities whose aliases get_entries fetches; the registry list omits them. */
 export async function readInstance(
   context: HactlContext,
   active?: ActiveContext,

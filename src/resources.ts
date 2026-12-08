@@ -125,23 +125,19 @@ const repairIssue = type({
 
 export const repairIssues = type({ issues: repairIssue.array() });
 
-/** Which integrations offer diagnostics, per `diagnostics/list`. */
 export const diagnosticsList = type({
   domain: 'string',
   handlers: { config_entry: 'boolean', device: 'boolean' }
 }).array();
 
-/** `config/entity_registry/get_entries`: entity id → extended entry, or null when absent. */
 export const entityEntries = type({
   '[string]': type({ 'aliases?': '(string | null)[]' }).or('null')
 });
 
-/** `homeassistant/expose_entity/list`: entity id → assistant → exposed. */
 export const exposedEntities = type({
   exposed_entities: { '[string]': { '[string]': 'boolean' } }
 });
 
-/** A blueprint HA loaded, or the error message when it could not. */
 const blueprintEntry = type({
   metadata: {
     name: 'string',
@@ -153,7 +149,6 @@ const blueprintEntry = type({
   }
 }).or({ error: 'string' });
 
-/** `blueprint/list` for one domain: path → metadata or load error. */
 export const blueprints = type({ '[string]': blueprintEntry });
 
 export const relatedResult = type({ '[string]': 'string[]' });
@@ -353,10 +348,7 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
     .sort(byId);
 }
 
-/**
- * Entities with a state, plus registry-only ones when `all` is set. The registry list
- * does not carry aliases, so callers with `aliases` (from get_entries) see them merged.
- */
+/** Entities with a state, plus registry-only ones when `all` is set. */
 export function toEntities(
   current: typeof states.infer,
   registry: typeof entityRegistry.infer,
@@ -458,7 +450,6 @@ export interface ExposedEntity {
   readonly assistants: readonly string[];
 }
 
-/** Only entities exposed to at least one assistant; the map's `true` values only. */
 export function toExposedEntities(result: typeof exposedEntities.infer): ExposedEntity[] {
   return Object.entries(result.exposed_entities)
     .map(([id, assistants]) => ({
@@ -482,7 +473,6 @@ export interface Blueprint {
   readonly author?: string;
 }
 
-/** One `blueprint/list` result, with ids as `<domain>/<path>`. */
 export function toBlueprints(domain: string, result: typeof blueprints.infer): Blueprint[] {
   return Object.entries(result)
     .map(([path, entry]) => {

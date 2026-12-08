@@ -59,7 +59,6 @@ interface Target {
 
 type ConfigEntries = typeof configEntries.infer;
 
-/** The config entries of `target` whose diagnostics HA offers, per `diagnostics/list`. */
 function diagnosticsWanted(
   target: Target,
   entries: ConfigEntries | undefined,
