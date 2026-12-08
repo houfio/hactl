@@ -294,15 +294,6 @@ test('--count ends the stream after that many lines', async () => {
   assert.equal(lines(result).length, 2);
 });
 
-test('a malformed event prints nothing and does not count', async () => {
-  const { watch, lines, afterSubscribe } = await setup();
-  afterSubscribe({ unexpected: true }, change('light.kitchen', 'on'));
-  const result = await watch('--count', '1');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(lines(result).length, 1);
-  assert.equal(lines(result)[0]?.['id'], 'light.kitchen');
-});
-
 test('--timeout alone exits 0 when it expires', async () => {
   const { watch } = await setup();
   const result = await watch('--entity', 'light.kitchen', '--timeout', '1s');

@@ -217,18 +217,6 @@ test('delete --dry-run prints the registry impact and hash without changing anyt
   assert.equal(fetch.requests.length, 0);
 });
 
-test('the preview names an unreadable registry and gives no hash', async () => {
-  const { run, ha } = await setup();
-  ha.failures['config/entity_registry/list'] = { code: 'unknown_command', message: 'x' };
-  const result = await run('delete', 'e-1', '--dry-run');
-  assert.equal(result.exitCode, 0, result.stderr);
-  const preview = result.json() as Record<string, unknown>;
-  assert.deepEqual(preview['unavailable'], ['entities']);
-  assert.equal(preview['hash'], undefined);
-  assert.equal(preview['entities'], undefined);
-  assert.deepEqual(preview['devices'], { removed: ['dev-solo'], unlinked: ['dev-shared'] });
-});
-
 test('delete needs exactly one of --dry-run or --if-hash, checked before connecting', async () => {
   const { run, ha } = await setup();
   await Promise.all(
@@ -273,15 +261,6 @@ test('a stale --if-hash fails conflict and deletes nothing', async () => {
   const result = await run('delete', 'e-1', '--if-hash', hash.hash);
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /conflict.*changed since the --if-hash hash/);
-  assert.equal(fetch.requests.length, 0);
-});
-
-test('--if-hash fails when the impact cannot be recomputed', async () => {
-  const { run, ha, fetch } = await setup();
-  ha.failures['config/device_registry/list'] = { code: 'unknown_command', message: 'x' };
-  const result = await run('delete', 'e-1', '--if-hash', 'a'.repeat(64));
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /ha_error.*device registry|devices registry/);
   assert.equal(fetch.requests.length, 0);
 });
 

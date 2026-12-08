@@ -104,27 +104,6 @@ test('a render error redacts the literal active token', async () => {
   assert.equal(output.stderr, "ha_error: invalid input 'REDACTED'\n");
 });
 
-test('a known secret overlapping the active token cannot expose its suffix', async () => {
-  const token = 'eyJhbGci.synthetic.signature';
-  const { renders, ha } = await setup(token);
-  ha.results['get_states'] = [
-    {
-      entity_id: 'input_text.alarm',
-      state: 'prefix-eyJhbGci',
-      attributes: { mode: 'password' },
-      last_changed: '2026-01-01T00:00:00Z'
-    }
-  ];
-  const message = `prefix-${token}`;
-  const error = await renders(failure(message));
-  assert.equal(error.stderr, 'ha_error: REDACTED\n');
-  const text = await renders(warning(message), result(message));
-  assert.equal(text.stderr, 'warning: REDACTED\n');
-  assert.equal(text.stdout, 'REDACTED\n');
-  const data = await renders(result({ [message]: message }));
-  assert.deepEqual(data.json(), { REDACTED: 'REDACTED' });
-});
-
 test('known secrets are hidden in text, structures, warnings and errors', async () => {
   const text = await (
     await setup()

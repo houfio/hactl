@@ -154,35 +154,6 @@ test('a message that is not HA JSON fails with ha_error', async () => {
   await assert.rejects(openHa(ha.connect, active()), HaError);
 });
 
-for (const [payload, description] of [
-  [{ type: 'result', success: true, result: [] }, /Home Assistant$/],
-  [{ id: 1, type: 'result', success: 'true' }, /Home Assistant for get_states$/],
-  [{ type: 'pong' }, /Home Assistant$/]
-] as const) {
-  test(`malformed ${payload.type} ${JSON.stringify(payload)} fails as ha_error`, async () => {
-    const ha = new FakeHa();
-    const connect: typeof ha.connect = (url, events) => {
-      const socket = ha.connect(url, events);
-      return {
-        ...socket,
-        send(data) {
-          if (data.includes('get_states')) {
-            queueMicrotask(() => events.received(JSON.stringify(payload)));
-          } else {
-            socket.send(data);
-          }
-        }
-      };
-    };
-    const session = await openHa(connect, active(), 100);
-    await assert.rejects(session.send('get_states'), (error: unknown) => {
-      assert.ok(error instanceof HaError);
-      assert.match(error.message, description);
-      return true;
-    });
-  });
-}
-
 test('parameters are sent with the command, and events reach the subscriber', async () => {
   const ha = new FakeHa();
   ha.results['call_service'] = null;

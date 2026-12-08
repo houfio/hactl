@@ -13,15 +13,7 @@ import {
   UnauthorizedError,
   UnreachableError
 } from '../errors.ts';
-import {
-  getConfig,
-  getJson,
-  parseResult,
-  readHa,
-  withHa,
-  type ReadResult,
-  type ReadName
-} from '../ha.ts';
+import { getConfig, getJson, parseResult, readHa, withHa } from '../ha.ts';
 import { redactData, redactText } from '../redact.ts';
 import { compact, nullableText } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
@@ -130,62 +122,44 @@ async function outcomeOf(session: HaSession, active: ActiveContext, id: string):
 
 interface Impact {
   readonly entry: ConfigEntry;
-  readonly removedEntities: readonly string[] | undefined;
-  readonly removedDevices: readonly string[] | undefined;
-  readonly unlinkedDevices: readonly string[] | undefined;
-  readonly unavailable: readonly ('entities' | 'devices')[];
-  readonly hash: string | undefined;
+  readonly removedEntities: readonly string[];
+  readonly removedDevices: readonly string[];
+  readonly unlinkedDevices: readonly string[];
+  readonly hash: string;
 }
 
 async function impactOf(session: HaSession, active: ActiveContext, id: string): Promise<Impact> {
   const entry = await readConfigEntry(session, active, id);
-  const readRegistry = async <N extends ReadName>(name: N): Promise<ReadResult<N> | undefined> => {
-    try {
-      return await readHa(session, active.token, name);
-    } catch (error) {
-      if (error instanceof HaCommandError) {
-        return undefined;
-      }
-      throw error;
-    }
-  };
   const [entities, devices] = await Promise.all([
-    readRegistry('entityRegistry'),
-    readRegistry('deviceRegistry')
+    readHa(session, active.token, 'entityRegistry'),
+    readHa(session, active.token, 'deviceRegistry')
   ]);
   const removedEntities = entities
-    ?.filter((entity) => entity.config_entry_id === id)
+    .filter((entity) => entity.config_entry_id === id)
     .map((entity) => entity.entity_id)
     .sort();
   const removedDevices = devices
-    ?.filter((device) => device.config_entries?.length === 1 && device.config_entries[0] === id)
+    .filter((device) => device.config_entries?.length === 1 && device.config_entries[0] === id)
     .map((device) => device.id)
     .sort();
   const unlinkedDevices = devices
-    ?.filter(
+    .filter(
       (device) =>
         (device.config_entries?.length ?? 0) > 1 && device.config_entries?.includes(id) === true
     )
     .map((device) => device.id)
     .sort();
-  const unavailable = [
-    ...(entities === undefined ? (['entities'] as const) : []),
-    ...(devices === undefined ? (['devices'] as const) : [])
-  ];
-  const hash =
-    unavailable.length === 0
-      ? configHash([
-          targetFingerprint(active.context),
-          id,
-          entry.modified_at,
-          entry.state,
-          entry.disabled_by ?? null,
-          removedEntities,
-          removedDevices,
-          unlinkedDevices
-        ])
-      : undefined;
-  return { entry, removedEntities, removedDevices, unlinkedDevices, unavailable, hash };
+  const hash = configHash([
+    targetFingerprint(active.context),
+    id,
+    entry.modified_at,
+    entry.state,
+    entry.disabled_by ?? null,
+    removedEntities,
+    removedDevices,
+    unlinkedDevices
+  ]);
+  return { entry, removedEntities, removedDevices, unlinkedDevices, hash };
 }
 
 const reloadCommand = buildCommand<{}, [string], HactlContext>({
@@ -289,12 +263,11 @@ the entry read, not just the removal. It prints
 "unlinked": [...] }, "hash" }: the redacted entry metadata and its subentry
 count, plus the impact predicted from the entity and device registries —
 entities the entry owns are removed, a device it is the only entry of is
-removed, and a device shared with other entries is only unlinked. If a registry
-cannot be read, "unavailable" names it and no "hash" is given.
+removed, and a device shared with other entries is only unlinked.
 
 --if-hash <sha256> repeats the preview right before deleting and fails with
-conflict when its hash differs, or ha_error if a registry cannot be read, so
-what gets deleted is always the reviewed impact. On success it prints
+conflict when its hash differs, so what gets deleted is always the reviewed
+impact. On success it prints
 { "id", "requireRestart", "verified": true } after checking the entry is gone;
 "requireRestart" is Home Assistant's flag that the removal fully applies only
 after a restart. If the delete request fails after it may have been sent, the
@@ -355,26 +328,17 @@ Replace the example entry ID and <sha256> with values from your instance and pre
                   source: entry.source
                 }),
                 subentries: entry.num_subentries ?? 0,
-                entities:
-                  impact.removedEntities === undefined
-                    ? undefined
-                    : { removed: impact.removedEntities },
-                devices:
-                  impact.removedDevices === undefined || impact.unlinkedDevices === undefined
-                    ? undefined
-                    : { removed: impact.removedDevices, unlinked: impact.unlinkedDevices },
-                hash: impact.hash,
-                unavailable: impact.unavailable.length === 0 ? undefined : impact.unavailable
+                entities: { removed: impact.removedEntities },
+                devices: {
+                  removed: impact.removedDevices,
+                  unlinked: impact.unlinkedDevices
+                },
+                hash: impact.hash
               }),
               token
             )
           );
           return;
-        }
-        if (impact.hash === undefined) {
-          throw new HaError(
-            `the ${impact.unavailable.join(' and ')} registry could not be read, so the impact of deleting "${id}" cannot be checked`
-          );
         }
         if (impact.hash !== (flags.ifHash as string)) {
           throw new ConflictError(
