@@ -46,7 +46,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **THEN** the template string is not treated as an unknown entity id
 
 ### Requirement: Config input
-`hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete`, else fail with `usage_error` without connecting. `--file` SHALL hold one JSON object (`-` reads standard input); anything else, including YAML, or an object holding a redaction placeholder, fails with `usage_error` before connecting.
+For `automation`, `script` and `scene`, `hactl apply <kind> <id>` SHALL require exactly one of `--file <path|->` or `--delete`, else fail with `usage_error` without connecting. `--file` SHALL hold one JSON object (`-` reads standard input); anything else, including YAML, or an object holding a redaction placeholder, fails with `usage_error` before connecting. Flags that belong to another kind, such as dashboard metadata flags, SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Conflicting file and delete flags
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --delete`
@@ -58,6 +58,10 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 
 #### Scenario: Placeholder copied from output
 - **WHEN** the file holds a value `REDACTED` copied from `hactl get automations` output
+- **THEN** it fails with `usage_error` and opens no connection
+
+#### Scenario: Dashboard flag on an automation
+- **WHEN** the user runs `hactl apply automation evening_lights --file auto.json --title Evening`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Dry-run preview
