@@ -79,3 +79,23 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
     })
   );
 });
+
+test('sync help explains where baselines live and how to recover them', async () => {
+  const home = await tempDir();
+  /* eslint-disable no-await-in-loop -- Each case checks a different command's help. */
+  for (const args of [
+    ['sync', '--help'],
+    ['sync', 'enroll', '--help'],
+    ['sync', 'plan', '--help'],
+    ['sync', 'adopt', '--help']
+  ]) {
+    const result = await hactl(args, { home });
+    const command = args.join(' ');
+    assert.equal(result.exitCode, 0, command);
+    assert.match(result.stdout, /hactl\/sync\)/, command);
+    assert.match(result.stdout, /without baselines/, command);
+    assert.match(result.stdout, /converged/, command);
+    assert.match(result.stdout, /--overwrite/, command);
+  }
+  /* eslint-enable no-await-in-loop */
+});

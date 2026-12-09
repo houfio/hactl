@@ -217,7 +217,8 @@ export async function exportConfig(
   context: HactlContext,
   ref: Resource,
   mode: 'adopt' | 'pull',
-  acceptDeletion = false
+  acceptDeletion = false,
+  overwrite = false
 ) {
   await withEnrollment(context, async (sync) => {
     const { active, enrollment, folder, io } = sync;
@@ -226,8 +227,32 @@ export async function exportConfig(
     const original = workspace.entries.find((entry) => keyOf(entry) === key);
     const baseline = enrollment.baseline[key];
     const family = kindFamily(ref);
-    if (mode === 'adopt' && original !== undefined) {
-      throw new ConflictError('adopt will not overwrite an existing manifest entry');
+    if (mode === 'adopt' && original !== undefined && !overwrite) {
+      throw new ConflictError(
+        'adopt will not overwrite an existing manifest entry',
+        baseline === undefined
+          ? `To replace the local body with the live one, use \`hactl sync adopt ${ref.kind} ${ref.id} --overwrite\`.`
+          : undefined
+      );
+    }
+    if (overwrite) {
+      if (original === undefined) {
+        throw new ConflictError(
+          'adopt --overwrite needs an existing manifest entry',
+          `Run \`hactl sync adopt ${ref.kind} ${ref.id}\` without --overwrite.`
+        );
+      }
+      if ('delete' in original) {
+        throw new ConflictError(
+          'adopt --overwrite cannot apply: a deletion entry has no local body'
+        );
+      }
+      if (baseline !== undefined) {
+        throw new ConflictError(
+          'adopt --overwrite only applies to entries without a baseline',
+          `Import HA-only drift with \`hactl sync pull ${ref.kind} ${ref.id}\` instead.`
+        );
+      }
     }
     if (mode === 'pull' && (original === undefined || baseline === undefined)) {
       throw new ConflictError('pull needs an explicitly owned resource with an accepted baseline');
@@ -235,7 +260,11 @@ export async function exportConfig(
     if (acceptDeletion && family === 'component') {
       throw new UsageError('--accept-deletion does not apply to custom-component');
     }
-    if (original !== undefined && semanticOf(ref, desiredOf(workspace, original)) !== baseline) {
+    if (
+      !overwrite &&
+      original !== undefined &&
+      semanticOf(ref, desiredOf(workspace, original)) !== baseline
+    ) {
       throw new ConflictError('pull will not replace local edits');
     }
     const live = await readLive(io, ref);
@@ -355,7 +384,8 @@ export async function exportConfig(
             ? { deleted: true }
             : payload.type === 'dir'
               ? { dir: payload.dir }
-              : { file: payload.file })
+              : { file: payload.file }),
+          ...(overwrite ? { overwritten: true } : {})
         },
         active.token
       )
@@ -405,11 +435,16 @@ export async function planSync(context: HactlContext) {
         baseline === undefined &&
         (desired.type === 'absent' || live.state === 'present')
       ) {
-        outcome = 'divergent';
-        blocked =
-          desired.type === 'absent'
-            ? 'delete requires prior enrolled ownership'
-            : 'existing config must be adopted';
+        if (desired.type !== 'absent' && fingerprint === live.semantic) {
+          // No baseline to drift from, but local equals live: apply records it.
+          outcome = 'converged';
+        } else {
+          outcome = 'divergent';
+          blocked =
+            desired.type === 'absent'
+              ? 'delete requires prior enrolled ownership'
+              : `existing config differs from the local body: make them match, or replace the local body with \`hactl sync adopt ${kind} ${id} --overwrite\``;
+        }
       } else if (
         desired.type !== 'absent' &&
         kindFamily(ref) !== 'editor' &&

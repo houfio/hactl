@@ -801,3 +801,71 @@ test('helper pull --accept-deletion writes a tombstone', async () => {
   ]);
   await assert.rejects(stat(join(f.cwd, 'helper-input_boolean.flag.json')));
 });
+
+test('unbaselined dashboard and component entries converge, then apply records baselines', async () => {
+  const f = await setup();
+  f.dashboards([{ url_path: 'main' }]);
+  f.bodies.set('main', { views: [{ title: 'Home' }] });
+  const live = tree({ 'manifest.json': '{}', 'init.py': 'x = 1\n' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  await writeFile(join(f.cwd, 'dashboard-main.yaml'), 'views:\n  - title: Home\n');
+  await mkdir(join(f.cwd, 'custom_components', 'my_comp'), { recursive: true });
+  await writeFile(join(f.cwd, 'custom_components', 'my_comp', 'manifest.json'), '{}');
+  await writeFile(join(f.cwd, 'custom_components', 'my_comp', 'init.py'), 'x = 1\n');
+  await f.manifest(
+    { kind: 'dashboard', id: 'main', file: 'dashboard-main.yaml', meta: f.meta() },
+    { kind: 'custom-component', id: 'my_comp', dir: 'custom_components/my_comp' }
+  );
+  await f.enroll();
+  const plan = await f.plan();
+  assert.deepEqual(
+    plan.outcomes.map((item: { outcome: string }) => item.outcome),
+    ['converged', 'converged']
+  );
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.ha.sent.filter((m) => m['type'] === 'lovelace/config/save').length, 0);
+  const next = await f.plan();
+  assert.deepEqual(
+    next.outcomes.map((item: { outcome: string }) => item.outcome),
+    ['unchanged', 'unchanged']
+  );
+});
+
+test('adopt --overwrite replaces an unbaselined dashboard body and refreshes meta', async () => {
+  const f = await setup();
+  f.dashboards([{ url_path: 'main', title: 'New title' }]);
+  f.bodies.set('main', { views: [{ title: 'Live' }] });
+  await writeFile(join(f.cwd, 'main.yaml'), 'views: []\n');
+  await f.manifest({ kind: 'dashboard', id: 'main', file: 'main.yaml', meta: f.meta('Old') });
+  await f.enroll();
+  const adopt = await f.run(['adopt', 'dashboard', 'main', '--overwrite']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  const out = JSON.parse(adopt.stdout);
+  assert.equal(out.overwritten, true);
+  assert.equal(out.file, 'main.yaml');
+  assert.match(await readFile(join(f.cwd, 'main.yaml'), 'utf8'), /title: Live/);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.equal(manifest.resources[0].meta.title, 'New title');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+});
+
+test('adopt --overwrite replaces the files of an unbaselined component dir', async () => {
+  const f = await setup();
+  const live = tree({ 'a.py': 'live', 'b.py': 'new' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  await mkdir(join(f.cwd, 'cc'), { recursive: true });
+  await writeFile(join(f.cwd, 'cc', 'a.py'), 'stale');
+  await f.manifest({ kind: 'custom-component', id: 'my_comp', dir: 'cc' });
+  await f.enroll();
+  const adopt = await f.run(['adopt', 'custom-component', 'my_comp', '--overwrite']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  const out = JSON.parse(adopt.stdout);
+  assert.equal(out.overwritten, true);
+  assert.equal(out.dir, 'cc');
+  assert.equal(await readFile(join(f.cwd, 'cc', 'a.py'), 'utf8'), 'live');
+  assert.equal(await readFile(join(f.cwd, 'cc', 'b.py'), 'utf8'), 'new');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+});

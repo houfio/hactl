@@ -225,8 +225,11 @@ test('absence, storage normalization, YAML collisions, and explicit ownership', 
   assert.equal(candidate.outcomes[0].operation, 'create');
   assert.match(candidate.outcomes[1].blocked, /ownership/);
   assert.match((await f.apply(candidate.planId)).stderr, /^conflict:/);
-  f.configs.set('script:new', script('new'));
-  assert.match((await f.plan()).outcomes[0].blocked, /adopted/);
+  f.configs.set('script:new', script('new', 'different'));
+  assert.match(
+    (await f.plan()).outcomes[0].blocked,
+    /differs from the local body.*sync adopt script new --overwrite/
+  );
   f.configs.delete('script:new');
   f.ha.results['get_states'] = [
     {
@@ -548,6 +551,139 @@ test('interrupted export verifies the intended local body before advancing its b
   assert.deepEqual(JSON.parse(await readFile(join(f.cwd, 'script-a.json'), 'utf8')), unrelated);
   await f.body('script-a.json', intended);
   f.configs.set('script:a', intended);
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  await assert.rejects(readFile(path), /ENOENT/);
+});
+
+test('a fresh enrollment converges matching entries and apply records baselines without writes', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a'));
+  f.configs.set('script:b', script('b', 'Bee'));
+  await f.manifest(entry('a'), entry('b'));
+  await f.body('a.json', script('a'));
+  await f.body('b.json', script('b', 'Bee'));
+  await f.enroll();
+  const plan = await f.plan();
+  assert.deepEqual(
+    plan.outcomes.map((o: { outcome: string }) => o.outcome),
+    ['converged', 'converged']
+  );
+  assert.equal(plan.outcomes[0].operation, undefined);
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.writes().length, 0);
+  const next = await f.plan();
+  assert.deepEqual(
+    next.outcomes.map((o: { outcome: string }) => o.outcome),
+    ['unchanged', 'unchanged']
+  );
+});
+
+test('an unbaselined entry that differs plans divergent naming adopt --overwrite', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a', 'live'));
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a', 'stale'));
+  await f.enroll();
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].outcome, 'divergent');
+  assert.match(plan.outcomes[0].blocked, /sync adopt script a --overwrite/);
+  const applied = await f.apply(plan.planId);
+  assert.notEqual(applied.exitCode, 0);
+  assert.equal(f.writes().length, 0);
+});
+
+test('an unbaselined tombstone is still refused', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a'));
+  await f.manifest(tombstone('a'));
+  await f.enroll();
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].outcome, 'divergent');
+  assert.match(plan.outcomes[0].blocked, /prior enrolled ownership/);
+});
+
+test('a live change between plan and apply fails the converged re-baseline', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a'));
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a'));
+  await f.enroll();
+  const plan = await f.plan();
+  f.configs.set('script:a', script('a', 'raced'));
+  assert.match((await f.apply(plan.planId)).stderr, /conflict:.*no longer matches/s);
+  assert.equal(f.writes().length, 0);
+});
+
+test('adopt --overwrite replaces the local body of an unbaselined entry', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a', 'live'));
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a', 'stale'));
+  await f.enroll();
+  const adopt = await f.run(['adopt', 'script', 'a', '--overwrite']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  const out = JSON.parse(adopt.stdout);
+  assert.equal(out.operation, 'adopt');
+  assert.equal(out.overwritten, true);
+  assert.equal(out.file, 'a.json');
+  assert.deepEqual(JSON.parse(await readFile(join(f.cwd, 'a.json'), 'utf8')), script('a', 'live'));
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  assert.equal(f.writes().length, 0);
+});
+
+test('adopt --overwrite refuses baselined, missing and tombstone entries', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a'));
+  await f.manifest();
+  await f.enroll();
+  assert.equal((await f.run(['adopt', 'script', 'a'])).exitCode, 0);
+  let refused = await f.run(['adopt', 'script', 'a', '--overwrite']);
+  assert.match(refused.stderr, /conflict.*baseline/);
+  assert.match(refused.stderr, /sync pull script a/);
+  refused = await f.run(['adopt', 'script', 'none', '--overwrite']);
+  assert.match(refused.stderr, /conflict.*existing manifest entry/);
+  assert.match(refused.stderr, /without --overwrite/);
+  await f.manifest({ kind: 'script', id: 'a', delete: true });
+  refused = await f.run(['adopt', 'script', 'a', '--overwrite']);
+  assert.match(refused.stderr, /conflict.*deletion entry/);
+});
+
+test('adopt of an unbaselined entry without --overwrite points to --overwrite', async () => {
+  const f = await setup();
+  f.configs.set('script:a', script('a'));
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a'));
+  await f.enroll();
+  const adopt = await f.run(['adopt', 'script', 'a']);
+  assert.match(adopt.stderr, /adopt will not overwrite/);
+  assert.match(adopt.stderr, /sync adopt script a --overwrite/);
+});
+
+test('an interrupted overwrite is recovered like an interrupted pull', async () => {
+  const f = await setup();
+  const { enrollmentId } = JSON.parse((await f.enroll()).stdout);
+  f.configs.set('script:a', script('a', 'live'));
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a', 'stale'));
+  const { readWorkspace } = await import('../src/sync-workspace.ts');
+  const path = join(f.privateRoot, 'intents', enrollmentId + '.json');
+  const intended = script('a', 'live');
+  await f.body('a.json', intended);
+  await mkdir(join(f.privateRoot, 'intents'), { recursive: true });
+  await writeFile(
+    path,
+    JSON.stringify({
+      version: 1,
+      resource: { kind: 'script', id: 'a' },
+      result: (await readWorkspace(f.cwd)).digest,
+      value: configHash(intended)
+    })
+  );
+  await f.body('a.json', script('a', 'stale'));
+  assert.match((await f.run(['plan'])).stderr, /needs local repair/);
+  assert.deepEqual(JSON.parse(await readFile(join(f.cwd, 'a.json'), 'utf8')), script('a', 'stale'));
+  await f.body('a.json', intended);
   assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
   await assert.rejects(readFile(path), /ENOENT/);
 });

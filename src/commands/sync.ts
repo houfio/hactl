@@ -15,6 +15,14 @@ const idArg = positional(
 const checkoutSafety = `Use a trusted checkout that no one else writes to while hactl runs.
 Sync does not defend against concurrent writers swapping paths or symlinks.`;
 
+const lostState = `Enrollment, baselines, plans and journals live in hactl's private
+state folder ($XDG_STATE_HOME/hactl/sync, default ~/.local/state/hactl/sync),
+not in the workspace or Git. A new checkout, another machine or lost state
+needs \`hactl sync enroll\` again and starts without baselines: entries whose
+local body matches HA then plan as converged and an approved apply records
+their baselines, while differing entries need \`hactl sync adopt <kind> <id>
+--overwrite\`, which takes HA's side (Git keeps the replaced local body).`;
+
 const enrollCommand = buildCommand<{ replace?: boolean }, [string, string], HactlContext>({
   docs: {
     brief: 'Confirm the selected target and enroll this workspace locally',
@@ -29,7 +37,9 @@ re-enroll with --replace, which discards usable baselines and plans for this
 checkout while retaining journal history.
 
 HA provides no stable instance ID: a different instance at the same URL is not
-detected. If the instance is replaced, re-enroll with --replace.`
+detected. If the instance is replaced, re-enroll with --replace.
+
+${lostState}`
   },
   parameters: {
     flags: {
@@ -52,7 +62,7 @@ detected. If the instance is replaced, re-enroll with --replace.`
   }
 });
 
-const adoptCommand = buildCommand<{}, [string, string], HactlContext>({
+const adoptCommand = buildCommand<{ overwrite?: boolean }, [string, string], HactlContext>({
   docs: {
     brief: 'Export one live config and begin tracking it',
     fullDescription: `Export one live config and begin tracking it
@@ -65,15 +75,34 @@ requireAdmin. Dashboards must be listed storage dashboards; a listed one
 without a stored body adopts an empty body that plans its first save. YAML-mode
 and unlisted ones are unavailable, as are YAML-defined helpers.
 Components use the enrolled SSH route and require the domain in the context's
-allowlist. Never overwrites a local entry or file and does not change HA. On
+allowlist. Never overwrites a local entry or file without --overwrite and does
+not change HA. On
 success prints kind, ID, operation and local file or dir as JSON. Refuses to
 export a body shared redaction would change, naming the resource and the first
 offending JSON path or file line with its reason. A successful export is not a
-guarantee that it is safe to commit.`
+guarantee that it is safe to commit.
+
+--overwrite replaces the local body of an existing manifest entry that has no
+baseline with the live one, keeping the entry's path (and a dashboard's meta
+refreshed from live) and recording the baseline. It is how entries are adopted
+again after a fresh checkout or lost state (see \`hactl sync enroll --help\`);
+it refuses an entry that already has a baseline (use \`hactl sync pull\` for
+HA-only drift), a deletion entry, or an ID with no manifest entry.
+
+${lostState}`
   },
-  parameters: { positional: { kind: 'tuple', parameters: [kindArg, idArg] } },
-  async func(this: HactlContext, _flags, kind, id) {
-    await exportConfig(this, resource(kind, id), 'adopt');
+  parameters: {
+    flags: {
+      overwrite: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Replace the local body of a manifest entry that has no baseline with the live one'
+      }
+    },
+    positional: { kind: 'tuple', parameters: [kindArg, idArg] }
+  },
+  async func(this: HactlContext, flags, kind, id) {
+    await exportConfig(this, resource(kind, id), 'adopt', false, flags.overwrite === true);
   }
 });
 
@@ -124,10 +153,13 @@ relative to live: "added" files exist only locally, "removed" only on the
 instance. An HA-only outcome means HA moved away from the baseline; apply
 leaves it untouched — import the drift with \`hactl sync pull <kind> <id>\`.
 References are checked against live data, not a full schema or
-dependency graph. An existing config without a baseline requires adoption. New
-IDs require confirmed API absence and no live YAML collision. The review is not
-a deployable export. The private plan contains only metadata. Apply it with
-\`hactl sync apply <plan-id> --approve <plan-id>\`.`
+dependency graph. An existing config without a baseline plans as converged when
+it matches HA and divergent otherwise. New IDs require confirmed API absence
+and no live YAML collision. The review is not a deployable export. The private
+plan contains only metadata. Apply it with
+\`hactl sync apply <plan-id> --approve <plan-id>\`.
+
+${lostState}`
   },
   parameters: {},
   async func(this: HactlContext) {
@@ -215,7 +247,7 @@ or replace "file" with "delete":true to propose deletion of an already enrolled
 ID. A missing file is an error. Removing an entry never deletes it in HA.
 
   enroll <context> <url>  Confirm the selected local target. --replace resets its baseline.
-  adopt <kind> <id>       Export one live editor config without overwriting local files.
+  adopt <kind> <id>       Export one live config. --overwrite re-adopts an unbaselined entry.
   plan                    Read HA and save a private plan. Print redacted review JSON.
   pull <kind> <id>        Import selected HA-only drift. --accept-deletion imports absence.
   apply <id> --approve <id>
@@ -227,6 +259,8 @@ reconciles only verified results before requiring a fresh plan: no replay or
 automatic undo. For interrupted adopt/pull, sync verifies local files before
 finishing bookkeeping or requires local repair. State is private under the
 sync/ state subfolder.
+
+${lostState}
 
 Manifest entries are {kind, id, file} for editor kinds and helpers (JSON bodies;
 helper ids are <domain>.<id>), {kind: dashboard, id, file, meta} for dashboards
