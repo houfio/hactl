@@ -7,12 +7,12 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 ## Requirements
 
 ### Requirement: Read automations, scripts and scenes
-`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Lists contain `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields and honoring `--limit` and `--count`. For an editor config ID, print redacted `{ id, entity, hash, config }` or fail with `not_found` if the config is absent. Omit `entity` (the domain-qualified HA entity ID) if no live entity matches.
+`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Lists contain `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields and honoring `--limit` and `--count`. For an editor config ID, print redacted `{ id, entity, name, state, lastTriggered, hash, config }` or fail with `not_found` if the config is absent. Omit the entity fields (`entity`, `name`, `state`, `lastTriggered`) if no live entity matches.
 
 #### Scenario: Stored config without a live entity
 - **GIVEN** the editor API returns a config for script `example` and there is no matching live entity
 - **WHEN** the user runs `hactl get scripts example`
-- **THEN** it prints the redacted config, ID and hash without an `entity` field
+- **THEN** it prints the redacted config, ID and hash without the entity fields
 
 #### Scenario: YAML-defined automation in the list
 - **GIVEN** automation `automation.hall_motion` is defined in YAML with ID `hall_motion`
@@ -20,9 +20,9 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 - **THEN** its summary has `id` and `entity` but no `hash`, as it has no editor-managed config
 
 #### Scenario: Inspect one automation
-- **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
+- **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights` in state `on`
 - **WHEN** the user runs `hactl get automations evening_lights`
-- **THEN** it prints `id: "evening_lights"`, `entity: "automation.evening_lights"`, a SHA-256 `hash`, and the redacted `config`
+- **THEN** it prints `id: "evening_lights"`, `entity: "automation.evening_lights"`, the entity's `name`, `state` and `lastTriggered`, a SHA-256 `hash`, and the redacted `config`
 
 #### Scenario: Unknown automation
 - **WHEN** the user runs `hactl get automations nope`

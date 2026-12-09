@@ -73,10 +73,12 @@ entity with no config ID appears without "id" too.
 --limit caps the sorted list before configs are fetched. --count prints {"count": n}
 without fetching configs. Neither works with an ID, and they cannot be combined.
 
-With a config ID, prints { "id", "entity", "hash", "config" }: the ${kind}'s stored
-configuration, redacted. "entity" is omitted if no live entity matches. An ID with no
-editor config fails with not_found, including YAML-defined ${plural}. Use \`hactl check\`
-to validate YAML. \`hactl apply\` cannot update it.
+With a config ID, prints { "id", "entity", "name", "state", "lastTriggered",
+"hash", "config" }: the ${kind}'s stored configuration, redacted, plus the
+matching live entity's fields. All entity fields are omitted if no live entity
+matches. An ID with no editor config fails with not_found, including
+YAML-defined ${plural}. Use \`hactl check\` to validate YAML. \`hactl apply\`
+cannot update it.
 
 Fetching stored configs needs an admin token. An HTTP 401 from the editor config API
 fails with ha_error. --count does not call that API.
@@ -121,6 +123,9 @@ sharing it.
                 compact({
                   id,
                   entity: entity?.entity_id,
+                  name: text(entity?.attributes['friendly_name']),
+                  state: entity?.state,
+                  lastTriggered: text(entity?.attributes['last_triggered']),
                   hash: configHash(config),
                   config
                 }),

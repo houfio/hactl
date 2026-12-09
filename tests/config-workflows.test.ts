@@ -193,7 +193,11 @@ test('get automations <id> prints the redacted config and its entity', async () 
   states.push({
     entity_id: 'automation.evening',
     state: 'on',
-    attributes: { friendly_name: 'Evening', id: 'a1' },
+    attributes: {
+      friendly_name: 'Evening',
+      id: 'a1',
+      last_triggered: '2026-01-01T08:00:00.000000+00:00'
+    },
     last_changed: 'x',
     last_reported: 'x',
     last_updated: 'x',
@@ -205,6 +209,9 @@ test('get automations <id> prints the redacted config and its entity', async () 
   const detail = result.json() as Record<string, unknown>;
   assert.equal(detail['id'], 'a1');
   assert.equal(detail['entity'], 'automation.evening');
+  assert.equal(detail['name'], 'Evening');
+  assert.equal(detail['state'], 'on');
+  assert.equal(detail['lastTriggered'], '2026-01-01T08:00:00.000000+00:00');
   assert.equal(detail['hash'], configHash(config));
   assert.match(result.stdout, /token=REDACTED/);
   assert.doesNotMatch(result.stdout, /abc123/);
