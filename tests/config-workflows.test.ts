@@ -434,6 +434,22 @@ test('apply refuses to shadow a YAML-defined config id, also under --dry-run', a
   assert.equal(created.exitCode, 0, created.stderr);
 });
 
+test('apply automation does not check "entity" keys', async () => {
+  const { run } = await setup();
+  const body = {
+    ...automationConfig,
+    action: [
+      {
+        action: 'light.turn_on',
+        target: { entity_id: 'light.kitchen' },
+        data: { entity: 'sensor.unrelated' }
+      }
+    ]
+  };
+  const res = await run(['apply', 'automation', 'a1', '--file', '-'], JSON.stringify(body));
+  assert.equal(res.exitCode, 0, res.stderr);
+});
+
 test('entity_id all and none are not unknown references', async () => {
   const { run } = await setup();
   const body = {

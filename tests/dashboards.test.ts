@@ -567,6 +567,66 @@ test('apply dashboard --dry-run previews diff, hashes and issues without writing
   await assert.rejects(() => readdir(join(stateDir, 'hactl', 'backups')));
 });
 
+test('apply dashboard checks card entity and entities references', async () => {
+  const { run, store } = await setup();
+  const yamlInput = [
+    'title: Updated Energy',
+    'views:',
+    '  - title: Overview',
+    '    cards:',
+    '      - type: entities',
+    '        entity: sensor.missing_one',
+    '      - type: entities',
+    '        entities:',
+    '          - sensor.missing_two',
+    '          - entity: sensor.missing_three',
+    '      - type: markdown',
+    '        entity: "{{ now() }}"',
+    '        entities: [all]',
+    '      - type: entities',
+    '        entity: light.kitchen'
+  ].join('\n');
+
+  const res = await run(
+    ['apply', 'dashboard', 'energy-overview', '--file', '-', '--dry-run'],
+    yamlInput
+  );
+  assert.equal(res.exitCode, 0, res.stderr);
+  const out = res.json() as Record<string, unknown>;
+  assert.deepEqual(out['issues'], [
+    { path: 'views[0].cards[0].entity', kind: 'entity', reference: 'sensor.missing_one' },
+    { path: 'views[0].cards[1].entities', kind: 'entity', reference: 'sensor.missing_two' },
+    {
+      path: 'views[0].cards[1].entities[1].entity',
+      kind: 'entity',
+      reference: 'sensor.missing_three'
+    }
+  ]);
+
+  const hash = dashboardHash(store.dashboards[0]!, sampleDashboard);
+  const save = await run(
+    ['apply', 'dashboard', 'energy-overview', '--file', '-', '--if-hash', hash],
+    yamlInput
+  );
+  assert.equal(save.exitCode, 1);
+  assert.match(save.stderr, /not_found.*sensor\.missing_one/);
+
+  const allowed = await run(
+    [
+      'apply',
+      'dashboard',
+      'energy-overview',
+      '--file',
+      '-',
+      '--if-hash',
+      hash,
+      '--allow-unknown-refs'
+    ],
+    yamlInput
+  );
+  assert.equal(allowed.exitCode, 0, allowed.stderr);
+});
+
 test('apply dashboard patches a card move with --if-hash, writes 0600 backup and verifies read-back', async () => {
   const { run, stateDir, store } = await setup();
   const patch = JSON.stringify([

@@ -22,6 +22,7 @@ import {
   isConfigKind,
   readEditorConfig,
   referencesOf,
+  referencesOfDashboard,
   type Reference
 } from './config-store.ts';
 import type { HactlContext } from './context.ts';
@@ -263,7 +264,7 @@ export async function validateWrite(
   if (hasRedactionPlaceholder(body)) {
     throw new ConflictError('desired body contains a redaction placeholder');
   }
-  const refs = referencesOf(body);
+  const refs = ref.kind === 'dashboard' ? referencesOfDashboard(body) : referencesOf(body);
   if (operation !== 'create' && refs.length === 0) return [];
   const session = await io.session();
   const { token } = io.active;

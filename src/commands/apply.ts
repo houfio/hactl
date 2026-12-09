@@ -9,6 +9,7 @@ import {
   fetchConfig,
   persistEditorConfig,
   referencesOf,
+  referencesOfDashboard,
   rollbackHint,
   sameConfig,
   type Reference
@@ -186,7 +187,7 @@ async function applyDashboard(
       }
       const desired: DashboardData = { meta, body };
       const issues = isObject(body)
-        ? unknownRefs(referencesOf(body), await liveReferences(session, token))
+        ? unknownRefs(referencesOfDashboard(body), await liveReferences(session, token))
         : [];
       requireKnownRefs(issues, flags);
       return { desired, extra: { issues: issueList(issues) } };
@@ -288,10 +289,11 @@ hash covers the stored form.
 
 For --file and --patch, apply checks literal entity_id, device_id, area_id,
 floor_id, label_id and action/service references in the desired body against
-live states, registries and services. It skips Jinja templates, the entity
-keywords all and none, and values not shaped like <domain>.<service>. Outside
---dry-run, the first unknown reference fails with not_found unless you pass
---allow-unknown-refs.
+live states, registries and services; dashboard bodies also check the entity
+ids in card entity values and entities items. It skips Jinja templates, the
+entity keywords all and none, and values not shaped like <domain>.<service>.
+Outside --dry-run, the first unknown reference fails with not_found unless
+you pass --allow-unknown-refs.
 
 Preconditions:
 - automation, script, scene: --if-hash <sha256> from \`hactl get <kind>s <id>\`

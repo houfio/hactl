@@ -1,6 +1,14 @@
 import type { ActiveContext } from './active.ts';
-import { checkLiveGuard } from './commands/guard.ts';
-import { backUp, configDiff, configHash, rollbackHint } from './config-store.ts';
+import { liveReferences, unknownRefs } from './commands/config-refs.ts';
+import { checkLiveGuard, issueList } from './commands/guard.ts';
+import {
+  backUp,
+  configDiff,
+  configHash,
+  referencesOf,
+  referencesOfDashboard,
+  rollbackHint
+} from './config-store.ts';
 import { printJson, type HactlContext } from './context.ts';
 import { ConflictError, HaError, NotFoundError } from './errors.ts';
 import { withHa } from './ha.ts';
@@ -264,6 +272,11 @@ export async function rollbackStorage(
         );
       }
       if (flags.dryRun === true) {
+        const refBody = adapter.kind === 'dashboard' ? (config as { body?: unknown }).body : config;
+        const collect = adapter.kind === 'dashboard' ? referencesOfDashboard : referencesOf;
+        const refs = collect(refBody);
+        const issues =
+          refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session, token));
         printJson(
           context,
           redactData(
@@ -278,7 +291,8 @@ export async function rollbackStorage(
                 (read.item?.data as Record<string, unknown> | undefined) ?? {},
                 (config as Record<string, unknown> | undefined) ?? {},
                 token
-              )
+              ),
+              issues: issueList(issues)
             }),
             token
           )

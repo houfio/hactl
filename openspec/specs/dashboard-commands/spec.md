@@ -50,7 +50,7 @@ Only HA's "No config found." answer for a listed storage dashboard SHALL establi
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Compare and check the complete body
-The dashboard hash SHALL be the SHA-256 of the canonical JSON of `{ meta: { title, icon, sidebar, requireAdmin }, body }`, with an unset icon and a missing body as `null`, excluding HA's internal dashboard ID and mode. The diff SHALL ignore mapping key order, keep sequence order and keep unknown card keys. The complete desired body SHALL pass the shared check for literal configuration references.
+The dashboard hash SHALL be the SHA-256 of the canonical JSON of `{ meta: { title, icon, sidebar, requireAdmin }, body }`, with an unset icon and a missing body as `null`, excluding HA's internal dashboard ID and mode. The diff SHALL ignore mapping key order, keep sequence order and keep unknown card keys. The complete desired body SHALL pass the shared check for literal configuration references, which for dashboards also covers the entity IDs in card `entity` and `entities` values.
 
 #### Scenario: Patch moves a card
 - **WHEN** a valid patch moves a card within a cards array
@@ -59,6 +59,10 @@ The dashboard hash SHALL be the SHA-256 of the canonical JSON of `{ meta: { titl
 #### Scenario: Title changed elsewhere
 - **WHEN** someone renames the dashboard in HA's UI after the user read its hash
 - **THEN** a body save with the old `--if-hash` fails with `conflict`
+
+#### Scenario: Unknown entity in a card
+- **WHEN** a card in the desired body has `entity: sensor.nope` or `entities: [sensor.nope]` and no such entity exists
+- **THEN** the dry run lists it under `issues`, and a save fails with `not_found` unless `--allow-unknown-refs` is given
 
 ### Requirement: Dashboard preview and guarded save
 `--dry-run` SHALL print the redacted operation, live hash or `absent: true`, desired hash, diff of metadata and body, and reference issues without writing or backing up. A write SHALL require exactly one of `--if-hash <sha256>` for a listed dashboard or `--if-absent` for an unlisted one. Immediately before writing, apply SHALL recheck the mode, recovery mode and live state, failing with `conflict` on a mismatch. YAML-mode dashboards SHALL be refused with `conflict`.

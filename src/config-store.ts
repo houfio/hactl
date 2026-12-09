@@ -151,8 +151,11 @@ const referenceKeys: Readonly<Record<string, Reference['kind']>> = {
 const template = /\{\{|\{%/;
 const serviceShape = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
-/** Every literal reference in a config; Jinja templates and HA's `all`/`none` entity_id keywords are skipped. */
-export function referencesOf(config: unknown, path = ''): Reference[] {
+const collectReferences = (
+  config: unknown,
+  keys: Readonly<Record<string, Reference['kind']>>,
+  path: string
+): Reference[] => {
   const refs: Reference[] = [];
   const walk = (value: unknown, at: string): void => {
     if (Array.isArray(value)) {
@@ -164,7 +167,7 @@ export function referencesOf(config: unknown, path = ''): Reference[] {
     }
     for (const [key, item] of Object.entries(value)) {
       const here = at === '' ? key : `${at}.${key}`;
-      const kind = referenceKeys[key];
+      const kind = keys[key];
       if (kind !== undefined) {
         for (const id of strings(item)) {
           if (
@@ -181,6 +184,20 @@ export function referencesOf(config: unknown, path = ''): Reference[] {
   };
   walk(config, path);
   return refs;
+};
+
+/** Every literal reference in a config; Jinja templates and HA's `all`/`none` entity_id keywords are skipped. */
+export function referencesOf(config: unknown, path = ''): Reference[] {
+  return collectReferences(config, referenceKeys, path);
+}
+
+/** Cards name entities in `entity`/`entities` too; in automations `entity` is arbitrary event data. */
+export function referencesOfDashboard(config: unknown, path = ''): Reference[] {
+  return collectReferences(
+    config,
+    { ...referenceKeys, entity: 'entity', entities: 'entity' },
+    path
+  );
 }
 
 interface DiffEntry {
