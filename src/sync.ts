@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { realpath } from 'node:fs/promises';
+import { mkdir, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { resolveActiveContext, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
@@ -70,13 +70,16 @@ import {
 import {
   inputDigest,
   keyOf,
+  kindPath,
   manifestBytes,
   manifestName,
   readWorkspace,
   requireFreeFile,
+  requireFreePath,
   requireSameFile,
   type Entry,
   type Fingerprint,
+  type Layout,
   type Resource,
   type Workspace
 } from './sync-workspace.ts';
@@ -213,14 +216,40 @@ async function workspaceOf(sync: Sync): Promise<Workspace> {
   return workspace;
 }
 
+/** The manifest layout's export path for a new entry, rendered with its real ID. */
+function layoutSource(ref: Resource, layout: Layout | undefined): string | undefined {
+  const template = layout?.[ref.kind];
+  if (template === undefined) return undefined;
+  const rendered = template.replace('{id}', ref.id);
+  try {
+    kindPath(ref.kind, rendered);
+  } catch {
+    throw new ConfigError(
+      `sync layout template "${template}" for ${ref.kind} cannot render a path for "${ref.id}"`
+    );
+  }
+  return rendered;
+}
+
 export async function exportConfig(
   context: HactlContext,
   ref: Resource,
   mode: 'adopt' | 'pull',
   acceptDeletion = false,
-  overwrite = false
+  overwrite = false,
+  path?: string
 ) {
   await withEnrollment(context, async (sync) => {
+    if (path !== undefined) {
+      if (mode !== 'adopt' || overwrite) {
+        throw new UsageError('--path only applies to adopting a new entry');
+      }
+      try {
+        kindPath(ref.kind, path);
+      } catch (error) {
+        throw new UsageError(causeMessage(error));
+      }
+    }
     const { active, enrollment, folder, io } = sync;
     const workspace = await workspaceOf(sync);
     const key = keyOf(ref);
@@ -299,7 +328,9 @@ export async function exportConfig(
     }
     const source =
       original === undefined
-        ? undefined
+        ? mode === 'adopt'
+          ? (path ?? layoutSource(ref, workspace.layout))
+          : undefined
         : 'file' in original
           ? original.file
           : 'dir' in original
@@ -321,7 +352,7 @@ export async function exportConfig(
       original === undefined
         ? [...workspace.entries, entry]
         : workspace.entries.map((item) => (item === original ? entry : item));
-    const manifest = manifestBytes(entries);
+    const manifest = manifestBytes(entries, workspace.layout);
     const files = new Map(workspace.files);
     const dirs = new Map(workspace.dirs);
     const create = original === undefined || 'delete' in original;
@@ -330,12 +361,15 @@ export async function exportConfig(
         if (files.has(payload.file) || dirs.has(payload.file)) {
           throw new ConflictError('another entry already uses the export path');
         }
-        await requireFreeFile(workspace.root, payload.file);
+        await requireFreePath(workspace.root, payload.file);
       }
       files.set(payload.file, { bytes: payload.bytes, body: payload.body });
     } else if (payload.type === 'dir') {
-      if (create && (files.has(payload.dir) || dirs.has(payload.dir))) {
-        throw new ConflictError('another entry already uses the export path');
+      if (create) {
+        if (files.has(payload.dir) || dirs.has(payload.dir)) {
+          throw new ConflictError('another entry already uses the export path');
+        }
+        await requireFreePath(workspace.root, payload.dir);
       }
       dirs.set(payload.dir, { manifest: payload.manifest, files: payload.files });
     }
@@ -356,6 +390,9 @@ export async function exportConfig(
     if (payload.type === 'file') {
       const existing = create ? undefined : workspace.files.get(payload.file);
       if (!existing?.bytes.equals(payload.bytes)) {
+        if (create) {
+          await mkdir(join(workspace.root, dirname(payload.file)), { recursive: true });
+        }
         await replaceBytes(join(workspace.root, payload.file), payload.bytes, create);
       }
     } else if (payload.type === 'dir') {

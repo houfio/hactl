@@ -869,3 +869,67 @@ test('adopt --overwrite replaces the files of an unbaselined component dir', asy
   assert.equal(await readFile(join(f.cwd, 'cc', 'b.py'), 'utf8'), 'new');
   assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
 });
+
+test('adopt --path places a dashboard body and a component directory', async () => {
+  const f = await setup();
+  f.dashboards([{ url_path: 'main' }]);
+  f.bodies.set('main', { views: [{ title: 'Home' }] });
+  const live = tree({ 'manifest.json': '{}', 'init.py': 'x = 1\n' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  await f.manifest();
+  assert.equal((await f.enroll()).stderr, '');
+
+  const board = await f.run(['adopt', 'dashboard', 'main', '--path', 'boards/main.yaml']);
+  assert.equal(board.exitCode, 0, board.stderr);
+  assert.equal(JSON.parse(board.stdout).file, 'boards/main.yaml');
+  assert.match(await readFile(join(f.cwd, 'boards', 'main.yaml'), 'utf8'), /title: Home/);
+
+  const comp = await f.run([
+    'adopt',
+    'custom-component',
+    'my_comp',
+    '--path',
+    'integrations/my_comp'
+  ]);
+  assert.equal(comp.exitCode, 0, comp.stderr);
+  assert.equal(JSON.parse(comp.stdout).dir, 'integrations/my_comp');
+  assert.equal(
+    await readFile(join(f.cwd, 'integrations', 'my_comp', 'init.py'), 'utf8'),
+    'x = 1\n'
+  );
+
+  // a .json path is the wrong body type for a dashboard
+  assert.match(
+    (await f.run(['adopt', 'dashboard', 'main', '--path', 'boards/x.json'])).stderr,
+    /^usage_error:/
+  );
+  // an escaping path is refused for a component directory
+  assert.match(
+    (await f.run(['adopt', 'custom-component', 'my_comp', '--path', '../x'])).stderr,
+    /^usage_error:/
+  );
+});
+
+test('adopt renders a helper path from the manifest layout', async () => {
+  const f = await setup();
+  f.helpers.set('input_boolean.flag', { id: 'flag', name: 'flag' });
+  await writeFile(
+    join(f.cwd, 'hactl-sync.json'),
+    JSON.stringify({
+      version: 2,
+      layout: { helper: 'helpers/{id}.json' },
+      resources: []
+    })
+  );
+  assert.equal((await f.enroll()).stderr, '');
+  const adopt = await f.run(['adopt', 'helper', 'input_boolean.flag']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  assert.equal(JSON.parse(adopt.stdout).file, 'helpers/input_boolean.flag.json');
+  assert.deepEqual(
+    JSON.parse(await readFile(join(f.cwd, 'helpers', 'input_boolean.flag.json'), 'utf8')),
+    {
+      name: 'flag'
+    }
+  );
+});

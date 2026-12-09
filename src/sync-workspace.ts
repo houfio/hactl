@@ -13,7 +13,15 @@ import { isObject, sha256 } from './util.ts';
 export const manifestName = 'hactl-sync.json';
 export type Body = Record<string, unknown>;
 
-type SyncKind = ConfigKind | 'dashboard' | 'helper' | 'custom-component';
+export type SyncKind = ConfigKind | 'dashboard' | 'helper' | 'custom-component';
+export const syncKinds: readonly SyncKind[] = [
+  ...configKinds,
+  'dashboard',
+  'helper',
+  'custom-component'
+];
+/** Per-kind adopt path templates: `{id}` expands to the sync ID. */
+export type Layout = Partial<Record<SyncKind, string>>;
 
 export interface Resource {
   readonly kind: SyncKind;
@@ -45,6 +53,7 @@ export interface Workspace {
   readonly dirs: ReadonlyMap<string, CapturedDir>;
   readonly manifest: Buffer;
   readonly digest: string;
+  readonly layout?: Layout;
 }
 
 export const keyOf = ({ kind, id }: Resource) => `${kind}:${id}`;
@@ -109,6 +118,44 @@ function dashboardFile(file: string): string[] {
   return relativePath(file, 'dashboard');
 }
 
+/** The path checks a sync kind applies to entry files: JSON, YAML or a directory. */
+export function kindPath(kind: SyncKind, file: string): void {
+  if (kind === 'dashboard') dashboardFile(file);
+  else if (kind === 'custom-component') relativePath(file, 'directory');
+  else components(file);
+}
+
+function parseLayout(value: unknown): Layout {
+  if (!isObject(value)) {
+    throw new ConfigError('sync layout must map sync kinds to path templates');
+  }
+  const layout: Record<string, string> = {};
+  for (const [kind, template] of Object.entries(value)) {
+    if (!syncKinds.includes(kind as SyncKind)) {
+      throw new ConfigError(`sync layout kind "${kind}" is not a sync kind`);
+    }
+    if (
+      typeof template !== 'string' ||
+      (template.match(/\{id\}/g) ?? []).length !== 1 ||
+      /[{}]/.test(template.replace('{id}', ''))
+    ) {
+      throw new ConfigError(
+        `sync layout template for ${kind} must contain {id} exactly once: "${template}"`
+      );
+    }
+    const sample = kind === 'helper' ? 'input_boolean.example' : 'example';
+    try {
+      kindPath(kind as SyncKind, template.replace('{id}', sample));
+    } catch {
+      throw new ConfigError(
+        `sync layout template for ${kind} cannot yield a workspace path: "${template}"`
+      );
+    }
+    layout[kind] = template;
+  }
+  return layout;
+}
+
 async function checkedFile(root: string, file: string, parts: string[]) {
   let location = root;
   for (const [index, part] of parts.entries()) {
@@ -156,6 +203,29 @@ export async function requireFreeFile(root: string, file: string): Promise<void>
   if (info !== undefined) throw new ConflictError(`local file "${file}" already exists`);
 }
 
+/** Like requireFreeFile, but also requires each existing parent to be a real directory. */
+export async function requireFreePath(root: string, file: string): Promise<void> {
+  let location = root;
+  for (const part of relativePath(file, 'body').slice(0, -1)) {
+    location = join(location, part);
+    // eslint-disable-next-line no-await-in-loop -- Check each parent before traversing it.
+    const info = await lstat(location).catch((error: unknown) => {
+      if (isNotFound(error)) return undefined;
+      throw error;
+    });
+    if (info !== undefined && !info.isDirectory()) {
+      throw new ConfigError(
+        `sync workspace path "${file}" is not a real directory path (symlinks are not allowed)`
+      );
+    }
+  }
+  const info = await lstat(join(root, file)).catch((error: unknown) => {
+    if (!isNotFound(error)) throw error;
+    return undefined;
+  });
+  if (info !== undefined) throw new ConflictError(`local file "${file}" already exists`);
+}
+
 export async function requireSameFile(root: string, file: string, expected: Buffer): Promise<void> {
   await checkedFile(root, file, relativePath(file, 'body'));
   if (!(await readFile(join(root, file))).equals(expected)) {
@@ -163,8 +233,12 @@ export async function requireSameFile(root: string, file: string, expected: Buff
   }
 }
 
-export function manifestBytes(entries: readonly Entry[]): Buffer {
-  return jsonBytes({ version: 2, resources: entries });
+export function manifestBytes(entries: readonly Entry[], layout?: Layout): Buffer {
+  return jsonBytes(
+    layout === undefined
+      ? { version: 2, resources: entries }
+      : { version: 2, layout, resources: entries }
+  );
 }
 
 export function inputDigest(
@@ -197,10 +271,13 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
     !isObject(data) ||
     data['version'] !== 2 ||
     !Array.isArray(data['resources']) ||
-    Object.keys(data).length !== 2
+    !Object.keys(data).every((key) => key === 'version' || key === 'layout' || key === 'resources')
   ) {
-    throw new ConfigError(`${manifestName} must contain only version 2 and a resources array`);
+    throw new ConfigError(
+      `${manifestName} must contain only version 2, a resources array and an optional layout`
+    );
   }
+  const layout = data['layout'] === undefined ? undefined : parseLayout(data['layout']);
   const keys = new Set<string>();
   const paths = new Set<string>();
   const inodes = new Set([`${manifest.dev}:${manifest.ino}`]);
@@ -341,6 +418,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
     files,
     dirs,
     manifest: raw,
-    digest: inputDigest(raw, entries, files, dirs)
+    digest: inputDigest(raw, entries, files, dirs),
+    ...(layout === undefined ? {} : { layout })
   };
 }

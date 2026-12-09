@@ -784,3 +784,130 @@ test('plan review reports reordered steps as moves', async () => {
     assert.ok(change.path && change.livePath);
   }
 });
+
+test('adopt chooses the export path by --path, layout or default and preserves layout', async () => {
+  const f = await setup();
+  const layout = { script: 'scripts/{id}.json', automation: 'automations/{id}.json' };
+  await writeFile(
+    join(f.cwd, 'hactl-sync.json'),
+    JSON.stringify({ version: 2, layout, resources: [] })
+  );
+  assert.equal((await f.enroll()).stderr, '');
+  f.configs.set('script:a', script('a'));
+  f.configs.set('automation:b', { id: 'b', alias: 'b', triggers: [], actions: [] });
+  f.configs.set('scene:c', { id: 'c', name: 'c', entities: {} });
+
+  // --path beats the layout
+  let adopt = await f.run(['adopt', 'script', 'a', '--path', 'flat/a.json']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  assert.equal(JSON.parse(adopt.stdout).file, 'flat/a.json');
+  assert.deepEqual(JSON.parse(await readFile(join(f.cwd, 'flat', 'a.json'), 'utf8')), script('a'));
+
+  // the layout renders the kind's template
+  adopt = await f.run(['adopt', 'automation', 'b']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  assert.equal(JSON.parse(adopt.stdout).file, 'automations/b.json');
+  assert.equal(JSON.parse(await readFile(join(f.cwd, 'automations', 'b.json'), 'utf8')).alias, 'b');
+
+  // no template and no --path keeps the kind default
+  adopt = await f.run(['adopt', 'scene', 'c']);
+  assert.equal(JSON.parse(adopt.stdout).file, 'scene-c.json');
+
+  // adopt preserves the layout in the rewritten manifest
+  let manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.layout, layout);
+  assert.deepEqual(
+    manifest.resources.map((resource: { file: string }) => resource.file),
+    ['flat/a.json', 'automations/b.json', 'scene-c.json']
+  );
+
+  // pull keeps the entry's path and the layout
+  f.configs.set('script:a', script('a', 'drifted'));
+  assert.equal((await f.run(['pull', 'script', 'a'])).stderr, '');
+  manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.layout, layout);
+  assert.equal(manifest.resources[0].file, 'flat/a.json');
+  assert.equal(JSON.parse(await readFile(join(f.cwd, 'flat', 'a.json'), 'utf8')).alias, 'drifted');
+});
+
+test('adopt --path refusals write nothing', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  const requests = f.fetch.requests.length;
+  /* eslint-disable no-await-in-loop -- Each case is a separate bad flag. */
+  for (const args of [
+    ['adopt', 'script', 'a', '--path', 'a.yaml'],
+    ['adopt', 'script', 'a', '--path', 'a.yml'],
+    ['adopt', 'script', 'a', '--path', '../a.json'],
+    ['adopt', 'script', 'a', '--path', 'sub/../a.json'],
+    ['adopt', 'script', 'a', '--path', '/abs/a.json'],
+    ['adopt', 'script', 'a', '--path', 'a.json', '--overwrite'],
+    ['adopt', 'script', 'a', '--overwrite', '--path', 'a.json']
+  ]) {
+    const result = await f.run(args);
+    assert.match(result.stderr, /^usage_error:/, args.join(' '));
+    assert.equal(result.stdout, '', args.join(' '));
+  }
+  /* eslint-enable no-await-in-loop */
+  assert.equal(f.fetch.requests.length, requests);
+
+  // an existing file refuses
+  await f.body('taken.json', {});
+  const taken = await f.run(['adopt', 'script', 'a', '--path', 'taken.json']);
+  assert.match(taken.stderr, /^conflict:.*already exists/);
+
+  // a path owned by another entry refuses
+  f.configs.set('script:b', script('b'));
+  assert.equal((await f.run(['adopt', 'script', 'b', '--path', 'owned/b.json'])).exitCode, 0);
+  const owned = await f.run(['adopt', 'script', 'a', '--path', 'owned/b.json']);
+  assert.match(owned.stderr, /^conflict:.*another entry/);
+
+  // a symlinked parent refuses
+  await mkdir(join(f.cwd, 'elsewhere'));
+  await symlink('elsewhere', join(f.cwd, 'linked'));
+  const linked = await f.run(['adopt', 'script', 'a', '--path', 'linked/a.json']);
+  assert.match(linked.stderr, /symlinks are not allowed/);
+  await assert.rejects(readFile(join(f.cwd, 'elsewhere', 'a.json')), /ENOENT/);
+});
+
+test('layout is validated on workspace read; --overwrite keeps the entry path', async () => {
+  const f = await setup();
+  /* eslint-disable no-await-in-loop -- Each case is a separate manifest. */
+  for (const layout of [
+    { bogus: 'x/{id}.json' },
+    { script: 'scripts/all.json' },
+    { script: 'scripts/{id}-{id}.json' },
+    { script: '../x/{id}.json' },
+    { dashboard: 'boards/{id}.json' },
+    'nope'
+  ]) {
+    await writeFile(
+      join(f.cwd, 'hactl-sync.json'),
+      JSON.stringify({ version: 2, layout, resources: [] })
+    );
+    assert.match((await f.enroll()).stderr, /^config_error:.*layout/, JSON.stringify(layout));
+  }
+  /* eslint-enable no-await-in-loop */
+  assert.equal(f.fetch.requests.length, 0);
+
+  // an unbaselined entry keeps its own path under --overwrite, ignoring layout
+  await writeFile(
+    join(f.cwd, 'hactl-sync.json'),
+    JSON.stringify({
+      version: 2,
+      layout: { script: 'scripts/{id}.json' },
+      resources: [{ kind: 'script', id: 'x', file: 'x.json' }]
+    })
+  );
+  await f.body('x.json', script('x', 'stale'));
+  assert.equal((await f.enroll()).stderr, '');
+  f.configs.set('script:x', script('x', 'live'));
+  const overwritten = await f.run(['adopt', 'script', 'x', '--overwrite']);
+  assert.equal(overwritten.exitCode, 0, overwritten.stderr);
+  assert.equal(JSON.parse(overwritten.stdout).file, 'x.json');
+  assert.deepEqual(JSON.parse(await readFile(join(f.cwd, 'x.json'), 'utf8')), script('x', 'live'));
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.equal(manifest.resources[0].file, 'x.json');
+  assert.deepEqual(manifest.layout, { script: 'scripts/{id}.json' });
+});

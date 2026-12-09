@@ -105,4 +105,14 @@ test('sync help explains where baselines live and how to recover them', async ()
   assert.match(plan.stdout, /never\s+change a shape/);
   assert.match(plan.stdout, /10,000\s+element pairs/);
   assert.match(plan.stdout, /--summary/);
+  const adopt = await hactl(['sync', 'adopt', '--help'], { home });
+  assert.equal(adopt.exitCode, 0);
+  assert.match(adopt.stdout, /--path/);
+  assert.match(adopt.stdout, /\{id\}/);
+  assert.match(adopt.stdout, /layout/);
+  assert.match(adopt.stdout, /manifest edit/);
+  const overview = await hactl(['sync', '--help'], { home });
+  assert.equal(overview.exitCode, 0);
+  assert.match(overview.stdout, /layout/);
+  assert.match(overview.stdout, /\{id\}/);
 });

@@ -62,7 +62,11 @@ ${lostState}`
   }
 });
 
-const adoptCommand = buildCommand<{ overwrite?: boolean }, [string, string], HactlContext>({
+const adoptCommand = buildCommand<
+  { overwrite?: boolean; path?: string },
+  [string, string],
+  HactlContext
+>({
   docs: {
     brief: 'Export one live config and begin tracking it',
     fullDescription: `Export one live config and begin tracking it
@@ -82,6 +86,17 @@ export a body shared redaction would change, naming the resource and the first
 offending JSON path or file line with its reason. A successful export is not a
 guarantee that it is safe to commit.
 
+--path writes a new entry's file or component directory at the given
+workspace-relative path instead of the kind default; missing parent folders
+are created. Without --path, an optional "layout" object in hactl-sync.json
+maps a sync kind to a path template containing {id} exactly once, for example
+{"version":2,"layout":{"automation":"automations/{id}.json"},"resources":[]}.
+Existing entries keep their path: --path and layout only place new entries,
+adopt --overwrite and sync pull keep the entry's path, and --path with
+--overwrite is refused. Moving an adopted file stays a manual rename plus a
+manifest edit. Paths must stay inside the workspace with the kind's file type
+and must not collide with another entry or an existing file.
+
 --overwrite replaces the local body of an existing manifest entry that has no
 baseline with the live one, keeping the entry's path (and a dashboard's meta
 refreshed from live) and recording the baseline. It is how entries are adopted
@@ -97,12 +112,26 @@ ${lostState}`
         kind: 'boolean',
         optional: true,
         brief: 'Replace the local body of a manifest entry that has no baseline with the live one'
+      },
+      path: {
+        kind: 'parsed',
+        parse: String,
+        optional: true,
+        brief: 'Write a new entry to this workspace-relative file or directory',
+        placeholder: 'path'
       }
     },
     positional: { kind: 'tuple', parameters: [kindArg, idArg] }
   },
   async func(this: HactlContext, flags, kind, id) {
-    await exportConfig(this, resource(kind, id), 'adopt', false, flags.overwrite === true);
+    await exportConfig(
+      this,
+      resource(kind, id),
+      'adopt',
+      false,
+      flags.overwrite === true,
+      flags.path
+    );
   }
 });
 
@@ -272,9 +301,14 @@ version 2:
 Use a relative JSON object body file (no symlinks; .yaml/.yml for dashboards),
 or replace "file" with "delete":true to propose deletion of an already enrolled
 ID. A missing file is an error. Removing an entry never deletes it in HA.
+An optional "layout" object maps a sync kind to a path template containing
+{id} exactly once, e.g. {"automation":"automations/{id}.json"}: adopt uses it
+unless --path overrides it. Existing entries keep their path; moving a file
+stays a manual rename plus a manifest edit.
 
   enroll <context> <url>  Confirm the selected local target. --replace resets its baseline.
-  adopt <kind> <id>       Export one live config. --overwrite re-adopts an unbaselined entry.
+  adopt <kind> <id>       Export one live config. --path places a new entry;
+                          --overwrite re-adopts an unbaselined entry.
   plan                    Read HA and save a private plan. Print redacted review JSON.
   pull <kind> <id>        Import selected HA-only drift. --accept-deletion imports absence.
   apply <id> --approve <id>
