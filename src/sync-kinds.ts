@@ -17,7 +17,7 @@ import {
 } from './components.ts';
 import {
   comparableConfigs,
-  configDiff,
+  configDiffByElement,
   configHash,
   isConfigKind,
   readEditorConfig,
@@ -246,19 +246,36 @@ export function reviewChanges(ref: Resource, live: Live, desired: Desired, token
   const before =
     live.state === 'present' && !('files' in (live.body ?? {})) ? (live.body as Body) : {};
   // In a review the diff sides are named for what they hold, not for direction of travel.
-  const sides = (entries: ReturnType<typeof configDiff>) =>
-    entries.map((entry) => ({
-      path: entry.path,
-      ...(Object.hasOwn(entry, 'before') ? { live: entry.before } : {}),
-      ...(Object.hasOwn(entry, 'after') ? { local: entry.after } : {})
-    }));
+  const sides = (entries: ReturnType<typeof configDiffByElement>) =>
+    entries.map((entry) => {
+      if (entry.change === 'inserted') {
+        return { path: entry.path, change: 'inserted', local: entry.after };
+      }
+      if (entry.change === 'removed') {
+        return { livePath: entry.livePath, change: 'removed', live: entry.before };
+      }
+      if (entry.change === 'moved') {
+        return { path: entry.path, livePath: entry.livePath, change: 'moved' };
+      }
+      return {
+        path: entry.path,
+        ...(Object.hasOwn(entry, 'before') ? { live: entry.before } : {}),
+        ...(Object.hasOwn(entry, 'after') ? { local: entry.after } : {}),
+        ...(entry.livePath === undefined ? {} : { livePath: entry.livePath })
+      };
+    });
   if (storageAdapterOf(ref) !== undefined) {
     const after = desired.type === 'body' ? (storageDesired(ref, desired) as Body) : {};
-    return sides(configDiff(before, after, token, undefined));
+    return sides(configDiffByElement(before, after, token, undefined));
   }
   const after = desired.type === 'body' ? desired.body : {};
   return sides(
-    configDiff(normalized(ref, before), normalized(ref, after), token, hideEditorServiceCodes)
+    configDiffByElement(
+      normalized(ref, before),
+      normalized(ref, after),
+      token,
+      hideEditorServiceCodes
+    )
   );
 }
 

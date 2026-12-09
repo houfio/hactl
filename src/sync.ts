@@ -399,7 +399,7 @@ function drift(baseline: Fingerprint, local: Fingerprint, live: Fingerprint): Ou
   return local === live ? 'converged' : 'divergent';
 }
 
-export async function planSync(context: HactlContext) {
+export async function planSync(context: HactlContext, summary = false) {
   await withEnrollment(context, async (sync) => {
     const { active, enrollment, folder } = sync;
     const workspace = await workspaceOf(sync);
@@ -493,6 +493,26 @@ export async function planSync(context: HactlContext) {
     }
     /* eslint-enable no-await-in-loop */
     await save(planPath(folder, plan.id), { ...plan, items });
+    const outcomeCounts: Record<string, number> = {};
+    const operationCounts: Record<string, number> = {};
+    const rows = review.map((item) => {
+      outcomeCounts[item.outcome] = (outcomeCounts[item.outcome] ?? 0) + 1;
+      if (item.operation !== undefined) {
+        operationCounts[item.operation] = (operationCounts[item.operation] ?? 0) + 1;
+      }
+      const changes = item.changes as unknown;
+      const files = (changes ?? {}) as Record<'added' | 'changed' | 'removed', unknown[]>;
+      return {
+        kind: item.kind,
+        id: item.id,
+        outcome: item.outcome,
+        operation: item.operation,
+        blocked: item.blocked,
+        changes: Array.isArray(changes)
+          ? changes.length
+          : files.added.length + files.changed.length + files.removed.length
+      };
+    });
     printJson(
       context,
       redactData(
@@ -501,7 +521,9 @@ export async function planSync(context: HactlContext) {
           context: plan.context,
           url: plan.url,
           note: 'Redacted review, not a deployable export.',
-          outcomes: review
+          ...(summary
+            ? { counts: { outcomes: outcomeCounts, operations: operationCounts }, outcomes: rows }
+            : { outcomes: review })
         },
         active.token
       )

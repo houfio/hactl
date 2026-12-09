@@ -4,12 +4,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import {
   configDiff,
+  configDiffByElement,
   configHash,
   referencesOf,
   sameConfig,
   writeBackup,
   type EditorBackup
 } from '../src/config-store.ts';
+import { Secret } from '../src/secret.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -974,4 +976,140 @@ test('referencesOf walks literals, skips templates; configDiff lists changes', (
     { path: 'b', before: { c: 2 } },
     { path: 'd', after: 3 }
   ]);
+});
+
+test('configDiffByElement reports an inserted step and leaves later steps alone', () => {
+  const step = (alias: string, action = 'light.turn_on') => ({
+    alias,
+    action,
+    target: { entity_id: 'light.a' }
+  });
+  assert.deepEqual(
+    configDiffByElement(
+      { actions: [step('a'), step('b'), step('c')] },
+      { actions: [step('a'), step('x', 'notify.notify'), step('b'), step('c')] }
+    ),
+    [{ path: 'actions[1]', change: 'inserted', after: step('x', 'notify.notify') }]
+  );
+});
+
+test('configDiffByElement pairs a split step and reports only real changes', () => {
+  const live = {
+    actions: [
+      { alias: 'start', action: 'light.turn_on', target: { entity_id: 'light.a' } },
+      { alias: 'vars', variables: { a: 1, b: 2 } },
+      { alias: 'mid', action: 'light.turn_off', target: { entity_id: 'light.a' } },
+      { alias: 'end', action: 'notify.notify', data: { message: 'hi' } }
+    ]
+  };
+  const local = {
+    actions: [
+      { alias: 'start', action: 'light.turn_on', target: { entity_id: 'light.a' } },
+      { alias: 'vars', variables: { a: 1 } },
+      { alias: 'vars-2', variables: { b: 2 } },
+      { alias: 'middle', action: 'light.turn_off', target: { entity_id: 'light.a' } },
+      { alias: 'finish', action: 'notify.notify', data: { message: 'hi' } }
+    ]
+  };
+  assert.deepEqual(configDiffByElement(live, local), [
+    { path: 'actions[1].variables.b', before: 2 },
+    {
+      path: 'actions[2]',
+      change: 'inserted',
+      after: { alias: 'vars-2', variables: { b: 2 } }
+    },
+    {
+      path: 'actions[3].alias',
+      livePath: 'actions[2].alias',
+      before: 'mid',
+      after: 'middle'
+    },
+    {
+      path: 'actions[4].alias',
+      livePath: 'actions[3].alias',
+      before: 'end',
+      after: 'finish'
+    }
+  ]);
+});
+
+test('configDiffByElement reports a swap as a move and a changed move as remove plus insert', () => {
+  assert.deepEqual(configDiffByElement({ s: ['a', 'b'] }, { s: ['b', 'a'] }), [
+    { path: 's[1]', livePath: 's[0]', change: 'moved' }
+  ]);
+  assert.deepEqual(configDiffByElement({ s: ['a', 'b'] }, { s: ['b2', 'a'] }), [
+    { path: 's[0]', change: 'inserted', after: 'b2' },
+    { livePath: 's[1]', change: 'removed', before: 'b' }
+  ]);
+});
+
+test('configDiffByElement matches elements inside nested lists', () => {
+  const live = {
+    actions: [
+      {
+        alias: 'pick',
+        choose: [
+          {
+            conditions: [{ condition: 'state', entity_id: 'light.a', state: 'on' }],
+            sequence: [{ action: 'light.turn_on' }, { action: 'light.turn_off' }]
+          }
+        ]
+      }
+    ]
+  };
+  const local = {
+    actions: [
+      {
+        alias: 'pick',
+        choose: [
+          {
+            conditions: [{ condition: 'state', entity_id: 'light.a', state: 'on' }],
+            sequence: [
+              { action: 'light.turn_on' },
+              { action: 'notify.notify' },
+              { action: 'light.turn_off' }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  assert.deepEqual(configDiffByElement(live, local), [
+    {
+      path: 'actions[0].choose[0].sequence[1]',
+      change: 'inserted',
+      after: { action: 'notify.notify' }
+    }
+  ]);
+});
+
+test('configDiffByElement redacts values inside inserted elements', () => {
+  const diff = configDiffByElement(
+    { sequence: [{ action: 'light.turn_on' }] },
+    {
+      sequence: [
+        { action: 'light.turn_on' },
+        { action: 'shell_command.run', data: { password: 's3cret', note: 'zz-tok-own' } }
+      ]
+    },
+    new Secret('tok-own')
+  );
+  assert.deepEqual(diff, [
+    {
+      path: 'sequence[1]',
+      change: 'inserted',
+      after: { action: 'shell_command.run', data: { password: 'REDACTED', note: 'zz-REDACTED' } }
+    }
+  ]);
+  assert.doesNotMatch(JSON.stringify(diff), /s3cret|tok-own/);
+});
+
+test('configDiffByElement falls back to positional pairing beyond the element cap', () => {
+  const live = { seq: Array.from({ length: 101 }, (_, i) => i) };
+  const local = { seq: Array.from({ length: 100 }, (_, i) => i + 1) };
+  const diff = configDiffByElement(live, local);
+  assert.equal(diff.length, 101);
+  assert.deepEqual(diff[0], { path: 'seq[0]', before: 0, after: 1 });
+  assert.deepEqual(diff[99], { path: 'seq[99]', before: 99, after: 100 });
+  assert.deepEqual(diff[100], { livePath: 'seq[100]', change: 'removed', before: 100 });
 });

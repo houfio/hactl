@@ -138,7 +138,7 @@ successful export is not a guarantee that it is safe to commit.`
   }
 });
 
-const planCommand = buildCommand<{}, [], HactlContext>({
+const planCommand = buildCommand<{ summary?: boolean }, [], HactlContext>({
   docs: {
     brief: 'Review three-way drift without writing to HA',
     fullDescription: `Review three-way drift without writing to HA
@@ -152,6 +152,25 @@ value. For custom components the file lists print as {added, changed, removed}
 relative to live: "added" files exist only locally, "removed" only on the
 instance. An HA-only outcome means HA moved away from the baseline; apply
 leaves it untouched — import the drift with \`hactl sync pull <kind> <id>\`.
+
+Lists match elements by content instead of index. Elements equal on both
+sides anchor the comparison; the rest pair by shape — the value type, then
+the first of action, service, type, condition, trigger or platform with its
+value, then the first step key of variables, delay, wait_template,
+wait_for_trigger, choose, if, repeat, parallel, sequence, event, scene or
+stop, then the key set — and alias, id, enabled and continue_on_error never
+change a shape. Inserted elements print {path, change: "inserted", local},
+removed {livePath, change: "removed", live} and moved {path, livePath,
+change: "moved"}: path uses local indexes, livePath live ones. Only equal
+content moves; a changed and moved element shows as removed and inserted.
+Changes inside a matched element keep the local path and add livePath when
+the indexes differ. Entries print by local index, a removed element just
+before the element that followed it. When a gap holds more than 10,000
+element pairs it falls back to positional pairing. --summary prints the same
+planId with counts per outcome and per operation and one line per entry —
+kind, ID, outcome, operation, blocked reason and change count — instead of
+field changes; the saved plan applies the same way.
+
 References are checked against live data, not a full schema or
 dependency graph. An existing config without a baseline plans as converged when
 it matches HA and divergent otherwise. New IDs require confirmed API absence
@@ -161,9 +180,17 @@ plan contains only metadata. Apply it with
 
 ${lostState}`
   },
-  parameters: {},
-  async func(this: HactlContext) {
-    await planSync(this);
+  parameters: {
+    flags: {
+      summary: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Print counts and one line per entry instead of field changes'
+      }
+    }
+  },
+  async func(this: HactlContext, flags) {
+    await planSync(this, flags.summary === true);
   }
 });
 

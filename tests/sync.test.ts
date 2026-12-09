@@ -687,3 +687,100 @@ test('an interrupted overwrite is recovered like an interrupted pull', async () 
   assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
   await assert.rejects(readFile(path), /ENOENT/);
 });
+
+test('plan review reports list edits by element and --summary counts them', async () => {
+  const f = await setup();
+  assert.equal((await f.enroll()).stderr, '');
+  f.configs.set('script:item', {
+    alias: 'item',
+    sequence: [
+      { alias: 'start', action: 'light.turn_on', target: { entity_id: 'light.kitchen' } },
+      { alias: 'vars', variables: { a: 1, b: 2 } },
+      { alias: 'mid', action: 'light.turn_off', target: { entity_id: 'light.kitchen' } }
+    ]
+  });
+  assert.equal((await f.run(['adopt', 'script', 'item'])).stderr, '');
+  await f.body('script-item.json', {
+    alias: 'item',
+    sequence: [
+      { alias: 'start', action: 'light.turn_on', target: { entity_id: 'light.kitchen' } },
+      { alias: 'vars', variables: { a: 1 } },
+      { alias: 'vars-2', variables: { b: 2, password: 'sup3r-s3cret' } },
+      { alias: 'middle', action: 'light.turn_off', target: { entity_id: 'light.kitchen' } }
+    ]
+  });
+  const review = await f.plan();
+  assert.equal(review.outcomes[0].outcome, 'local-only');
+  assert.equal(review.outcomes[0].operation, 'update');
+  assert.deepEqual(review.outcomes[0].changes, [
+    { path: 'sequence[1].variables.b', live: 2 },
+    {
+      path: 'sequence[2]',
+      change: 'inserted',
+      local: { alias: 'vars-2', variables: { b: 2, password: 'REDACTED' } }
+    },
+    {
+      path: 'sequence[3].alias',
+      livePath: 'sequence[2].alias',
+      live: 'mid',
+      local: 'middle'
+    }
+  ]);
+  assert.doesNotMatch(JSON.stringify(review), /sup3r-s3cret/);
+
+  const summaryResult = await f.run(['plan', '--summary']);
+  assert.equal(summaryResult.exitCode, 0, summaryResult.stderr);
+  const summary = JSON.parse(summaryResult.stdout);
+  assert.deepEqual(summary.counts, {
+    outcomes: { 'local-only': 1 },
+    operations: { update: 1 }
+  });
+  assert.deepEqual(summary.outcomes, [
+    {
+      kind: 'script',
+      id: 'item',
+      outcome: 'local-only',
+      operation: 'update',
+      changes: 3
+    }
+  ]);
+  assert.doesNotMatch(JSON.stringify(summary), /sup3r-s3cret/);
+  const readPlan = (id: string) =>
+    readFile(join(f.privateRoot, 'plans', id + '.json'), 'utf8').then(JSON.parse);
+  const saved = await readPlan(summary.planId);
+  const full = await f.plan();
+  assert.deepEqual(
+    { ...saved, id: undefined },
+    { ...(await readPlan(full.planId)), id: undefined }
+  );
+  const applied = await f.apply(summary.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+});
+
+test('plan review reports reordered steps as moves', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:item', {
+    alias: 'item',
+    sequence: [
+      { alias: 'a', action: 'light.turn_on' },
+      { alias: 'b', action: 'light.turn_off' }
+    ]
+  });
+  await f.run(['adopt', 'script', 'item']);
+  await f.body('script-item.json', {
+    alias: 'item',
+    sequence: [
+      { alias: 'b', action: 'light.turn_off' },
+      { alias: 'a', action: 'light.turn_on' }
+    ]
+  });
+  const review = await f.plan();
+  const changes = review.outcomes[0].changes;
+  assert.ok(changes.length >= 1);
+  for (const change of changes) {
+    assert.equal(change.change, 'moved', JSON.stringify(changes));
+    assert.ok(change.path && change.livePath);
+  }
+});

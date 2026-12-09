@@ -98,4 +98,11 @@ test('sync help explains where baselines live and how to recover them', async ()
     assert.match(result.stdout, /--overwrite/, command);
   }
   /* eslint-enable no-await-in-loop */
+  const plan = await hactl(['sync', 'plan', '--help'], { home });
+  assert.equal(plan.exitCode, 0);
+  assert.match(plan.stdout, /inserted/);
+  assert.match(plan.stdout, /"moved"/);
+  assert.match(plan.stdout, /never\s+change a shape/);
+  assert.match(plan.stdout, /10,000\s+element pairs/);
+  assert.match(plan.stdout, /--summary/);
 });
