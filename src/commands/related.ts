@@ -71,7 +71,7 @@ const outputKind: Readonly<Record<string, string>> = {
 };
 
 /** Output kinds are input kinds, so config entry IDs are `integration` and HA's integration domains `domain`. */
-function renameKinds(
+export function renameKinds(
   related: Record<string, readonly string[]>
 ): Record<string, readonly string[]> {
   return Object.fromEntries(

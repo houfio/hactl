@@ -116,3 +116,15 @@ test('sync help explains where baselines live and how to recover them', async ()
   assert.match(overview.stdout, /layout/);
   assert.match(overview.stdout, /\{id\}/);
 });
+
+test('registry entity delete help explains the orphan rule and its limits', async () => {
+  const home = await tempDir();
+  const result = await hactl(['registry', 'entity', 'delete', '--help'], { home });
+  assert.equal(result.exitCode, 0);
+  assert.match(result.stdout, /orphaned/);
+  assert.match(result.stdout, /restored/);
+  assert.match(result.stdout, /could register it again/);
+  assert.match(result.stdout, /affected/);
+  assert.match(result.stdout, /dashboards are not checked/);
+  assert.match(result.stdout, /cannot be recreated/);
+});

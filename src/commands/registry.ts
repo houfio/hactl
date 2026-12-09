@@ -18,6 +18,7 @@ import { targetFingerprint } from '../snapshot.ts';
 import type { HaSession } from '../ws.ts';
 import { parseHash, requireDryRunOrHash } from './guard.ts';
 import { adminHint } from './integration.ts';
+import { relatedOf, renameKinds } from './related.ts';
 
 const entityIdPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
@@ -657,6 +658,7 @@ const entityExtended = type({
   'aliases?': '(string | null)[]',
   'hidden_by?': 'string | null',
   'disabled_by?': 'string | null',
+  'config_entry_id?': 'string | null',
   'modified_at?': 'number'
 });
 
@@ -825,6 +827,71 @@ async function planEntityUpdate(
           storedCurrent
         ).map((key) => displayName[key] ?? key)
       };
+    }
+  });
+}
+
+/** An entity is orphaned when its state is restored, or it has no state and no loaded config entry provides it. */
+async function planEntityDelete(
+  session: HaSession,
+  active: ActiveContext,
+  id: string
+): Promise<Plan> {
+  const target = await getEntity(session, active, id);
+  const states = await readHa(session, active.token, 'states');
+  const live = states.find((s) => s['entity_id'] === id);
+  let orphan = live !== undefined && live['attributes']['restored'] === true;
+  let uncertain = false;
+  if (live === undefined) {
+    const configEntryId = target['config_entry_id'];
+    if (typeof configEntryId === 'string' && configEntryId !== '') {
+      const entries = await readHa(session, active.token, 'configEntries');
+      const providing = entries.find((e) => e.entry_id === configEntryId);
+      orphan = providing === undefined || providing.state !== 'loaded';
+    } else if (target['disabled_by'] == null) {
+      orphan = true;
+    } else {
+      // A disabled YAML-platform entity has no state and no config entry to judge by.
+      uncertain = true;
+    }
+  }
+  // The whole plan is rebuilt right before the write, so this also refuses an entity that came back since the preview.
+  if (uncertain) {
+    throw new ConflictError(
+      `entity "${id}" is disabled and hactl cannot tell whether it is still provided`,
+      'Enable it first; if it is gone, Home Assistant will give it a restored state.'
+    );
+  }
+  if (!orphan) {
+    throw new ConflictError(
+      `entity "${id}" is still provided: Home Assistant could register it again, and removing the entry would only reset its settings`
+    );
+  }
+  const related = renameKinds(await relatedOf(session, active.token, 'entity', id));
+  const affected = Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0));
+  const triples: Triple[] = Object.entries(affected).flatMap(([kind, ids]) =>
+    ids.map((relatedId) => [kind, relatedId, null] as const)
+  );
+  return plan({
+    operation: 'delete',
+    kind: 'entity',
+    id,
+    before: entityRecord(target),
+    after: null,
+    affected,
+    changed: true,
+    hash: hashOf(active, 'entity', 'delete', id, {}, modifiedAt(target), triples),
+    write: { command: 'config/entity_registry/remove', params: { entity_id: id } },
+    verify: async () => {
+      try {
+        await getEntity(session, active, id);
+        return { after: null, differing: [], stillPresent: true };
+      } catch (error) {
+        if (error instanceof NotFoundError) {
+          return { after: null, differing: [] };
+        }
+        throw error;
+      }
     }
   });
 }
@@ -1431,6 +1498,47 @@ ${updateApprovalHelp}
   }
 });
 
+const entityDeleteCommand = buildCommand<GuardFlags, [string], HactlContext>({
+  docs: {
+    brief: 'Delete an orphaned entity after preview',
+    fullDescription: `Delete an orphaned entity after preview
+
+Deletes the registry entry of entity <entity-id>. Only an orphaned entry can be
+deleted: one whose state is restored, one with no state whose config entry is
+absent or no longer loaded, or one with no state, no config entry and no
+disable flag. A still-provided entity is refused with conflict, because Home
+Assistant could register it again and removing the entry would only reset its
+settings. A disabled entity has no state but may still be provided: one with a
+loaded config entry is refused outright, and one without a config entry fails
+because hactl cannot tell — enable it first so Home Assistant restores its
+state if it is gone.
+
+The preview lists under "affected" the items Home Assistant's related search
+reports for the entity ID, such as automations or scripts still using it. They
+are not changed, and dashboards are not checked.
+
+${deleteApprovalHelp}
+
+  hactl registry entity delete light.gone --dry-run`
+  },
+  parameters: {
+    flags: { ...guardFlags },
+    positional: idPositional('entity-id', 'Entity ID to delete')
+  },
+  async func(flags, id) {
+    requireDryRunOrHash(flags);
+    if (!entityIdPattern.test(id)) {
+      throw new UsageError(`the target must be an entity ID such as light.name, not "${id}"`);
+    }
+    await runPlan(
+      this,
+      flags,
+      (session, active) => planEntityDelete(session, active, id),
+      `hactl registry entity delete ${id} --dry-run`
+    );
+  }
+});
+
 const deviceUpdateCommand = buildCommand<DeviceFlags, [string], HactlContext>({
   docs: {
     brief: 'Update device metadata after preview',
@@ -1517,12 +1625,12 @@ export const registryRoutes = buildRouteMap<
           'Manage labels\n\nCreate, update and delete labels after a previewed approval.'
       }
     }),
-    entity: buildRouteMap<'update', HactlContext>({
-      routes: { update: entityUpdateCommand },
+    entity: buildRouteMap<'update' | 'delete', HactlContext>({
+      routes: { update: entityUpdateCommand, delete: entityDeleteCommand },
       docs: {
         brief: 'Manage entity metadata',
         fullDescription:
-          'Manage entity metadata\n\nUpdate entity metadata after a previewed approval.'
+          'Manage entity metadata\n\nUpdate entity metadata and delete orphaned entries after a previewed approval.'
       }
     }),
     device: buildRouteMap<'update', HactlContext>({
@@ -1538,8 +1646,9 @@ export const registryRoutes = buildRouteMap<
     brief: 'Change registry metadata after a previewed approval',
     fullDescription: `Change registry metadata after a previewed approval
 
-Creates, updates and deletes areas, floors and labels, and updates entity and
-device metadata, the organization \`hactl get\` and \`hactl search\` report.
+Creates, updates and deletes areas, floors and labels, deletes orphaned entity
+entries, and updates entity and device metadata, the organization \`hactl get\`
+and \`hactl search\` report.
 Exact IDs come from \`hactl get\`. Every command requires --dry-run or --if-hash
 <sha256>: the dry run prints the redacted before/after state, the records a
 delete clears, and a hash the approval rechecks immediately before writing.

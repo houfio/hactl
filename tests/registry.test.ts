@@ -28,7 +28,7 @@ const kitchenEntity = {
 };
 
 const REGISTRY_COMMAND =
-  /^config\/(area|floor|label|entity|device)_registry\/(create|update|delete)$/;
+  /^config\/(area|floor|label|entity|device)_registry\/(create|update|delete|remove)$/;
 
 /** A per-entity answer for `config/entity_registry/get`; `applyWrites` keeps it current. */
 interface EntityGets {
@@ -99,9 +99,12 @@ function applyWrites(ha: FakeHa, gets?: EntityGets): void {
       ha.results[listKey] = [...list, entry];
       return;
     }
-    if (op === 'delete') {
+    if (op === 'delete' || op === 'remove') {
       ha.results[command] = {};
       ha.results[listKey] = list.filter((record) => record[idKey] !== message[paramKey]);
+      if (kind === 'entity' && gets !== undefined) {
+        delete gets.byId[message[paramKey] as string];
+      }
       return;
     }
     const changes = { ...message };
@@ -168,7 +171,9 @@ test('every command needs exactly one of --dry-run or --if-hash', async () => {
       ['area', 'create', '--name', 'X'],
       ['area', 'create', '--name', 'X', '--dry-run', '--if-hash', 'a'.repeat(64)],
       ['area', 'delete', 'living', '--if-hash', 'not-a-hash'],
-      ['entity', 'update', 'light.kitchen', '--name', 'X']
+      ['entity', 'update', 'light.kitchen', '--name', 'X'],
+      ['entity', 'delete', 'light.kitchen'],
+      ['entity', 'delete', 'not-an-id', '--dry-run']
     ].map(async (args) => {
       const result = await run(...args);
       assert.equal(result.stdout, '', args.join(' '));
@@ -928,4 +933,182 @@ test('an admin-guarded write fails with the admin hint', async () => {
   );
   assert.equal(done.exitCode, 1);
   assert.match(done.stderr, /ha_error.*admin token/);
+});
+
+// --- entity delete ---
+
+const orphanRecord = (over: Record<string, unknown>): Record<string, unknown> => ({
+  entity_id: 'sensor.orphan',
+  id: 'eo',
+  name: null,
+  icon: null,
+  area_id: null,
+  labels: [],
+  aliases: [],
+  hidden_by: null,
+  disabled_by: null,
+  config_entry_id: null,
+  modified_at: 5,
+  ...over
+});
+
+function entityList(ha: FakeHa, ...extra: Record<string, unknown>[]) {
+  const list = [
+    ...(ha.results['config/entity_registry/list'] as Record<string, unknown>[]),
+    ...extra
+  ];
+  ha.results['config/entity_registry/list'] = list;
+  return entityGetsInstall(ha, list);
+}
+
+test('entity delete removes an orphaned entry and lists related items', async () => {
+  const { run, ha } = await setup();
+  const gets = entityList(
+    ha,
+    orphanRecord({ config_entry_id: 'c-gone' }),
+    // no config entry at all and not disabled: no state means nothing provides it
+    orphanRecord({ entity_id: 'sensor.no_entry', id: 'en' })
+  );
+  ha.results['search/related'] = {
+    automation: ['automation.hall_light'],
+    config_entry: ['c1'],
+    script: []
+  };
+  const preview = await run('entity', 'delete', 'sensor.orphan', '--dry-run');
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  const noEntry = await run('entity', 'delete', 'sensor.no_entry', '--dry-run');
+  assert.equal(noEntry.exitCode, 0, noEntry.stderr);
+  assert.match((noEntry.json() as Record<string, unknown>)['hash'] as string, /^[0-9a-f]{64}$/);
+  const plan = preview.json() as Record<string, unknown>;
+  assert.equal(plan['operation'], 'delete');
+  assert.equal(plan['kind'], 'entity');
+  assert.equal(plan['id'], 'sensor.orphan');
+  assert.equal(plan['after'], undefined);
+  assert.deepEqual(plan['affected'], {
+    automation: ['automation.hall_light'],
+    integration: ['c1']
+  });
+  assert.match(plan['hash'] as string, /^[0-9a-f]{64}$/);
+
+  applyWrites(ha, gets);
+  const done = await run('entity', 'delete', 'sensor.orphan', '--if-hash', plan['hash'] as string);
+  assert.equal(done.exitCode, 0, done.stderr);
+  const written = done.json() as Record<string, unknown>;
+  assert.equal(written['after'], undefined);
+  assert.deepEqual(written['affected'], {
+    automation: ['automation.hall_light'],
+    integration: ['c1']
+  });
+  assert.equal(written['verified'], true);
+  assert.deepEqual(
+    sentOf(ha, 'config/entity_registry/remove').map((s) => s['entity_id']),
+    ['sensor.orphan']
+  );
+  assert.equal(gets.byId['sensor.orphan'], undefined);
+});
+
+test('a restored state counts as orphaned even with a loaded config entry', async () => {
+  const { run, ha } = await setup();
+  const gets = entityList(
+    ha,
+    orphanRecord({ entity_id: 'light.restored', id: 'er', config_entry_id: 'c1' })
+  );
+  const states = ha.results['get_states'] as Record<string, unknown>[];
+  ha.results['get_states'] = [
+    ...states,
+    {
+      entity_id: 'light.restored',
+      state: 'unavailable',
+      attributes: { restored: true },
+      last_changed: 'x'
+    }
+  ];
+  ha.results['search/related'] = {};
+  const preview = await run('entity', 'delete', 'light.restored', '--dry-run');
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  applyWrites(ha, gets);
+  const done = await run(
+    'entity',
+    'delete',
+    'light.restored',
+    '--if-hash',
+    (preview.json() as Record<string, unknown>)['hash'] as string
+  );
+  assert.equal(done.exitCode, 0, done.stderr);
+});
+
+test('entity delete refuses a provided entity, a disabled one and an unknown one', async () => {
+  const { run, ha } = await setup();
+  entityList(
+    ha,
+    orphanRecord({
+      entity_id: 'sensor.disabled',
+      id: 'ed',
+      disabled_by: 'user',
+      config_entry_id: 'c1'
+    }),
+    orphanRecord({ entity_id: 'sensor.ghost_disabled', id: 'eg', disabled_by: 'user' })
+  );
+  // light.kitchen has a live, non-restored state
+  const live = await run('entity', 'delete', 'light.kitchen', '--dry-run');
+  assert.match(live.stderr, /^conflict:.*still provided/);
+  // disabled, no state, but its config entry is loaded
+  const disabled = await run('entity', 'delete', 'sensor.disabled', '--dry-run');
+  assert.match(disabled.stderr, /^conflict:.*still provided/);
+  // disabled with no config entry: hactl cannot tell whether it is still provided
+  const unsure = await run('entity', 'delete', 'sensor.ghost_disabled', '--dry-run');
+  assert.match(unsure.stderr, /^conflict:.*cannot tell/);
+  assert.match(unsure.stderr, /hint:.*[Ee]nable it first/);
+  const missing = await run('entity', 'delete', 'light.ghost', '--dry-run');
+  assert.match(missing.stderr, /^not_found:/);
+  assert.equal(sentOf(ha, 'config/entity_registry/remove').length, 0);
+});
+
+test('a changed entry or a revived entity makes an entity delete fail conflict', async () => {
+  const { run, ha } = await setup();
+  const orphan = orphanRecord({ config_entry_id: 'c-gone' });
+  const gets = entityList(ha, orphan);
+  ha.results['search/related'] = {};
+  const preview = await run('entity', 'delete', 'sensor.orphan', '--dry-run');
+  const plan = preview.json() as Record<string, unknown>;
+
+  gets.byId['sensor.orphan'] = { ...orphan, modified_at: 77 };
+  const stale = await run('entity', 'delete', 'sensor.orphan', '--if-hash', plan['hash'] as string);
+  assert.equal(stale.exitCode, 1);
+  assert.match(stale.stderr, /^conflict:/);
+
+  gets.byId['sensor.orphan'] = orphan;
+  const states = ha.results['get_states'] as Record<string, unknown>[];
+  ha.results['get_states'] = [
+    ...states,
+    { entity_id: 'sensor.orphan', state: 'on', attributes: {}, last_changed: 'x' }
+  ];
+  const revived = await run(
+    'entity',
+    'delete',
+    'sensor.orphan',
+    '--if-hash',
+    plan['hash'] as string
+  );
+  assert.match(revived.stderr, /^conflict:.*still provided/);
+  assert.equal(sentOf(ha, 'config/entity_registry/remove').length, 0);
+});
+
+test('an entity still present after remove fails ha_error', async () => {
+  const { run, ha } = await setup();
+  entityList(ha, orphanRecord({ config_entry_id: 'c-gone' }));
+  ha.results['search/related'] = {};
+  const preview = await run('entity', 'delete', 'sensor.orphan', '--dry-run');
+  const plan = preview.json() as Record<string, unknown>;
+  // The fake acknowledges the remove but the get store keeps the entry.
+  const previous = ha.onCommand;
+  ha.onCommand = (command) => {
+    previous(command);
+    if (command === 'config/entity_registry/remove') {
+      ha.results[command] = {};
+    }
+  };
+  const done = await run('entity', 'delete', 'sensor.orphan', '--if-hash', plan['hash'] as string);
+  assert.equal(done.exitCode, 1);
+  assert.match(done.stderr, /ha_error:.*still exists/);
 });
