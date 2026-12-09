@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.13.1](https://github.com/houfio/hactl/compare/v0.13.0...v0.13.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **dashboards:** check entity ids in card entity and entities values ([718d83b](https://github.com/houfio/hactl/commit/718d83b64745bf756af244bec822b5f6a1ead2cd))
+* **helpers:** treat restored registry orphans as absent, not YAML-defined ([859270e](https://github.com/houfio/hactl/commit/859270efaa195cc4e03a4b2f182444b7ab5945fd))
+
 ## [0.13.0](https://github.com/houfio/hactl/compare/v0.12.0...v0.13.0) (2026-12-09)
 
 
