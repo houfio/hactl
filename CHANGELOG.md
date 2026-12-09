@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.13.0](https://github.com/houfio/hactl/compare/v0.12.0...v0.13.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* add storage lifecycle for dashboards and helpers in apply, rollback and sync
+* extend snapshots and reads with registry fields, config entries, exposed entities and blueprints
+
+### Features
+
+* add storage lifecycle for dashboards and helpers in apply, rollback and sync ([8ed2b9a](https://github.com/houfio/hactl/commit/8ed2b9a15028f39c59372083ae4d5b7a48c97124))
+* **diagnose:** add integration and device diagnostics with --diagnostics ([9da19c5](https://github.com/houfio/hactl/commit/9da19c501ce052428d3ce974c2da0be6141c05c4))
+* extend snapshots and reads with registry fields, config entries, exposed entities and blueprints ([043e6d8](https://github.com/houfio/hactl/commit/043e6d8316cc92c4589ecf7116622a49b302c353))
+* **restart:** add hactl restart that waits until Home Assistant runs again ([d8460a4](https://github.com/houfio/hactl/commit/d8460a44dba8e82100b2890e7b26b93bb94bb204))
+
+
+### Bug Fixes
+
+* correct snapshot version in diff help ([daa82d5](https://github.com/houfio/hactl/commit/daa82d50f15f5fe34f10a5412a24c491c49a2db8))
+* handle closed output pipes ([f7a4ccf](https://github.com/houfio/hactl/commit/f7a4ccfe7439b23b18fe2a88ee991da4ee326b8f))
+
 ## [0.12.0](https://github.com/houfio/hactl/compare/v0.11.0...v0.12.0) (2026-12-08)
 
 
