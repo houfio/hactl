@@ -6,6 +6,7 @@ import { dashboardsCommand } from './dashboards.ts';
 import { devicesCommand } from './devices.ts';
 import { entitiesCommand } from './entities.ts';
 import { exposedEntitiesCommand } from './exposed-entities.ts';
+import { helpersCommand } from './helpers.ts';
 import { integrationsCommand } from './integrations.ts';
 import { registryRoutes } from './registries.ts';
 import { repairsCommand } from './repairs.ts';
@@ -25,7 +26,8 @@ type Resource =
   | 'automations'
   | 'scripts'
   | 'scenes'
-  | 'dashboards';
+  | 'dashboards'
+  | 'helpers';
 
 export const getRoutes = buildRouteMap<Resource, HactlContext>({
   routes: {
@@ -38,15 +40,16 @@ export const getRoutes = buildRouteMap<Resource, HactlContext>({
     'exposed-entities': exposedEntitiesCommand,
     blueprints: blueprintsCommand,
     ...configRoutes,
-    dashboards: dashboardsCommand
+    dashboards: dashboardsCommand,
+    helpers: helpersCommand
   },
   docs: {
     brief: 'Read resources from Home Assistant',
     fullDescription: `Read resources from Home Assistant
 
 Read entities, devices, areas, floors, labels, services, integrations, Repairs issues,
-entities exposed to voice assistants, blueprints, named dashboards and automation,
-script and scene configs. Fetching stored automation, script and scene configs, the
+entities exposed to voice assistants, blueprints, named dashboards, helpers and
+automation, script and scene configs. Fetching stored automation, script and scene configs, the
 exposure list and blueprints needs an admin token (see
 \`hactl get automations --help\`).
 Without an ID, a command prints a JSON array of summaries sorted by "id". Automations,

@@ -30,15 +30,48 @@ const sampleDashboard = {
   ]
 };
 
+interface DashboardEntry {
+  url_path: string;
+  id?: string;
+  title: string;
+  icon?: string;
+  require_admin?: boolean;
+  show_in_sidebar?: boolean;
+  mode: 'storage' | 'yaml';
+}
+
 interface DashboardState {
-  dashboards: { url_path: string; title: string; mode: 'storage' | 'yaml' }[];
+  dashboards: DashboardEntry[];
+  panels?: Record<string, unknown> | undefined;
   bodies: Map<string, unknown>;
   recoveryMode: boolean;
+  listUnknown?: boolean | undefined;
   readError?: { code: string; message: string } | undefined;
   saveError?: { code: string; message: string } | undefined;
   onSave?: ((urlPath: string, config: unknown) => void) | undefined;
   onConfigRead?: ((urlPath: string, count: number) => void) | undefined;
 }
+
+const panelsOf = (store: DashboardState): Record<string, unknown> =>
+  store.panels ?? {
+    'media-browser': {},
+    map: {},
+    ...Object.fromEntries(store.dashboards.map((d) => [d.url_path, {}]))
+  };
+
+/** The hashable {meta, body} form of a stored dashboard entry. */
+const dashboardData = (entry: DashboardEntry, body: unknown) => ({
+  meta: {
+    title: entry.title ?? null,
+    icon: entry.icon ?? null,
+    sidebar: entry.show_in_sidebar ?? true,
+    requireAdmin: entry.require_admin ?? false
+  },
+  body: body ?? null
+});
+
+const dashboardHash = (entry: DashboardEntry, body: unknown): string =>
+  configHash(dashboardData(entry, body));
 
 async function setup(initial?: Partial<DashboardState>) {
   const home = await tempDir();
@@ -60,10 +93,17 @@ async function setup(initial?: Partial<DashboardState>) {
 
   const store: DashboardState = {
     dashboards: initial?.dashboards ?? [
-      { url_path: 'energy-overview', title: 'Energy', mode: 'storage' },
+      {
+        url_path: 'energy-overview',
+        id: 'energy_overview',
+        title: 'Energy',
+        icon: 'mdi:lightning-bolt',
+        mode: 'storage'
+      },
       { url_path: 'alpha-yaml', title: 'Alpha YAML', mode: 'yaml' },
-      { url_path: 'empty-board', title: 'Empty', mode: 'storage' }
+      { url_path: 'empty-board', id: 'empty_board', title: 'Empty', mode: 'storage' }
     ],
+    panels: initial?.panels,
     bodies:
       initial?.bodies ??
       new Map<string, unknown>([
@@ -71,6 +111,7 @@ async function setup(initial?: Partial<DashboardState>) {
         ['alpha-yaml', { title: 'Alpha', views: [] }]
       ]),
     recoveryMode: initial?.recoveryMode ?? false,
+    listUnknown: initial?.listUnknown ?? false,
     readError: initial?.readError,
     saveError: initial?.saveError,
     onSave: initial?.onSave,
@@ -82,8 +123,63 @@ async function setup(initial?: Partial<DashboardState>) {
     delete ha.failures[command];
     if (command === 'get_config') {
       ha.results['get_config'] = { recovery_mode: store.recoveryMode };
+    } else if (command === 'get_panels') {
+      ha.results['get_panels'] = panelsOf(store);
     } else if (command === 'lovelace/dashboards/list') {
-      ha.results['lovelace/dashboards/list'] = store.dashboards;
+      if (store.listUnknown === true) {
+        delete ha.results['lovelace/dashboards/list'];
+        return;
+      }
+      ha.results['lovelace/dashboards/list'] = store.dashboards.map(
+        ({ url_path, id, title, icon, require_admin, show_in_sidebar, mode }) => ({
+          url_path,
+          id,
+          title,
+          icon,
+          require_admin,
+          show_in_sidebar,
+          mode
+        })
+      );
+    } else if (command === 'lovelace/dashboards/create') {
+      const entry: DashboardEntry = {
+        url_path: String(message?.['url_path'] ?? ''),
+        id: String(message?.['url_path'] ?? '').replaceAll('-', '_'),
+        title: String(message?.['title'] ?? ''),
+        mode: 'storage',
+        ...(message?.['icon'] !== undefined ? { icon: String(message['icon']) } : {}),
+        require_admin: message?.['require_admin'] === true,
+        show_in_sidebar: message?.['show_in_sidebar'] !== false
+      };
+      store.dashboards.push(entry);
+      ha.results['lovelace/dashboards/create'] = entry;
+    } else if (command === 'lovelace/dashboards/update') {
+      const entry = store.dashboards.find((d) => d.id === message?.['dashboard_id']);
+      if (entry === undefined) {
+        ha.failures['lovelace/dashboards/update'] = { code: 'not_found', message: 'No item' };
+      } else {
+        if (message?.['title'] !== undefined) entry.title = String(message['title']);
+        if (message?.['icon'] !== undefined) {
+          if (message['icon'] === null) delete entry.icon;
+          else entry.icon = String(message['icon']);
+        }
+        if (message?.['require_admin'] !== undefined)
+          entry.require_admin = message['require_admin'] === true;
+        if (message?.['show_in_sidebar'] !== undefined)
+          entry.show_in_sidebar = message['show_in_sidebar'] === true;
+        ha.results['lovelace/dashboards/update'] = entry;
+      }
+    } else if (command === 'lovelace/dashboards/delete') {
+      const index = store.dashboards.findIndex((d) => d.id === message?.['dashboard_id']);
+      if (index < 0) {
+        ha.failures['lovelace/dashboards/delete'] = { code: 'not_found', message: 'No item' };
+      } else {
+        store.dashboards.splice(index, 1);
+        ha.results['lovelace/dashboards/delete'] = null;
+      }
+    } else if (command === 'lovelace/config/delete') {
+      store.bodies.delete(String(message?.['url_path'] ?? ''));
+      ha.results['lovelace/config/delete'] = null;
     } else if (command === 'lovelace/config') {
       configReads++;
       const urlPath = String(message?.['url_path'] ?? '');
@@ -127,8 +223,6 @@ async function setup(initial?: Partial<DashboardState>) {
 
   return { run, ha, ssh, home, stateDir, store };
 }
-
-// --- 1.1 Dashboard reads ---
 
 test('get dashboards lists named dashboards sorted by id without SSH, with --limit and --count', async () => {
   const { run, ssh } = await setup();
@@ -174,8 +268,10 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
   assert.deepEqual(storage.json(), {
     id: 'energy-overview',
     title: 'Energy',
+    sidebar: true,
+    requireAdmin: false,
     mode: 'storage',
-    hash: configHash(secretBody),
+    hash: dashboardHash(store.dashboards[0]!, secretBody),
     config: {
       title: 'Energy',
       views: [{ cards: [{ type: 'markdown', content: 'https://REDACTED@example.com/' }] }]
@@ -188,8 +284,10 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
   assert.deepEqual(yamlMode.json(), {
     id: 'alpha-yaml',
     title: 'Alpha',
+    sidebar: true,
+    requireAdmin: false,
     mode: 'yaml',
-    hash: configHash({ title: 'Alpha', views: [] }),
+    hash: dashboardHash(store.dashboards[1]!, { title: 'Alpha', views: [] }),
     config: { title: 'Alpha', views: [] }
   });
 
@@ -198,7 +296,10 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
   assert.deepEqual(absent.json(), {
     id: 'empty-board',
     title: 'Empty',
+    sidebar: true,
+    requireAdmin: false,
     mode: 'storage',
+    hash: dashboardHash(store.dashboards[2]!, null),
     bodyAbsent: true
   });
 
@@ -207,8 +308,10 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
   assert.deepEqual(rawString.json(), {
     id: 'string-board',
     title: 'Raw',
+    sidebar: true,
+    requireAdmin: false,
     mode: 'storage',
-    hash: configHash(store.bodies.get('string-board')),
+    hash: dashboardHash(store.dashboards[3]!, store.bodies.get('string-board')),
     config: 'title: raw string body\npassword: REDACTED'
   });
   assert.ok(!rawString.stdout.includes('supersecret'));
@@ -244,6 +347,26 @@ test('get dashboards <url-path> fails not_found for unlisted paths and never rea
   );
 });
 
+test('recovery mode names itself even when HA unregisters the dashboard commands', async () => {
+  const { run } = await setup({ recoveryMode: true, listUnknown: true });
+  const list = await run(['get', 'dashboards']);
+  assert.equal(list.exitCode, 1);
+  assert.match(list.stderr, /^ha_error:.*recovery mode/);
+  const single = await run(['get', 'dashboards', 'empty-board']);
+  assert.equal(single.exitCode, 1);
+  assert.match(single.stderr, /^ha_error:.*recovery mode/);
+  const write = await run([
+    'apply',
+    'dashboard',
+    'empty-board',
+    '--delete',
+    '--if-hash',
+    'a'.repeat(64)
+  ]);
+  assert.equal(write.exitCode, 1);
+  assert.match(write.stderr, /^ha_error:.*recovery mode/);
+});
+
 test('get dashboards <url-path> refuses recovery mode and does not treat other read errors as absence', async () => {
   const { run, store } = await setup({ recoveryMode: true });
   const rec = await run(['get', 'dashboards', 'empty-board']);
@@ -268,8 +391,6 @@ test('get dashboards <url-path> refuses recovery mode and does not treat other r
   assert.match(yamlMissing.stderr, /^ha_error:/);
 });
 
-// --- 1.2 Bounded YAML & Patch decoding, hashing & diff ---
-
 test('parseDashboardYaml rejects duplicate keys, custom tags, alias bombs, non-JSON values, depth and size', () => {
   assert.throws(() => parseDashboardYaml('a: 1\na: 2\n', 'test'), /valid YAML|unique/);
   assert.throws(
@@ -292,7 +413,6 @@ test('parseDashboardYaml rejects duplicate keys, custom tags, alias bombs, non-J
   assert.throws(() => parseDashboardYaml('- a\n- b\n', 'test'), /YAML mapping/);
   assert.throws(() => parseDashboardYaml('title: REDACTED\n', 'test'), /REDACTED/);
 
-  // Alias bomb (exponential expansion)
   const bomb = [
     'a: &a [1, 2, 3, 4]',
     'b: &b [*a, *a, *a, *a]',
@@ -303,7 +423,6 @@ test('parseDashboardYaml rejects duplicate keys, custom tags, alias bombs, non-J
   ].join('\n');
   assert.throws(() => parseDashboardYaml(bomb, 'test'), /expand|limit/);
 
-  // Nesting depth bound
   let deep = 'leaf';
   for (let i = 0; i <= MAX_DASHBOARD_DEPTH + 1; i++) {
     deep = `a:\n${deep
@@ -313,7 +432,6 @@ test('parseDashboardYaml rejects duplicate keys, custom tags, alias bombs, non-J
   }
   assert.throws(() => parseDashboardYaml(deep, 'test'), /nesting depth/);
 
-  // Size bound
   const huge = `title: "${'x'.repeat(MAX_DASHBOARD_INPUT_BYTES + 10)}"\n`;
   assert.throws(() => parseDashboardYaml(huge, 'test'), /byte dashboard input limit/);
 });
@@ -368,7 +486,6 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
     /exceeding the limit/
   );
 
-  // Invalid runtime patch paths
   assert.throws(
     () => applyDashboardPatch(sampleDashboard, [{ op: 'remove', path: '/nonexistent' }]),
     /does not exist/
@@ -389,7 +506,6 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
     /mapping/
   );
 
-  // Duplicate keys in JSON Patch are rejected
   assert.throws(
     () =>
       parseDashboardPatch(
@@ -399,7 +515,6 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
     /unique/i
   );
 
-  // Card move within cards array
   const moved = applyDashboardPatch(sampleDashboard, [
     { op: 'move', from: '/views/0/cards/1', path: '/views/0/cards/0' }
   ]);
@@ -413,10 +528,8 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
   assert.equal(cards[1]!.type, 'entities');
 });
 
-// --- 2.1 Guarded writes ---
-
 test('apply dashboard --dry-run previews diff, hashes and issues without writing or backing up', async () => {
-  const { run, ha, stateDir } = await setup();
+  const { run, ha, stateDir, store } = await setup();
   const yamlInput = [
     'title: Updated Energy',
     'views:',
@@ -441,7 +554,7 @@ test('apply dashboard --dry-run previews diff, hashes and issues without writing
   assert.equal(out['operation'], 'update');
   assert.equal(out['kind'], 'dashboard');
   assert.equal(out['id'], 'energy-overview');
-  assert.equal(out['currentHash'], configHash(sampleDashboard));
+  assert.equal(out['currentHash'], dashboardHash(store.dashboards[0]!, sampleDashboard));
   assert.ok(typeof out['nextHash'] === 'string');
   assert.ok(Array.isArray(out['diff']) && (out['diff'] as unknown[]).length > 0);
   assert.deepEqual(out['issues'], [
@@ -467,7 +580,7 @@ test('apply dashboard patches a card move with --if-hash, writes 0600 backup and
       '--patch',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     patch
   );
@@ -479,25 +592,23 @@ test('apply dashboard patches a card move with --if-hash, writes 0600 backup and
   assert.equal(out['verified'], true);
   assert.ok(typeof out['backupId'] === 'string');
 
-  // Verify backup file permissions and contents
   const backupsDir = join(stateDir, 'hactl', 'backups');
   assert.equal((await stat(backupsDir)).mode & 0o777, 0o700);
   const backupFile = join(backupsDir, `${out['backupId']}.json`);
   assert.equal((await stat(backupFile)).mode & 0o777, 0o600);
   const backup = JSON.parse(await readFile(backupFile, 'utf8')) as Record<string, unknown>;
   assert.equal(backup['kind'], 'dashboard');
+  assert.equal(backup['version'], 2);
   assert.equal(backup['id'], 'energy-overview');
   assert.equal(backup['context'], 'home');
   assert.equal(backup['url'], 'https://ha.example');
-  assert.deepEqual(backup['config'], sampleDashboard);
+  assert.deepEqual(backup['config'], dashboardData(store.dashboards[0]!, sampleDashboard));
 
-  // Verify saved dashboard has moved card
   const saved = store.bodies.get('energy-overview') as { views: { cards: { type: string }[] }[] };
   assert.equal(saved.views[0]!.cards[0]!.type, 'custom:my-card');
 });
 
 test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispatch, no-op, first save, placeholders and read-back mismatch', async () => {
-  // 1. Pre-connection refusals: --delete, missing guard, redaction placeholder, include tag
   const { run, ha, store, stateDir } = await setup();
   const delRes = await run(['apply', 'dashboard', 'energy-overview', '--delete']);
   assert.equal(delRes.exitCode, -4);
@@ -517,7 +628,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--file',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     'title: REDACTED\n'
   );
@@ -533,7 +644,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--file',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     'views: !include views.yaml\n'
   );
@@ -541,7 +652,6 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
   assert.match(includeTag.stderr, /^usage_error:/);
   assert.equal(ha.sent.length, 0);
 
-  // 2. Stale --if-hash fails conflict
   const stale = await run(
     ['apply', 'dashboard', 'energy-overview', '--file', '-', '--if-hash', '0'.repeat(64)],
     'title: New\n'
@@ -549,7 +659,6 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /^conflict:/);
 
-  // 3. YAML-mode dashboard fails conflict
   const yamlRefuse = await run(
     [
       'apply',
@@ -558,14 +667,13 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--file',
       '-',
       '--if-hash',
-      configHash({ title: 'Alpha', views: [] })
+      dashboardHash(store.dashboards[1]!, { title: 'Alpha', views: [] })
     ],
     'title: New\n'
   );
   assert.equal(yamlRefuse.exitCode, 1);
   assert.match(yamlRefuse.stderr, /^conflict:.*YAML mode/);
 
-  // 4. Comment-only no-op saves nothing and writes no backup
   ha.sent.length = 0;
   const noopYaml = [
     '# comment only',
@@ -587,7 +695,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--file',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     noopYaml
   );
@@ -596,7 +704,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
     operation: 'noop',
     kind: 'dashboard',
     id: 'energy-overview',
-    hash: configHash(sampleDashboard),
+    hash: dashboardHash(store.dashboards[0]!, sampleDashboard),
     verified: true
   });
   assert.equal(
@@ -604,19 +712,37 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
     false
   );
 
-  // 5. First save with --if-absent succeeds with NO backupId
+  const listed = await run(
+    ['apply', 'dashboard', 'empty-board', '--file', '-', '--if-absent', '--title', 'Empty'],
+    'title: First\nviews: []\n'
+  );
+  assert.equal(listed.exitCode, 1);
+  assert.match(listed.stderr, /^conflict:/);
+  assert.match(listed.stderr, /--if-hash/);
+
+  ha.sent.length = 0;
   const firstSave = await run(
-    ['apply', 'dashboard', 'empty-board', '--file', '-', '--if-absent'],
+    [
+      'apply',
+      'dashboard',
+      'empty-board',
+      '--file',
+      '-',
+      '--if-hash',
+      dashboardHash(store.dashboards[2]!, null)
+    ],
     'title: First\nviews: []\n'
   );
   assert.equal(firstSave.exitCode, 0, firstSave.stderr);
   const firstOut = firstSave.json() as Record<string, unknown>;
-  assert.equal(firstOut['operation'], 'create');
+  assert.equal(firstOut['operation'], 'update');
   assert.equal(firstOut['verified'], true);
-  assert.equal('backupId' in firstOut, false);
-  await assert.rejects(() => readdir(join(stateDir, 'hactl', 'backups')));
+  assert.ok(typeof firstOut['backupId'] === 'string');
+  const firstBackup = JSON.parse(
+    await readFile(join(stateDir, 'hactl', 'backups', `${firstOut['backupId']}.json`), 'utf8')
+  ) as Record<string, unknown>;
+  assert.deepEqual(firstBackup['config'], dashboardData(store.dashboards[2]!, null));
 
-  // 6. Recovery mode turning on at dispatch recheck fails ha_error and saves nothing
   ha.sent.length = 0;
   store.onConfigRead = () => {
     store.recoveryMode = true;
@@ -629,7 +755,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--file',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     'title: Changed\nviews: []\n'
   );
@@ -642,7 +768,6 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
   store.recoveryMode = false;
   store.onConfigRead = undefined;
 
-  // 7. Read-back mismatch fails ha_error naming the backup
   store.onSave = () => {
     // Acknowledge save without updating stored body
   };
@@ -654,7 +779,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--file',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     'title: Divergent\nviews: []\n'
   );
@@ -664,7 +789,7 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
 });
 
 test('apply dashboard refuses to back up a body containing the active token, and refuses patching a string body', async () => {
-  const { run, ha } = await setup({
+  const { run, ha, store } = await setup({
     dashboards: [
       { url_path: 'token-board', title: 'Token', mode: 'storage' },
       { url_path: 'string-board', title: 'String', mode: 'storage' }
@@ -683,7 +808,7 @@ test('apply dashboard refuses to back up a body containing the active token, and
       '--file',
       '-',
       '--if-hash',
-      configHash({ title: 'Has abc.def.ghi inside', views: [] })
+      dashboardHash(store.dashboards[0]!, { title: 'Has abc.def.ghi inside', views: [] })
     ],
     'title: Clean\nviews: []\n'
   );
@@ -702,15 +827,13 @@ test('apply dashboard refuses to back up a body containing the active token, and
       '--patch',
       '-',
       '--if-hash',
-      configHash('raw string body')
+      dashboardHash(store.dashboards[1]!, 'raw string body')
     ],
     JSON.stringify([{ op: 'replace', path: '/title', value: 'New' }])
   );
   assert.equal(patchString.exitCode, 1);
   assert.match(patchString.stderr, /^conflict:.*string body/);
 });
-
-// --- 2.2 Dashboard backups and rollback ---
 
 test('rollback previews and restores a dashboard backup, refusing cross-target and intervening edits', async () => {
   const { run, ha, stateDir, store } = await setup();
@@ -723,14 +846,13 @@ test('rollback previews and restores a dashboard backup, refusing cross-target a
       '--file',
       '-',
       '--if-hash',
-      configHash(sampleDashboard)
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
     editedYaml
   );
   assert.equal(applied.exitCode, 0, applied.stderr);
   const { backupId, hash: editedHash } = applied.json() as { backupId: string; hash: string };
 
-  // Dry-run preview
   const preview = await run(['rollback', backupId, '--dry-run']);
   assert.equal(preview.exitCode, 0, preview.stderr);
   const previewOut = preview.json() as Record<string, unknown>;
@@ -738,47 +860,257 @@ test('rollback previews and restores a dashboard backup, refusing cross-target a
   assert.equal(previewOut['kind'], 'dashboard');
   assert.equal(previewOut['id'], 'energy-overview');
   assert.equal(previewOut['currentHash'], editedHash);
-  assert.equal(previewOut['nextHash'], configHash(sampleDashboard));
+  assert.equal(previewOut['nextHash'], dashboardHash(store.dashboards[0]!, sampleDashboard));
   assert.ok(Array.isArray(previewOut['diff']) && (previewOut['diff'] as unknown[]).length > 0);
 
-  // --if-absent is refused for dashboards
-  const ifAbsent = await run(['rollback', backupId, '--if-absent']);
-  assert.equal(ifAbsent.exitCode, -4);
-  assert.match(ifAbsent.stderr, /^usage_error:.*--if-absent is not supported/);
-
-  // Intervening edit fails conflict
   store.bodies.set('energy-overview', { title: 'Someone Else Edited', views: [] });
   const conflict = await run(['rollback', backupId, '--if-hash', editedHash]);
   assert.equal(conflict.exitCode, 1);
   assert.match(conflict.stderr, /^conflict:/);
 
-  // Restore against the new live hash succeeds and verifies read-back
-  const currentHash = configHash(store.bodies.get('energy-overview'));
+  const currentHash = dashboardHash(store.dashboards[0]!, store.bodies.get('energy-overview'));
   const restored = await run(['rollback', backupId, '--if-hash', currentHash]);
   assert.equal(restored.exitCode, 0, restored.stderr);
   assert.deepEqual(restored.json(), {
     operation: 'rollback',
     kind: 'dashboard',
     id: 'energy-overview',
-    hash: configHash(sampleDashboard),
+    hash: dashboardHash(store.dashboards[0]!, sampleDashboard),
     verified: true
   });
   assert.deepEqual(store.bodies.get('energy-overview'), sampleDashboard);
 
-  // Cross-target backup (different URL or context) is refused before connecting
   const otherId = '20260101T090000Z-other1';
   await writeBackup(join(stateDir, 'hactl', 'backups'), {
     backupId: otherId,
     context: 'home',
     url: 'https://other-ha.example',
     kind: 'dashboard',
+    version: 2,
     id: 'energy-overview',
     createdAt: now.toISOString(),
-    config: sampleDashboard
+    config: dashboardData(store.dashboards[0]!, sampleDashboard)
   });
   ha.sent.length = 0;
   const crossTarget = await run(['rollback', otherId, '--dry-run']);
   assert.equal(crossTarget.exitCode, -4);
   assert.match(crossTarget.stderr, /^usage_error:/);
   assert.equal(ha.sent.length, 0);
+});
+
+test('apply dashboard --if-absent validates title, hyphen and flags before connecting', async () => {
+  const { run, ha } = await setup();
+  const noTitle = await run(['apply', 'dashboard', 'new-board', '--if-absent', '--file', '-'], 'x');
+  assert.equal(noTitle.exitCode, -4);
+  assert.match(noTitle.stderr, /^usage_error:.*--title/);
+
+  const noHyphen = await run(
+    ['apply', 'dashboard', 'newboard', '--if-absent', '--title', 'New'],
+    undefined
+  );
+  assert.equal(noHyphen.exitCode, -4);
+  assert.match(noHyphen.stderr, /^usage_error:.*hyphen/);
+
+  const metaDelete = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--delete',
+    '--title',
+    'X'
+  ]);
+  assert.equal(metaDelete.exitCode, -4);
+  assert.match(metaDelete.stderr, /^usage_error:.*--delete/);
+
+  const iconClash = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--icon',
+    'mdi:x',
+    '--clear-icon',
+    '--if-hash',
+    '0'.repeat(64)
+  ]);
+  assert.equal(iconClash.exitCode, -4);
+  assert.match(iconClash.stderr, /^usage_error:.*--icon/);
+
+  const nothing = await run(['apply', 'dashboard', 'energy-overview', '--if-hash', '0'.repeat(64)]);
+  assert.equal(nothing.exitCode, -4);
+  assert.match(nothing.stderr, /^usage_error:.*nothing to change/);
+
+  assert.equal(ha.sent.length, 0);
+});
+
+test('apply dashboard --if-absent creates the dashboard and saves its body', async () => {
+  const { run, store } = await setup();
+  const created = await run(
+    [
+      'apply',
+      'dashboard',
+      'wall-panel',
+      '--if-absent',
+      '--title',
+      'Wall',
+      '--icon',
+      'mdi:tablet',
+      '--file',
+      '-'
+    ],
+    'views: []\n'
+  );
+  assert.equal(created.exitCode, 0, created.stderr);
+  const out = created.json() as Record<string, unknown>;
+  assert.equal(out['operation'], 'create');
+  assert.equal(out['id'], 'wall-panel');
+  assert.equal(out['verified'], true);
+  assert.equal('backupId' in out, false);
+  const entry = store.dashboards.find((d) => d.url_path === 'wall-panel');
+  assert.ok(entry !== undefined);
+  assert.equal(entry.mode, 'storage');
+  assert.equal(entry.icon, 'mdi:tablet');
+  assert.equal(entry.title, 'Wall');
+  assert.equal(entry.show_in_sidebar, true);
+  assert.equal(entry.require_admin, false);
+  assert.deepEqual(store.bodies.get('wall-panel'), { views: [] });
+
+  const clashed = await run(
+    ['apply', 'dashboard', 'media-browser', '--if-absent', '--title', 'Clash'],
+    undefined
+  );
+  assert.equal(clashed.exitCode, 1);
+  assert.match(clashed.stderr, /^conflict:.*panel/);
+});
+
+test('apply dashboard metadata flags update the entry and leave the body untouched', async () => {
+  const { run, store } = await setup();
+  const res = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--no-sidebar',
+    '--require-admin',
+    '--clear-icon',
+    '--title',
+    'Energy 2',
+    '--if-hash',
+    dashboardHash(store.dashboards[0]!, sampleDashboard)
+  ]);
+  assert.equal(res.exitCode, 0, res.stderr);
+  const entry = store.dashboards[0]!;
+  assert.equal(entry.title, 'Energy 2');
+  assert.equal(entry.icon, undefined);
+  assert.equal(entry.show_in_sidebar, false);
+  assert.equal(entry.require_admin, true);
+  assert.deepEqual(store.bodies.get('energy-overview'), sampleDashboard);
+  const out = res.json() as Record<string, unknown>;
+  assert.equal(out['operation'], 'update');
+  assert.equal(out['hash'], dashboardHash(entry, sampleDashboard));
+
+  const noop = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--no-sidebar',
+    '--require-admin',
+    '--clear-icon',
+    '--title',
+    'Energy 2',
+    '--if-hash',
+    String(out['hash'])
+  ]);
+  assert.equal(noop.exitCode, 0, noop.stderr);
+  assert.equal((noop.json() as Record<string, unknown>)['operation'], 'noop');
+});
+
+test('apply dashboard --delete backs up meta and body, removes the dashboard and verifies', async () => {
+  const { run, stateDir, store } = await setup();
+  const entry = store.dashboards[0]!;
+  const res = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--delete',
+    '--if-hash',
+    dashboardHash(entry, sampleDashboard)
+  ]);
+  assert.equal(res.exitCode, 0, res.stderr);
+  const out = res.json() as Record<string, unknown>;
+  assert.deepEqual(out, {
+    operation: 'delete',
+    kind: 'dashboard',
+    id: 'energy-overview',
+    backupId: out['backupId'],
+    verified: true
+  });
+  assert.ok(store.dashboards.every((d) => d.url_path !== 'energy-overview'));
+  const backup = JSON.parse(
+    await readFile(join(stateDir, 'hactl', 'backups', `${out['backupId']}.json`), 'utf8')
+  ) as Record<string, unknown>;
+  assert.equal(backup['kind'], 'dashboard');
+  assert.equal(backup['version'], 2);
+  assert.deepEqual(backup['config'], dashboardData(entry, sampleDashboard));
+
+  const missing = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--delete',
+    '--if-hash',
+    '0'.repeat(64)
+  ]);
+  assert.equal(missing.exitCode, 1);
+  assert.match(missing.stderr, /^not_found:/);
+});
+
+test('apply dashboard partial create reports the live hash and the finishing command', async () => {
+  const { run, store } = await setup({ saveError: { code: 'x', message: 'save blew up' } });
+  const res = await run(
+    ['apply', 'dashboard', 'wall-panel', '--if-absent', '--title', 'Wall', '--file', '-'],
+    'views: []\n'
+  );
+  assert.equal(res.exitCode, 1);
+  const liveHash = dashboardHash(
+    store.dashboards.find((d) => d.url_path === 'wall-panel')!,
+    null
+  );
+  assert.match(res.stderr, new RegExp(`apply dashboard wall-panel --if-hash ${liveHash}`));
+});
+
+test('rollback --if-absent recreates a deleted dashboard with its recorded metadata and body', async () => {
+  const { run, store } = await setup();
+  const deleted = await run([
+    'apply',
+    'dashboard',
+    'energy-overview',
+    '--delete',
+    '--if-hash',
+    dashboardHash(store.dashboards[0]!, sampleDashboard)
+  ]);
+  const { backupId } = deleted.json() as { backupId: string };
+
+  const recreated = await run(['rollback', backupId, '--if-absent']);
+  assert.equal(recreated.exitCode, 0, recreated.stderr);
+  const entry = store.dashboards.find((d) => d.url_path === 'energy-overview')!;
+  assert.deepEqual(store.bodies.get('energy-overview'), sampleDashboard);
+  assert.equal(entry.icon, 'mdi:lightning-bolt');
+  assert.equal(entry.title, 'Energy');
+  assert.equal((recreated.json() as Record<string, unknown>)['verified'], true);
+});
+
+test('rollback refuses an old body-only dashboard backup', async () => {
+  const { run, stateDir, store } = await setup();
+  await writeBackup(join(stateDir, 'hactl', 'backups'), {
+    backupId: '20260101T090000Z-oldone',
+    context: 'home',
+    url: 'https://ha.example',
+    kind: 'dashboard',
+    id: 'energy-overview',
+    createdAt: now.toISOString(),
+    config: sampleDashboard
+  });
+  const res = await run(['rollback', '20260101T090000Z-oldone', '--if-hash', '0'.repeat(64)]);
+  assert.equal(res.exitCode, -4);
+  assert.match(res.stderr, /^usage_error:.*old/);
+  assert.ok(store.bodies.has('energy-overview'));
 });

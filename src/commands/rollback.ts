@@ -20,22 +20,17 @@ import {
   readEditorConfig,
   referencesOf,
   sameConfig,
-  type ComponentBackup,
-  type EditorBackup
+  type ComponentBackup
 } from '../config-store.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { baseUrl } from '../contexts.ts';
-import {
-  assertNotRecoveryMode,
-  findDashboard,
-  readDashboardBody,
-  saveDashboardBody,
-  type DashboardBody
-} from '../dashboards.ts';
-import { ConfigError, ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { dashboardAdapter } from '../dashboards.ts';
+import { HaError, NotFoundError, UsageError } from '../errors.ts';
 import { withHa } from '../ha.ts';
+import { helperAdapter } from '../helpers.ts';
 import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
+import { rollbackStorage } from '../storage-items.ts';
 import { sha256 } from '../util.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
 import { checkLiveGuard, issueList, parseHash } from './guard.ts';
@@ -45,10 +40,6 @@ interface RollbackFlags {
   readonly ifHash?: string;
   readonly ifAbsent?: boolean;
 }
-
-const isDashboardBody = (value: unknown): value is DashboardBody =>
-  typeof value === 'string' ||
-  (typeof value === 'object' && value !== null && !Array.isArray(value));
 
 async function rollbackComponent(
   context: HactlContext,
@@ -160,87 +151,15 @@ async function rollbackComponent(
   );
 }
 
-async function rollbackDashboard(
-  context: HactlContext,
-  active: ActiveContext,
-  backup: EditorBackup,
-  flags: RollbackFlags
-): Promise<void> {
-  if (flags.ifAbsent === true) {
-    throw new UsageError(
-      'dashboard rollback requires --if-hash <sha256>. --if-absent is not supported for dashboards'
-    );
-  }
-  if (!isDashboardBody(backup.config)) {
-    throw new ConfigError(`backup "${backup.backupId}" does not contain a valid dashboard body`);
-  }
-  const { id: urlPath, config } = backup;
-  const previewHint = `Review the live dashboard with \`hactl rollback ${backup.backupId} --dry-run\` before retrying.`;
-  await withHa(
-    context,
-    async ({ session, token }) => {
-      const dashboard = await findDashboard(session, token, urlPath);
-      await assertNotRecoveryMode(session, token);
-      if (dashboard.mode !== 'storage') {
-        throw new ConflictError(
-          `dashboard "${urlPath}" is in YAML mode and cannot be restored with hactl rollback`
-        );
-      }
-      const live = await readDashboardBody(session, token, dashboard, false);
-      const nextHash = configHash(config);
-      if (flags.dryRun === true) {
-        const issues = unknownRefs(referencesOf(config), await liveReferences(session, token));
-        printJson(
-          context,
-          redactData(
-            compact({
-              operation: 'rollback',
-              kind: 'dashboard',
-              id: urlPath,
-              currentHash: live.absent ? undefined : live.hash,
-              bodyAbsent: live.absent ? true : undefined,
-              nextHash,
-              diff: configDiff(live.absent ? {} : live.body, config, token),
-              issues: issueList(issues)
-            }),
-            token
-          )
-        );
-        return;
-      }
-      checkLiveGuard(live.absent ? null : live.hash, flags, {
-        name: `dashboard "${urlPath}"`,
-        absent: 'has no saved body',
-        present: 'already has a saved body',
-        hint: previewHint
-      });
-      await saveDashboardBody(session, active, urlPath, config);
-      const saved = await readDashboardBody(session, token, dashboard, false);
-      if (saved.absent || saved.hash !== nextHash) {
-        throw new HaError(
-          `the restored dashboard "${urlPath}" does not match the backup`,
-          `The backup file is still in the state folder. ${previewHint}`
-        );
-      }
-      printJson(
-        context,
-        compact({
-          operation: 'rollback',
-          kind: 'dashboard',
-          id: urlPath,
-          hash: saved.hash,
-          verified: true
-        })
-      );
-    },
-    active
-  );
-}
+const storageAdapters = {
+  dashboard: dashboardAdapter,
+  helper: helperAdapter
+} as const;
 
 export const rollbackCommand = buildCommand<RollbackFlags, [string], HactlContext>({
   docs: {
-    brief: 'Restore an automation, script, scene, dashboard or component from a backup',
-    fullDescription: `Restore an automation, script, scene, dashboard or component from a backup
+    brief: 'Restore an automation, script, scene, dashboard, helper or component from a backup',
+    fullDescription: `Restore an automation, script, scene, dashboard, helper or component from a backup
 
 Reads a backup that \`hactl apply\` or \`hactl components push\` wrote as private
 recovery data in $XDG_STATE_HOME/hactl/backups/<backupId>.json (default
@@ -253,9 +172,13 @@ An admin token is required, with an authorization refusal failing ha_error.
 - Automation, script and scene: exactly one of --if-hash <sha256> (match the
   reviewed currentHash) or --if-absent (recreate a confirmed missing editor
   config). Neither combines with --dry-run.
-- Dashboard: --if-hash only. Rollback never clears a dashboard body or changes
-  dashboard metadata. YAML-mode dashboards fail conflict, Home Assistant's
-  recovery mode ha_error.
+- Dashboard and helper: --if-hash restores the recorded state exactly — a
+  dashboard's metadata and body, a null body cleared, a helper's stored
+  settings. --if-absent recreates a deleted dashboard or helper with its id.
+  YAML-mode dashboards fail conflict, recovery mode ha_error, and a
+  YAML-defined helper fails conflict. Rollback does not restore entity
+  registry settings such as hidden state or labels. Dashboard backups written
+  before the whole-dashboard layout fail usage_error.
 - Custom component: --if-hash of the live manifest only, and the domain must be
   in the context's component allowlist. The backup's files are laid over the
   live tree without removing any, pushed over SSH with the hash rechecked
@@ -277,13 +200,13 @@ hash.
 {kind, id, currentHash | currentAbsent: true, restore, unchanged}: the live
 manifest hash, the backup paths differing from live, and the count matching.
 For other backups it prints
-{operation, kind, id, currentHash, currentAbsent, bodyAbsent, nextHash, diff,
-issues}. "currentHash" is the canonical hash of the stored config or body. For
-a missing editor config "currentAbsent": true appears, for a confirmed missing
-dashboard body "bodyAbsent": true. An unavailable read fails rather than
-previewing absence. "nextHash" hashes the backup config. "diff" lists changes
-as {path, before, after} with an absent side omitted. "issues" lists unknown
-references as {path, kind, reference}. Empty lists are [].
+{operation, kind, id, currentHash, currentAbsent, nextHash, diff, issues}.
+"currentHash" is the canonical hash of the stored config, dashboard or helper,
+and "currentAbsent": true appears for a confirmed missing target. An
+unavailable read fails rather than previewing absence. "nextHash" hashes the
+backup config. "diff" lists changes as {path, before, after} with an absent
+side omitted. "issues" lists unknown references as {path, kind, reference}
+for editor configs; dashboards and helpers omit it. Empty lists are [].
 
 Recognizable secrets print as REDACTED. Others may not.
 
@@ -310,7 +233,7 @@ Recognizable secrets print as REDACTED. Others may not.
         kind: 'boolean',
         optional: true,
         brief:
-          'Restore only if the editor config is confirmed absent (only for automations, scripts and scenes)'
+          'Restore only if the target is confirmed absent, recreating a deleted dashboard or helper'
       }
     },
     positional: {
@@ -346,8 +269,22 @@ Recognizable secrets print as REDACTED. Others may not.
         `Set HACTL_CONTEXT to "${backup.context}" and check that the profile points to the backup URL.`
       );
     }
-    if (backup.kind === 'dashboard') {
-      await rollbackDashboard(this, active, backup, flags);
+    if (backup.kind === 'dashboard' || backup.kind === 'helper') {
+      if ((backup as { version?: unknown }).version !== 2) {
+        throw new UsageError(
+          `backup "${backupId}" uses the old body-only dashboard layout`,
+          'New dashboard backups cover the metadata and body; recreate the dashboard from your sources instead.'
+        );
+      }
+      await rollbackStorage(
+        this,
+        active,
+        flags,
+        storageAdapters[backup.kind],
+        backupId,
+        backup.id,
+        backup.config
+      );
       return;
     }
     if (backup.kind === 'custom-component') {
@@ -427,7 +364,13 @@ Recognizable secrets print as REDACTED. Others may not.
     }
     printJson(
       this,
-      compact({ operation: 'rollback', kind, id, hash: configHash(saved), verified: true })
+      compact({
+        operation: 'rollback',
+        kind,
+        id,
+        hash: configHash(saved),
+        verified: true
+      })
     );
   }
 });

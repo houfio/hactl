@@ -288,10 +288,23 @@ const componentBackup = type({
   files: type({ path: 'string', base64: 'string' }).array()
 });
 
-const backupSchema = editorBackup.or(componentBackup);
+/** Whole storage items: dashboards keep `{ meta, body | null }`, helpers their stored settings. */
+const storageBackup = type({
+  backupId: 'string',
+  context: 'string',
+  url: 'string',
+  kind: `'dashboard' | 'helper'`,
+  version: '2',
+  id: 'string',
+  createdAt: 'string',
+  config: 'unknown'
+});
+
+const backupSchema = editorBackup.or(componentBackup).or(storageBackup);
 
 export type EditorBackup = typeof editorBackup.infer;
 export type ComponentBackup = typeof componentBackup.infer;
+export type StorageBackup = typeof storageBackup.infer;
 export type Backup = typeof backupSchema.infer;
 
 const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
@@ -322,7 +335,8 @@ export const backupsFolder = (context: HactlContext): string =>
 /** The backup fields the caller supplies; backUp stamps the id, context, url and time. */
 export type BackupEntry =
   | Omit<EditorBackup, 'backupId' | 'context' | 'url' | 'createdAt'>
-  | Omit<ComponentBackup, 'backupId' | 'context' | 'url' | 'createdAt'>;
+  | Omit<ComponentBackup, 'backupId' | 'context' | 'url' | 'createdAt'>
+  | Omit<StorageBackup, 'backupId' | 'context' | 'url' | 'createdAt'>;
 
 export async function backUp(
   context: HactlContext,

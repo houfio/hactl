@@ -6,11 +6,11 @@ import { applySync, enroll, exportConfig, inspectJournal, planSync } from '../sy
 const positional = (placeholder: string, brief: string) => ({ placeholder, brief, parse: String });
 const kindArg = positional(
   'kind',
-  'Resource kind: automation, script, scene, dashboard or custom-component'
+  'Resource kind: automation, script, scene, dashboard, helper or custom-component'
 );
 const idArg = positional(
   'id',
-  'Exact config ID: editor config ID, dashboard url_path or component domain'
+  'Exact config ID: editor config ID, dashboard url_path, helper <domain>.<id> or component domain'
 );
 const checkoutSafety = `Use a trusted checkout that no one else writes to while hactl runs.
 Sync does not defend against concurrent writers swapping paths or symlinks.`;
@@ -58,9 +58,12 @@ const adoptCommand = buildCommand<{}, [string, string], HactlContext>({
     fullDescription: `Export one live config and begin tracking it
 
 Reads one live config and adds its body and manifest entry in this workspace: a
-JSON file for editor kinds, a YAML file (dashboard-<id>.yaml) for dashboards
-and a directory (custom_components/<domain>) for custom components. Dashboards
-must be listed storage dashboards. YAML-mode and unlisted ones are unavailable.
+JSON file for editor kinds and helpers, a YAML file (dashboard-<id>.yaml) for
+dashboards and a directory (custom_components/<domain>) for custom components.
+Dashboard entries also gain a meta block with title, icon, sidebar and
+requireAdmin. Dashboards must be listed storage dashboards; a listed one
+without a stored body adopts an empty body that plans its first save. YAML-mode
+and unlisted ones are unavailable, as are YAML-defined helpers.
 Components use the enrolled SSH route and require the domain in the context's
 allowlist. Never overwrites a local entry or file and does not change HA. On
 success prints kind, ID, operation and local file or dir as JSON. Refuses to
@@ -75,14 +78,15 @@ guarantee that it is safe to commit.`
 
 const pullCommand = buildCommand<{ acceptDeletion?: boolean }, [string, string], HactlContext>({
   docs: {
-    brief: 'Import HA-only drift for one explicitly owned editor config',
-    fullDescription: `Import HA-only drift for one explicitly owned editor config
+    brief: 'Import HA-only drift for one explicitly owned config',
+    fullDescription: `Import HA-only drift for one explicitly owned config
 
 ${checkoutSafety}
 Rereads the named config and replaces the local body and baseline only for
 HA-only drift. Does not adopt implicitly, overwrite local edits or change HA.
---accept-deletion is only for editor kinds: it imports a confirmed HA deletion
-as a tombstone. Dashboard and custom-component deletions are never imported.
+--accept-deletion imports a confirmed HA deletion as a tombstone for editor
+configs, dashboards and helpers; component deletions are never imported. A
+listed dashboard whose body disappeared keeps its entry and is not pulled.
 A component pull replaces the owned directory only after writing and verifying
 a temporary sibling. Prints kind, ID, operation and local file, dir or deleted
 as JSON. Refuses to export a body shared redaction would change. A successful
@@ -190,17 +194,17 @@ export const syncRoutes = buildRouteMap({
     journal: journalCommand
   },
   docs: {
-    brief: 'Review and deploy explicitly owned editor configs',
-    fullDescription: `Review and deploy explicitly owned editor configs
+    brief: 'Review and deploy explicitly owned configs',
+    fullDescription: `Review and deploy explicitly owned configs
 
 Use the current directory as the workspace. Sync does not search parents or run
 Git. ${checkoutSafety}
 Each checkout needs separate enrollment. Create hactl-sync.json with strict
-version 1:
-  {"version":1,"resources":[{"kind":"script","id":"example","file":"example.json"}]}
-Use a relative JSON object body file (no symlinks), or replace "file" with
-"delete":true to propose deletion of an already enrolled ID. A missing file is
-an error. Removing an entry never deletes it in HA.
+version 2:
+  {"version":2,"resources":[{"kind":"script","id":"example","file":"example.json"}]}
+Use a relative JSON object body file (no symlinks; .yaml/.yml for dashboards),
+or replace "file" with "delete":true to propose deletion of an already enrolled
+ID. A missing file is an error. Removing an entry never deletes it in HA.
 
   enroll <context> <url>  Confirm the selected local target. --replace resets its baseline.
   adopt <kind> <id>       Export one live editor config without overwriting local files.
@@ -216,17 +220,21 @@ automatic undo. For interrupted adopt/pull, sync verifies local files before
 finishing bookkeeping or requires local repair. State is private under the
 sync/ state subfolder.
 
-Manifest entries are {kind, id, file} for editor kinds and dashboards (JSON, or
-.yaml/.yml for dashboards), {kind: custom-component, id: <domain>, dir: <path>}
-for components, and {kind, id, delete: true} tombstones for editor kinds only.
-Sync reads editor configs through the REST API and dashboards through the
-WebSocket API. Components go through the enrolled SSH route and require the
-domain in the context's allowlist. The workspace cannot grant SSH targets,
-containers or allowlist entries. Only API-visible backing-file drift is
+Manifest entries are {kind, id, file} for editor kinds and helpers (JSON bodies;
+helper ids are <domain>.<id>), {kind: dashboard, id, file, meta} for dashboards
+(.yaml/.yml bodies plus a required meta block with title, icon, sidebar and
+requireAdmin), {kind: custom-component, id: <domain>, dir: <path>} for
+components, and {kind, id, delete: true} tombstones for every kind but
+custom-component.
+Sync reads editor configs through the REST API and dashboards and helpers
+through the WebSocket API. Components go through the enrolled SSH route and
+require the domain in the context's allowlist. The workspace cannot grant SSH
+targets, containers or allowlist entries. Only API-visible backing-file drift is
 detectable for editor kinds, not arbitrary host edits. Recovery mode, YAML-mode
-and unlisted dashboards are unavailable. A listed dashboard without a stored
-body counts as absent. Sync never removes live files or imports dashboard or
-component deletions. Sync never reloads or restarts HA. A verified component
+and unlisted dashboards, and YAML-defined helpers are unavailable. A listed
+dashboard without a stored body is owned and reports drift; its removal is
+never pulled. Sync never removes live files or imports component deletions.
+Sync never reloads or restarts HA. A verified component
 change marks the journal op restartRequired. Read-back verifies persistence, not asynchronous
 reload, runtime activation or health. HA exposes no stable instance ID, so a
 different instance at the same URL is not detected. Enroll it with --replace.`

@@ -3,7 +3,9 @@ import { isAbsolute, join, win32 } from 'node:path';
 import { componentDomainPattern, localManifest, type PresentManifest } from './components.ts';
 import { configKinds, type ConfigKind } from './config-store.ts';
 import { parseDashboardYaml } from './dashboard-body.ts';
+import type { DashboardMeta } from './dashboards.ts';
 import { ConfigError, ConflictError, UsageError } from './errors.ts';
+import { parseHelperId } from './helpers.ts';
 import { isNotFound } from './json-file.ts';
 import { jsonBytes } from './state-files.ts';
 import { isObject, sha256 } from './util.ts';
@@ -11,7 +13,7 @@ import { isObject, sha256 } from './util.ts';
 export const manifestName = 'hactl-sync.json';
 export type Body = Record<string, unknown>;
 
-type SyncKind = ConfigKind | 'dashboard' | 'custom-component';
+type SyncKind = ConfigKind | 'dashboard' | 'helper' | 'custom-component';
 
 export interface Resource {
   readonly kind: SyncKind;
@@ -19,7 +21,11 @@ export interface Resource {
 }
 
 export type Entry = Resource &
-  ({ readonly file: string } | { readonly dir: string } | { readonly delete: true });
+  (
+    | { readonly file: string; readonly meta?: DashboardMeta }
+    | { readonly dir: string }
+    | { readonly delete: true }
+  );
 export type Fingerprint = string | null;
 
 interface Captured {
@@ -47,10 +53,11 @@ export function resource(kind: unknown, id: unknown): Resource {
   if (
     !configKinds.some((known) => known === kind) &&
     kind !== 'dashboard' &&
+    kind !== 'helper' &&
     kind !== 'custom-component'
   ) {
     throw new ConfigError(
-      'sync kind must be automation, script, scene, dashboard or custom-component'
+      'sync kind must be automation, script, scene, dashboard, helper or custom-component'
     );
   }
   if (typeof id !== 'string' || !/^[a-z\d_.-]+$/i.test(id) || id === '.' || id === '..') {
@@ -58,6 +65,9 @@ export function resource(kind: unknown, id: unknown): Resource {
   }
   if (kind === 'custom-component' && !componentDomainPattern.test(id)) {
     throw new ConfigError('custom-component sync IDs must be lowercase component domains');
+  }
+  if (kind === 'helper' && parseHelperId(id) === undefined) {
+    throw new ConfigError('helper sync IDs must be <domain>.<id> for a known helper domain');
   }
   return { kind: kind as SyncKind, id };
 }
@@ -147,14 +157,14 @@ export async function requireFreeFile(root: string, file: string): Promise<void>
 }
 
 export async function requireSameFile(root: string, file: string, expected: Buffer): Promise<void> {
-  await checkedFile(root, file, components(file));
+  await checkedFile(root, file, relativePath(file, 'body'));
   if (!(await readFile(join(root, file))).equals(expected)) {
     throw new ConflictError('local body changed during sync export');
   }
 }
 
 export function manifestBytes(entries: readonly Entry[]): Buffer {
-  return jsonBytes({ version: 1, resources: entries });
+  return jsonBytes({ version: 2, resources: entries });
 }
 
 export function inputDigest(
@@ -185,11 +195,11 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
   const data = parse(raw, manifestName);
   if (
     !isObject(data) ||
-    data['version'] !== 1 ||
+    data['version'] !== 2 ||
     !Array.isArray(data['resources']) ||
     Object.keys(data).length !== 2
   ) {
-    throw new ConfigError(`${manifestName} must contain only version 1 and a resources array`);
+    throw new ConfigError(`${manifestName} must contain only version 2 and a resources array`);
   }
   const keys = new Set<string>();
   const paths = new Set<string>();
@@ -200,17 +210,22 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
   const dirPaths: { readonly dir: string; readonly parts: string[] }[] = [];
   /* eslint-disable no-await-in-loop -- Bound IO and stop at the first invalid entry. */
   for (const item of data['resources'] as unknown[]) {
-    if (!isObject(item) || Object.keys(item).length !== 3) {
-      throw new ConfigError('sync entries must contain only kind, id and file, dir or delete');
+    const meta = isObject(item) ? item['meta'] : undefined;
+    const expected = 3 + (meta !== undefined ? 1 : 0);
+    if (!isObject(item) || Object.keys(item).length !== expected) {
+      throw new ConfigError(
+        'sync entries must contain only kind, id and file, dir or delete, plus meta for dashboards'
+      );
     }
     const ref = resource(item['kind'], item['id']);
     const key = keyOf(ref);
     if (keys.has(key)) throw new ConfigError(`duplicate sync identity "${key}"`);
     keys.add(key);
     if (item['delete'] === true) {
-      if (ref.kind === 'dashboard' || ref.kind === 'custom-component') {
-        throw new ConfigError(`${ref.kind} tombstones are not supported`);
+      if (ref.kind === 'custom-component') {
+        throw new ConfigError('custom-component tombstones are not supported');
       }
+      if (meta !== undefined) throw new ConfigError('sync tombstones carry no meta');
       entries.push({ ...ref, delete: true });
       continue;
     }
@@ -253,6 +268,22 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
           : 'sync entries require a body file or an explicit delete: true'
       );
     }
+    if (ref.kind === 'dashboard') {
+      if (
+        !isObject(meta) ||
+        typeof meta['title'] !== 'string' ||
+        !(typeof meta['icon'] === 'string' || meta['icon'] === null) ||
+        typeof meta['sidebar'] !== 'boolean' ||
+        typeof meta['requireAdmin'] !== 'boolean' ||
+        Object.keys(meta).length !== 4
+      ) {
+        throw new ConfigError(
+          'dashboard entries require a meta block of only title, icon, sidebar and requireAdmin'
+        );
+      }
+    } else if (meta !== undefined) {
+      throw new ConfigError(`sync meta only applies to dashboard entries`);
+    }
     const parts = ref.kind === 'dashboard' ? dashboardFile(file) : components(file);
     const info = await checkedFile(root, file, parts);
     const inode = `${info.dev}:${info.ino}`;
@@ -272,8 +303,15 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
       body = parse(bytes, file);
     }
     if (!isObject(body)) throw new ConfigError(`sync body "${file}" must be a mapping`);
+    if (ref.kind === 'helper' && Object.hasOwn(body, 'id')) {
+      throw new ConfigError(`helper bodies carry no id; "${file}" sets ${ref.id}`);
+    }
     files.set(file, { bytes, body });
-    entries.push({ ...ref, file });
+    entries.push(
+      ref.kind === 'dashboard'
+        ? { ...ref, file, meta: meta as unknown as DashboardMeta }
+        : { ...ref, file }
+    );
   }
   /* eslint-enable no-await-in-loop */
   for (const owned of dirPaths) {

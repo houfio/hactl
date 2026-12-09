@@ -72,7 +72,7 @@ async function setup() {
       env: { XDG_STATE_HOME: state }
     });
   const manifest = (...resources: unknown[]) =>
-    writeFile(join(cwd, 'hactl-sync.json'), JSON.stringify({ version: 1, resources }));
+    writeFile(join(cwd, 'hactl-sync.json'), JSON.stringify({ version: 2, resources }));
   const body = (file: string, value: unknown) => writeFile(join(cwd, file), JSON.stringify(value));
   await manifest();
   const enroll = () => run(['enroll', 'home', url + '/']);
@@ -135,7 +135,7 @@ test('strict workspace rejects invalid ownership and unsafe paths', async () => 
     assert.match((await f.enroll()).stderr, /^config_error:/);
   }
   /* eslint-enable no-await-in-loop */
-  await f.body('hactl-sync.json', { version: 2, resources: [] });
+  await f.body('hactl-sync.json', { version: 1, resources: [] });
   assert.match((await f.enroll()).stderr, /^config_error:/);
   assert.equal(f.fetch.requests.length, 0);
 });
@@ -145,7 +145,7 @@ test('enrollment is independent per checkout and rejects selector and URL change
   const first = JSON.parse((await f.enroll()).stdout);
   const reviewed = await f.plan();
   const other = await tempDir();
-  await writeFile(join(other, 'hactl-sync.json'), '{"version":1,"resources":[]}');
+  await writeFile(join(other, 'hactl-sync.json'), '{"version":2,"resources":[]}');
   assert.match((await f.run(['plan'], other)).stderr, /^conflict:/);
   assert.notEqual(
     JSON.parse((await f.run(['enroll', 'home', url], other)).stdout).enrollmentId,

@@ -15,7 +15,6 @@ import {
 import { configHash, isConfigKind, persistEditorConfig } from './config-store.ts';
 import { printJson, type HactlContext } from './context.ts';
 import { baseUrl } from './contexts.ts';
-import { saveDashboardBody } from './dashboards.ts';
 import {
   AdminRequiredError,
   ConfigError,
@@ -29,6 +28,7 @@ import {
 import { withHa } from './ha.ts';
 import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
 import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
+import type { StoredItem } from './storage-items.ts';
 import {
   desiredOf,
   exportLive,
@@ -38,6 +38,8 @@ import {
   readLive,
   reviewChanges,
   semanticOf,
+  storageAdapterOf,
+  storageDesired,
   validateWrite as validateKindWrite,
   type Desired,
   type LiveIO
@@ -73,7 +75,6 @@ import {
   readWorkspace,
   requireFreeFile,
   requireSameFile,
-  type Body,
   type Entry,
   type Fingerprint,
   type Resource,
@@ -231,14 +232,24 @@ export async function exportConfig(
     if (mode === 'pull' && (original === undefined || baseline === undefined)) {
       throw new ConflictError('pull needs an explicitly owned resource with an accepted baseline');
     }
-    if (acceptDeletion && family !== 'editor') {
-      throw new UsageError('--accept-deletion only applies to editor configs');
+    if (acceptDeletion && family === 'component') {
+      throw new UsageError('--accept-deletion does not apply to custom-component');
     }
     if (original !== undefined && semanticOf(ref, desiredOf(workspace, original)) !== baseline) {
       throw new ConflictError('pull will not replace local edits');
     }
     const live = await readLive(io, ref);
     if (live.state === 'unavailable') throw live.error;
+    if (
+      mode === 'pull' &&
+      ref.kind === 'dashboard' &&
+      live.state === 'present' &&
+      (live.body as { body?: unknown }).body === null
+    ) {
+      throw new ConflictError(
+        `dashboard "${ref.id}" has no stored body; its removal is not pulled`
+      );
+    }
     if (mode === 'adopt' && live.state === 'absent') {
       throw new NotFoundError(
         family === 'editor' ? 'no editor-managed config to adopt' : `no live ${ref.kind} to adopt`
@@ -248,8 +259,8 @@ export async function exportConfig(
       throw new ConflictError('pull requires HA-only drift');
     }
     if (live.state === 'absent') {
-      if (family !== 'editor') {
-        throw new ConflictError('sync does not import deletions');
+      if (family === 'component') {
+        throw new ConflictError('sync does not import component deletions');
       }
       if (!acceptDeletion) {
         throw new ConflictError(
@@ -274,7 +285,9 @@ export async function exportConfig(
         ? { ...ref, delete: true }
         : payload.type === 'dir'
           ? { ...ref, dir: payload.dir }
-          : { ...ref, file: payload.file };
+          : payload.meta !== undefined
+            ? { ...ref, file: payload.file, meta: payload.meta }
+            : { ...ref, file: payload.file };
     const entries =
       original === undefined
         ? [...workspace.entries, entry]
@@ -290,7 +303,7 @@ export async function exportConfig(
         }
         await requireFreeFile(workspace.root, payload.file);
       }
-      files.set(payload.file, { bytes: payload.bytes, body: live.body as Body });
+      files.set(payload.file, { bytes: payload.bytes, body: payload.body });
     } else if (payload.type === 'dir') {
       if (create && (files.has(payload.dir) || dirs.has(payload.dir))) {
         throw new ConflictError('another entry already uses the export path');
@@ -312,7 +325,10 @@ export async function exportConfig(
       throw new ConflictError('workspace changed during export', repair);
     }
     if (payload.type === 'file') {
-      await replaceBytes(join(workspace.root, payload.file), payload.bytes, create);
+      const existing = create ? undefined : workspace.files.get(payload.file);
+      if (!existing?.bytes.equals(payload.bytes)) {
+        await replaceBytes(join(workspace.root, payload.file), payload.bytes, create);
+      }
     } else if (payload.type === 'dir') {
       await writeComponentTree(
         join(workspace.root, payload.dir),
@@ -395,12 +411,16 @@ export async function planSync(context: HactlContext) {
             ? 'delete requires prior enrolled ownership'
             : 'existing config must be adopted';
       } else if (
+        desired.type !== 'absent' &&
         kindFamily(ref) !== 'editor' &&
         live.state === 'absent' &&
         baseline !== undefined
       ) {
         outcome = 'divergent';
-        blocked = 'removed in Home Assistant; sync does not import deletions';
+        blocked =
+          kindFamily(ref) === 'storage'
+            ? 'removed in Home Assistant; import the deletion with `hactl sync pull --accept-deletion`'
+            : 'removed in Home Assistant; sync does not import deletions';
       } else {
         outcome = drift(baseline ?? null, fingerprint, live.semantic);
         if (outcome === 'local-only') {
@@ -496,6 +516,14 @@ async function recoverApply(sync: Sync, pending: Journal[]) {
           live.state !== 'unavailable' && live.semantic === op.desired ? 'verified' : 'unknown';
         if (op.outcome === 'verified' && kindFamily(op) === 'component') {
           op.restartRequired = true;
+        }
+        // Baseline advances to live so the next plan finishes the write; components only on verified.
+        if (
+          op.outcome === 'unknown' &&
+          live.state !== 'unavailable' &&
+          kindFamily(op) !== 'component'
+        ) {
+          await setBaseline(folder, enrollment, op, live.semantic);
         }
         await save(journalPath(folder, journal.id), journal);
       }
@@ -606,10 +634,17 @@ async function executeWrite(
   onDispatch();
   let rejected: { error: unknown } | undefined;
   const live =
-    kindFamily(item) === 'dashboard'
-      ? await persistDashboard(sync, item.id, body as Body, (error) => {
-          rejected = { error };
-        })
+    kindFamily(item) === 'storage'
+      ? await persistStorage(
+          sync,
+          item,
+          op.operation,
+          desired,
+          current.state === 'present' ? current.item : undefined,
+          (error) => {
+            rejected = { error };
+          }
+        )
       : await persistEditorConfig(
           context.fetch,
           active,
@@ -640,22 +675,36 @@ async function executeWrite(
   op.outcome =
     refused || (live.state !== 'unavailable' && rejected === undefined) ? 'failed' : 'unknown';
   if (op.outcome === 'unknown') journal.needsReconciliation = true;
+  if (live.state !== 'unavailable' && kindFamily(item) !== 'component') {
+    await setBaseline(folder, enrollment, item, live.semantic);
+  }
   await save(path, journal);
   throw rejected?.error ?? new HaError('config persistence could not be verified');
 }
 
-async function persistDashboard(
+async function persistStorage(
   sync: Sync,
-  urlPath: string,
-  body: Body,
+  item: PlanItem,
+  operation: Operation,
+  desired: Desired,
+  stored: StoredItem | undefined,
   onDispatchError: (error: unknown) => void
 ) {
+  const adapter = storageAdapterOf(item)!;
   try {
-    await saveDashboardBody(await sync.io.session(), sync.active, urlPath, body);
+    const session = await sync.io.session();
+    if (operation === 'create') {
+      await adapter.checkCollision(session, sync.active.token, item.id);
+      await adapter.create(session, sync.active, item.id, storageDesired(item, desired));
+    } else if (operation === 'delete') {
+      await adapter.delete(session, sync.active, stored!, item.id);
+    } else {
+      await adapter.update(session, sync.active, stored!, item.id, storageDesired(item, desired));
+    }
   } catch (error) {
     onDispatchError(error);
   }
-  return readLive(sync.io, { kind: 'dashboard', id: urlPath });
+  return readLive(sync.io, item);
 }
 
 async function executeComponentWrite(

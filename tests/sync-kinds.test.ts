@@ -4,6 +4,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { manifestHash } from '../src/components.ts';
+import { normalizeHelper, type HelperDomain } from '../src/helpers.ts';
 import { tarBytes } from '../src/tar.ts';
 import { FakeHa, FakeKeychain, FakeSsh, haFixtures, hactl, tempDir } from './helpers.ts';
 
@@ -81,15 +82,79 @@ async function setup(options?: {
       env: { XDG_STATE_HOME: state }
     });
   const manifest = (...resources: unknown[]) =>
-    writeFile(join(cwd, 'hactl-sync.json'), JSON.stringify({ version: 1, resources }));
-  const dashboards = (list: { url_path: string; mode?: 'storage' | 'yaml' }[]) => {
-    ha.results['lovelace/dashboards/list'] = list.map((item) => ({
-      url_path: item.url_path,
-      mode: item.mode ?? 'storage'
-    }));
+    writeFile(join(cwd, 'hactl-sync.json'), JSON.stringify({ version: 2, resources }));
+  const dash: {
+    url_path: string;
+    id: string;
+    title: string;
+    icon?: string;
+    require_admin?: boolean;
+    show_in_sidebar?: boolean;
+    mode: 'storage' | 'yaml';
+  }[] = [];
+  const dashboards = (list: { url_path: string; mode?: 'storage' | 'yaml'; title?: string }[]) => {
+    dash.splice(
+      0,
+      dash.length,
+      ...list.map((item) => ({
+        url_path: item.url_path,
+        id: item.url_path.replaceAll('-', '_'),
+        title: item.title ?? item.url_path,
+        mode: item.mode ?? ('storage' as const)
+      }))
+    );
   };
   const bodies = new Map<string, unknown>();
+  const helpers = new Map<string, Record<string, unknown>>();
+  let saveError: { code: string; message: string } | undefined;
   ha.onCommand = (command, message) => {
+    if (command === 'get_panels') {
+      ha.results['get_panels'] = {
+        'media-browser': {},
+        map: {},
+        ...Object.fromEntries(dash.map((item) => [item.url_path, {}]))
+      };
+    }
+    if (command === 'lovelace/dashboards/list') {
+      ha.results['lovelace/dashboards/list'] = dash.map((entry) => ({ ...entry }));
+    }
+    if (command === 'lovelace/dashboards/create') {
+      const entry = {
+        url_path: String(message?.['url_path'] ?? ''),
+        id: String(message?.['url_path'] ?? '').replaceAll('-', '_'),
+        title: String(message?.['title'] ?? ''),
+        ...(message?.['icon'] !== undefined ? { icon: String(message['icon']) } : {}),
+        require_admin: message?.['require_admin'] === true,
+        show_in_sidebar: message?.['show_in_sidebar'] !== false,
+        mode: 'storage' as const
+      };
+      dash.push(entry);
+      ha.results['lovelace/dashboards/create'] = entry;
+    }
+    if (command === 'lovelace/dashboards/update') {
+      const entry = dash.find((item) => item.id === message?.['dashboard_id']);
+      if (entry !== undefined) {
+        if (message?.['title'] !== undefined) entry.title = String(message['title']);
+        if (message?.['icon'] !== undefined) {
+          if (message['icon'] === null) delete entry.icon;
+          else entry.icon = String(message['icon']);
+        }
+        if (message?.['require_admin'] !== undefined)
+          entry.require_admin = message['require_admin'] === true;
+        if (message?.['show_in_sidebar'] !== undefined)
+          entry.show_in_sidebar = message['show_in_sidebar'] === true;
+        ha.results['lovelace/dashboards/update'] = entry;
+      }
+    }
+    if (command === 'lovelace/dashboards/delete') {
+      const index = dash.findIndex((item) => item.id === message?.['dashboard_id']);
+      if (index >= 0) dash.splice(index, 1);
+      ha.results['lovelace/dashboards/delete'] = null;
+    }
+    if (command === 'lovelace/config/delete') {
+      bodies.delete(String(message?.['url_path']));
+      ha.results['lovelace/config/delete'] = null;
+    }
     if (command === 'lovelace/config') {
       const body = bodies.get(String(message?.['url_path']));
       if (body === undefined) {
@@ -100,11 +165,44 @@ async function setup(options?: {
       }
     }
     if (command === 'lovelace/config/save') {
-      bodies.set(String(message?.['url_path']), message?.['config']);
+      if (saveError !== undefined) {
+        ha.failures['lovelace/config/save'] = saveError;
+      } else {
+        delete ha.failures['lovelace/config/save'];
+        bodies.set(String(message?.['url_path']), message?.['config']);
+        ha.results['lovelace/config/save'] = null;
+      }
+    }
+    const helper = /^(input_\w+|counter|timer|schedule)\/(list|create|update|delete)$/.exec(
+      command
+    );
+    if (helper !== null) {
+      const [domain, op] = [helper[1]! as HelperDomain, helper[2]!];
+      if (op === 'list') {
+        ha.results[command] = [...helpers.entries()]
+          .filter(([key]) => key.startsWith(`${domain}.`))
+          .map(([, item]) => item);
+      } else if (op === 'create') {
+        const { id: _reqId, type: _cmd, ...fields } = message ?? {};
+        const name = String(fields['name']);
+        const item = { id: name, ...normalizeHelper(domain, name, fields) };
+        helpers.set(`${domain}.${name}`, item);
+        ha.results[command] = { id: name };
+      } else if (op === 'update') {
+        const item = helpers.get(`${domain}.${String(message?.[`${domain}_id`])}`);
+        if (item !== undefined) {
+          const { id: _reqId, type: _cmd, ...fields } = message ?? {};
+          delete fields[`${domain}_id`];
+          Object.assign(item, fields);
+          ha.results[command] = { ...item };
+        }
+      } else {
+        helpers.delete(`${domain}.${String(message?.[`${domain}_id`])}`);
+        ha.results[command] = null;
+      }
     }
   };
   ha.results['get_config'] = { state: 'RUNNING', recovery_mode: false };
-  ha.results['lovelace/config/save'] = null;
   const enroll = () => run(['enroll', 'home', url + '/']);
   const plan = async () => {
     const result = await run(['plan']);
@@ -113,6 +211,12 @@ async function setup(options?: {
   };
   const apply = (id: string) => run(['apply', id, '--approve', id]);
   const inspect = async (id: string) => JSON.parse((await run(['journal', id])).stdout);
+  const meta = (title = 'main') => ({
+    title,
+    icon: null,
+    sidebar: true,
+    requireAdmin: false
+  });
   return {
     cwd,
     home,
@@ -123,7 +227,13 @@ async function setup(options?: {
     run,
     manifest,
     dashboards,
+    dash,
     bodies,
+    helpers,
+    meta,
+    setSaveError: (error: typeof saveError) => {
+      saveError = error;
+    },
     contexts,
     enroll,
     plan,
@@ -148,7 +258,7 @@ test('adopt exports a listed storage dashboard as YAML', async () => {
   assert.match(written, /title: Home/);
   const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
   assert.deepEqual(manifest.resources, [
-    { kind: 'dashboard', id: 'main', file: 'dashboard-main.yaml' }
+    { kind: 'dashboard', id: 'main', file: 'dashboard-main.yaml', meta: f.meta() }
   ]);
 });
 
@@ -164,12 +274,12 @@ test('adopting a dashboard with token-bearing content is refused', async () => {
   await assert.rejects(stat(join(f.cwd, 'dashboard-main.yaml')));
 });
 
-test('unlisted, yaml-mode and recovery dashboards are unavailable', async () => {
+test('unlisted dashboards plan a create; yaml-mode and recovery ones are unavailable', async () => {
   const f = await setup();
   f.dashboards([{ url_path: 'yml', mode: 'yaml' }]);
   await f.manifest(
-    { kind: 'dashboard', id: 'gone', file: 'gone.yaml' },
-    { kind: 'dashboard', id: 'yml', file: 'yml.yaml' }
+    { kind: 'dashboard', id: 'gone', file: 'gone.yaml', meta: f.meta('gone') },
+    { kind: 'dashboard', id: 'yml', file: 'yml.yaml', meta: f.meta('yml') }
   );
   await writeFile(join(f.cwd, 'gone.yaml'), 'views: []\n');
   await writeFile(join(f.cwd, 'yml.yaml'), 'views: []\n');
@@ -178,7 +288,8 @@ test('unlisted, yaml-mode and recovery dashboards are unavailable', async () => 
   const outcomes = plan.outcomes.map(
     (item: { readonly id: string; readonly outcome: string }) => `${item.id}:${item.outcome}`
   );
-  assert.deepEqual(outcomes, ['gone:unavailable', 'yml:unavailable']);
+  assert.deepEqual(outcomes, ['gone:local-only', 'yml:unavailable']);
+  assert.equal(plan.outcomes[0].operation, 'create');
   f.ha.results['get_config'] = { recovery_mode: true };
   const adopt = await f.run(['adopt', 'dashboard', 'main']);
   assert.match(adopt.stderr, /recovery mode/);
@@ -219,24 +330,31 @@ test('comment-only dashboard edits do not drift; moved cards do', async () => {
   assert.equal(plan.outcomes[0].outcome, 'local-only');
 });
 
-test('a listed dashboard without a body counts as absent and create verifies', async () => {
+test('a listed dashboard without a body is owned, then planned as a first save', async () => {
   const f = await setup();
   f.dashboards([{ url_path: 'main' }]);
   await f.manifest();
   await f.enroll();
-  await f
-    .run(['adopt', 'dashboard', 'main'])
-    .then((result) => assert.match(result.stderr, /no live dashboard/));
-  await f.manifest({ kind: 'dashboard', id: 'main', file: 'dash.yaml' });
-  await writeFile(join(f.cwd, 'dash.yaml'), 'views: []\n');
+  const adopt = await f.run(['adopt', 'dashboard', 'main']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.resources[0], {
+    kind: 'dashboard',
+    id: 'main',
+    file: 'dashboard-main.yaml',
+    meta: f.meta()
+  });
+  assert.equal(await readFile(join(f.cwd, 'dashboard-main.yaml'), 'utf8'), '{}\n\n');
   const plan = await f.plan();
-  assert.equal(plan.outcomes[0].operation, 'create');
+  assert.equal(plan.outcomes[0].outcome, 'local-only');
+  assert.equal(plan.outcomes[0].operation, 'update');
   const applied = await f.apply(plan.planId);
   assert.equal(applied.exitCode, 0, applied.stderr);
-  assert.deepEqual(f.bodies.get('main'), { views: [] });
+  assert.deepEqual(f.bodies.get('main'), {});
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
 });
 
-test('dashboard pull replaces the local body but never imports a deletion', async () => {
+test('dashboard pull replaces the local body; --accept-deletion imports a deletion', async () => {
   const f = await setup();
   f.dashboards([{ url_path: 'main' }]);
   f.bodies.set('main', { views: [{ title: 'Old' }] });
@@ -247,11 +365,16 @@ test('dashboard pull replaces the local body but never imports a deletion', asyn
   let pull = await f.run(['pull', 'dashboard', 'main']);
   assert.equal(pull.exitCode, 0, pull.stderr);
   assert.match(await readFile(join(f.cwd, 'dashboard-main.yaml'), 'utf8'), /Newer/);
+  f.dash.splice(0);
   f.bodies.delete('main');
   pull = await f.run(['pull', 'dashboard', 'main']);
-  assert.match(pull.stderr, /sync does not import deletions/);
+  assert.match(pull.stderr, /accept-deletion/);
   pull = await f.run(['pull', 'dashboard', 'main', '--accept-deletion']);
-  assert.match(pull.stderr, /only applies to editor configs/);
+  assert.equal(pull.exitCode, 0, pull.stderr);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.resources, [{ kind: 'dashboard', id: 'main', delete: true }]);
+  await assert.rejects(stat(join(f.cwd, 'dashboard-main.yaml')));
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
 });
 
 test('overlapping component paths and files inside owned dirs are refused', async () => {
@@ -276,7 +399,7 @@ test('overlapping component paths and files inside owned dirs are refused', asyn
   assert.match(result.stderr, /inside owned directory/);
 });
 
-test('component tombstones and bad entry shapes are refused', async () => {
+test('component tombstones are refused; unowned storage tombstones block in plan', async () => {
   const f = await setup();
   await f.manifest();
   await f.enroll();
@@ -284,8 +407,11 @@ test('component tombstones and bad entry shapes are refused', async () => {
   let result = await f.run(['plan']);
   assert.match(result.stderr, /tombstones are not supported/);
   await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
-  result = await f.run(['plan']);
-  assert.match(result.stderr, /tombstones are not supported/);
+  const plan = await f.plan();
+  assert.match(plan.outcomes[0].blocked, /ownership/);
+  await f.manifest({ kind: 'helper', id: 'input_boolean.flag', delete: true });
+  const helperPlan = await f.plan();
+  assert.match(helperPlan.outcomes[0].blocked, /ownership/);
 });
 
 test('adopt and pull a component through the SSH route', async () => {
@@ -473,4 +599,193 @@ test('a local component edit after planning fails preflight', async () => {
   const applied = await f.apply(plan.planId);
   assert.notEqual(applied.exitCode, 0);
   assert.match(applied.stderr, /changed since planning|no longer match/);
+});
+
+test('dashboard entries without meta and meta on other kinds are refused', async () => {
+  const f = await setup();
+  await f.manifest();
+  await f.enroll();
+  await f.manifest({ kind: 'dashboard', id: 'main', file: 'main.yaml' });
+  await writeFile(join(f.cwd, 'main.yaml'), 'views: []\n');
+  assert.match((await f.run(['plan'])).stderr, /^config_error:.*meta/);
+  await f.manifest({
+    kind: 'dashboard',
+    id: 'main',
+    file: 'main.yaml',
+    meta: { ...f.meta(), extra: true }
+  });
+  assert.match((await f.run(['plan'])).stderr, /^config_error:.*meta/);
+  await f.manifest({ kind: 'script', id: 's', file: 's.json', meta: f.meta() });
+  await writeFile(join(f.cwd, 's.json'), '{}');
+  assert.match((await f.run(['plan'])).stderr, /^config_error:.*meta/);
+  assert.equal(f.ha.sent.filter((m) => m['type'] !== 'auth').length, 0);
+});
+
+test('a title-only pull updates meta and leaves the body file untouched', async () => {
+  const f = await setup();
+  f.dashboards([{ url_path: 'main' }]);
+  f.bodies.set('main', { views: [{ title: 'Old' }] });
+  await f.manifest();
+  await f.enroll();
+  await f.run(['adopt', 'dashboard', 'main']);
+  const before = await readFile(join(f.cwd, 'dashboard-main.yaml'), 'utf8');
+  f.dash[0]!.title = 'Renamed';
+  const pull = await f.run(['pull', 'dashboard', 'main']);
+  assert.equal(pull.exitCode, 0, pull.stderr);
+  assert.equal(await readFile(join(f.cwd, 'dashboard-main.yaml'), 'utf8'), before);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.equal(manifest.resources[0].meta.title, 'Renamed');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+});
+
+test('a panel-served path blocks the dashboard create', async () => {
+  const f = await setup();
+  await f.manifest({ kind: 'dashboard', id: 'map', file: 'map.yaml', meta: f.meta('Map') });
+  await writeFile(join(f.cwd, 'map.yaml'), 'views: []\n');
+  await f.enroll();
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].outcome, 'divergent');
+  assert.match(plan.outcomes[0].blocked, /already serves a panel/);
+});
+
+test('an approved dashboard tombstone deletes it through the adapter', async () => {
+  const f = await setup();
+  f.dashboards([{ url_path: 'main' }]);
+  f.bodies.set('main', { views: [] });
+  await f.manifest();
+  await f.enroll();
+  await f.run(['adopt', 'dashboard', 'main']);
+  await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].operation, 'delete');
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.dash.length, 0);
+  const journal = await f.inspect(JSON.parse(applied.stdout).journalId);
+  assert.equal(journal.operations[0].outcome, 'verified');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+});
+
+test('a body removed while listed reports drift and is never pulled as a deletion', async () => {
+  const f = await setup();
+  f.dashboards([{ url_path: 'main' }]);
+  f.bodies.set('main', { views: [] });
+  await f.manifest();
+  await f.enroll();
+  await f.run(['adopt', 'dashboard', 'main']);
+  f.bodies.delete('main');
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].outcome, 'HA-only');
+  /* eslint-disable no-await-in-loop -- Check both pull variants on the same state. */
+  for (const args of [
+    ['pull', 'dashboard', 'main'],
+    ['pull', 'dashboard', 'main', '--accept-deletion']
+  ]) {
+    assert.match((await f.run(args)).stderr, /no stored body/);
+  }
+  /* eslint-enable no-await-in-loop */
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.equal(manifest.resources[0].file, 'dashboard-main.yaml');
+});
+
+test('a failed body save after create is finished by the next plan', async () => {
+  const f = await setup();
+  f.dashboards([]);
+  await f.manifest({
+    kind: 'dashboard',
+    id: 'new-board',
+    file: 'new.yaml',
+    meta: f.meta('New')
+  });
+  await writeFile(join(f.cwd, 'new.yaml'), 'views: []\n');
+  await f.enroll();
+  const first = await f.plan();
+  assert.equal(first.outcomes[0].operation, 'create');
+  f.setSaveError({ code: 'write_failed', message: 'disk full' });
+  const failed = await f.apply(first.planId);
+  assert.notEqual(failed.exitCode, 0);
+  assert.equal(f.dash.length, 1);
+  f.setSaveError(undefined);
+  assert.match((await f.apply(first.planId)).stderr, /interrupted apply/);
+  const next = await f.plan();
+  assert.equal(next.outcomes[0].outcome, 'local-only');
+  assert.equal(next.outcomes[0].operation, 'update');
+  const applied = await f.apply(next.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.deepEqual(f.bodies.get('new-board'), { views: [] });
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+});
+
+test('helper sync lifecycle: create, update and tombstone', async () => {
+  const f = await setup();
+  await f.manifest({ kind: 'helper', id: 'input_boolean.flag', file: 'flag.json' });
+  await writeFile(join(f.cwd, 'flag.json'), '{}');
+  await f.enroll();
+  const create = await f.plan();
+  assert.equal(create.outcomes[0].operation, 'create');
+  let applied = await f.apply(create.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.deepEqual(f.helpers.get('input_boolean.flag'), { id: 'flag', name: 'flag' });
+  await writeFile(join(f.cwd, 'flag.json'), '{"name":"Named"}');
+  const update = await f.plan();
+  assert.equal(update.outcomes[0].operation, 'update');
+  applied = await f.apply(update.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.helpers.get('input_boolean.flag')?.['name'], 'Named');
+  await f.manifest({ kind: 'helper', id: 'input_boolean.flag', delete: true });
+  const remove = await f.plan();
+  assert.equal(remove.outcomes[0].operation, 'delete');
+  applied = await f.apply(remove.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.helpers.size, 0);
+});
+
+test('helper bodies omitting stored defaults show no drift; bodies with an id are refused', async () => {
+  const f = await setup();
+  f.helpers.set('counter.score', {
+    id: 'score',
+    name: 'score',
+    initial: 0,
+    maximum: null,
+    minimum: null,
+    restore: true,
+    step: 1
+  });
+  await f.manifest();
+  await f.enroll();
+  const adopt = await f.run(['adopt', 'helper', 'counter.score']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  assert.equal(JSON.parse(adopt.stdout).file, 'helper-counter.score.json');
+  await writeFile(join(f.cwd, 'helper-counter.score.json'), '{"name":"score"}');
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  await writeFile(join(f.cwd, 'helper-counter.score.json'), '{"id":"score","name":"score"}');
+  assert.match((await f.run(['plan'])).stderr, /^config_error:.*no id/);
+});
+
+test('a YAML-defined helper is unavailable in plan', async () => {
+  const f = await setup();
+  f.ha.results['config/entity_registry/list'] = [
+    { platform: 'input_boolean', unique_id: 'yaml_flag', entity_id: 'input_boolean.yaml_flag' }
+  ];
+  await f.manifest({ kind: 'helper', id: 'input_boolean.yaml_flag', file: 'flag.json' });
+  await writeFile(join(f.cwd, 'flag.json'), '{}');
+  await f.enroll();
+  assert.equal((await f.plan()).outcomes[0].outcome, 'unavailable');
+});
+
+test('helper pull --accept-deletion writes a tombstone', async () => {
+  const f = await setup();
+  f.helpers.set('input_boolean.flag', { id: 'flag', name: 'flag' });
+  await f.manifest();
+  await f.enroll();
+  assert.equal((await f.run(['adopt', 'helper', 'input_boolean.flag'])).exitCode, 0);
+  f.helpers.clear();
+  assert.match((await f.run(['pull', 'helper', 'input_boolean.flag'])).stderr, /accept-deletion/);
+  const pull = await f.run(['pull', 'helper', 'input_boolean.flag', '--accept-deletion']);
+  assert.equal(pull.exitCode, 0, pull.stderr);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.resources, [
+    { kind: 'helper', id: 'input_boolean.flag', delete: true }
+  ]);
+  await assert.rejects(stat(join(f.cwd, 'helper-input_boolean.flag.json')));
 });

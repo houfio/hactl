@@ -26,8 +26,9 @@ import {
 } from './config-store.ts';
 import type { HactlContext } from './context.ts';
 import { parseDashboardYaml } from './dashboard-body.ts';
-import { assertNotRecoveryMode, findDashboard, readDashboardBody } from './dashboards.ts';
+import { dashboardAdapter, type DashboardData, type DashboardMeta } from './dashboards.ts';
 import { ConfigError, ConflictError, HaError } from './errors.ts';
+import { helperAdapter, normalizeHelper, parseHelperId } from './helpers.ts';
 import {
   hasRedactionPlaceholder,
   hideEditorServiceCodes,
@@ -36,18 +37,23 @@ import {
 } from './redact.ts';
 import type { Secret } from './secret.ts';
 import { jsonBytes, save } from './state-files.ts';
+import type { StorageAdapter, StoredItem } from './storage-items.ts';
 import { enrollmentPath, type Enrollment, type Operation } from './sync-state.ts';
 import type { Body, Entry, Fingerprint, Resource, Workspace } from './sync-workspace.ts';
+import { isObject } from './util.ts';
 import { openHa, type HaSession } from './ws.ts';
 
-export type KindFamily = 'editor' | 'dashboard' | 'component';
+export type KindFamily = 'editor' | 'storage' | 'component';
 
 export const kindFamily = (ref: Resource): KindFamily =>
-  ref.kind === 'dashboard' ? 'dashboard' : ref.kind === 'custom-component' ? 'component' : 'editor';
+  ref.kind === 'custom-component' ? 'component' : isConfigKind(ref.kind) ? 'editor' : 'storage';
+
+export const storageAdapterOf = (ref: Resource): StorageAdapter | undefined =>
+  ref.kind === 'dashboard' ? dashboardAdapter : ref.kind === 'helper' ? helperAdapter : undefined;
 
 export type Desired =
   | { readonly type: 'absent' }
-  | { readonly type: 'body'; readonly body: Body }
+  | { readonly type: 'body'; readonly body: Body; readonly meta?: DashboardMeta }
   | {
       readonly type: 'tree';
       readonly manifest: PresentManifest;
@@ -60,7 +66,11 @@ export function desiredOf(workspace: Workspace, entry: Entry): Desired {
     const captured = workspace.dirs.get(entry.dir)!;
     return { type: 'tree', manifest: captured.manifest, files: captured.files };
   }
-  return { type: 'body', body: workspace.files.get(entry.file)!.body };
+  return {
+    type: 'body',
+    body: workspace.files.get(entry.file)!.body,
+    ...('meta' in entry && entry.meta !== undefined ? { meta: entry.meta } : {})
+  };
 }
 
 function normalized({ kind, id }: Resource, body: Body): unknown {
@@ -80,11 +90,21 @@ function normalized({ kind, id }: Resource, body: Body): unknown {
   return comparableConfigs(kind, {}, input)[1];
 }
 
+export function storageDesired(ref: Resource, desired: Desired): unknown {
+  if (desired.type !== 'body') return undefined;
+  if (ref.kind === 'dashboard') return { meta: desired.meta!, body: desired.body };
+  if (ref.kind === 'helper') {
+    const target = parseHelperId(ref.id)!;
+    return normalizeHelper(target.domain, target.itemId, desired.body);
+  }
+  return undefined;
+}
+
 export function semanticOf(ref: Resource, desired: Desired): Fingerprint {
   if (desired.type === 'absent') return null;
   if (desired.type === 'tree') return desired.manifest.hash;
-  return ref.kind === 'dashboard'
-    ? configHash(desired.body)
+  return kindFamily(ref) === 'storage'
+    ? configHash(storageDesired(ref, desired))
     : configHash(normalized(ref, desired.body));
 }
 
@@ -94,11 +114,11 @@ export type Live =
       readonly body: Body | PresentManifest;
       readonly hash: string;
       readonly semantic: string;
+      readonly item?: StoredItem;
     }
   | { readonly state: 'absent'; readonly body: null; readonly hash: null; readonly semantic: null }
   | { readonly state: 'unavailable'; readonly error: unknown };
 
-/** Per-invocation live IO: one lazily opened WS session, the SSH runners, and the enrollment. */
 export interface LiveIO {
   readonly context: HactlContext;
   readonly active: ActiveContext;
@@ -162,27 +182,21 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
             semantic: semanticOf(ref, { type: 'body', body })!
           };
     }
-    if (kindFamily(ref) === 'dashboard') {
-      const session = await io.session();
-      await assertNotRecoveryMode(session, active.token);
-      const dashboard = await findDashboard(session, active.token, ref.id);
-      if (dashboard.mode !== 'storage') {
-        throw new HaError(
-          `dashboard "${ref.id}" is in ${dashboard.mode} mode and has no stored body`
-        );
-      }
-      const read = await readDashboardBody(session, active.token, dashboard, false);
+    const adapter = storageAdapterOf(ref);
+    if (adapter !== undefined) {
+      const read = await adapter.inspect(await io.session(), active.token, ref.id);
       if (read.absent) {
         return { state: 'absent', body: null, hash: null, semantic: null };
       }
-      if (typeof read.body === 'string' || read.body === null || Array.isArray(read.body)) {
-        throw new HaError(`dashboard "${ref.id}" returned a non-mapping body`);
+      if (read.readOnly !== undefined || read.item === undefined) {
+        throw new HaError(`${ref.kind} "${ref.id}" is ${read.readOnly ?? 'unreadable'}`);
       }
       return {
         state: 'present',
-        body: read.body as Body,
-        hash: read.hash,
-        semantic: configHash(read.body)
+        body: read.item.data as Body,
+        hash: read.item.hash,
+        semantic: read.item.hash,
+        item: read.item
       };
     }
     const scope = componentScope(active.context, ref.id);
@@ -202,7 +216,6 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
   }
 }
 
-/** Extra plan-time blocking conditions that depend on live state, per kind. */
 export function planBlocked(desired: Desired, live: Live, token: Secret): string | undefined {
   if (desired.type !== 'tree' || live.state !== 'present' || !('files' in live.body)) return;
   const omitted = diffManifests(desired.manifest, live.body as PresentManifest).omitted;
@@ -231,10 +244,11 @@ export function reviewChanges(ref: Resource, live: Live, desired: Desired, token
   }
   const before =
     live.state === 'present' && !('files' in (live.body ?? {})) ? (live.body as Body) : {};
-  const after = desired.type === 'body' ? desired.body : {};
-  if (ref.kind === 'dashboard') {
+  if (storageAdapterOf(ref) !== undefined) {
+    const after = desired.type === 'body' ? (storageDesired(ref, desired) as Body) : {};
     return configDiff(before, after, token, undefined);
   }
+  const after = desired.type === 'body' ? desired.body : {};
   return configDiff(normalized(ref, before), normalized(ref, after), token, hideEditorServiceCodes);
 }
 
@@ -256,11 +270,21 @@ export async function validateWrite(
   if (operation === 'create' && isConfigKind(ref.kind)) {
     await rejectYamlCollision(session, token, ref.kind, ref.id);
   }
+  const adapter = storageAdapterOf(ref);
+  if (operation === 'create' && adapter !== undefined) {
+    await adapter.checkCollision(session, token, ref.id);
+  }
   return refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session, token));
 }
 
 export type ExportPayload =
-  | { readonly type: 'file'; readonly file: string; readonly bytes: Buffer }
+  | {
+      readonly type: 'file';
+      readonly file: string;
+      readonly bytes: Buffer;
+      readonly body: Body;
+      readonly meta?: DashboardMeta;
+    }
   | {
       readonly type: 'dir';
       readonly dir: string;
@@ -269,10 +293,7 @@ export type ExportPayload =
     }
   | { readonly type: 'delete'; readonly file: string };
 
-/**
- * Serializes the live state into workspace bytes. Dashboards export as YAML that must
- * re-parse to the same semantic; components export the verified tar tree.
- */
+/** Serializes live state into workspace bytes; dashboard YAML must re-parse to the same semantic. */
 export async function exportLive(
   io: LiveIO,
   ref: Resource,
@@ -310,16 +331,24 @@ export async function exportLive(
     };
   }
   if (ref.kind === 'dashboard') {
+    const data = live.body as unknown as DashboardData;
     requireDeployable(live.body);
-    const yamlText = `${stringify(live.body)}\n`;
+    // A listed dashboard without a body exports {} so the entry plans its first save.
+    const body = data.body === null ? {} : data.body;
+    if (!isObject(body)) {
+      throw new ConflictError(`dashboard "${ref.id}" has no mapping body to export`);
+    }
+    const yamlText = `${stringify(body)}\n`;
     const reparsed = parseDashboardYaml(yamlText, `dashboard "${ref.id}" export`);
-    if (configHash(reparsed) !== configHash(live.body)) {
+    if (configHash(reparsed) !== configHash(body)) {
       throw new HaError(`dashboard "${ref.id}" could not be exported as deployable YAML`);
     }
     return {
       type: 'file',
       file: file ?? `dashboard-${ref.id}.yaml`,
-      bytes: Buffer.from(yamlText, 'utf8')
+      bytes: Buffer.from(yamlText, 'utf8'),
+      body: reparsed as Body,
+      meta: data.meta
     };
   }
   requireDeployable(hideEditorServiceCodes(live.body));
@@ -327,6 +356,7 @@ export async function exportLive(
   return {
     type: 'file',
     file: file ?? `${ref.kind}-${ref.id}.json`,
-    bytes: jsonBytes(body)
+    bytes: jsonBytes(body),
+    body
   };
 }
