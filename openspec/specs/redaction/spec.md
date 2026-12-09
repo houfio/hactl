@@ -239,16 +239,19 @@ Private recovery data in the state folder — the backups `apply` and `component
 - **THEN** it fails with `ha_error`, writes neither that preimage nor the HA change, and records failure without the token
 
 ### Requirement: Deployable exports
-Sync review, journals and errors SHALL use shared redaction. A command writing a deployable local copy — `sync adopt`, `sync pull`, `components pull` — SHALL refuse content that shared redaction would change or that holds a redaction placeholder, writing nothing; this is not a guarantee that the export is safe to commit. The refusal SHALL name the resource or file, the first offending JSON path or line number and the reason (credential field, credential-like text, the context token or a redaction placeholder), without printing the matched value. Desired `sync` bodies and `apply` input holding a placeholder SHALL be refused before any write, and redacted review data SHALL NOT be submitted to HA.
+Sync review, journals and errors SHALL use shared redaction. A command writing a deployable local copy — `sync adopt`, `sync pull`, `components pull` — SHALL refuse content that shared redaction would change or that holds a redaction placeholder, writing nothing; this is not a guarantee that the export is safe to commit. Desired `sync` bodies and `apply` input holding a placeholder SHALL be refused before any write, and redacted review data SHALL NOT be submitted to HA.
 
 #### Scenario: Export includes a recognized credential
 - **WHEN** adopt or pull encounters a config that shared redaction would alter
 - **THEN** review output is redacted and neither a deployable body nor a baseline is written
 
-#### Scenario: Refusal names the offending location
-- **WHEN** `sync adopt` encounters a config holding a credential under a known key
-- **THEN** the refusal names the resource, the JSON path of the first offending leaf and its reason, without printing the credential
-
 #### Scenario: Redacted value is used as input
 - **WHEN** a desired config contains a redaction placeholder copied from review output
 - **THEN** sync rejects the config and does not write it to HA
+
+### Requirement: Export refusals name the location
+A deployable-export refusal SHALL name the resource or file, the first offending JSON path or line number and the reason (credential field, credential-like text, the context token or a redaction placeholder), and how many more locations exist, without printing the matched value.
+
+#### Scenario: Refusal names the offending location
+- **WHEN** `sync adopt` encounters a config holding a credential under a known key
+- **THEN** the refusal names the resource, the JSON path of the first offending leaf and its reason, without printing the credential

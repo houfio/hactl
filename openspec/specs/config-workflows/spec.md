@@ -7,7 +7,7 @@ Lets a person or AI agent inspect automations, scripts and scenes and apply chan
 ## Requirements
 
 ### Requirement: Read automations, scripts and scenes
-`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Lists contain `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields and honoring `--limit` and `--count`. For an editor config ID, print redacted `{ id, entity, name, state, lastTriggered, hash, config }` or fail with `not_found` if the config is absent. Omit the entity fields (`entity`, `name`, `state`, `lastTriggered`) if no live entity matches.
+`hactl get automations [id]`, `hactl get scripts [id]` and `hactl get scenes [id]` SHALL read the active context without SSH. Lists contain `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields and honoring `--limit` and `--count`. For an editor config ID, print that summary plus the redacted `config`, or fail with `not_found` if the config is absent. Omit the entity fields if no live entity matches.
 
 #### Scenario: Stored config without a live entity
 - **GIVEN** the editor API returns a config for script `example` and there is no matching live entity
