@@ -52,7 +52,8 @@ never exported. Trees are limited to ${maxComponentFiles} files,
 ${maxComponentBytes / 1024 / 1024} MiB total and paths ${maxComponentDepth}
 levels deep. After the transfer, the received files
 are compared to the manifest and verified again on disk. An export containing
-the context token or a redaction placeholder is refused with nothing written.
+the context token or a redaction placeholder is refused with nothing written,
+naming the offending file and the first redacted line or path.
 
 --out <directory> is required unless --dry-run. The path must not exist: files
 are written to a hidden sibling directory first and renamed into place, so a
@@ -119,7 +120,7 @@ Recognizable secrets print as REDACTED. Others may not.
       return;
     }
     for (const file of manifest.files) {
-      requireShareablePath(file.path, token);
+      requireShareablePath(`custom_components/${redactText(domain, token)}`, file.path, token);
     }
     const outDir = out as string;
     const entries = await fetchComponentTree(this.ssh, scope, domain, token);
@@ -129,7 +130,11 @@ Recognizable secrets print as REDACTED. Others may not.
       );
     }
     for (const entry of entries) {
-      requireShareableText('component files', entry.bytes.toString('utf8'), token);
+      requireShareableText(
+        `custom_components/${redactText(domain, token)}/${redactText(entry.path, token)}`,
+        entry.bytes.toString('utf8'),
+        token
+      );
     }
     await writeComponentTree(
       outDir,

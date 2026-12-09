@@ -258,7 +258,11 @@ test('plans store no raw bodies; redacted exports, placeholders and token-bearin
   await f.enroll();
   f.configs.set('script:secret', { ...script('secret'), password: 'recognized-secret' });
   const refused = await f.run(['adopt', 'script', 'secret']);
-  assert.match(refused.stderr, /redaction/);
+  // A credential-looking key name prints redacted, like every path segment does.
+  assert.match(
+    refused.stderr,
+    /deployable export of script "secret": REDACTED \(credential field\)/
+  );
   assert.doesNotMatch(refused.stderr + refused.stdout, /recognized-secret/);
   await assert.rejects(readFile(join(f.cwd, 'script-secret.json')), /ENOENT/);
   f.configs.set('script:item', script('item', f.ha.token));
@@ -298,12 +302,20 @@ test('sync refuses to export alarm and lock codes and redacts them in plan chang
     sequence: [{ service: 'alarm_control_panel.alarm_disarm', data_template: { code: 7312 } }]
   };
   f.configs.set('script:alarm', alarm);
-  assert.match((await f.run(['adopt', 'script', 'alarm'])).stderr, /redaction/);
+  assert.match(
+    (await f.run(['adopt', 'script', 'alarm'])).stderr,
+    /deployable export of script "alarm": sequence\[0\]\.data_template\.code \(redaction placeholder\)/
+  );
   await assert.rejects(readFile(join(f.cwd, 'script-alarm.json')), /ENOENT/);
   f.configs.set('script:lock', unconfigured);
   assert.equal((await f.run(['adopt', 'script', 'lock'])).stderr, '');
   f.configs.set('script:lock', lock('7392'));
-  assert.match((await f.run(['pull', 'script', 'lock'])).stderr, /redaction/);
+  const refused = await f.run(['pull', 'script', 'lock']);
+  assert.match(
+    refused.stderr,
+    /deployable export of script "lock": sequence\[0\]\.data\.code \(redaction placeholder\)/
+  );
+  assert.doesNotMatch(refused.stderr, /7392/);
   assert.deepEqual(
     JSON.parse(await readFile(join(f.cwd, 'script-lock.json'), 'utf8')),
     unconfigured

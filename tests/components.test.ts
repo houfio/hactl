@@ -507,11 +507,15 @@ test('pull refuses when the live tree changed during export', async () => {
 
 test('pull refuses bytes that contain the context token', async () => {
   const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'a.py': 'const t = "token-value"' });
+  const live = remoteComponent({ 'a.py': 'x = 1\nconst t = "token-value"' });
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
   ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
   const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(result.stderr, /^conflict.*redaction/);
+  assert.match(
+    result.stderr,
+    /^conflict.*deployable export of custom_components\/my_int\/a\.py: line 2 \(the context token\)/
+  );
+  assert.doesNotMatch(result.stderr, /token-value/);
   await assert.rejects(lstat(join(home, 'exported')));
 });
 
@@ -521,7 +525,10 @@ test('pull refuses bytes that contain a redaction placeholder', async () => {
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
   ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
   const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(result.stderr, /^conflict.*redaction/);
+  assert.match(
+    result.stderr,
+    /deployable export of custom_components\/my_int\/a\.py: line 1 \(redaction placeholder\)/
+  );
 });
 
 test('pull refuses a path that redaction would change on a real export', async () => {
@@ -529,7 +536,11 @@ test('pull refuses a path that redaction would change on a real export', async (
   const live = remoteComponent({ 'token-value/x.py': 'x' });
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
   const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(result.stderr, /^conflict.*redaction/);
+  assert.match(
+    result.stderr,
+    /deployable export of custom_components\/my_int: path "REDACTED\/x\.py" \(the context token\)/
+  );
+  assert.doesNotMatch(result.stderr, /token-value/);
   assert.equal(ssh.calls.length, 1);
 });
 

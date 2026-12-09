@@ -10,7 +10,9 @@ import {
   hasRedactionPlaceholder,
   hideSecrets,
   hideServiceCodes,
-  hideStates
+  hideStates,
+  redactionBlockerLines,
+  redactionBlockers
 } from '../src/redact.ts';
 import { Secret } from '../src/secret.ts';
 
@@ -26,6 +28,60 @@ test('redaction placeholders are distinct tokens in decoded config text and keys
   assert.equal(hasRedactionPlaceholder({ headers: ['Authorization: Bearer REDACTED'] }), true);
   assert.equal(hasRedactionPlaceholder({ value: '\nREDACTED' }), true);
   assert.equal(hasRedactionPlaceholder({ REDACTED: 'value' }), true);
+});
+
+test('redactionBlockers reports the leaf paths and reasons, without values', () => {
+  const token = new Secret('own-token');
+  const found = redactionBlockers(
+    {
+      action: [{ data: { url: 'https://u:p@host/' } }],
+      password: 'hunter2',
+      note: 'mentions own-token',
+      mark: 'a REDACTED value',
+      plain: 'fine',
+      count: 3
+    },
+    token
+  );
+  assert.deepEqual(found, [
+    { path: 'action[0].data.url', reason: 'credential-like text' },
+    { path: 'password', reason: 'credential field' },
+    { path: 'note', reason: 'the context token' },
+    { path: 'mark', reason: 'redaction placeholder' }
+  ]);
+  assert.equal(JSON.stringify(found).includes('hunter2'), false);
+  assert.deepEqual(redactionBlockers({ ok: 'plain', n: 1, off: false }, token), []);
+});
+
+test('redactionBlockers counts a credential-shaped key at its own path', () => {
+  const token = new Secret('own-token');
+  assert.deepEqual(redactionBlockers({ 'uses own-token': 'x', nested: { ok: 1 } }, token), [
+    { path: 'uses own-token', reason: 'the context token' }
+  ]);
+});
+
+test('a placeholder under a credential key reports the placeholder', () => {
+  assert.deepEqual(redactionBlockers({ password: 'REDACTED' }), [
+    { path: 'password', reason: 'redaction placeholder' }
+  ]);
+});
+
+test('redactionBlockerLines reports line numbers and reasons', () => {
+  const token = new Secret('own-token');
+  const text = 'fine\npassword=hunter2\nuses own-token\nmarked REDACTED\nstill fine';
+  assert.deepEqual(redactionBlockerLines(text, token), [
+    { line: 2, reason: 'credential-like text' },
+    { line: 3, reason: 'the context token' },
+    { line: 4, reason: 'redaction placeholder' }
+  ]);
+  assert.deepEqual(redactionBlockerLines('all fine\n', token), []);
+});
+
+test('a redacted span covering several lines reports the file without a line', () => {
+  const token = new Secret('split\nsecret');
+  assert.deepEqual(redactionBlockerLines('uses split\nsecret here', token), [
+    { reason: 'the context token' }
+  ]);
 });
 
 test('credential names in any spelling, and plurals but not counts', () => {

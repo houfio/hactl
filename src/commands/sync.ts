@@ -67,7 +67,8 @@ and unlisted ones are unavailable, as are YAML-defined helpers.
 Components use the enrolled SSH route and require the domain in the context's
 allowlist. Never overwrites a local entry or file and does not change HA. On
 success prints kind, ID, operation and local file or dir as JSON. Refuses to
-export a body shared redaction would change. A successful export is not a
+export a body shared redaction would change, naming the resource and the first
+offending JSON path or file line with its reason. A successful export is not a
 guarantee that it is safe to commit.`
   },
   parameters: { positional: { kind: 'tuple', parameters: [kindArg, idArg] } },
@@ -89,8 +90,9 @@ configs, dashboards and helpers; component deletions are never imported. A
 listed dashboard whose body disappeared keeps its entry and is not pulled.
 A component pull replaces the owned directory only after writing and verifying
 a temporary sibling. Prints kind, ID, operation and local file, dir or deleted
-as JSON. Refuses to export a body shared redaction would change. A successful
-export is not a guarantee that it is safe to commit.`
+as JSON. Refuses to export a body shared redaction would change, naming the
+resource and the first offending JSON path or file line with its reason. A
+successful export is not a guarantee that it is safe to commit.`
   },
   parameters: {
     flags: {

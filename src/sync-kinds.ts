@@ -33,7 +33,7 @@ import { helperAdapter, normalizeHelper, parseHelperId } from './helpers.ts';
 import {
   hasRedactionPlaceholder,
   hideEditorServiceCodes,
-  redactData,
+  redactionBlockers,
   redactText
 } from './redact.ts';
 import type { Secret } from './secret.ts';
@@ -303,13 +303,15 @@ export async function exportLive(
 ): Promise<ExportPayload> {
   const { token } = io.active;
   const requireDeployable = (body: unknown): void => {
-    const shown = redactData(body, token);
-    if (!isDeepStrictEqual(shown, live.body) || hasRedactionPlaceholder(live.body)) {
-      throw new ConflictError(
-        'shared redaction would prevent a deployable export. No local body or baseline was written',
-        'Remove credentials or redaction placeholders from the HA config before exporting.'
-      );
-    }
+    const blockers = redactionBlockers(body, token);
+    if (blockers.length === 0) return;
+    const first = blockers[0]!;
+    const more = blockers.length > 1 ? `, and ${blockers.length - 1} more` : '';
+    const what = redactText(`${ref.kind} "${ref.id}"`, token);
+    throw new ConflictError(
+      `shared redaction would prevent a deployable export of ${what}: ${redactText(first.path, token)} (${first.reason})${more}. No local body or baseline was written`,
+      'Remove credentials or redaction placeholders from the HA config before exporting.'
+    );
   };
   if (kindFamily(ref) === 'component') {
     const scope = componentScope(io.active.context, ref.id);
@@ -320,8 +322,12 @@ export async function exportLive(
     }
     const files = new Map<string, Buffer>();
     for (const entry of entries) {
-      requireShareablePath(entry.path, token);
-      requireShareableText('component files', entry.bytes.toString('utf8'), token);
+      requireShareablePath(`custom_components/${redactText(ref.id, token)}`, entry.path, token);
+      requireShareableText(
+        `custom_components/${redactText(ref.id, token)}/${redactText(entry.path, token)}`,
+        entry.bytes.toString('utf8'),
+        token
+      );
       files.set(entry.path, entry.bytes);
     }
     return {

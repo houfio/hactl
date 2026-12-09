@@ -274,6 +274,84 @@ export function redactData(value: unknown, token?: Secret): unknown {
   );
 }
 
+export type RedactionReason =
+  | 'credential field'
+  | 'credential-like text'
+  | 'the context token'
+  | 'redaction placeholder';
+
+export interface RedactionPath {
+  readonly path: string;
+  readonly reason: RedactionReason;
+}
+
+export interface RedactionLine {
+  readonly line?: number;
+  readonly reason: RedactionReason;
+}
+
+const blockerReason = (
+  text: string,
+  token: Secret | undefined,
+  redact: (input: string, token?: Secret) => string
+): RedactionReason | undefined => {
+  const literal = token?.reveal();
+  if (literal !== undefined && literal !== '' && text.includes(literal)) {
+    return 'the context token';
+  }
+  if (placeholder.test(text)) {
+    return 'redaction placeholder';
+  }
+  return redact(text, token) === text ? undefined : 'credential-like text';
+};
+
+/** The leaf paths where shared redaction would change `value`, in `configDiff` path format. */
+export function redactionBlockers(value: unknown, token?: Secret): RedactionPath[] {
+  const found: RedactionPath[] = [];
+  const walk = (item: unknown, path: string): void => {
+    if (typeof item === 'string') {
+      const reason = blockerReason(item, token, redactString);
+      if (reason !== undefined) found.push({ path, reason });
+      return;
+    }
+    if (Array.isArray(item)) {
+      item.forEach((inner, index) => walk(inner, `${path}[${index}]`));
+      return;
+    }
+    if (!isObject(item)) return;
+    for (const [key, inner] of Object.entries(item)) {
+      const here = path === '' ? key : `${path}.${key}`;
+      const keyReason = blockerReason(key, token, redactString);
+      if (keyReason !== undefined) found.push({ path: here, reason: keyReason });
+      if (secretUnder(key, inner)) {
+        if (keyReason === undefined) {
+          const reason =
+            typeof inner === 'string' ? blockerReason(inner, token, redactString) : undefined;
+          found.push({ path: here, reason: reason ?? 'credential field' });
+        }
+      } else {
+        walk(inner, here);
+      }
+    }
+  };
+  walk(value, '');
+  return found;
+}
+
+/**
+ * The 1-based lines where shared redaction would change `text`; when no single
+ * line triggers (a redacted span covering several lines), the file without a line.
+ */
+export function redactionBlockerLines(text: string, token?: Secret): RedactionLine[] {
+  const found = text.split('\n').flatMap((line, index) => {
+    const reason = blockerReason(line, token, redactText);
+    return reason === undefined ? [] : [{ line: index + 1, reason }];
+  });
+  if (found.length > 0) return found;
+  const reason = blockerReason(text, token, redactText);
+  return reason === undefined ? [] : [{ reason }];
+}
+
 /** The state to print for an entity, hidden when the entity holds a credential. */
 export function redactState(
   id: string,

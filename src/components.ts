@@ -4,7 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import type { ContextDefinition } from './contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
 import { pathExists } from './json-file.ts';
-import { hasRedactionPlaceholder, redactText } from './redact.ts';
+import { hasRedactionPlaceholder, redactionBlockerLines, redactText } from './redact.ts';
 import type { Secret } from './secret.ts';
 import { requireSshTarget, runRemote, shellQuote, type SshRunner } from './ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
@@ -386,22 +386,31 @@ export async function fetchComponentTree(
 }
 
 export function requireShareableText(what: string, text: string, token: Secret): void {
-  if (redactText(text, token) !== text || hasRedactionPlaceholder(text)) {
-    throw new ConflictError(
-      'shared redaction would prevent a deployable export. No files were written',
-      `Remove credentials or redaction placeholders from the ${what} before exporting.`
-    );
-  }
+  if (redactText(text, token) === text && !hasRedactionPlaceholder(text)) return;
+  const blockers = redactionBlockerLines(text, token);
+  const first = blockers[0];
+  const at =
+    first === undefined
+      ? 'an undetermined location'
+      : first.line === undefined
+        ? 'the file'
+        : `line ${first.line}`;
+  const more = blockers.length > 1 ? `, and ${blockers.length - 1} more` : '';
+  throw new ConflictError(
+    `shared redaction would prevent a deployable export of ${what}: ${at} (${first?.reason ?? 'credential-like text'})${more}. No files were written`,
+    `Remove credentials or redaction placeholders from the ${what} before exporting.`
+  );
 }
 
 /** A path need only survive the token's own redaction; placeholder words in names are inert. */
-export function requireShareablePath(path: string, token: Secret): void {
-  if (redactText(path, token) !== path) {
-    throw new ConflictError(
-      'shared redaction would prevent a deployable export. No files were written',
-      'Rename the component file or folder that contains credential-like text.'
-    );
-  }
+export function requireShareablePath(what: string, path: string, token: Secret): void {
+  const shown = redactText(path, token);
+  if (shown === path) return;
+  const reason = redactionBlockerLines(path, token)[0]?.reason ?? 'credential-like text';
+  throw new ConflictError(
+    `shared redaction would prevent a deployable export of ${what}: path "${shown}" (${reason}). No files were written`,
+    'Rename the component file or folder that contains credential-like text.'
+  );
 }
 
 export interface ComponentDiff {
