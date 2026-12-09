@@ -44,7 +44,7 @@ An existing live config whose manifest entry has no baseline SHALL plan as conve
 - **THEN** the plan reports it divergent and blocked, naming `sync adopt --overwrite`
 
 ### Requirement: Adopt over an unbaselined entry
-`hactl sync adopt <kind> <id> --overwrite` SHALL replace the local body of an existing manifest entry without a baseline with HA's, at the entry's path, and record the baseline without changing HA. It SHALL fail with `conflict` and write nothing for an entry that has a baseline, pointing to `sync pull`, or for an ID without a manifest entry.
+`hactl sync adopt <kind> <id> --overwrite` SHALL replace the local body of an existing manifest entry without a baseline with HA's, at the entry's path, and record the baseline without changing HA. It SHALL fail with `conflict` and write nothing for an entry that has a baseline, pointing to `sync pull`, for a deletion entry, or for an ID without a manifest entry.
 
 #### Scenario: Overwrite an unbaselined entry
 - **GIVEN** a manifest entry without a baseline whose local body differs from HA
