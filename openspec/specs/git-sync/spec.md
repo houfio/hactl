@@ -70,11 +70,16 @@ Adopt and pull SHALL record a baseline only after verifying the intended local s
 - **THEN** the plan reports convergence and proposes no HA write
 
 ### Requirement: Review plans without storing raw bodies
-Plan review SHALL print redacted JSON with plan ID, context and normalized URL, and ordered outcomes, operations and field changes. The private plan SHALL bind enrollment, input digest, normalization version, desired fingerprints and exact live hashes or confirmed absence. It SHALL NOT store raw bodies.
+Plan review SHALL print redacted JSON with plan ID, context and normalized URL, and ordered outcomes, operations and field changes. Field changes SHALL name the sides `live` (Home Assistant's current value) and `local` (the workspace's desired value), omitting an absent side; custom-component file changes SHALL print as `added`, `changed` and `removed` lists relative to live. The private plan SHALL bind enrollment, input digest, normalization version, desired fingerprints and exact live hashes or confirmed absence. It SHALL NOT store raw bodies.
 
 #### Scenario: Preview a credential-bearing update
 - **WHEN** an owned resource has changed fields that shared redaction would hide
 - **THEN** plan review reports the proposed write with those values redacted
+
+#### Scenario: HA-only drift names its live side
+- **GIVEN** a config field changed in HA while the workspace still matches the baseline
+- **WHEN** the user reviews a plan
+- **THEN** the field change shows HA's new value as `live` and the workspace's value as `local`, and apply leaves the resource untouched
 
 ### Requirement: Plan-bound guarded apply
 `hactl sync apply <plan-id> --approve <plan-id>` SHALL require matching IDs. Before writes, apply SHALL check enrollment, target, input digest, references and all write preconditions. Divergent, unavailable or unbaselined existing entries SHALL block apply; HA-only entries SHALL remain untouched. An approved converged entry MAY advance its baseline after rechecking both sides without a write.

@@ -117,7 +117,13 @@ const planCommand = buildCommand<{}, [], HactlContext>({
 Prints redacted JSON with the planId, context, URL and outcomes in manifest
 order. Each outcome is unchanged, local-only, HA-only, converged, divergent or
 unavailable, showing the candidate operations, changed fields and blocking
-issues. References are checked against live data, not a full schema or
+issues. Field changes print as {path, live, local} with an absent side omitted:
+"live" is Home Assistant's current value and "local" the workspace's desired
+value. For custom components the file lists print as {added, changed, removed}
+relative to live: "added" files exist only locally, "removed" only on the
+instance. An HA-only outcome means HA moved away from the baseline; apply
+leaves it untouched — import the drift with \`hactl sync pull <kind> <id>\`.
+References are checked against live data, not a full schema or
 dependency graph. An existing config without a baseline requires adoption. New
 IDs require confirmed API absence and no live YAML collision. The review is not
 a deployable export. The private plan contains only metadata. Apply it with

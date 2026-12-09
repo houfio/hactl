@@ -323,7 +323,7 @@ test('sync refuses to export alarm and lock codes and redacts them in plan chang
   await f.body('script-lock.json', lock('8536'));
   const review = await f.plan();
   assert.deepEqual(review.outcomes[0].changes, [
-    { path: 'sequence[0].data.code', before: 'REDACTED', after: 'REDACTED' }
+    { path: 'sequence[0].data.code', live: 'REDACTED', local: 'REDACTED' }
   ]);
   assert.doesNotMatch(JSON.stringify(review.outcomes), /7392|8536|7312/);
 });

@@ -245,12 +245,21 @@ export function reviewChanges(ref: Resource, live: Live, desired: Desired, token
   }
   const before =
     live.state === 'present' && !('files' in (live.body ?? {})) ? (live.body as Body) : {};
+  // In a review the diff sides are named for what they hold, not for direction of travel.
+  const sides = (entries: ReturnType<typeof configDiff>) =>
+    entries.map((entry) => ({
+      path: entry.path,
+      ...(Object.hasOwn(entry, 'before') ? { live: entry.before } : {}),
+      ...(Object.hasOwn(entry, 'after') ? { local: entry.after } : {})
+    }));
   if (storageAdapterOf(ref) !== undefined) {
     const after = desired.type === 'body' ? (storageDesired(ref, desired) as Body) : {};
-    return configDiff(before, after, token, undefined);
+    return sides(configDiff(before, after, token, undefined));
   }
   const after = desired.type === 'body' ? desired.body : {};
-  return configDiff(normalized(ref, before), normalized(ref, after), token, hideEditorServiceCodes);
+  return sides(
+    configDiff(normalized(ref, before), normalized(ref, after), token, hideEditorServiceCodes)
+  );
 }
 
 export async function validateWrite(
