@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.14.0](https://github.com/houfio/hactl/compare/v0.13.1...v0.14.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sync:** report list changes by element and add plan --summary
+* **sync:** name the live and local sides in plan field changes
+
+### Features
+
+* **get:** show entity name and state in single-config output ([41552d7](https://github.com/houfio/hactl/commit/41552d726905c534eae0ed557293ce57dbe071ea))
+* **registry:** delete orphaned entity registry entries ([a13136a](https://github.com/houfio/hactl/commit/a13136a2a2a0735feb2f236126daff21b7fab90e))
+* **sync:** choose the adopt export path with --path or a manifest layout ([90016b5](https://github.com/houfio/hactl/commit/90016b5b3ae11276a52d1fe4a97e151795eb153f))
+* **sync:** name the live and local sides in plan field changes ([f1d1e95](https://github.com/houfio/hactl/commit/f1d1e95e42ac63d3c766ee9a2b32c34ea99be8fb))
+* **sync:** recover baselines after a fresh checkout or lost state ([7872912](https://github.com/houfio/hactl/commit/7872912d3fa849b275f084c89ee5e9a949ea0512))
+* **sync:** report list changes by element and add plan --summary ([8c5f8a8](https://github.com/houfio/hactl/commit/8c5f8a862155a70059681c117f74f90e7f710d56))
+
+
+### Bug Fixes
+
+* **redaction:** name the offending location in a deployable-export refusal ([a6a480d](https://github.com/houfio/hactl/commit/a6a480d8258d8ba2f329d36daecdbd17c7401d27))
+
 ## [0.13.1](https://github.com/houfio/hactl/compare/v0.13.0...v0.13.1) (2026-12-09)
 
 
