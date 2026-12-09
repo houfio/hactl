@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Delete orphaned entity entries
-`hactl registry entity delete <entity_id>` SHALL delete only a registered entity whose live state is absent or restored, following the registry preview, guard and verification rules. An entity still provided by a loaded integration SHALL fail with `conflict` without writing. The preview SHALL list the configs and dashboards that still refer to the entity ID and state that they are not changed.
+`hactl registry entity delete <entity_id>` SHALL delete only an orphaned registered entity, following the registry preview, guard and verification rules. An entity is orphaned when its live state is restored, or when it has no live state and its config entry is absent or not loaded. Any other entity SHALL fail with `conflict` without writing, because HA could register it again.
 
 #### Scenario: Leftover entry after a migration
 - **GIVEN** `automation.old_lights` is registered and its state is restored and unavailable
@@ -13,6 +13,14 @@
 #### Scenario: Entity still provided
 - **WHEN** the user previews deleting an entity with a live, non-restored state
 - **THEN** it fails with `conflict` explaining that HA would register it again, and gives no hash
+
+#### Scenario: Disabled entity of a loaded integration
+- **GIVEN** a disabled entity without a state whose config entry is loaded
+- **WHEN** the user previews deleting it
+- **THEN** it fails with `conflict` and gives no hash
+
+### Requirement: Entity delete previews references
+The entity delete preview SHALL list as `affected` the items HA's related search reports for the entity ID, and SHALL state that they are not changed and that dashboards are not checked.
 
 #### Scenario: Remaining references
 - **GIVEN** a script still calls the orphaned entity

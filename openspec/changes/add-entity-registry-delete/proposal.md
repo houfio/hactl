@@ -7,8 +7,8 @@ Migrations leave entity registry entries behind: an entity whose integration, YA
 ## What Changes
 
 - Add `hactl registry entity delete <entity_id>` with the same `--dry-run` / `--if-hash` flow, recheck before writing and read-back as the other registry deletes, using HA's `config/entity_registry/remove`.
-- Only orphaned entries can be deleted: entries with no live state or a restored state. An entity still provided by a loaded integration is refused with `conflict`, because HA would register it again and the removal would only reset its settings.
-- The preview lists the automations, scripts, scenes and dashboards that still refer to the entity ID; they are not changed.
+- Only orphaned entries can be deleted: entries with a restored state, or with no state and a config entry that is absent or not loaded. Any other entity is refused with `conflict`, because HA could register it again and the removal would only reset its settings. A disabled entity has no state even when it is still provided, so a missing state alone is not enough.
+- The preview lists what HA's related search reports for the entity ID (automations, scripts, scenes, groups and others); they are not changed. HA's search does not cover dashboards, so help states that dashboards are not checked.
 
 ## Capabilities
 
@@ -20,4 +20,4 @@ Migrations leave entity registry entries behind: an entity whose integration, YA
 
 ## Impact
 
-Touches `src/commands/registry.ts` (a new entity delete plan next to the area, floor and label deletes), its help and tests. Uses `config/entity_registry/get`, `config/entity_registry/remove`, the states list and `search/related`. Device deletes stay out of scope; HA removes devices through their config entries.
+Touches `src/commands/registry.ts` (a new entity delete plan next to the area, floor and label deletes), its help and tests. Uses `config/entity_registry/get`, `config/entity_registry/remove`, the states list, config entries and `search/related`. Device deletes stay out of scope; HA removes devices through their config entries.

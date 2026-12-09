@@ -2,7 +2,7 @@
 
 ## 1. Entity delete
 
-- [ ] 1.1 Add the entity delete plan: read the entry, refuse a live non-restored state with `conflict`, hash over the target, operation and the entry's modification time, collect references from `search/related` as `affected`, recheck immediately before `config/entity_registry/remove` and verify absence with `config/entity_registry/get`. Verify with tests for an orphan without state, a restored state, a provided entity, an unknown entity (`not_found`), a stale hash (`conflict`), references in the preview and a failed absence check (`ha_error`).
+- [ ] 1.1 Add the entity delete plan: read the entry, refuse anything but an orphan (restored state, or no state with an absent or not-loaded config entry) with `conflict`, hash over the target, operation and the entry's modification time, collect references from `search/related` as `affected`, recheck immediately before `config/entity_registry/remove` and verify absence with `config/entity_registry/get`. Verify with tests for an orphan without state whose config entry is gone, a restored state, a provided entity, a disabled entity of a loaded entry, an unknown entity (`not_found`), a stale hash (`conflict`), references in the preview and a failed absence check (`ha_error`).
 - [ ] 1.2 Add `delete` to `registry entity` and document the orphan rule, the references and that the entry cannot be recreated by ID in its help. Verify the help text in the CLI help test.
 
 ## 2. Verification
