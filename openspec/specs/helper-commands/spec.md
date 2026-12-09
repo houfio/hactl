@@ -18,6 +18,14 @@ Lets a person or agent read UI-created Home Assistant helpers and create, replac
 - **WHEN** the user runs `hactl get helpers input_number.target_temp`
 - **THEN** it prints the stored settings without `id` as `config`, the hash and the entity ID
 
+### Requirement: Orphaned helper entities
+A registry entry of a helper domain whose entity HA only restored (state `restored: true`) and that has no storage item SHALL NOT count as a helper: `get helpers` SHALL leave it out, and `apply helper <domain>.<id> --if-absent` SHALL create the helper, which HA attaches to that registry entry, keeping its entity ID and registry settings.
+
+#### Scenario: YAML definition removed
+- **GIVEN** `input_number.cycle_days` was removed from YAML and HA keeps its entity as restored and `unavailable`
+- **WHEN** the user runs `hactl apply helper input_number.cycle_days --file days.json --if-absent`
+- **THEN** the helper is created with entity `input_number.cycle_days` and its registry settings, and the output reports `operation: "create"`
+
 ### Requirement: Helper input
 `hactl apply helper <domain>.<id>` SHALL require exactly one of `--file <path|->` (one JSON object of the domain's stored settings, without `id`) or `--delete`. An unsupported domain, an ID not matching `^[a-z0-9]+(_[a-z0-9]+)*$`, non-object input or a redaction placeholder SHALL fail with `usage_error` before connecting.
 

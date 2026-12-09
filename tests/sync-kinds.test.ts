@@ -767,6 +767,14 @@ test('a YAML-defined helper is unavailable in plan', async () => {
   f.ha.results['config/entity_registry/list'] = [
     { platform: 'input_boolean', unique_id: 'yaml_flag', entity_id: 'input_boolean.yaml_flag' }
   ];
+  f.ha.results['get_states'] = [
+    {
+      entity_id: 'input_boolean.yaml_flag',
+      state: 'off',
+      attributes: {},
+      last_changed: '2026-01-01T00:00:00Z'
+    }
+  ];
   await f.manifest({ kind: 'helper', id: 'input_boolean.yaml_flag', file: 'flag.json' });
   await writeFile(join(f.cwd, 'flag.json'), '{}');
   await f.enroll();

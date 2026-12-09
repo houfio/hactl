@@ -14,6 +14,7 @@ const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9_]/g,
 interface HelperStore {
   items: Map<string, Record<string, unknown>>;
   registry: Record<string, unknown>[];
+  states?: Record<string, unknown>[] | undefined;
   failUpdate?: string | undefined;
   /** Makes create assign `<id>_2`, like a colliding entry in HA's id manager. */
   forceRename?: boolean | undefined;
@@ -44,6 +45,20 @@ async function setup(store?: Partial<HelperStore>) {
         { id: 'target_temp', name: 'Target temp', min: 5, max: 30, step: 0.5, mode: 'slider' }
       ]
     ]);
+  ha.results['get_states'] = store?.states ?? [
+    {
+      entity_id: 'input_number.target_temp',
+      state: '21',
+      attributes: {},
+      last_changed: '2026-01-01T00:00:00Z'
+    },
+    {
+      entity_id: 'input_boolean.guest_mode',
+      state: 'off',
+      attributes: {},
+      last_changed: '2026-01-01T00:00:00Z'
+    }
+  ];
   const registry = store?.registry ?? [
     {
       entity_id: 'input_number.target_temp',
@@ -445,6 +460,61 @@ test('apply helper is a noop on equal settings and refuses YAML-defined ids', as
   // --if-absent on an existing helper is a conflict, not a write.
   assert.equal(listFailed.exitCode, 1);
   assert.match(listFailed.stderr, /^conflict:.*exists/);
+});
+
+test('a restored registry orphan is not a helper: list omits it and --if-absent reuses it', async () => {
+  const { run, items } = await setup({
+    registry: [
+      {
+        entity_id: 'input_number.target_temp',
+        unique_id: 'target_temp',
+        platform: 'input_number',
+        name: null,
+        original_name: 'Target temp'
+      },
+      {
+        entity_id: 'input_number.cycle_days',
+        unique_id: 'cycle_days',
+        platform: 'input_number',
+        name: null,
+        original_name: 'Cycle days',
+        area_id: 'kitchen'
+      }
+    ],
+    states: [
+      {
+        entity_id: 'input_number.target_temp',
+        state: '21',
+        attributes: {},
+        last_changed: '2026-01-01T00:00:00Z'
+      },
+      {
+        entity_id: 'input_number.cycle_days',
+        state: 'unavailable',
+        attributes: { restored: true },
+        last_changed: '2026-01-01T00:00:00Z'
+      }
+    ]
+  });
+
+  const listed = (await run(['get', 'helpers'])).json() as Record<string, unknown>[];
+  assert.equal(
+    listed.some((helper) => helper['id'] === 'input_number.cycle_days'),
+    false
+  );
+  const single = await run(['get', 'helpers', 'input_number.cycle_days']);
+  assert.equal(single.exitCode, 1);
+  assert.match(single.stderr, /^not_found:/);
+
+  const res = await run(
+    ['apply', 'helper', 'input_number.cycle_days', '--if-absent', '--file', '-'],
+    JSON.stringify({ min: 0, max: 30, name: 'Cycle days' })
+  );
+  assert.equal(res.exitCode, 0, res.stderr);
+  const out = res.json() as Record<string, unknown>;
+  assert.equal(out['operation'], 'create');
+  assert.equal(out['verified'], true);
+  assert.ok(items.has('input_number.cycle_days'));
 });
 
 test('apply helper --delete previews the removed entity, backs up and verifies gone', async () => {
