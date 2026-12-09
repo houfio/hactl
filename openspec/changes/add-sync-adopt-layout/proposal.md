@@ -8,7 +8,7 @@
 
 - `hactl sync adopt <kind> <id> --path <relative-path>` writes the body file, or the component directory, at the given workspace-relative path and records it in the manifest entry. The usual path checks apply: inside the workspace, no symlinks, not already used, `.json` for JSON kinds and `.yaml`/`.yml` for dashboards.
 - `hactl-sync.json` gains an optional top-level `layout` object mapping a sync kind to a path template with an `{id}` placeholder, for example `{ "automation": "automations/{id}.json" }`. Adopt uses it when `--path` is absent; kinds without a template keep today's default path. Adopt and pull preserve the `layout` when they rewrite the manifest.
-- Existing entries are never moved; renaming stays a manual `git mv` plus a manifest edit.
+- Existing entries are never moved; renaming stays a manual `git mv` plus a manifest edit. `--path` and `layout` only place new entries: `sync adopt --overwrite` and `sync pull` keep the entry's path, and `--path` with `--overwrite` is refused.
 
 ## Capabilities
 

@@ -18,6 +18,18 @@
 - **WHEN** the user adopts a dashboard with `--path dashboards/main.json`
 - **THEN** adopt fails with `usage_error` and writes nothing
 
+### Requirement: Existing entries keep their path
+`--path` and the manifest `layout` SHALL only choose the path of a new entry. `sync adopt --overwrite` and `sync pull` SHALL keep the entry's existing path, and `--path` combined with `--overwrite` SHALL fail with `usage_error` before connecting.
+
+#### Scenario: Overwrite with a path
+- **WHEN** the user runs `hactl sync adopt automation evening_lights --overwrite --path automations/evening_lights.json`
+- **THEN** it fails with `usage_error`, opens no connection and writes nothing
+
+#### Scenario: Overwrite ignores the layout
+- **GIVEN** the manifest layout maps `automation` to `automations/{id}.json` and an unbaselined entry names `automation-evening_lights.json`
+- **WHEN** the user runs `hactl sync adopt automation evening_lights --overwrite`
+- **THEN** HA's body is written to `automation-evening_lights.json` and the entry keeps that path
+
 ### Requirement: Manifest layout
 `hactl-sync.json` MAY contain a `layout` object mapping sync kinds to relative path templates, each containing `{id}` exactly once. Unknown kinds, templates without `{id}` and templates that cannot yield a valid workspace path SHALL fail planning and every sync command that reads the workspace. Adopt and pull SHALL preserve `layout` when rewriting the manifest.
 

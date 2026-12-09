@@ -6,7 +6,7 @@
 
 ## 2. Adopt path
 
-- [ ] 2.1 Add `--path` to `sync adopt` and resolve the export path by `--path`, layout, then default, for every kind including components. Verify with tests for each precedence step, a wrong file type, a path used by another entry, an existing file and a symlinked folder, all writing nothing on refusal.
+- [ ] 2.1 Add `--path` to `sync adopt` and resolve the export path by `--path`, layout, then default, for every kind including components. Verify with tests for each precedence step, a wrong file type, a path used by another entry, an existing file and a symlinked folder, all writing nothing on refusal. Refuse `--path` with `--overwrite` with `usage_error` before connecting, and test that `--overwrite` keeps the entry's path when a layout would give another.
 - [ ] 2.2 Document `--path`, the layout object and its precedence in `sync adopt --help` and the `sync` overview help. Verify the help text in the CLI help test.
 
 ## 3. Verification
