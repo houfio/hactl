@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.15.0](https://github.com/houfio/hactl/compare/v0.14.0...v0.15.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* **components:** remove omitted component files and prune whole components
+* **sync:** prune owned IDs removed from the workspace and add sync release
+
+### Features
+
+* **components:** remove omitted component files and prune whole components ([c69e485](https://github.com/houfio/hactl/commit/c69e485ef7a2dbd81cba8a29683607cd6be92a73))
+* **sync:** prune owned IDs removed from the workspace and add sync release ([8b03e33](https://github.com/houfio/hactl/commit/8b03e33188b1e768130de2ead6bddbe8c9139837))
+
 ## [0.14.0](https://github.com/houfio/hactl/compare/v0.13.1...v0.14.0) (2026-12-09)
 
 
