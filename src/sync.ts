@@ -25,7 +25,7 @@ import {
   UnauthorizedError,
   UsageError
 } from './errors.ts';
-import { withHa } from './ha.ts';
+import { readHa, withHa } from './ha.ts';
 import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
 import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
 import type { StoredItem } from './storage-items.ts';
@@ -34,7 +34,6 @@ import {
   exportLive,
   kindFamily,
   liveIO,
-  planBlocked,
   readLive,
   reviewChanges,
   semanticOf,
@@ -578,20 +577,6 @@ export async function planSync(context: HactlContext, summary = false) {
       let operation: Operation | undefined;
       let blocked: string | undefined;
       let issues: Awaited<ReturnType<typeof validateKindWrite>> = [];
-      if (pruned === true && kindFamily(ref) === 'component') {
-        outcome = 'divergent';
-        blocked = `sync does not delete custom components: stop managing it with \`hactl sync release custom-component ${id}\``;
-        items.push({
-          ...ref,
-          outcome,
-          expected: 'unavailable',
-          desired: fingerprint,
-          pruned: true,
-          blocked: true
-        });
-        review.push({ ...ref, outcome, operation, blocked, pruned: true, changes: [] });
-        continue;
-      }
       const live = await readLive(sync.io, ref);
       if (live.state === 'unavailable') {
         outcome = 'unavailable';
@@ -624,8 +609,10 @@ export async function planSync(context: HactlContext, summary = false) {
             issues = await validateKindWrite(sync.io, ref, candidate, desired);
             operation = candidate;
             blocked =
-              planBlocked(desired, live, active.token) ??
-              (issues.length > 0 ? 'unknown references' : undefined);
+              (issues.length > 0 ? 'unknown references' : undefined) ??
+              (pruned === true && kindFamily(ref) === 'component'
+                ? await componentEntriesBlock(sync, ref.id)
+                : undefined);
           } catch (error) {
             outcome = error instanceof ConflictError ? 'divergent' : 'unavailable';
             blocked = causeMessage(error);
@@ -926,6 +913,17 @@ async function persistStorage(
   return readLive(sync.io, item);
 }
 
+/** The plan/apply block while an integration entry still uses the component domain. */
+async function componentEntriesBlock(sync: Sync, domain: string): Promise<string | undefined> {
+  const session = await sync.io.session();
+  const using = (await readHa(session, sync.active.token, 'configEntries'))
+    .filter((entry) => entry.domain === domain)
+    .map((entry) => entry.entry_id);
+  if (using.length === 0) return undefined;
+  const commands = using.map((id) => `\`hactl integration delete ${id}\``).join(', ');
+  return `an integration entry still uses custom component "${domain}": remove it first with ${commands}`;
+}
+
 async function executeComponentWrite(
   sync: Sync,
   journal: Journal,
@@ -938,8 +936,12 @@ async function executeComponentWrite(
   const { context, active, folder, enrollment } = sync;
   const path = journalPath(folder, journal.id);
   const { token } = active;
-  if (desired.type !== 'tree') throw new ConflictError('component desired state is not a tree');
-  const tree = desired;
+  if (desired.type !== 'tree' && desired.type !== 'absent') {
+    throw new ConflictError('component desired state is not a tree');
+  }
+  const manifest =
+    desired.type === 'tree' ? desired.manifest : ({ absent: true } satisfies ComponentManifest);
+  const files = desired.type === 'tree' ? desired.files : new Map<string, Buffer>();
   const scope = componentScope(active.context, item.id);
   let liveTree: ComponentManifest;
   try {
@@ -950,24 +952,25 @@ async function executeComponentWrite(
     await save(path, journal);
     throw error;
   }
-  const diff = diffManifests(tree.manifest, liveTree);
+  const diff = diffManifests(manifest, liveTree);
   const written = [...diff.added, ...diff.changed];
   const result = await pushComponent({
     ssh: context.ssh,
     scope,
     domain: item.id,
     token,
-    desired: tree.manifest,
+    desired: manifest,
     bytes: async () =>
-      new Map(written.map((relpath) => [relpath, tree.files.get(relpath)!] as [string, Buffer])),
+      new Map(written.map((relpath) => [relpath, files.get(relpath)!] as [string, Buffer])),
     live: liveTree,
+    removeOmitted: true,
     expected: async () => {
       const current = await requireLive(sync, item);
       return current.state === 'absent' ? 'absent' : current.hash;
     },
     expectedRoot: enrollment.route?.configRoot,
     now: context.now(),
-    saveBackup: async (replaced) => {
+    saveBackup: async (backedUp, removed) => {
       const dir = preimageDirPath(folder, journal.id, index);
       await save(join(dir, 'manifest.json'), {
         version: 1,
@@ -977,9 +980,10 @@ async function executeComponentWrite(
         domain: item.id,
         manifest: liveTree,
         createdAt: context.now().toISOString(),
-        replaced: diff.changed
+        replaced: diff.changed,
+        removed
       });
-      for (const [relpath, body] of replaced) {
+      for (const [relpath, body] of backedUp) {
         const file = join(dir, 'files', ...relpath.split('/'));
         // eslint-disable-next-line no-await-in-loop -- Private modes per file; order keeps failures simple.
         await privateDir(dirname(file));
@@ -989,6 +993,10 @@ async function executeComponentWrite(
       return undefined;
     },
     beforeDispatch: async () => {
+      if (desired.type === 'absent') {
+        const inUse = await componentEntriesBlock(sync, item.id);
+        if (inUse !== undefined) throw new ConflictError(inUse, newPlan);
+      }
       op.outcome = 'in-flight';
       await save(path, journal);
       onDispatch();
@@ -1000,7 +1008,7 @@ async function executeComponentWrite(
     op.outcome = 'verified';
     op.restartRequired = true;
     await save(path, journal);
-    await setBaseline(folder, enrollment, op, op.desired);
+    await recordBaseline(folder, enrollment, op, op.desired);
     return;
   }
   op.outcome = result.type === 'refused' ? 'failed' : 'unknown';

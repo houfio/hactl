@@ -216,17 +216,6 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
   }
 }
 
-export function planBlocked(desired: Desired, live: Live, token: Secret): string | undefined {
-  if (desired.type !== 'tree' || live.state !== 'present' || !('files' in live.body)) return;
-  const omitted = diffManifests(desired.manifest, live.body as PresentManifest).omitted;
-  if (omitted.length > 0) {
-    return `unsupported: would remove live files: ${omitted
-      .map((path) => redactText(path, token))
-      .join(', ')}`;
-  }
-  return undefined;
-}
-
 export function reviewChanges(ref: Resource, live: Live, desired: Desired, token: Secret): unknown {
   if (desired.type === 'tree' || (live.state === 'present' && 'files' in (live.body ?? {}))) {
     const desiredManifest =

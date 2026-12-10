@@ -24,12 +24,12 @@ A baselined custom component without a manifest entry SHALL follow the pruning r
 - **THEN** the folder is removed on the instance, its absence is verified and the journal marks a restart as required
 
 ### Requirement: Component prunes require no integration entry
-A component prune SHALL be blocked while HA lists an integration entry for that domain, naming `hactl integration remove <entry-id>`, and apply SHALL recheck immediately before dispatch, failing with `conflict`. Setup through YAML configuration is not detected and SHALL be stated in the help.
+A component prune SHALL be blocked while HA lists an integration entry for that domain, naming `hactl integration delete <entry-id>`, and apply SHALL recheck immediately before dispatch, failing with `conflict`. Setup through YAML configuration is not detected and SHALL be stated in the help.
 
 #### Scenario: Component still configured
 - **GIVEN** an owned component with an integration entry in HA
 - **WHEN** the user removes its manifest entry and plans
-- **THEN** the plan reports it blocked, naming the entry and `hactl integration remove`
+- **THEN** the plan reports it blocked, naming the entry and `hactl integration delete`
 
 #### Scenario: Entry added after the plan
 - **WHEN** an integration entry for the domain appears between plan and apply

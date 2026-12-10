@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { manifestHash } from '../src/components.ts';
 import { normalizeHelper, type HelperDomain } from '../src/helpers.ts';
-import { tarBytes } from '../src/tar.ts';
+import { parseTar, tarBytes } from '../src/tar.ts';
 import { FakeHa, FakeKeychain, FakeSsh, haFixtures, hactl, tempDir } from './helpers.ts';
 
 const fixtures = await haFixtures();
@@ -404,7 +404,72 @@ test('overlapping component paths and files inside owned dirs are refused', asyn
   assert.match(result.stderr, /inside owned directory/);
 });
 
-test('a pruned component blocks in plan naming sync release; delete:true fails validation', async () => {
+test('a pruned component plans and applies a folder purge; delete:true fails validation', async () => {
+  const f = await setup();
+  const live = tree({ 'manifest.json': '{}', 'init.py': 'x = 1\n' });
+  let purged = false;
+  f.ssh.respond = () => (purged ? { code: 4 } : { code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = (command) => {
+    if (command.includes('tar -cf')) return { code: 0, stdout: live.archive };
+    purged = true;
+    return { code: 0, stdout: Buffer.from('removed manifest.json\nremoved init.py\n') };
+  };
+  await f.manifest();
+  await f.enroll();
+  assert.equal((await f.run(['adopt', 'custom-component', 'my_comp'])).exitCode, 0);
+  await f.manifest();
+  await rm(join(f.cwd, 'custom_components', 'my_comp'), { recursive: true });
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, true);
+  assert.equal(plan.outcomes[0].outcome, 'local-only');
+  assert.equal(plan.outcomes[0].operation, 'delete');
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  const journal = await f.inspect(JSON.parse(applied.stdout).journalId);
+  assert.equal(journal.operations[0].outcome, 'verified');
+  assert.equal(journal.operations[0].restartRequired, true);
+  const write = f.ssh.calls.find((call) => call.input !== undefined)!;
+  const archive = new Map(parseTar(write.input!).map((entry) => [entry.path, entry.bytes]));
+  assert.deepEqual(archive.get('remove')?.toString('utf8'), 'init.py\nmanifest.json\n');
+  assert.ok(archive.has('purge'));
+  assert.equal((await f.plan()).outcomes.length, 0);
+  await f.manifest({ kind: 'custom-component', id: 'my_comp', delete: true });
+  assert.match((await f.run(['plan'])).stderr, /^config_error:/);
+  await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
+  assert.match((await f.run(['plan'])).stderr, /^config_error:/);
+});
+
+test('a component prune is blocked while an integration entry uses the domain', async () => {
+  const f = await setup();
+  const live = tree({ 'manifest.json': '{}' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  f.ha.results['config_entries/get'] = [
+    { entry_id: 'e1', domain: 'my_comp' },
+    { entry_id: 'e2', domain: 'other' }
+  ];
+  await f.manifest();
+  await f.enroll();
+  assert.equal((await f.run(['adopt', 'custom-component', 'my_comp'])).exitCode, 0);
+  await f.manifest();
+  await rm(join(f.cwd, 'custom_components', 'my_comp'), { recursive: true });
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, true);
+  assert.equal(plan.outcomes[0].outcome, 'local-only');
+  assert.match(
+    plan.outcomes[0].blocked,
+    /integration entry still uses custom component "my_comp".*integration delete e1/
+  );
+  const applied = await f.apply(plan.planId);
+  assert.match(applied.stderr, /blocked by custom-component "my_comp"/);
+  assert.equal(
+    f.ssh.calls.filter((call) => call.input !== undefined).length,
+    0,
+    'no write was dispatched'
+  );
+});
+
+test('an integration entry appearing after the plan blocks the prune at apply', async () => {
   const f = await setup();
   const live = tree({ 'manifest.json': '{}' });
   f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
@@ -413,16 +478,42 @@ test('a pruned component blocks in plan naming sync release; delete:true fails v
   await f.enroll();
   assert.equal((await f.run(['adopt', 'custom-component', 'my_comp'])).exitCode, 0);
   await f.manifest();
-  const calls = f.ssh.calls.length;
+  await rm(join(f.cwd, 'custom_components', 'my_comp'), { recursive: true });
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].operation, 'delete');
+  f.ha.results['config_entries/get'] = [{ entry_id: 'e3', domain: 'my_comp' }];
+  const applied = await f.apply(plan.planId);
+  assert.notEqual(applied.exitCode, 0);
+  assert.match(applied.stderr, /conflict:.*integration entry still uses custom component/s);
+  assert.equal(
+    f.ssh.calls.filter((call) => call.input !== undefined).length,
+    0,
+    'no write was dispatched'
+  );
+});
+
+test('a pruned component already gone in HA converges and forgets its baseline', async () => {
+  const f = await setup();
+  const live = tree({ 'manifest.json': '{}' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  await f.manifest();
+  await f.enroll();
+  assert.equal((await f.run(['adopt', 'custom-component', 'my_comp'])).exitCode, 0);
+  await f.manifest();
+  await rm(join(f.cwd, 'custom_components', 'my_comp'), { recursive: true });
+  f.ssh.respond = () => ({ code: 4 });
   const plan = await f.plan();
   assert.equal(plan.outcomes[0].pruned, true);
-  assert.equal(plan.outcomes[0].outcome, 'divergent');
-  assert.match(plan.outcomes[0].blocked, /sync release custom-component my_comp/);
-  assert.equal(f.ssh.calls.length, calls);
-  await f.manifest({ kind: 'custom-component', id: 'my_comp', delete: true });
-  assert.match((await f.run(['plan'])).stderr, /^config_error:/);
-  await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
-  assert.match((await f.run(['plan'])).stderr, /^config_error:/);
+  assert.equal(plan.outcomes[0].outcome, 'converged');
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(
+    f.ssh.calls.filter((call) => call.input !== undefined).length,
+    0,
+    'no write was dispatched'
+  );
+  assert.equal((await f.plan()).outcomes.length, 0);
 });
 
 test('adopt and pull a component through the SSH route', async () => {
@@ -539,31 +630,85 @@ test('component update verifies read-back and marks restartRequired', async () =
   assert.equal(f.ha.sent.filter((m) => m['type'] === 'lovelace/config/save').length, 0);
 });
 
-test('omitted live files block the plan; stale remote hash fails the op', async () => {
+test('omitted live files plan an update that removes them; preimage saves the bytes', async () => {
   const f = await setup();
   const live = tree({ 'a.py': 'x', 'extra.py': 'y' });
+  const updated = tree({ 'a.py': 'x' });
+  let removed = false;
+  f.ssh.respond = () => ({ code: 0, stdout: removed ? updated.stdout : live.stdout });
+  f.ssh.respondBytes = (command) => {
+    if (command.includes('tar -cf')) return { code: 0, stdout: live.archive };
+    removed = true;
+    return { code: 0, stdout: Buffer.from('removed extra.py\n') };
+  };
+  await f.manifest();
+  await f.enroll();
+  await f.run(['adopt', 'custom-component', 'my_comp']);
+  await rm(join(f.cwd, 'custom_components', 'my_comp', 'extra.py'));
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].outcome, 'local-only');
+  assert.equal(plan.outcomes[0].operation, 'update');
+  assert.deepEqual(plan.outcomes[0].changes.removed, ['extra.py']);
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  const write = f.ssh.calls.find((call) => call.input !== undefined)!;
+  const archive = new Map(parseTar(write.input!).map((entry) => [entry.path, entry.bytes]));
+  assert.deepEqual(archive.get('remove')?.toString('utf8'), 'extra.py\n');
+  assert.ok(!archive.has('purge'));
+  const { journalId } = JSON.parse(applied.stdout);
+  const preimage = JSON.parse(
+    await readFile(join(f.privateRoot, 'preimages', journalId, '0', 'manifest.json'), 'utf8')
+  );
+  assert.deepEqual(preimage.removed, ['extra.py']);
+  assert.equal(
+    (
+      await readFile(join(f.privateRoot, 'preimages', journalId, '0', 'files', 'extra.py'), 'utf8')
+    ).toString(),
+    'y'
+  );
+  const journal = await f.inspect(journalId);
+  assert.equal(journal.operations[0].outcome, 'verified');
+  assert.equal(journal.operations[0].restartRequired, true);
+});
+
+test('a component file edited in HA and omitted locally blocks the removal', async () => {
+  const f = await setup();
+  const live = tree({ 'a.py': 'x', 'extra.py': 'y' });
+  const edited = tree({ 'a.py': 'x', 'extra.py': 'changed on the instance' });
   f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
   f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
   await f.manifest();
   await f.enroll();
   await f.run(['adopt', 'custom-component', 'my_comp']);
-  const { rm } = await import('node:fs/promises');
+  f.ssh.respond = () => ({ code: 0, stdout: edited.stdout });
   await rm(join(f.cwd, 'custom_components', 'my_comp', 'extra.py'));
-  let plan = await f.plan();
-  assert.equal(plan.outcomes[0].blocked, 'unsupported: would remove live files: extra.py');
-  // restore the file, then fail the remote guard recheck at dispatch (exit 20)
-  const { writeFile: wf } = await import('node:fs/promises');
-  await wf(join(f.cwd, 'custom_components', 'my_comp', 'extra.py'), 'y');
-  await wf(join(f.cwd, 'custom_components', 'my_comp', 'a.py'), 'changed');
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].outcome, 'divergent');
+  assert.equal(plan.outcomes[0].operation, undefined);
+});
+
+test('an interrupted removal keeps the baseline until the manifest verifies', async () => {
+  const f = await setup();
+  const live = tree({ 'a.py': 'x', 'extra.py': 'y' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
   f.ssh.respondBytes = (command) =>
-    command.includes('tar -cf') ? { code: 0, stdout: live.archive } : { code: 20 };
-  plan = await f.plan();
-  assert.equal(plan.outcomes[0].operation, 'update');
+    command.includes('tar -cf')
+      ? { code: 0, stdout: live.archive }
+      : { code: 255, stdout: Buffer.from('removed extra.py\n'), stderr: 'lost' };
+  await f.manifest();
+  await f.enroll();
+  await f.run(['adopt', 'custom-component', 'my_comp']);
+  await rm(join(f.cwd, 'custom_components', 'my_comp', 'extra.py'));
+  const plan = await f.plan();
   const applied = await f.apply(plan.planId);
   assert.notEqual(applied.exitCode, 0);
-  assert.match(applied.stderr, /changed between the check and the write/);
-  const journal = await f.inspect(applied.stderr.match(/journal ([\da-f-]{36})/)![1]!);
-  assert.equal(journal.operations[0].outcome, 'failed');
+  assert.match(applied.stderr, /Removed unknown: extra\.py/);
+  const journalId = applied.stderr.match(/journal ([\da-f-]{36})/)![1]!;
+  assert.equal((await f.inspect(journalId)).operations[0].outcome, 'unknown');
+  // live still lists extra.py: the baseline stays live's and the plan still proposes the removal
+  const next = await f.plan();
+  assert.equal(next.outcomes[0].operation, 'update');
+  assert.deepEqual(next.outcomes[0].changes.removed, ['extra.py']);
 });
 
 test('an interrupted component write is reconciled on the next apply', async () => {

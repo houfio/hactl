@@ -117,7 +117,10 @@ test('sync help explains where baselines live and how to recover them', async ()
   assert.match(overview.stdout, /\{id\}/);
   assert.match(plan.stdout, /pruned/);
   assert.match(plan.stdout, /sync release/);
+  assert.match(plan.stdout, /integration delete/);
+  assert.match(plan.stdout, /YAML\s+configuration is not detected/);
   assert.match(overview.stdout, /owned set/);
+  assert.match(overview.stdout, /purges a pruned component/);
   const pull = await hactl(['sync', 'pull', '--help'], { home });
   assert.equal(pull.exitCode, 0);
   assert.match(pull.stdout, /accept-deletion/);

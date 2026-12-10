@@ -203,6 +203,8 @@ const routeMismatch = 21;
  * Stages an uploaded tar (`manifest` lines plus `files/<path>` payloads) and swaps
  * its files into the component dir, but only when the live tree still equals the
  * expected state: `absent` or a manifest hash. Each moved file prints `moved <path>`.
+ * A `remove` entry lists live files to delete after the moves (`removed <path>` each);
+ * a `purge` entry finishes by removing the whole component dir with rmdir only.
  */
 function writeScript(domain: string, expected: 'absent' | string, expectedRoot?: string): string {
   return `${resolveScript(domain)}
@@ -211,7 +213,9 @@ mkdir -p "$base" || exit 5
 stage=$(mktemp -d "$base/.hactl-stage-XXXXXX") || exit 5
 trap 'rm -rf "$stage"' EXIT
 tar -xf - -C "$stage" || exit 5
-( cd "$stage/files" && sha256sum -cs "$stage/manifest" ) || exit 5
+if [ -s "$stage/manifest" ]; then
+  ( cd "$stage/files" && sha256sum -cs "$stage/manifest" ) || exit 5
+fi
 ${manifestOfFunction}
 if [ ${shellQuote(expected)} = absent ]; then
   [ -e "$dir" ] && exit ${guardMismatch}
@@ -229,6 +233,27 @@ while IFS= read -r line; do
   mv -f "$stage/files/$p" "$dir/$p" || exit 5
   printf 'moved %s\\n' "$p"
 done < "$stage/manifest"
+if [ -f "$stage/remove" ]; then
+  while IFS= read -r p; do
+    rm -f -- "$dir/$p"
+    printf 'removed %s\\n' "$p"
+    d=\${p%/*}
+    while [ "$d" != "$p" ] && [ -d "$dir/$d" ]; do
+      if find "$dir/$d" -mindepth 1 -maxdepth 1 ! -name __pycache__ -print -quit | grep -q .; then break; fi
+      rm -rf "$dir/$d/__pycache__" 2>/dev/null
+      rmdir "$dir/$d" 2>/dev/null || break
+      prev=$d
+      d=\${d%/*}
+      [ "$d" = "$prev" ] && break
+    done
+  done < "$stage/remove"
+fi
+if [ -f "$stage/purge" ]; then
+  find "$dir" -type d -name __pycache__ -exec rm -rf {} + 2>/dev/null || true
+  find "$dir" -type f -name '*.pyc' -exec rm -f {} + 2>/dev/null || true
+  find "$dir" -depth -mindepth 1 -type d -exec rmdir {} \\; 2>/dev/null || true
+  rmdir "$dir" 2>/dev/null || exit 5
+fi
 exit 0`;
 }
 
@@ -438,32 +463,48 @@ export function diffManifests(desired: ComponentManifest, live: ComponentManifes
   };
 }
 
-const movedLines = (stdout: Buffer): Set<string> =>
+const progressLines = (stdout: Buffer, verb: string): Set<string> =>
   new Set(
     stdout
       .toString('utf8')
       .split('\n')
-      .filter((line) => line.startsWith('moved '))
-      .map((line) => line.slice('moved '.length))
+      .filter((line) => line.startsWith(`${verb} `))
+      .map((line) => line.slice(verb.length + 1))
   );
 
-interface WriteOutcome {
+interface FileOutcome {
   readonly verified: string[];
   readonly unknown: string[];
   readonly untouched: string[];
 }
 
-/** Reports how far an ambiguous write got, per file: read-back result wins, else the moved lines. */
+interface WriteOutcome extends FileOutcome {
+  readonly removed: FileOutcome;
+}
+
+/** Reports how far an ambiguous write got, per file: read-back result wins, else the printed lines. */
 function classifyWrite(
   written: readonly string[],
+  removed: readonly string[],
   desired: ComponentManifest,
   live: ComponentManifest,
   moved: ReadonlySet<string>,
+  removedLines: ReadonlySet<string>,
   back: ComponentManifest | undefined
 ): WriteOutcome {
-  const outcome: WriteOutcome = { verified: [], unknown: [], untouched: [] };
+  const outcome: WriteOutcome = {
+    verified: [],
+    unknown: [],
+    untouched: [],
+    removed: { verified: [], unknown: [], untouched: [] }
+  };
   if (back === undefined) {
-    return { verified: [], unknown: [...written], untouched: [] };
+    return {
+      verified: [],
+      unknown: [...written],
+      untouched: [],
+      removed: { verified: [], unknown: [...removed], untouched: [] }
+    };
   }
   const desiredByPath = new Map(
     (desired.absent ? [] : desired.files).map((file) => [file.path, file])
@@ -485,6 +526,15 @@ function classifyWrite(
       outcome.unknown.push(path);
     }
   }
+  for (const path of removed) {
+    if (!backByPath.has(path)) {
+      outcome.removed.verified.push(path);
+    } else if (!removedLines.has(path)) {
+      outcome.removed.untouched.push(path);
+    } else {
+      outcome.removed.unknown.push(path);
+    }
+  }
   return outcome;
 }
 
@@ -497,28 +547,37 @@ interface TransferResult {
 /**
  * One SSH call carrying a tar of `manifest` (`<sha256>  <path>` lines) plus `files/<path>`;
  * the remote script stages, verifies, rechecks the guard and moves each file into place.
+ * `remove` lists live paths to delete afterwards; `purge` removes the whole component dir.
  */
 async function transferComponent(
   ssh: SshRunner,
   scope: ComponentScope,
   domain: string,
-  desired: PresentManifest,
+  desired: ComponentManifest,
   bytes: ReadonlyMap<string, Buffer>,
+  removed: readonly string[],
+  purge: boolean,
   expected: 'absent' | string,
   expectedRoot: string | undefined,
   mtimeSeconds: number
 ): Promise<TransferResult> {
-  const desiredByPath = new Map(desired.files.map((file) => [file.path, file]));
+  const desiredByPath = new Map(
+    (desired.absent ? [] : desired.files).map((file) => [file.path, file])
+  );
   const written = [...bytes.keys()];
   const manifest = Buffer.from(
     written.map((path) => `${desiredByPath.get(path)?.sha256 as string}  ${path}`).join('\n') +
-      '\n',
+      (written.length === 0 ? '' : '\n'),
     'utf8'
   );
   // A real mtime invalidates stale __pycache__ bytecode, which Python validates by source mtime.
   const archive = tarBytes(
     [
       { path: 'manifest', bytes: manifest },
+      ...(removed.length === 0
+        ? []
+        : [{ path: 'remove', bytes: Buffer.from(removed.join('\n') + '\n', 'utf8') }]),
+      ...(purge ? [{ path: 'purge', bytes: Buffer.alloc(0) }] : []),
       ...written.map((path) => ({ path: `files/${path}`, bytes: bytes.get(path)! }))
     ],
     mtimeSeconds
@@ -535,20 +594,26 @@ export interface ComponentPush {
   readonly scope: ComponentScope;
   readonly domain: string;
   readonly token: Secret;
-  readonly desired: PresentManifest;
+  /** `{absent: true}` purges the whole live tree. */
+  readonly desired: ComponentManifest;
   /** Read after the backup, before the guard resolves: the bytes of added + changed files. */
   readonly bytes: () => Promise<ReadonlyMap<string, Buffer>>;
   readonly live: ComponentManifest;
+  /** Without it, files live but missing from desired are left alone; an absent desired always purges. */
+  readonly removeOmitted?: boolean;
   /** The remote guard; a thunk may re-read live after the backup is saved. */
   readonly expected: 'absent' | string | (() => Promise<'absent' | string>);
   readonly expectedRoot?: string | undefined;
   readonly now: Date;
   /**
-   * Called with the replaced files' live bytes after the token check, before the write.
-   * Returns the backup's reference for the unverified message, or undefined for none.
+   * Called with the live bytes of replaced and removed files after the token check,
+   * before the write. Returns the backup's reference for the unverified message, or undefined.
    */
   readonly saveBackup?:
-    | ((replaced: ReadonlyMap<string, Buffer>) => Promise<string | undefined>)
+    | ((
+        backedUp: ReadonlyMap<string, Buffer>,
+        removed: readonly string[]
+      ) => Promise<string | undefined>)
     | undefined;
   readonly beforeDispatch?: (() => Promise<void>) | undefined;
   readonly unverifiedHint: string;
@@ -557,9 +622,11 @@ export interface ComponentPush {
 export type ComponentPushResult =
   | {
       readonly type: 'verified';
-      readonly hash: string;
+      /** null when the push purged the component. */
+      readonly hash: string | null;
       readonly added: readonly string[];
       readonly changed: readonly string[];
+      readonly removed: readonly string[];
       readonly backup?: string | undefined;
     }
   | { readonly type: 'refused'; readonly error: unknown; readonly mismatch?: 'route' | 'guard' }
@@ -576,27 +643,30 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
   const describe = describeComponent(scope, domain);
   const diff = diffManifests(desired, live);
   const written = [...diff.added, ...diff.changed];
+  const removed = args.removeOmitted === true || desired.absent ? diff.omitted : [];
   let expected: 'absent' | string;
   let bytes: ReadonlyMap<string, Buffer>;
   let backup: string | undefined;
   try {
-    const replaced = new Map<string, Buffer>();
-    if (diff.changed.length > 0) {
+    const backedUp = new Map<string, Buffer>();
+    if (diff.changed.length > 0 || removed.length > 0) {
       const entries = await fetchComponentTree(ssh, scope, domain, token);
       if (manifestHash(componentBytesManifest(entries)) !== (live.absent ? '' : live.hash)) {
         throw new ConflictError(`${describe} changed while its files were read`);
       }
       for (const entry of entries) {
-        if (diff.changed.includes(entry.path)) replaced.set(entry.path, entry.bytes);
+        if (diff.changed.includes(entry.path) || removed.includes(entry.path)) {
+          backedUp.set(entry.path, entry.bytes);
+        }
       }
       const secret = Buffer.from(token.reveal(), 'utf8');
-      if (secret.length > 0 && [...replaced.values()].some((body) => body.includes(secret))) {
+      if (secret.length > 0 && [...backedUp.values()].some((body) => body.includes(secret))) {
         throw new HaError(
           `${describe} contains the active token, so no backup was written and the live files were not changed`
         );
       }
     }
-    backup = await args.saveBackup?.(replaced);
+    backup = await args.saveBackup?.(backedUp, removed);
     bytes = await args.bytes();
     expected = typeof args.expected === 'function' ? await args.expected() : args.expected;
     await args.beforeDispatch?.();
@@ -609,6 +679,8 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     domain,
     desired,
     bytes,
+    removed,
+    desired.absent,
     expected,
     args.expectedRoot,
     Math.floor(args.now.getTime() / 1000)
@@ -625,18 +697,38 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     };
   }
   const back = await remoteManifest(args.ssh, scope, domain, token).catch(() => undefined);
-  if (result.code === 0 && back !== undefined && !back.absent && back.hash === desired.hash) {
+  const verified =
+    result.code === 0 &&
+    back !== undefined &&
+    (desired.absent ? back.absent : !back.absent && back.hash === desired.hash);
+  if (verified) {
     return {
       type: 'verified',
-      hash: desired.hash,
+      hash: desired.absent ? null : desired.hash,
       added: diff.added,
       changed: diff.changed,
+      removed,
       backup
     };
   }
-  const outcome = classifyWrite(written, desired, live, movedLines(result.stdout), back);
+  const outcome = classifyWrite(
+    written,
+    removed,
+    desired,
+    live,
+    progressLines(result.stdout, 'moved'),
+    progressLines(result.stdout, 'removed'),
+    back
+  );
   const list = (name: string, paths: readonly string[]) =>
     `${name}: ${paths.length === 0 ? 'none' : paths.map((it) => redactText(it, token)).join(', ')}`;
+  const removedPart =
+    removed.length === 0
+      ? ''
+      : ` ${list('Removed verified', outcome.removed.verified)}. ${list(
+          'Removed unknown',
+          outcome.removed.unknown
+        )}. ${list('Removed untouched', outcome.removed.untouched)}`;
   return {
     type: 'unverified',
     outcome,
@@ -644,8 +736,8 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       `push of "${domain}" did not verify. ${list('Verified', outcome.verified)}. ${list(
         'Unknown',
         outcome.unknown
-      )}. ${list('Untouched', outcome.untouched)}${
-        backup === undefined ? '' : `. Backup "${backup}"`
+      )}. ${list('Untouched', outcome.untouched)}.${removedPart}${
+        backup === undefined ? '' : ` Backup "${backup}"`
       }`,
       args.unverifiedHint
     )

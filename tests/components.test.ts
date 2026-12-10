@@ -664,7 +664,162 @@ test('push refuses live files missing from the source', async () => {
     live.hash
   ]);
   assert.match(result.stderr, /^conflict.*extra\.py/);
+  assert.match(result.stderr, /--remove-missing/);
   assert.equal(ssh.calls.length, 1);
+});
+
+test('push --dry-run --remove-missing lists the files it would remove', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  const live = remoteComponent({ 'a.py': 'x', 'legacy.py': 'gone' });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  const result = await run([
+    'components',
+    'push',
+    'my_int',
+    '--from',
+    source,
+    '--remove-missing',
+    '--dry-run'
+  ]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual((result.json() as { removed: string[] }).removed, ['legacy.py']);
+  assert.equal(ssh.calls.length, 1);
+});
+
+test('push --remove-missing cannot combine with --if-absent or an empty source', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  const empty = await tree({});
+  /* eslint-disable no-await-in-loop -- Each case is a separate refusal before connecting. */
+  for (const args of [
+    ['components', 'push', 'my_int', '--from', source, '--remove-missing', '--if-absent'],
+    ['components', 'push', 'my_int', '--from', empty, '--remove-missing', '--dry-run']
+  ]) {
+    const result = await run(args);
+    assert.match(result.stderr, /^usage_error:/, args.join(' '));
+  }
+  /* eslint-enable no-await-in-loop */
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('push --remove-missing removes omitted files after writing and backs them up', async () => {
+  const { run, ssh, state } = await setup();
+  const source = await tree({ 'a.py': 'new' });
+  const live = remoteComponent({ 'a.py': 'old', 'legacy.py': 'gone' });
+  const desired = remoteComponent({ 'a.py': 'new' });
+  answerManifests(
+    ssh,
+    { code: 0, stdout: live.manifestOut },
+    { code: 0, stdout: desired.manifestOut }
+  );
+  let uploaded: Buffer | undefined;
+  ssh.respondBytes = (_command, input) => {
+    if (input === undefined) return { code: 0, stdout: live.archive };
+    uploaded = Buffer.from(input as Uint8Array);
+    return { code: 0, stdout: Buffer.from('moved a.py\nremoved legacy.py\n') };
+  };
+  const result = await run([
+    'components',
+    'push',
+    'my_int',
+    '--from',
+    source,
+    '--remove-missing',
+    '--if-hash',
+    live.hash
+  ]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const json = result.json() as { removed: string[]; backupId: string };
+  assert.deepEqual(json.removed, ['legacy.py']);
+  const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
+  assert.equal(sent.get('remove')?.toString('utf8'), 'legacy.py\n');
+  assert.equal(sent.has('purge'), false);
+  const saved = JSON.parse(
+    await readFile(join(state, 'hactl', 'backups', `${json.backupId}.json`), 'utf8')
+  ) as { files: { path: string; base64: string }[] };
+  assert.deepEqual(saved.files.map((file) => file.path).sort(), ['a.py', 'legacy.py']);
+});
+
+test('push --remove-missing fails before writing when a removed file contains the token', async () => {
+  const { run, ssh, state } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  const live = remoteComponent({ 'a.py': 'x', 'legacy.py': 'secret token-value inside' });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
+  const result = await run([
+    'components',
+    'push',
+    'my_int',
+    '--from',
+    source,
+    '--remove-missing',
+    '--if-hash',
+    live.hash
+  ]);
+  assert.match(result.stderr, /^ha_error.*active token/);
+  assert.equal(
+    ssh.calls.filter((call) => call.input !== undefined).length,
+    0,
+    'no write was dispatched'
+  );
+  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
+});
+
+test('an interrupted removal classifies each removed file', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  const live = remoteComponent({ 'a.py': 'x', 'gone.py': 'g', 'still.py': 's', 'late.py': 'l' });
+  // Read-back still lists still.py (printed but present) and late.py (never attempted).
+  const back = remoteComponent({ 'a.py': 'x', 'still.py': 's', 'late.py': 'l' });
+  answerManifests(
+    ssh,
+    { code: 0, stdout: live.manifestOut },
+    { code: 0, stdout: back.manifestOut }
+  );
+  ssh.respondBytes = (_command, input) =>
+    input === undefined
+      ? { code: 0, stdout: live.archive }
+      : { code: 255, stderr: 'lost', stdout: Buffer.from('removed gone.py\nremoved still.py\n') };
+  const result = await run([
+    'components',
+    'push',
+    'my_int',
+    '--from',
+    source,
+    '--remove-missing',
+    '--if-hash',
+    live.hash
+  ]);
+  assert.match(result.stderr, /^ha_error.*did not verify/);
+  assert.match(result.stderr, /Removed verified: gone\.py/);
+  assert.match(result.stderr, /Removed unknown: still\.py/);
+  assert.match(result.stderr, /Removed untouched: late\.py/);
+});
+
+test('rollback restores a file a --remove-missing push removed', async () => {
+  const { run, ssh, state } = await setup();
+  const live = remoteComponent({ 'a.py': 'x' });
+  const restored = remoteComponent({ 'a.py': 'x', 'legacy.py': 'back' });
+  const backup = await componentBackup(state, {
+    files: [{ path: 'legacy.py', base64: b64('back') }]
+  });
+  answerManifests(
+    ssh,
+    { code: 0, stdout: live.manifestOut },
+    { code: 0, stdout: restored.manifestOut }
+  );
+  let uploaded: Buffer | undefined;
+  ssh.respondBytes = (_command, input) => {
+    if (input === undefined) return { code: 0, stdout: live.archive };
+    uploaded = Buffer.from(input as Uint8Array);
+    return { code: 0, stdout: Buffer.from('moved legacy.py\n') };
+  };
+  const result = await run(['rollback', backup, '--if-hash', live.hash]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual((result.json() as { restored: string[] }).restored, ['legacy.py']);
+  const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
+  assert.equal(sent.get('files/legacy.py')?.toString('utf8'), 'back');
 });
 
 test('a noop push writes nothing and saves no backup', async () => {

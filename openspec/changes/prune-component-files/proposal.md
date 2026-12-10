@@ -8,7 +8,7 @@ After `prune-owned-resources`, removing an entry deletes automations, scripts, s
 
 - Sync removes live component files that the workspace folder no longer contains, as part of an approved update, instead of reporting them unsupported.
 - A removed custom-component entry with a baseline plans as a prune of the whole `custom_components/<domain>` folder, following the pruning rule from `prune-owned-resources`.
-- A component prune is blocked while HA has an integration entry for that domain, naming `hactl integration remove <entry-id>`. The check repeats immediately before dispatch.
+- A component prune is blocked while HA has an integration entry for that domain, naming `hactl integration delete <entry-id>`. The check repeats immediately before dispatch.
 - The remote write removes files after moving new ones into place, under the same live-hash guard, prints each removal, removes folders left empty (ignoring runtime caches) and never touches paths outside the component folder.
 - Removed files are backed up with replaced files before the write: in the private sync preimage for sync, and in the standard backup for `components push`, so `rollback` restores them.
 - An interrupted or ambiguous removal reports each removed file as verified, unknown or untouched, and the baseline advances only after verification.
@@ -32,5 +32,5 @@ None.
 - `src/components.ts`: remote write script gains a removal list and empty-folder cleanup; `pushComponent` backs up removed files, accepts removals and whole-tree removal; `classifyWrite` covers removed files.
 - `src/sync.ts`, `src/sync-kinds.ts`: plan and apply component removals and prunes; the integration-entry check; preimages hold removed files.
 - `src/commands/components.ts`, `src/commands/rollback.ts`, `src/commands/sync.ts`: flag and help.
-- Tests use the SSH test double; the local test instance has no SSH route.
+- Tests use the SSH test double for the TypeScript side; the BusyBox scripts are verified by running them in a container on the local podman instance, since the local test context has no SSH route.
 - Depends on `prune-owned-resources`: implement and archive it first.

@@ -156,6 +156,7 @@ interface PushFlags {
   readonly dryRun?: boolean;
   readonly ifHash?: string;
   readonly ifAbsent?: boolean;
+  readonly removeMissing?: boolean;
 }
 
 function checkPushGuard(
@@ -206,17 +207,18 @@ async function pushLocked(
           )
         ),
       live,
+      removeOmitted: flags.removeMissing === true,
       expected: flags.ifAbsent === true ? 'absent' : (flags.ifHash as string),
       now: context.now(),
-      saveBackup: async (replaced) => {
-        if (replaced.size === 0) return undefined;
+      saveBackup: async (backedUp) => {
+        if (backedUp.size === 0) return undefined;
         return backUp(context, active, {
           kind: 'custom-component',
           id: domain,
           ssh: scope.target,
           install: scope.install,
           manifest: live,
-          files: [...replaced.entries()].map(([path, body]) => ({
+          files: [...backedUp.entries()].map(([path, body]) => ({
             path,
             base64: body.toString('base64')
           }))
@@ -233,6 +235,7 @@ async function pushLocked(
       hash: desired.hash,
       added: diff.added.map((path) => redactText(path, token)),
       changed: diff.changed.map((path) => redactText(path, token)),
+      removed: verified.removed.map((path) => redactText(path, token)),
       restartRequired: true,
       ...(verified.backup === undefined ? {} : { backupId: verified.backup })
     });
@@ -258,12 +261,15 @@ fails conflict unless the live component still has the hash from a previous
 pull or dry run, or is absent. The guard is rechecked remotely right before the
 write, and a local lock stops two hactl pushes at once, but an external editor
 can still race between check and write. Files are staged and moved one by one.
-A file present on the instance but missing from --from fails conflict because
-hactl never removes live files. When the source has nothing new to write, the
-push is a noop and no remote command runs.
+A file present on the instance but missing from --from fails conflict unless
+--remove-missing is given: then it is removed on the instance after the new
+files are in place, folders left empty are removed too, and the result lists
+it under removed. --remove-missing requires --if-hash and a non-empty source,
+and the removed files are backed up like replaced ones. When the source has
+nothing to change or remove, the push is a noop and no remote command runs.
 
-Before writing, the live bytes of every replaced file are saved as a backup in
-$XDG_STATE_HOME/hactl/backups/<backupId>.json (default
+Before writing, the live bytes of every replaced or removed file are saved as a
+backup in $XDG_STATE_HOME/hactl/backups/<backupId>.json (default
 ~/.local/state/hactl/backups), the same private recovery data \`hactl apply\`
 writes, restored with \`hactl rollback\`. A push that only adds files writes no
 backup. A failed or unverifiable write reports which files verified, which are
@@ -272,14 +278,15 @@ unknown and which were left untouched, and names the backup.
 A pushed component does not load or reload by itself: restarting Home Assistant
 is a separate manual action.
 
---dry-run prints {domain, live, hash, added, changed, unchanged} and only
-reads. Success prints {domain, hash, added, changed, restartRequired,
-backupId}.
+--dry-run prints {domain, live, hash, added, changed, removed, unchanged} and
+only reads. Success prints {domain, hash, added, changed, removed,
+restartRequired, backupId}.
 
 Recognizable secrets print as REDACTED. Others may not.
 
   hactl components push my_integration --from integrations/my_integration --if-absent
   hactl components push my_integration --from integrations/my_integration --if-hash 9f86d081884c7d659a2feaa0c55ad015
+  hactl components push my_integration --from integrations/my_integration --remove-missing --if-hash 9f86d081884c7d659a2feaa0c55ad015
   hactl components push my_integration --from integrations/my_integration --dry-run`
   },
   parameters: {
@@ -307,6 +314,11 @@ Recognizable secrets print as REDACTED. Others may not.
         kind: 'boolean',
         optional: true,
         brief: 'Fail conflict unless the component is not present on the instance'
+      },
+      removeMissing: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Remove live files missing from --from (requires --if-hash)'
       }
     },
     positional: {
@@ -324,6 +336,11 @@ Recognizable secrets print as REDACTED. Others may not.
     if (flags.ifHash !== undefined && flags.ifAbsent === true) {
       throw new UsageError('--if-hash and --if-absent cannot be combined');
     }
+    if (flags.removeMissing === true && flags.ifAbsent === true) {
+      throw new UsageError(
+        '--remove-missing cannot be combined with --if-absent: an absent component has nothing to remove'
+      );
+    }
     if (flags.dryRun !== true && flags.ifHash === undefined && flags.ifAbsent !== true) {
       throw new UsageError(
         'hactl components push requires --if-hash <sha256> or --if-absent (or use --dry-run to preview)'
@@ -334,17 +351,21 @@ Recognizable secrets print as REDACTED. Others may not.
     if (desired.absent) {
       throw new UsageError(`component source ${flags.from}: no such directory`);
     }
+    if (flags.removeMissing === true && desired.files.length === 0) {
+      throw new UsageError('--remove-missing requires a source with files');
+    }
     const live = await remoteManifest(this.ssh, scope, domain, token);
     const diff = diffManifests(desired, live);
-    if (diff.omitted.length > 0) {
+    if (diff.omitted.length > 0 && flags.removeMissing !== true) {
       throw new ConflictError(
         `${describeComponent(scope, domain)} has files missing from --from: ${diff.omitted
           .map((path) => redactText(path, token))
           .join(', ')}`,
-        'Add them to the source or delete them on the instance. hactl never removes live files.'
+        'Add them to the source or remove them on the instance with --remove-missing.'
       );
     }
     checkPushGuard(flags, scope, domain, live);
+    const removed = flags.removeMissing === true ? diff.omitted : [];
     if (flags.dryRun === true) {
       printJson(this, {
         domain,
@@ -352,16 +373,18 @@ Recognizable secrets print as REDACTED. Others may not.
         hash: desired.hash,
         added: diff.added.map((path) => redactText(path, token)),
         changed: diff.changed.map((path) => redactText(path, token)),
+        removed: removed.map((path) => redactText(path, token)),
         unchanged: diff.unchanged
       });
       return;
     }
-    if (diff.added.length === 0 && diff.changed.length === 0) {
+    if (diff.added.length === 0 && diff.changed.length === 0 && removed.length === 0) {
       printJson(this, {
         domain,
         hash: live.absent ? desired.hash : live.hash,
         added: [],
         changed: [],
+        removed: [],
         restartRequired: false
       });
       return;
@@ -383,8 +406,9 @@ Reads and writes /config/custom_components/<domain> through the active
 context's SSH target, on haos directly or inside the docker container. Only
 domains in the context's component allowlist are touched. Allow one with
 \`hactl ctx set <name> --component <domain>\`. Cached interpreter files are
-never transferred, and hactl never removes files from the instance. A push does
-not load the component: restarting Home Assistant is a separate manual action.
+never transferred, and files are removed from the instance only with
+--remove-missing. A push does not load the component: restarting Home
+Assistant is a separate manual action.
 Both commands fail before any remote call when SSH is not configured.
 
   hactl components pull my_integration --out integrations/my_integration

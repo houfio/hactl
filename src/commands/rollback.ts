@@ -180,8 +180,9 @@ An admin token is required, with an authorization refusal failing ha_error.
   registry settings such as hidden state or labels. Dashboard backups written
   before the whole-dashboard layout fail usage_error.
 - Custom component: --if-hash of the live manifest only, and the domain must be
-  in the context's component allowlist. The backup's files are laid over the
-  live tree without removing any, pushed over SSH with the hash rechecked
+  in the context's component allowlist. The backup's files — including files a
+  push removed with --remove-missing — are laid back over the live tree without
+  removing any, pushed over SSH with the hash rechecked
   remotely and verified by read-back. Success prints
   {kind, id, hash, restored, restartRequired: true}.
 The expectation is rechecked immediately before writing. A mismatch or a

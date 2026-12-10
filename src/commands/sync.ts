@@ -228,8 +228,10 @@ the review and --summary rows. A pruned item proposes a delete only while HA
 still matches its baseline, plans as converged when HA confirms it is gone
 (and apply then forgets the baseline without a write), and is blocked when HA
 changed it — restore the entry and pull, or stop managing it with
-\`hactl sync release <kind> <id>\`. A removed custom-component entry plans as
-blocked with the release hint; components are never pruned.
+\`hactl sync release <kind> <id>\`. A removed custom-component entry prunes its
+whole folder, blocked while a config entry still uses the domain — remove it
+with \`hactl integration delete <entry-id>\`. Component setup through YAML
+configuration is not detected.
 
 Lists match elements by content instead of index. Elements equal on both
 sides anchor the comparison; the rest pair by shape — the value type, then
@@ -387,7 +389,9 @@ targets, containers or allowlist entries. Only API-visible backing-file drift is
 detectable for editor kinds, not arbitrary host edits. Recovery mode, YAML-mode
 and unlisted dashboards, and YAML-defined helpers are unavailable. A listed
 dashboard without a stored body is owned and reports drift; its removal is
-never pulled. Sync never removes live files or imports component deletions.
+never pulled. Sync removes live component files the workspace folder no longer
+contains and purges a pruned component's folder, but HA-side component
+deletions are never imported.
 Sync never reloads or restarts HA. A verified component
 change marks the journal op restartRequired. Read-back verifies persistence, not asynchronous
 reload, runtime activation or health. HA exposes no stable instance ID, so a
