@@ -156,6 +156,11 @@ A mutating rollback SHALL require exactly one of `--if-hash <sha256>` or `--if-a
 - **WHEN** the user runs rollback for it with the current live manifest hash
 - **THEN** `__init__.py` has its previous bytes, files the push added remain, and the output reports `restartRequired: true`
 
+#### Scenario: Restore removed files
+- **GIVEN** a push with `--remove-missing` removed `legacy.py` and wrote a backup
+- **WHEN** the user runs rollback for it with the current live manifest hash
+- **THEN** `legacy.py` is back with its previous bytes
+
 #### Scenario: Live tree changed after the preview
 - **WHEN** the live manifest hash differs from `--if-hash` at restore time
 - **THEN** rollback fails with `conflict` and changes no file
