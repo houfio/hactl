@@ -1,7 +1,14 @@
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import type { HactlContext } from '../context.ts';
 import { resource } from '../sync-workspace.ts';
-import { applySync, enroll, exportConfig, inspectJournal, planSync } from '../sync.ts';
+import {
+  applySync,
+  enroll,
+  exportConfig,
+  inspectJournal,
+  planSync,
+  releaseConfig
+} from '../sync.ts';
 
 const positional = (placeholder: string, brief: string) => ({ placeholder, brief, parse: String });
 const kindArg = positional(
@@ -21,7 +28,9 @@ not in the workspace or Git. A new checkout, another machine or lost state
 needs \`hactl sync enroll\` again and starts without baselines: entries whose
 local body matches HA then plan as converged and an approved apply records
 their baselines, while differing entries need \`hactl sync adopt <kind> <id>
---overwrite\`, which takes HA's side (Git keeps the replaced local body).`;
+--overwrite\`, which takes HA's side (Git keeps the replaced local body).
+Losing that state also forgets prunes not yet applied: their resources stay in
+Home Assistant unmanaged instead of being deleted.`;
 
 const enrollCommand = buildCommand<{ replace?: boolean }, [string, string], HactlContext>({
   docs: {
@@ -102,7 +111,7 @@ baseline with the live one, keeping the entry's path (and a dashboard's meta
 refreshed from live) and recording the baseline. It is how entries are adopted
 again after a fresh checkout or lost state (see \`hactl sync enroll --help\`);
 it refuses an entry that already has a baseline (use \`hactl sync pull\` for
-HA-only drift), a deletion entry, or an ID with no manifest entry.
+HA-only drift) or an ID with no manifest entry.
 
 ${lostState}`
   },
@@ -143,9 +152,10 @@ const pullCommand = buildCommand<{ acceptDeletion?: boolean }, [string, string],
 ${checkoutSafety}
 Rereads the named config and replaces the local body and baseline only for
 HA-only drift. Does not adopt implicitly, overwrite local edits or change HA.
---accept-deletion imports a confirmed HA deletion as a tombstone for editor
-configs, dashboards and helpers; component deletions are never imported. A
-listed dashboard whose body disappeared keeps its entry and is not pulled.
+--accept-deletion imports a confirmed HA deletion for editor configs,
+dashboards and helpers by removing the manifest entry, its body file and its
+baseline; component deletions are never imported. A listed dashboard whose
+body disappeared keeps its entry and is not pulled.
 A component pull replaces the owned directory only after writing and verifying
 a temporary sibling. Prints kind, ID, operation and local file, dir or deleted
 as JSON. Refuses to export a body shared redaction would change, naming the
@@ -157,13 +167,43 @@ successful export is not a guarantee that it is safe to commit.`
       acceptDeletion: {
         kind: 'boolean',
         optional: true,
-        brief: 'Import confirmed HA absence as a local tombstone'
+        brief: 'Import confirmed HA absence by removing the entry, its file and its baseline'
       }
     },
     positional: { kind: 'tuple', parameters: [kindArg, idArg] }
   },
   async func(this: HactlContext, flags, kind, id) {
     await exportConfig(this, resource(kind, id), 'pull', flags.acceptDeletion === true);
+  }
+});
+
+const releaseCommand = buildCommand<{}, [string, string], HactlContext>({
+  docs: {
+    brief: 'Stop managing an owned config without changing HA',
+    fullDescription: `Stop managing an owned config without changing HA
+
+Removes the named manifest entry, its body file or component directory and its
+baseline, so the workspace no longer owns the ID and the next plan does not
+mention it. Home Assistant is not contacted or changed: the resource keeps
+running there unmanaged. This resolves a prune blocked because HA changed the
+resource — release forgets the ownership instead of deleting it. An ID with a
+baseline but no manifest entry releases by forgetting only the baseline; an ID
+with neither fails not_found.
+
+An entry whose local body differs from its baseline refuses with conflict,
+because releasing would discard changes that were not applied: apply them
+first or restore the entry. An entry without a baseline releases without that
+check. Like adopt and pull, an interrupted release finishes its bookkeeping on
+the next sync command. Prints kind, ID, operation and the removed file or dir
+as JSON.
+
+${lostState}`
+  },
+  parameters: {
+    positional: { kind: 'tuple', parameters: [kindArg, idArg] }
+  },
+  async func(this: HactlContext, _flags, kind, id) {
+    await releaseConfig(this, resource(kind, id));
   }
 });
 
@@ -181,6 +221,15 @@ value. For custom components the file lists print as {added, changed, removed}
 relative to live: "added" files exist only locally, "removed" only on the
 instance. An HA-only outcome means HA moved away from the baseline; apply
 leaves it untouched — import the drift with \`hactl sync pull <kind> <id>\`.
+
+The workspace declares the owned set: an ID with an accepted baseline but no
+manifest entry plans after the entries as a delete, marked "pruned": true in
+the review and --summary rows. A pruned item proposes a delete only while HA
+still matches its baseline, plans as converged when HA confirms it is gone
+(and apply then forgets the baseline without a write), and is blocked when HA
+changed it — restore the entry and pull, or stop managing it with
+\`hactl sync release <kind> <id>\`. A removed custom-component entry plans as
+blocked with the release hint; components are never pruned.
 
 Lists match elements by content instead of index. Elements equal on both
 sides anchor the comparison; the rest pair by shape — the value type, then
@@ -232,9 +281,9 @@ ${checkoutSafety}
 Requires the same plan ID positionally and in --approve. Checks the enrolled
 target, local inputs, references and all write preconditions before any write.
 Each operation rechecks live state just before dispatch, client-side, not
-atomic compare-and-swap. Only explicit tombstones with accepted ownership can
-delete. HA-only changes stay untouched. Stops at the first failure. Earlier
-verified writes stay in place.
+atomic compare-and-swap. Only a pruned ID — owned by an accepted baseline but
+removed from the manifest — can be deleted. HA-only changes stay untouched.
+Stops at the first failure. Earlier verified writes stay in place.
 
 Success prints JSON {journalId, planId, phase, persistenceVerified}. Once
 journaling begins, a failure leaves stdout empty and gives a journal ID in the
@@ -287,7 +336,8 @@ export const syncRoutes = buildRouteMap({
     plan: planCommand,
     pull: pullCommand,
     apply: applyCommand,
-    journal: journalCommand
+    journal: journalCommand,
+    release: releaseCommand
   },
   docs: {
     brief: 'Review and deploy explicitly owned configs',
@@ -298,9 +348,10 @@ Git. ${checkoutSafety}
 Each checkout needs separate enrollment. Create hactl-sync.json with strict
 version 2:
   {"version":2,"resources":[{"kind":"script","id":"example","file":"example.json"}]}
-Use a relative JSON object body file (no symlinks; .yaml/.yml for dashboards),
-or replace "file" with "delete":true to propose deletion of an already enrolled
-ID. A missing file is an error. Removing an entry never deletes it in HA.
+Use a relative JSON object body file (no symlinks; .yaml/.yml for dashboards).
+A missing file is an error. The workspace declares the owned set: an ID with
+an accepted baseline but no manifest entry is proposed as a delete (a prune)
+in the reviewed plan.
 An optional "layout" object maps a sync kind to a path template containing
 {id} exactly once, e.g. {"automation":"automations/{id}.json"}: adopt uses it
 unless --path overrides it. Existing entries keep their path; moving a file
@@ -314,6 +365,8 @@ stays a manual rename plus a manifest edit.
   apply <id> --approve <id>
                           Approve and apply exactly the reviewed plan, with private journaling.
   journal <id>            Read a redacted journal locally without contacting HA.
+  release <kind> <id>     Stop managing an ID without contacting HA:
+                          removes the entry, its file or dir and its baseline.
 
 Only apply can change HA. After interruption or an unknown outcome, sync
 reconciles only verified results before requiring a fresh plan: no replay or
@@ -326,9 +379,7 @@ ${lostState}
 Manifest entries are {kind, id, file} for editor kinds and helpers (JSON bodies;
 helper ids are <domain>.<id>), {kind: dashboard, id, file, meta} for dashboards
 (.yaml/.yml bodies plus a required meta block with title, icon, sidebar and
-requireAdmin), {kind: custom-component, id: <domain>, dir: <path>} for
-components, and {kind, id, delete: true} tombstones for every kind but
-custom-component.
+requireAdmin), {kind: custom-component, id: <domain>, dir: <path>} for components.
 Sync reads editor configs through the REST API and dashboards and helpers
 through the WebSocket API. Components go through the enrolled SSH route and
 require the domain in the context's allowlist. The workspace cannot grant SSH

@@ -29,11 +29,7 @@ export interface Resource {
 }
 
 export type Entry = Resource &
-  (
-    | { readonly file: string; readonly meta?: DashboardMeta }
-    | { readonly dir: string }
-    | { readonly delete: true }
-  );
+  ({ readonly file: string; readonly meta?: DashboardMeta } | { readonly dir: string });
 export type Fingerprint = string | null;
 
 interface Captured {
@@ -291,21 +287,13 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
     const expected = 3 + (meta !== undefined ? 1 : 0);
     if (!isObject(item) || Object.keys(item).length !== expected) {
       throw new ConfigError(
-        'sync entries must contain only kind, id and file, dir or delete, plus meta for dashboards'
+        'sync entries must contain only kind, id and file or dir, plus meta for dashboards'
       );
     }
     const ref = resource(item['kind'], item['id']);
     const key = keyOf(ref);
     if (keys.has(key)) throw new ConfigError(`duplicate sync identity "${key}"`);
     keys.add(key);
-    if (item['delete'] === true) {
-      if (ref.kind === 'custom-component') {
-        throw new ConfigError('custom-component tombstones are not supported');
-      }
-      if (meta !== undefined) throw new ConfigError('sync tombstones carry no meta');
-      entries.push({ ...ref, delete: true });
-      continue;
-    }
     if (typeof item['dir'] === 'string') {
       if (ref.kind !== 'custom-component') {
         throw new ConfigError('only custom-component entries can own a directory');
@@ -342,7 +330,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
       throw new ConfigError(
         ref.kind === 'custom-component'
           ? 'custom-component entries require a dir path'
-          : 'sync entries require a body file or an explicit delete: true'
+          : 'sync entries require a body file'
       );
     }
     if (ref.kind === 'dashboard') {

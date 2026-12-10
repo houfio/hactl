@@ -62,7 +62,6 @@ export type Desired =
     };
 
 export function desiredOf(workspace: Workspace, entry: Entry): Desired {
-  if ('delete' in entry) return { type: 'absent' };
   if ('dir' in entry) {
     const captured = workspace.dirs.get(entry.dir)!;
     return { type: 'tree', manifest: captured.manifest, files: captured.files };
@@ -317,8 +316,7 @@ export type ExportPayload =
       readonly dir: string;
       readonly manifest: PresentManifest;
       readonly files: Map<string, Buffer>;
-    }
-  | { readonly type: 'delete'; readonly file: string };
+    };
 
 /** Serializes live state into workspace bytes; dashboard YAML must re-parse to the same semantic. */
 export async function exportLive(

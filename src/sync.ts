@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, realpath } from 'node:fs/promises';
+import { mkdir, realpath, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { resolveActiveContext, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
@@ -74,13 +74,13 @@ import {
   manifestBytes,
   manifestName,
   readWorkspace,
-  requireFreeFile,
   requireFreePath,
   requireSameFile,
   type Entry,
   type Fingerprint,
   type Layout,
   type Resource,
+  type SyncKind,
   type Workspace
 } from './sync-workspace.ts';
 import { isObject } from './util.ts';
@@ -105,6 +105,22 @@ async function setBaseline(
   await save(enrollmentPath(folder, enrollment.root), enrollment);
 }
 
+async function forgetBaseline(folder: string, enrollment: Enrollment, ref: Resource) {
+  delete enrollment.baseline[keyOf(ref)];
+  await save(enrollmentPath(folder, enrollment.root), enrollment);
+}
+
+/** An absent fingerprint means the ID is no longer owned: forget the key instead of recording null. */
+const recordBaseline = (
+  folder: string,
+  enrollment: Enrollment,
+  ref: Resource,
+  value: Fingerprint
+) =>
+  value === null
+    ? forgetBaseline(folder, enrollment, ref)
+    : setBaseline(folder, enrollment, ref, value);
+
 async function recoverLocal(folder: string, enrollment: Enrollment, workspace: Workspace) {
   const path = intentPath(folder, enrollment.id);
   const intent = await load<Intent>(path);
@@ -112,8 +128,12 @@ async function recoverLocal(folder: string, enrollment: Enrollment, workspace: W
   if (workspace.digest !== intent.result) {
     throw new ConflictError('an interrupted sync export needs local repair', repair);
   }
-  if (intent.absentFile !== undefined) await requireFreeFile(workspace.root, intent.absentFile);
-  await setBaseline(folder, enrollment, intent.resource, intent.value);
+  if (intent.absentPath !== undefined) await requireFreePath(workspace.root, intent.absentPath);
+  if (intent.forget === true) {
+    await forgetBaseline(folder, enrollment, intent.resource);
+  } else {
+    await recordBaseline(folder, enrollment, intent.resource, intent.value ?? null);
+  }
   await remove(path);
 }
 
@@ -231,6 +251,77 @@ function layoutSource(ref: Resource, layout: Layout | undefined): string | undef
   return rendered;
 }
 
+interface Expected {
+  readonly ref: Resource;
+  readonly entry?: Entry;
+  readonly pruned?: true;
+  readonly desired: Desired;
+}
+
+/** Manifest entries, then owned IDs without an entry sorted by kind and ID as absent desired state. */
+function expectedItems(workspace: Workspace, enrollment: Enrollment): Expected[] {
+  const items: Expected[] = workspace.entries.map((entry) => ({
+    ref: entry,
+    entry,
+    desired: desiredOf(workspace, entry)
+  }));
+  const owned = new Set(workspace.entries.map((entry) => keyOf(entry)));
+  const pruned = Object.keys(enrollment.baseline)
+    .filter((key) => !owned.has(key))
+    .sort();
+  for (const key of pruned) {
+    const split = key.indexOf(':');
+    items.push({
+      ref: { kind: key.slice(0, split) as SyncKind, id: key.slice(split + 1) },
+      pruned: true,
+      desired: { type: 'absent' }
+    });
+  }
+  return items;
+}
+
+/** Remove an entry, its file or directory and the baseline, recoverable through the same intent as exports. */
+async function removeOwnedEntry(
+  sync: Sync,
+  workspace: Workspace,
+  ref: Resource,
+  original: Entry,
+  removedPath: string
+): Promise<void> {
+  const { folder, enrollment } = sync;
+  const entries = workspace.entries.filter((item) => item !== original);
+  const manifest = manifestBytes(entries, workspace.layout);
+  const files = new Map(workspace.files);
+  files.delete(removedPath);
+  const dirs = new Map(workspace.dirs);
+  dirs.delete(removedPath);
+  const intent: Intent = {
+    version: 1,
+    resource: ref,
+    result: inputDigest(manifest, entries, files, dirs),
+    forget: true,
+    absentPath: removedPath
+  };
+  if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
+    throw new ConflictError('workspace changed during export');
+  }
+  await save(intentPath(folder, enrollment.id), intent);
+  if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
+    throw new ConflictError('workspace changed during export', repair);
+  }
+  const file = workspace.files.get(removedPath);
+  if (file !== undefined) {
+    await requireSameFile(workspace.root, removedPath, file.bytes);
+    await remove(join(workspace.root, removedPath));
+  } else {
+    await rm(join(workspace.root, removedPath), { recursive: true, force: true });
+  }
+  if (!manifest.equals(workspace.manifest)) {
+    await replaceBytes(join(workspace.root, manifestName), manifest);
+  }
+  await recoverLocal(folder, enrollment, await readWorkspace(workspace.root));
+}
+
 export async function exportConfig(
   context: HactlContext,
   ref: Resource,
@@ -269,11 +360,6 @@ export async function exportConfig(
         throw new ConflictError(
           'adopt --overwrite needs an existing manifest entry',
           `Run \`hactl sync adopt ${ref.kind} ${ref.id}\` without --overwrite.`
-        );
-      }
-      if ('delete' in original) {
-        throw new ConflictError(
-          'adopt --overwrite cannot apply: a deletion entry has no local body'
         );
       }
       if (baseline !== undefined) {
@@ -336,18 +422,18 @@ export async function exportConfig(
           : 'dir' in original
             ? original.dir
             : undefined;
-    const payload =
-      live.state === 'absent'
-        ? ({ type: 'delete', file: source as string } as const)
-        : await exportLive(io, ref, live, source);
+    if (live.state === 'absent') {
+      await removeOwnedEntry(sync, workspace, ref, original!, source!);
+      printJson(context, redactData({ ...ref, operation: mode, deleted: true }, active.token));
+      return;
+    }
+    const payload = await exportLive(io, ref, live, source);
     const entry: Entry =
-      payload.type === 'delete'
-        ? { ...ref, delete: true }
-        : payload.type === 'dir'
-          ? { ...ref, dir: payload.dir }
-          : payload.meta !== undefined
-            ? { ...ref, file: payload.file, meta: payload.meta }
-            : { ...ref, file: payload.file };
+      payload.type === 'dir'
+        ? { ...ref, dir: payload.dir }
+        : payload.meta !== undefined
+          ? { ...ref, file: payload.file, meta: payload.meta }
+          : { ...ref, file: payload.file };
     const entries =
       original === undefined
         ? [...workspace.entries, entry]
@@ -355,7 +441,7 @@ export async function exportConfig(
     const manifest = manifestBytes(entries, workspace.layout);
     const files = new Map(workspace.files);
     const dirs = new Map(workspace.dirs);
-    const create = original === undefined || 'delete' in original;
+    const create = original === undefined;
     if (payload.type === 'file') {
       if (create) {
         if (files.has(payload.file) || dirs.has(payload.file)) {
@@ -377,8 +463,7 @@ export async function exportConfig(
       version: 1,
       resource: ref,
       result: inputDigest(manifest, entries, files, dirs),
-      value: live.semantic,
-      ...(payload.type === 'delete' ? { absentFile: payload.file } : {})
+      value: live.semantic
     };
     if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
       throw new ConflictError('workspace changed during export');
@@ -406,10 +491,6 @@ export async function exportConfig(
     if (!manifest.equals(workspace.manifest)) {
       await replaceBytes(join(workspace.root, manifestName), manifest);
     }
-    if (payload.type === 'delete') {
-      await requireSameFile(workspace.root, payload.file, workspace.files.get(payload.file)!.bytes);
-      await remove(join(workspace.root, payload.file));
-    }
     await recoverLocal(folder, enrollment, await readWorkspace(workspace.root));
     printJson(
       context,
@@ -417,12 +498,46 @@ export async function exportConfig(
         {
           ...ref,
           operation: mode,
-          ...(payload.type === 'delete'
-            ? { deleted: true }
-            : payload.type === 'dir'
-              ? { dir: payload.dir }
-              : { file: payload.file }),
+          ...(payload.type === 'dir' ? { dir: payload.dir } : { file: payload.file }),
           ...(overwrite ? { overwritten: true } : {})
+        },
+        active.token
+      )
+    );
+  });
+}
+
+export async function releaseConfig(context: HactlContext, ref: Resource) {
+  await withEnrollment(context, async (sync) => {
+    const { active, enrollment, folder } = sync;
+    const workspace = await workspaceOf(sync);
+    const key = keyOf(ref);
+    const original = workspace.entries.find((entry) => keyOf(entry) === key);
+    const baseline = enrollment.baseline[key];
+    if (original === undefined) {
+      if (baseline === undefined) {
+        throw new NotFoundError(
+          `nothing to release: no manifest entry or baseline for ${ref.kind} "${ref.id}"`
+        );
+      }
+      await forgetBaseline(folder, enrollment, ref);
+      printJson(context, redactData({ ...ref, operation: 'release' }, active.token));
+      return;
+    }
+    if (baseline !== undefined && semanticOf(ref, desiredOf(workspace, original)) !== baseline) {
+      throw new ConflictError(
+        'release would discard local changes that were not applied: apply them first or restore the entry'
+      );
+    }
+    const removedPath = 'file' in original ? original.file : original.dir;
+    await removeOwnedEntry(sync, workspace, ref, original, removedPath);
+    printJson(
+      context,
+      redactData(
+        {
+          ...ref,
+          operation: 'release',
+          ...('file' in original ? { file: original.file } : { dir: original.dir })
         },
         active.token
       )
@@ -454,33 +569,40 @@ export async function planSync(context: HactlContext, summary = false) {
     const items: PlanItem[] = [];
     const review = [];
     /* eslint-disable no-await-in-loop -- Bound HA reads and retain manifest order. */
-    for (const entry of workspace.entries) {
-      const { kind, id } = entry;
-      const ref = { kind, id };
-      const desired = desiredOf(workspace, entry);
+    for (const wanted of expectedItems(workspace, enrollment)) {
+      const { ref, desired, pruned } = wanted;
+      const { kind, id } = ref;
       const fingerprint = semanticOf(ref, desired);
-      const live = await readLive(sync.io, ref);
-      const baseline = enrollment.baseline[keyOf(entry)];
+      const baseline = enrollment.baseline[keyOf(ref)];
       let outcome: Outcome;
       let operation: Operation | undefined;
       let blocked: string | undefined;
       let issues: Awaited<ReturnType<typeof validateKindWrite>> = [];
+      if (pruned === true && kindFamily(ref) === 'component') {
+        outcome = 'divergent';
+        blocked = `sync does not delete custom components: stop managing it with \`hactl sync release custom-component ${id}\``;
+        items.push({
+          ...ref,
+          outcome,
+          expected: 'unavailable',
+          desired: fingerprint,
+          pruned: true,
+          blocked: true
+        });
+        review.push({ ...ref, outcome, operation, blocked, pruned: true, changes: [] });
+        continue;
+      }
+      const live = await readLive(sync.io, ref);
       if (live.state === 'unavailable') {
         outcome = 'unavailable';
         blocked = causeMessage(live.error);
-      } else if (
-        baseline === undefined &&
-        (desired.type === 'absent' || live.state === 'present')
-      ) {
-        if (desired.type !== 'absent' && fingerprint === live.semantic) {
+      } else if (baseline === undefined && live.state === 'present') {
+        if (fingerprint === live.semantic) {
           // No baseline to drift from, but local equals live: apply records it.
           outcome = 'converged';
         } else {
           outcome = 'divergent';
-          blocked =
-            desired.type === 'absent'
-              ? 'delete requires prior enrolled ownership'
-              : `existing config differs from the local body: make them match, or replace the local body with \`hactl sync adopt ${kind} ${id} --overwrite\``;
+          blocked = `existing config differs from the local body: make them match, or replace the local body with \`hactl sync adopt ${kind} ${id} --overwrite\``;
         }
       } else if (
         desired.type !== 'absent' &&
@@ -508,6 +630,8 @@ export async function planSync(context: HactlContext, summary = false) {
             outcome = error instanceof ConflictError ? 'divergent' : 'unavailable';
             blocked = causeMessage(error);
           }
+        } else if (outcome === 'divergent' && pruned === true) {
+          blocked = `changed in Home Assistant since the last sync: restore the entry and run \`hactl sync pull ${kind} ${id}\`, or stop managing it with \`hactl sync release ${kind} ${id}\``;
         }
       }
       const item: PlanItem = {
@@ -516,7 +640,8 @@ export async function planSync(context: HactlContext, summary = false) {
         expected: live.state === 'unavailable' ? 'unavailable' : live.hash,
         desired: fingerprint,
         ...(operation === undefined ? {} : { operation }),
-        ...(blocked === undefined ? {} : { blocked: true })
+        ...(blocked === undefined ? {} : { blocked: true }),
+        ...(pruned === true ? { pruned: true } : {})
       };
       items.push(item);
       review.push({
@@ -524,6 +649,7 @@ export async function planSync(context: HactlContext, summary = false) {
         outcome,
         operation,
         blocked,
+        ...(pruned === true ? { pruned: true } : {}),
         ...(issues.length === 0 ? {} : { issues }),
         changes: live.state === 'unavailable' ? [] : reviewChanges(ref, live, desired, active.token)
       });
@@ -545,6 +671,7 @@ export async function planSync(context: HactlContext, summary = false) {
         outcome: item.outcome,
         operation: item.operation,
         blocked: item.blocked,
+        ...(item.pruned === true ? { pruned: true } : {}),
         changes: Array.isArray(changes)
           ? changes.length
           : files.added.length + files.changed.length + files.removed.length
@@ -617,11 +744,11 @@ async function recoverApply(sync: Sync, pending: Journal[]) {
           live.state !== 'unavailable' &&
           kindFamily(op) !== 'component'
         ) {
-          await setBaseline(folder, enrollment, op, live.semantic);
+          await recordBaseline(folder, enrollment, op, live.semantic);
         }
         await save(journalPath(folder, journal.id), journal);
       }
-      if (op.outcome === 'verified') await setBaseline(folder, enrollment, op, op.desired);
+      if (op.outcome === 'verified') await recordBaseline(folder, enrollment, op, op.desired);
     }
     await save(enrollmentPath(folder, enrollment.root), { ...enrollment, revision: randomUUID() });
     journal.phase = journal.phase === 'preflight' ? 'refused' : 'halted';
@@ -642,13 +769,14 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
       newPlan
     );
   }
-  if (plan.items.length !== workspace.entries.length)
+  const expected = expectedItems(workspace, sync.enrollment);
+  if (plan.items.length !== expected.length)
     throw new ConflictError('plan inputs no longer match', newPlan);
   /* eslint-disable no-await-in-loop -- Refuse on the first failed precondition, before dispatch. */
   for (const [index, item] of plan.items.entries()) {
-    const entry = workspace.entries[index]!;
-    const desired = desiredOf(workspace, entry);
-    if (keyOf(item) !== keyOf(entry) || semanticOf(entry, desired) !== item.desired) {
+    const wanted = expected[index]!;
+    const desired = wanted.desired;
+    if (keyOf(item) !== keyOf(wanted.ref) || semanticOf(wanted.ref, desired) !== item.desired) {
       throw new ConflictError('plan inputs no longer match', newPlan);
     }
     if (item.blocked || item.outcome === 'divergent' || item.outcome === 'unavailable') {
@@ -661,12 +789,9 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
     if (item.operation === undefined) continue;
     if (
       item.operation === 'delete' &&
-      (desired.type !== 'absent' || !Object.hasOwn(sync.enrollment.baseline, keyOf(item)))
+      (wanted.pruned !== true || !Object.hasOwn(sync.enrollment.baseline, keyOf(item)))
     ) {
-      throw new ConflictError(
-        'delete requires explicit deletion and prior enrolled ownership',
-        newPlan
-      );
+      throw new ConflictError('delete requires prior enrolled ownership', newPlan);
     }
     try {
       checkPreimage(sync, live.body);
@@ -753,7 +878,7 @@ async function executeWrite(
   if (live.state !== 'unavailable' && live.semantic === op.desired) {
     op.outcome = 'verified';
     await save(path, journal);
-    await setBaseline(folder, enrollment, op, op.desired);
+    await recordBaseline(folder, enrollment, op, op.desired);
     if (rejected === undefined) return;
     journal.phase = 'halted';
     await save(path, journal);
@@ -770,7 +895,7 @@ async function executeWrite(
     refused || (live.state !== 'unavailable' && rejected === undefined) ? 'failed' : 'unknown';
   if (op.outcome === 'unknown') journal.needsReconciliation = true;
   if (live.state !== 'unavailable' && kindFamily(item) !== 'component') {
-    await setBaseline(folder, enrollment, item, live.semantic);
+    await recordBaseline(folder, enrollment, item, live.semantic);
   }
   await save(path, journal);
   throw rejected?.error ?? new HaError('config persistence could not be verified');
@@ -953,23 +1078,16 @@ export async function applySync(context: HactlContext, id: string, approval: str
       }
       journal.phase = 'applying';
       await save(path, journal);
+      const expected = expectedItems(workspace, enrollment);
       let index = 0;
       /* eslint-disable no-await-in-loop -- Verify and journal each operation before continuing. */
-      for (const [entryIndex, item] of plan.items.entries()) {
+      for (const [itemIndex, item] of plan.items.entries()) {
         if (item.operation === undefined) continue;
         const op = journal.operations[index]!;
         try {
-          await executeWrite(
-            sync,
-            journal,
-            item,
-            op,
-            index++,
-            desiredOf(workspace, workspace.entries[entryIndex]!),
-            () => {
-              dispatched = true;
-            }
-          );
+          await executeWrite(sync, journal, item, op, index++, expected[itemIndex]!.desired, () => {
+            dispatched = true;
+          });
         } catch (error) {
           if (op.outcome === 'in-flight' || op.outcome === 'verified') throw error;
           journal.phase = dispatched ? 'halted' : 'refused';
@@ -987,7 +1105,7 @@ export async function applySync(context: HactlContext, id: string, approval: str
             );
           }
           await requireLive(sync, item);
-          await setBaseline(folder, enrollment, item, item.desired);
+          await recordBaseline(folder, enrollment, item, item.desired);
         }
       } catch (error) {
         journal.phase = dispatched ? 'halted' : 'refused';

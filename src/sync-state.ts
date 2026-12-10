@@ -32,8 +32,11 @@ export interface Intent {
   readonly version: 1;
   readonly resource: Resource;
   readonly result: string;
-  readonly value: Fingerprint;
-  readonly absentFile?: string;
+  readonly value?: Fingerprint;
+  /** A file or component directory the export removed locally. */
+  readonly absentPath?: string;
+  /** Forget the baseline instead of recording a value (entry removal). */
+  readonly forget?: true;
 }
 
 export type Outcome =
@@ -51,6 +54,7 @@ export interface PlanItem extends Resource {
   readonly desired: Fingerprint;
   readonly operation?: Operation;
   readonly blocked?: boolean;
+  readonly pruned?: true;
 }
 
 export interface Plan extends Target {

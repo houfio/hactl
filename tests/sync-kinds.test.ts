@@ -375,10 +375,11 @@ test('dashboard pull replaces the local body; --accept-deletion imports a deleti
   assert.match(pull.stderr, /accept-deletion/);
   pull = await f.run(['pull', 'dashboard', 'main', '--accept-deletion']);
   assert.equal(pull.exitCode, 0, pull.stderr);
+  assert.equal(JSON.parse(pull.stdout).deleted, true);
   const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
-  assert.deepEqual(manifest.resources, [{ kind: 'dashboard', id: 'main', delete: true }]);
+  assert.deepEqual(manifest.resources, []);
   await assert.rejects(stat(join(f.cwd, 'dashboard-main.yaml')));
-  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  assert.equal((await f.plan()).outcomes.length, 0);
 });
 
 test('overlapping component paths and files inside owned dirs are refused', async () => {
@@ -403,19 +404,25 @@ test('overlapping component paths and files inside owned dirs are refused', asyn
   assert.match(result.stderr, /inside owned directory/);
 });
 
-test('component tombstones are refused; unowned storage tombstones block in plan', async () => {
+test('a pruned component blocks in plan naming sync release; delete:true fails validation', async () => {
   const f = await setup();
+  const live = tree({ 'manifest.json': '{}' });
+  f.ssh.respond = () => ({ code: 0, stdout: live.stdout });
+  f.ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
   await f.manifest();
   await f.enroll();
-  await f.manifest({ kind: 'custom-component', id: 'my_comp', delete: true });
-  let result = await f.run(['plan']);
-  assert.match(result.stderr, /tombstones are not supported/);
-  await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
+  assert.equal((await f.run(['adopt', 'custom-component', 'my_comp'])).exitCode, 0);
+  await f.manifest();
+  const calls = f.ssh.calls.length;
   const plan = await f.plan();
-  assert.match(plan.outcomes[0].blocked, /ownership/);
-  await f.manifest({ kind: 'helper', id: 'input_boolean.flag', delete: true });
-  const helperPlan = await f.plan();
-  assert.match(helperPlan.outcomes[0].blocked, /ownership/);
+  assert.equal(plan.outcomes[0].pruned, true);
+  assert.equal(plan.outcomes[0].outcome, 'divergent');
+  assert.match(plan.outcomes[0].blocked, /sync release custom-component my_comp/);
+  assert.equal(f.ssh.calls.length, calls);
+  await f.manifest({ kind: 'custom-component', id: 'my_comp', delete: true });
+  assert.match((await f.run(['plan'])).stderr, /^config_error:/);
+  await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
+  assert.match((await f.run(['plan'])).stderr, /^config_error:/);
 });
 
 test('adopt and pull a component through the SSH route', async () => {
@@ -652,22 +659,23 @@ test('a panel-served path blocks the dashboard create', async () => {
   assert.match(plan.outcomes[0].blocked, /already serves a panel/);
 });
 
-test('an approved dashboard tombstone deletes it through the adapter', async () => {
+test('an approved dashboard prune deletes it through the adapter', async () => {
   const f = await setup();
   f.dashboards([{ url_path: 'main' }]);
   f.bodies.set('main', { views: [] });
   await f.manifest();
   await f.enroll();
   await f.run(['adopt', 'dashboard', 'main']);
-  await f.manifest({ kind: 'dashboard', id: 'main', delete: true });
+  await f.manifest();
   const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, true);
   assert.equal(plan.outcomes[0].operation, 'delete');
   const applied = await f.apply(plan.planId);
   assert.equal(applied.exitCode, 0, applied.stderr);
   assert.equal(f.dash.length, 0);
   const journal = await f.inspect(JSON.parse(applied.stdout).journalId);
   assert.equal(journal.operations[0].outcome, 'verified');
-  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  assert.equal((await f.plan()).outcomes.length, 0);
 });
 
 test('a body removed while listed reports drift and is never pulled as a deletion', async () => {
@@ -720,7 +728,7 @@ test('a failed body save after create is finished by the next plan', async () =>
   assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
 });
 
-test('helper sync lifecycle: create, update and tombstone', async () => {
+test('helper sync lifecycle: create, update and prune', async () => {
   const f = await setup();
   await f.manifest({ kind: 'helper', id: 'input_boolean.flag', file: 'flag.json' });
   await writeFile(join(f.cwd, 'flag.json'), '{}');
@@ -736,7 +744,7 @@ test('helper sync lifecycle: create, update and tombstone', async () => {
   applied = await f.apply(update.planId);
   assert.equal(applied.exitCode, 0, applied.stderr);
   assert.equal(f.helpers.get('input_boolean.flag')?.['name'], 'Named');
-  await f.manifest({ kind: 'helper', id: 'input_boolean.flag', delete: true });
+  await f.manifest();
   const remove = await f.plan();
   assert.equal(remove.outcomes[0].operation, 'delete');
   applied = await f.apply(remove.planId);
@@ -785,7 +793,7 @@ test('a YAML-defined helper is unavailable in plan', async () => {
   assert.equal((await f.plan()).outcomes[0].outcome, 'unavailable');
 });
 
-test('helper pull --accept-deletion writes a tombstone', async () => {
+test('helper pull --accept-deletion removes the entry and its baseline', async () => {
   const f = await setup();
   f.helpers.set('input_boolean.flag', { id: 'flag', name: 'flag' });
   await f.manifest();
@@ -796,10 +804,9 @@ test('helper pull --accept-deletion writes a tombstone', async () => {
   const pull = await f.run(['pull', 'helper', 'input_boolean.flag', '--accept-deletion']);
   assert.equal(pull.exitCode, 0, pull.stderr);
   const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
-  assert.deepEqual(manifest.resources, [
-    { kind: 'helper', id: 'input_boolean.flag', delete: true }
-  ]);
+  assert.deepEqual(manifest.resources, []);
   await assert.rejects(stat(join(f.cwd, 'helper-input_boolean.flag.json')));
+  assert.equal((await f.plan()).outcomes.length, 0);
 });
 
 test('unbaselined dashboard and component entries converge, then apply records baselines', async () => {

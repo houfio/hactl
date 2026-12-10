@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, stat, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { configHash } from '../src/config-store.ts';
@@ -17,7 +17,7 @@ const fixtures = await haFixtures();
 const url = 'https://ha.example';
 const script = (id: string, alias = id) => ({ alias, sequence: [] });
 const entry = (id: string) => ({ kind: 'script', id, file: `${id}.json` });
-const tombstone = (id: string) => ({ kind: 'script', id, delete: true });
+
 const absent = () => jsonResponse({ message: 'Resource not found' }, 404);
 
 async function setup() {
@@ -206,7 +206,7 @@ test('adopt, three-way plan, approved apply, converged acceptance and pull of de
   f.configs.delete('script:item');
   assert.match((await f.run(['pull', 'script', 'item'])).stderr, /accept-deletion/);
   assert.equal((await f.run(['pull', 'script', 'item', '--accept-deletion'])).stderr, '');
-  assert.equal((await f.plan()).outcomes[0].outcome, 'unchanged');
+  assert.equal((await f.plan()).outcomes.length, 0);
   assert.equal(f.writes().length, 1);
 });
 
@@ -220,12 +220,11 @@ test('absence, storage normalization, YAML collisions, and explicit ownership', 
   await f.body('automation-a.json', { alias: 'rule', trigger: [], triggers: [] });
   assert.match((await f.run(['plan'])).stderr, /cannot contain both/);
   await f.body('new.json', script('new'));
-  await f.manifest(entry('new'), tombstone('never'));
+  await f.manifest(entry('new'));
   const candidate = await f.plan();
   assert.equal(candidate.outcomes[0].operation, 'create');
-  assert.match(candidate.outcomes[1].blocked, /ownership/);
-  assert.match((await f.apply(candidate.planId)).stderr, /^conflict:/);
   f.configs.set('script:new', script('new', 'different'));
+  assert.match((await f.apply(candidate.planId)).stderr, /^conflict:/);
   assert.match(
     (await f.plan()).outcomes[0].blocked,
     /differs from the local body.*sync adopt script new --overwrite/
@@ -593,14 +592,21 @@ test('an unbaselined entry that differs plans divergent naming adopt --overwrite
   assert.equal(f.writes().length, 0);
 });
 
-test('an unbaselined tombstone is still refused', async () => {
+test('a delete:true manifest entry fails validation before contacting HA', async () => {
   const f = await setup();
-  f.configs.set('script:a', script('a'));
-  await f.manifest(tombstone('a'));
+  await f.manifest({ kind: 'script', id: 'a', delete: true });
+  assert.match((await f.enroll()).stderr, /^config_error:/);
+  await f.manifest();
   await f.enroll();
-  const plan = await f.plan();
-  assert.equal(plan.outcomes[0].outcome, 'divergent');
-  assert.match(plan.outcomes[0].blocked, /prior enrolled ownership/);
+  await f.manifest({ kind: 'script', id: 'a', delete: true });
+  const requests = f.fetch.requests.length;
+  /* eslint-disable no-await-in-loop -- Each case is a separate command run. */
+  for (const args of [['plan'], ['adopt', 'script', 'a']]) {
+    const result = await f.run(args);
+    assert.match(result.stderr, /^config_error:/, args.join(' '));
+  }
+  /* eslint-enable no-await-in-loop */
+  assert.equal(f.fetch.requests.length, requests);
 });
 
 test('a live change between plan and apply fails the converged re-baseline', async () => {
@@ -632,7 +638,7 @@ test('adopt --overwrite replaces the local body of an unbaselined entry', async 
   assert.equal(f.writes().length, 0);
 });
 
-test('adopt --overwrite refuses baselined, missing and tombstone entries', async () => {
+test('adopt --overwrite refuses baselined and missing entries', async () => {
   const f = await setup();
   f.configs.set('script:a', script('a'));
   await f.manifest();
@@ -644,9 +650,6 @@ test('adopt --overwrite refuses baselined, missing and tombstone entries', async
   refused = await f.run(['adopt', 'script', 'none', '--overwrite']);
   assert.match(refused.stderr, /conflict.*existing manifest entry/);
   assert.match(refused.stderr, /without --overwrite/);
-  await f.manifest({ kind: 'script', id: 'a', delete: true });
-  refused = await f.run(['adopt', 'script', 'a', '--overwrite']);
-  assert.match(refused.stderr, /conflict.*deletion entry/);
 });
 
 test('adopt of an unbaselined entry without --overwrite points to --overwrite', async () => {
@@ -910,4 +913,327 @@ test('layout is validated on workspace read; --overwrite keeps the entry path', 
   const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
   assert.equal(manifest.resources[0].file, 'x.json');
   assert.deepEqual(manifest.layout, { script: 'scripts/{id}.json' });
+});
+
+test('a removed entry plans a pruned delete, applies it and forgets the baseline', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, true);
+  assert.equal(plan.outcomes[0].outcome, 'local-only');
+  assert.equal(plan.outcomes[0].operation, 'delete');
+  const summary = JSON.parse((await f.run(['plan', '--summary'])).stdout);
+  assert.equal(summary.outcomes[0].pruned, true);
+  assert.equal(summary.outcomes[0].operation, 'delete');
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.configs.has('script:a'), false);
+  const [record] = await readdir(join(f.privateRoot, 'workspaces'));
+  const enrollment = JSON.parse(await readFile(join(f.privateRoot, 'workspaces', record!), 'utf8'));
+  assert.equal('script:a' in enrollment.baseline, false);
+  assert.equal((await f.plan()).outcomes.length, 0);
+});
+
+test('a plan mixes kept entries and pruned items in order', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  f.configs.set('script:b', script('b'));
+  f.configs.set('automation:c', { id: 'c', alias: 'c', triggers: [], actions: [] });
+  await f.run(['adopt', 'script', 'a']);
+  await f.run(['adopt', 'script', 'b']);
+  await f.run(['adopt', 'automation', 'c']);
+  await f.manifest({ kind: 'script', id: 'a', file: 'script-a.json' });
+  await rm(join(f.cwd, 'automation-c.json'));
+  await rm(join(f.cwd, 'script-b.json'));
+  const plan = await f.plan();
+  assert.deepEqual(
+    plan.outcomes.map((item: { kind: string; id: string }) => `${item.kind}:${item.id}`),
+    ['script:a', 'automation:c', 'script:b']
+  );
+  assert.equal(plan.outcomes[0].outcome, 'unchanged');
+  assert.deepEqual(
+    plan.outcomes.slice(1).map((item: { pruned?: boolean }) => item.pruned),
+    [true, true]
+  );
+});
+
+test('a pruned ID changed in HA blocks the delete naming pull and release', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  f.configs.set('script:a', script('a', 'edited'));
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, true);
+  assert.equal(plan.outcomes[0].outcome, 'divergent');
+  assert.match(
+    plan.outcomes[0].blocked,
+    /changed in Home Assistant since the last sync.*sync pull script a.*sync release script a/s
+  );
+  assert.match((await f.apply(plan.planId)).stderr, /blocked by script "a"/);
+  assert.equal(f.configs.has('script:a'), true);
+});
+
+test('a pruned ID already gone in HA converges and forgets its baseline', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  f.configs.delete('script:a');
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, true);
+  assert.equal(plan.outcomes[0].outcome, 'converged');
+  const applied = await f.apply(plan.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(f.writes().length, 0);
+  const [record] = await readdir(join(f.privateRoot, 'workspaces'));
+  const enrollment = JSON.parse(await readFile(join(f.privateRoot, 'workspaces', record!), 'utf8'));
+  assert.equal('script:a' in enrollment.baseline, false);
+});
+
+test('a fresh enrollment plans nothing for live configs without an entry', async () => {
+  const f = await setup();
+  f.configs.set('script:stray', script('stray'));
+  await f.enroll();
+  assert.deepEqual((await f.plan()).outcomes, []);
+});
+
+test('a baseline change between plan and apply fails the apply', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const plan = await f.plan();
+  const released = await f.run(['release', 'script', 'a']);
+  assert.equal(released.exitCode, 0, released.stderr);
+  assert.match((await f.apply(plan.planId)).stderr, /accepted baselines changed/);
+  assert.equal(f.configs.has('script:a'), true);
+});
+
+test('an interrupted prune verifies absence and forgets the baseline', async () => {
+  const f = await setup();
+  const { enrollmentId } = JSON.parse((await f.enroll()).stdout);
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const review = await f.plan();
+  const id = '00000000-0000-0000-0000-000000000009';
+  await mkdir(join(f.privateRoot, 'journals'));
+  await writeFile(
+    join(f.privateRoot, 'journals', id + '.json'),
+    JSON.stringify({
+      version: 1,
+      id,
+      planId: review.planId,
+      enrollment: enrollmentId,
+      phase: 'applying',
+      context: 'home',
+      url,
+      operations: [
+        { kind: 'script', id: 'a', operation: 'delete', outcome: 'in-flight', desired: null }
+      ]
+    })
+  );
+  f.configs.delete('script:a');
+  const result = await f.apply(review.planId);
+  assert.match(result.stderr, /interrupted apply/);
+  assert.equal((await f.inspect(id)).operations[0].outcome, 'verified');
+  assert.match((await f.apply(review.planId)).stderr, /accepted baselines changed/);
+  assert.equal((await f.plan()).outcomes.length, 0);
+});
+
+test('an unverified prune keeps its baseline and stays owned', async () => {
+  const f = await setup();
+  const { enrollmentId } = JSON.parse((await f.enroll()).stdout);
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const review = await f.plan();
+  const id = '00000000-0000-0000-0000-000000000010';
+  await mkdir(join(f.privateRoot, 'journals'));
+  await writeFile(
+    join(f.privateRoot, 'journals', id + '.json'),
+    JSON.stringify({
+      version: 1,
+      id,
+      planId: review.planId,
+      enrollment: enrollmentId,
+      phase: 'applying',
+      context: 'home',
+      url,
+      operations: [
+        { kind: 'script', id: 'a', operation: 'delete', outcome: 'in-flight', desired: null }
+      ]
+    })
+  );
+  const result = await f.apply(review.planId);
+  assert.match(result.stderr, /interrupted apply/);
+  assert.equal((await f.inspect(id)).operations[0].outcome, 'unknown');
+  const next = await f.plan();
+  assert.equal(next.outcomes[0].pruned, true);
+  assert.equal(next.outcomes[0].operation, 'delete');
+});
+
+test('re-adding a pruned ID plans a create', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  f.configs.delete('script:a');
+  const prune = await f.plan();
+  assert.equal((await f.apply(prune.planId)).exitCode, 0);
+  await f.manifest({ kind: 'script', id: 'a', file: 'a.json' });
+  await f.body('a.json', script('a'));
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].pruned, undefined);
+  assert.equal(plan.outcomes[0].operation, 'create');
+});
+
+test('pull --accept-deletion preserves layout and an interrupted removal recovers', async () => {
+  const f = await setup();
+  const { readWorkspace } = await import('../src/sync-workspace.ts');
+  await writeFile(
+    join(f.cwd, 'hactl-sync.json'),
+    JSON.stringify({ version: 2, layout: { script: 'scripts/{id}.json' }, resources: [] })
+  );
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  assert.equal((await f.run(['adopt', 'script', 'a'])).exitCode, 0);
+  f.configs.delete('script:a');
+  const pull = await f.run(['pull', 'script', 'a', '--accept-deletion']);
+  assert.equal(pull.exitCode, 0, pull.stderr);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.resources, []);
+  assert.deepEqual(manifest.layout, { script: 'scripts/{id}.json' });
+  await assert.rejects(stat(join(f.cwd, 'scripts', 'a.json')));
+  // Re-adopt, then simulate an interruption after entry and file were removed.
+  f.configs.set('script:a', script('a'));
+  assert.equal((await f.run(['adopt', 'script', 'a'])).exitCode, 0);
+  f.configs.delete('script:a');
+  await writeFile(
+    join(f.cwd, 'hactl-sync.json'),
+    JSON.stringify({ version: 2, layout: { script: 'scripts/{id}.json' }, resources: [] })
+  );
+  await rm(join(f.cwd, 'scripts', 'a.json'));
+  const { enrollmentId } = JSON.parse((await f.enroll()).stdout);
+  const result = (await readWorkspace(f.cwd)).digest;
+  await writeFile(
+    join(f.privateRoot, 'intents', enrollmentId + '.json'),
+    JSON.stringify({
+      version: 1,
+      resource: { kind: 'script', id: 'a' },
+      result,
+      forget: true,
+      absentPath: 'scripts/a.json'
+    })
+  );
+  assert.equal((await f.plan()).outcomes.length, 0);
+  const [record] = await readdir(join(f.privateRoot, 'workspaces'));
+  const enrollment = JSON.parse(await readFile(join(f.privateRoot, 'workspaces', record!), 'utf8'));
+  assert.equal('script:a' in enrollment.baseline, false);
+});
+
+test('sync release removes entry, file and baseline without any HA request', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  const requests = f.fetch.requests.length;
+  const sent = f.ha.sent.length;
+  const released = await f.run(['release', 'script', 'a']);
+  assert.equal(released.exitCode, 0, released.stderr);
+  assert.deepEqual(JSON.parse(released.stdout), {
+    kind: 'script',
+    id: 'a',
+    operation: 'release',
+    file: 'script-a.json'
+  });
+  assert.equal(f.fetch.requests.length, requests);
+  assert.equal(f.ha.sent.length, sent);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.resources, []);
+  await assert.rejects(stat(join(f.cwd, 'script-a.json')));
+  assert.equal(f.configs.has('script:a'), true);
+  assert.equal((await f.plan()).outcomes.length, 0);
+  assert.equal((await f.run(['adopt', 'script', 'a'])).exitCode, 0);
+});
+
+test('sync release refuses to discard unapplied local changes', async () => {
+  const f = await setup();
+  await f.enroll();
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.body('script-a.json', script('a', 'edited'));
+  const released = await f.run(['release', 'script', 'a']);
+  assert.match(released.stderr, /conflict:.*discard local changes/);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.equal(manifest.resources.length, 1);
+  assert.equal((await stat(join(f.cwd, 'script-a.json'))).isFile(), true);
+  const plan = await f.plan();
+  assert.equal(plan.outcomes[0].operation, 'update');
+});
+
+test('sync release covers unbaselined entries, bare baselines and misses', async () => {
+  const f = await setup();
+  await f.enroll();
+  await f.manifest(entry('a'));
+  await f.body('a.json', script('a'));
+  const unbaselined = await f.run(['release', 'script', 'a']);
+  assert.equal(unbaselined.exitCode, 0, unbaselined.stderr);
+  const manifest = JSON.parse(await readFile(join(f.cwd, 'hactl-sync.json'), 'utf8'));
+  assert.deepEqual(manifest.resources, []);
+  await assert.rejects(stat(join(f.cwd, 'a.json')));
+  f.configs.set('script:b', script('b'));
+  await f.run(['adopt', 'script', 'b']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-b.json'));
+  const bare = await f.run(['release', 'script', 'b']);
+  assert.equal(bare.exitCode, 0, bare.stderr);
+  assert.deepEqual(JSON.parse(bare.stdout), { kind: 'script', id: 'b', operation: 'release' });
+  assert.match(
+    (await f.run(['release', 'script', 'none'])).stderr,
+    /not_found.*nothing to release/
+  );
+});
+
+test('an interrupted release recovers like an interrupted pull', async () => {
+  const f = await setup();
+  const { readWorkspace } = await import('../src/sync-workspace.ts');
+  const { enrollmentId } = JSON.parse((await f.enroll()).stdout);
+  f.configs.set('script:a', script('a'));
+  await f.run(['adopt', 'script', 'a']);
+  await f.manifest();
+  await rm(join(f.cwd, 'script-a.json'));
+  const result = (await readWorkspace(f.cwd)).digest;
+  await mkdir(join(f.privateRoot, 'intents'), { recursive: true });
+  await writeFile(
+    join(f.privateRoot, 'intents', enrollmentId + '.json'),
+    JSON.stringify({
+      version: 1,
+      resource: { kind: 'script', id: 'a' },
+      result,
+      forget: true,
+      absentPath: 'script-a.json'
+    })
+  );
+  const released = await f.run(['release', 'script', 'a']);
+  assert.match(released.stderr, /not_found.*nothing to release/);
+  const [record] = await readdir(join(f.privateRoot, 'workspaces'));
+  const enrollment = JSON.parse(await readFile(join(f.privateRoot, 'workspaces', record!), 'utf8'));
+  assert.equal('script:a' in enrollment.baseline, false);
 });

@@ -115,6 +115,16 @@ test('sync help explains where baselines live and how to recover them', async ()
   assert.equal(overview.exitCode, 0);
   assert.match(overview.stdout, /layout/);
   assert.match(overview.stdout, /\{id\}/);
+  assert.match(plan.stdout, /pruned/);
+  assert.match(plan.stdout, /sync release/);
+  assert.match(overview.stdout, /owned set/);
+  const pull = await hactl(['sync', 'pull', '--help'], { home });
+  assert.equal(pull.exitCode, 0);
+  assert.match(pull.stdout, /accept-deletion/);
+  const release = await hactl(['sync', 'release', '--help'], { home });
+  assert.equal(release.exitCode, 0);
+  assert.match(release.stdout, /not contacted/);
+  assert.match(release.stdout, /baseline/);
 });
 
 test('registry entity delete help explains the orphan rule and its limits', async () => {
