@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a user or agent define the Home Assistant instances `hactl` can talk to, choose one, and keep each instance's token in the OS keychain where neither files nor command output can expose it. Settings resolve from the nearest project file and the global settings file, keeping anything that could redirect a token or run code out of a project folder's reach. The hactl config folder holds `contexts.json` and `config.json`; the state folder holds private recovery data.
+Lets a user or agent define the Home Assistant instances `hactl` can talk to, choose one, and keep each instance's token in the OS keychain where neither files nor command output can expose it. Settings resolve from the nearest project file and the global settings file, keeping anything that could redirect a token or run code out of a project folder's reach. The hactl config folder holds `contexts.json` and `config.json`; hactl keeps no other state.
 
 ## Requirements
 
@@ -112,17 +112,6 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 - **GIVEN** an automation config contains a webhook ID
 - **WHEN** the user runs `hactl get automations evening_lights`
 - **THEN** the webhook ID is printed unchanged
-
-### Requirement: State folder
-The hactl state folder SHALL be `$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when `XDG_STATE_HOME` is unset or empty. It holds `sync/` for `hactl sync` state. Folders SHALL be created with mode `0700`, and files SHALL be written atomically with mode `0600`.
-
-#### Scenario: XDG state set
-- **GIVEN** `XDG_STATE_HOME=/tmp/s`
-- **THEN** the state folder is `/tmp/s/hactl`
-
-#### Scenario: Empty XDG state treated as unset
-- **GIVEN** `XDG_STATE_HOME=""`
-- **THEN** the state folder is `~/.local/state/hactl`
 
 ### Requirement: Commands resolve the active context
 Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies, otherwise the keychain's. Selection follows "Context selection". No selection fails with `no_context`; an undefined name fails with `context_not_found` naming the file or `HACTL_CONTEXT`; no token fails with `token_missing`, hinting `hactl ctx token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
