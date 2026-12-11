@@ -52,7 +52,7 @@ A submitted item equal to the live one SHALL be a `noop` that writes nothing. Af
 
 #### Scenario: Delete leaves no backup
 - **WHEN** the user deletes an automation with `hactl apply automation evening_lights --delete`
-- **THEN** nothing is written to the hactl state folder
+- **THEN** hactl writes no local copy of the automation
 
 #### Scenario: Unchanged config
 - **GIVEN** `evening_lights` is stored exactly as `auto.yaml` describes it
