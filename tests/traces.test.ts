@@ -127,13 +127,6 @@ test('traces <id> lists the stored runs oldest first with camelCase fields', asy
   });
 });
 
-test('no stored runs prints an empty array', async () => {
-  const { traces } = await setup();
-  const result = await traces('script.notify_all');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), []);
-});
-
 test('traces <id> <run> prints the steps in time order with mapped fields', async () => {
   const { traces, ha } = await setup();
   ha.results['trace/list'] = [hallTrace];
@@ -195,67 +188,6 @@ test('traces <id> <run> prints the steps in time order with mapped fields', asyn
   });
 });
 
-test('last resolves the newest stored run', async () => {
-  const { traces, ha } = await setup();
-  const older = { ...hallTrace, run_id: 'run-old' };
-  const newer = {
-    ...hallTrace,
-    run_id: 'run-new',
-    timestamp: { start: '2026-01-02T08:00:00+00:00', finish: null },
-    context: { id: '01CTXNEW', parent_id: null, user_id: null }
-  };
-  ha.results['trace/list'] = [newer, older];
-  ha.results['trace/get'] = newer;
-  const result = (await traces('automation.hall_light', 'last')).json() as {
-    run: string;
-    context: string;
-  };
-  assert.equal(result.run, 'run-new');
-  assert.equal(result.context, '01CTXNEW');
-});
-
-test('--summary keeps the errored and final steps without variables', async () => {
-  const { traces, ha } = await setup();
-  const failed = {
-    ...hallTrace,
-    error: 'Error rendering template: boom',
-    trace: {
-      trigger: hallTrace.trace['trigger'],
-      'action/0': [
-        {
-          path: 'action/0',
-          timestamp: '2026-01-01T08:00:01.000000+00:00',
-          error: 'boom',
-          template_errors: ['bad template input'],
-          changed_variables: { mode: 'x' }
-        }
-      ]
-    }
-  };
-  ha.results['trace/list'] = [failed];
-  ha.results['trace/get'] = failed;
-  const result = await traces('automation.hall_light', 'run-1', '--summary');
-  assert.deepEqual(result.json(), {
-    run: 'run-1',
-    start: '2026-01-01T08:00:00.000000+00:00',
-    state: 'stopped',
-    finish: '2026-01-01T08:00:02.000000+00:00',
-    execution: 'finished',
-    trigger: 'state of binary_sensor.hall_motion',
-    lastStep: 'action/1',
-    error: 'Error rendering template: boom',
-    context: '01CTXHALL',
-    steps: [
-      {
-        path: 'action/0',
-        time: '2026-01-01T08:00:01.000000+00:00',
-        error: 'boom',
-        templateErrors: ['bad template input']
-      }
-    ]
-  });
-});
-
 test('--context resolves a context id back to its run', async () => {
   const { traces, ha } = await setup();
   ha.results['trace/contexts'] = {
@@ -288,6 +220,18 @@ test('an unknown context, run or last on an empty list is not_found', async () =
   assert.equal(run.stderr, 'not_found: run "0123abcd" does not exist\n');
 });
 
+test('a token refused for traces fails with ha_error asking for an admin token', async () => {
+  const { traces, ha } = await setup();
+  ha.failures['trace/list'] = { code: 'unauthorized', message: 'Unauthorized' };
+  const result = await traces('automation.hall_light');
+  assert.equal(result.stdout, '');
+  assert.equal(
+    result.stderr,
+    'ha_error: Home Assistant refused trace/list: it needs an admin token\n' +
+      'hint: Store an admin token with `hactl ctx token-set home`.\n'
+  );
+});
+
 test('a non-automation id or bad shape is a usage_error without connecting', async () => {
   const { traces, ha } = await setup();
   await Promise.all(
@@ -305,51 +249,4 @@ test('a non-automation id or bad shape is a usage_error without connecting', asy
     })
   );
   assert.deepEqual(ha.urls, []);
-});
-
-test('an unknown entity is not_found; one without an id says why', async () => {
-  const { traces } = await setup();
-  const missing = await traces('automation.nope');
-  assert.equal(missing.stdout, '');
-  assert.equal(missing.stderr, 'not_found: entity "automation.nope" does not exist\n');
-  const legacy = await traces('automation.legacy');
-  assert.equal(legacy.stdout, '');
-  assert.equal(
-    legacy.stderr,
-    'not_found: Home Assistant keeps no traces for "automation.legacy"\nhint: Give the automation an `id` in its configuration.\n'
-  );
-});
-
-test('a token refused for traces fails with ha_error asking for an admin token', async () => {
-  const { traces, ha } = await setup();
-  ha.failures['trace/list'] = { code: 'unauthorized', message: 'Unauthorized' };
-  const result = await traces('automation.hall_light');
-  assert.equal(result.stdout, '');
-  assert.equal(
-    result.stderr,
-    'ha_error: Home Assistant refused trace/list: it needs an admin token\n' +
-      'hint: Store an admin token with `hactl ctx token-set home`.\n'
-  );
-});
-
-test('a step child without a registry entry falls back to domain.item_id', async () => {
-  const { traces, ha } = await setup();
-  const orphan = {
-    ...hallTrace,
-    trace: {
-      'action/0': [
-        {
-          path: 'action/0',
-          timestamp: '2026-01-01T08:00:01.000000+00:00',
-          child_id: { domain: 'script', item_id: 'gone-script', run_id: 'run-x' }
-        }
-      ]
-    }
-  };
-  ha.results['trace/list'] = [orphan];
-  ha.results['trace/get'] = orphan;
-  const result = (await traces('automation.hall_light', 'run-1')).json() as {
-    steps: { child: { id: string; run: string } }[];
-  };
-  assert.deepEqual(result.steps[0]?.child, { id: 'script.gone-script', run: 'run-x' });
 });

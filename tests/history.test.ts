@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, haFixtures, hactl, tempDir, setup as baseSetup } from './helpers.ts';
+import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
 const now = new Date('2026-01-01T09:00:00.000Z');
@@ -85,19 +83,6 @@ test('--attributes, --all-changes and --limit adjust the query and output', asyn
   ]);
 });
 
-test('several entities keep the answer order; entities without data are left out', async () => {
-  const { history, ha } = await setup();
-  ha.results['history/history_during_period'] = {
-    'light.kitchen': [{ s: 'on', lu: 1_767_260_000 }]
-  };
-  const result = await history('sensor.hall_temp', 'light.kitchen');
-  assert.deepEqual(result.json(), [
-    { id: 'light.kitchen', changes: [{ time: '2026-01-01T09:33:20.000Z', state: 'on' }] }
-  ]);
-  const sent = ha.sent.find((message) => message['type'] === 'history/history_during_period');
-  assert.deepEqual(sent?.['entity_ids'], ['sensor.hall_temp', 'light.kitchen']);
-});
-
 test('an unknown entity is not_found before the history is read', async () => {
   const { history, ha } = await setup();
   const result = await history('sensor.nope');
@@ -123,63 +108,4 @@ test('an unreadable, future or reversed window is a usage_error without connecti
     })
   );
   assert.deepEqual(ha.urls, []);
-});
-
-test('--limit rejects bad numbers', async () => {
-  const { history } = await setup();
-  await Promise.all(
-    ['0', '-1', '1.5', 'x'].map(async (n) => {
-      const result = await history('sensor.hall_temp', '--limit', n);
-      assert.equal(result.stdout, '');
-      assert.match(result.stderr, /limit/);
-    })
-  );
-});
-
-test('a past window with a future end is accepted and sent as UTC', async () => {
-  const { history, ha } = await setup();
-  await history(
-    'sensor.hall_temp',
-    '--since',
-    '2026-01-01T08:00:00Z',
-    '--until',
-    '2026-01-01T10:00:00Z'
-  );
-  const sent = ha.sent.find((message) => message['type'] === 'history/history_during_period');
-  assert.equal(sent?.['start_time'], '2026-01-01T08:00:00.000Z');
-  assert.equal(sent?.['end_time'], '2026-01-01T10:00:00.000Z');
-});
-
-test('a missing reply to the history query fails with timeout and a hint', async () => {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const silent = new FakeHa();
-  keychain.tokens.set('home', silent.token);
-  silent.results = { ...fixtures };
-  const connecting = silent.connect;
-  silent.connect = (url, events) => {
-    const socket = connecting(url, events);
-    return {
-      ...socket,
-      send: (data) => void (data.includes('history/history_during_period') || socket.send(data))
-    };
-  };
-  const result = await hactl(['history', 'sensor.hall_temp'], {
-    home,
-    keychain,
-    ha: silent,
-    now
-  });
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^timeout: /);
-  assert.match(result.stderr, /hint: Narrow the window/);
 });

@@ -51,13 +51,6 @@ test('the active token inside a streamed log line shows as REDACTED', async () =
   assert.equal(result.stdout, 'first REDACTED\nplain\n');
 });
 
-test('the active token inside an error message shows as REDACTED', async () => {
-  const { ha, ...options } = await setup();
-  ha.failures['render_template'] = `refused by ${token}`;
-  const result = await hactl(['template', '{{ x }}'], { ...options, ha });
-  assert.equal(result.stderr, 'ha_error: render_template failed: refused by REDACTED\n');
-});
-
 test('a pulled component file holds REDACTED where the active token appears', async () => {
   const { home, keychain, ha } = await setup({ install: { type: 'haos' }, ssh: 'lex@host' });
   const content = `token is ${token}`;

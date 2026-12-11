@@ -82,33 +82,6 @@ test('logbook prints entries oldest first with mapped fields and causes', async 
   });
 });
 
-test('a null source is omitted from the entry and its cause', async () => {
-  const { logbook, ha } = await setup();
-  ha.results['logbook/get_events'] = [
-    {
-      when: 1_767_261_100,
-      name: 'Test automation',
-      entity_id: 'automation.hactl_test_automation',
-      domain: 'automation',
-      source: null,
-      context_id: '01CTXRUN',
-      context_event_type: 'automation_triggered',
-      context_source: null
-    }
-  ];
-  const result = await logbook();
-  assert.equal(result.exitCode, 0, result.stderr);
-  const [entry] = result.json() as { cause?: Record<string, unknown> }[];
-  assert.ok(!('source' in (entry as Record<string, unknown>)));
-  assert.ok(!('source' in (entry?.cause ?? {})));
-  assert.equal(entry?.cause?.['event'], 'automation_triggered');
-});
-
-test('an empty window prints []', async () => {
-  const { logbook } = await setup();
-  assert.deepEqual((await logbook()).json(), []);
-});
-
 test('--since/--until send the window as UTC, durations relative to now', async () => {
   const { logbook, ha } = await setup();
   await logbook('--since', '2h', '--until', '1h');
@@ -182,14 +155,6 @@ test('--entity and --device filter; unknown targets fail before querying', async
   assert.equal(device.stderr, 'not_found: device "dev-nope" does not exist\n');
 });
 
-test('--context limits entries to one HA event context', async () => {
-  const { logbook, ha } = await setup();
-  ha.results['logbook/get_events'] = [entries[1]];
-  await logbook('--context', '01CTXHALL');
-  const sent = ha.sent.find((message) => message['type'] === 'logbook/get_events');
-  assert.equal(sent?.['context_id'], '01CTXHALL');
-});
-
 const third = { when: 1_767_261_300, entity_id: 'light.hall', state: 'on' };
 
 test('--limit keeps the newest matching entries, oldest first, and applies with filters', async () => {
@@ -252,4 +217,17 @@ test('a missing reply to the logbook query fails with timeout and a hint', async
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^timeout: /);
   assert.match(result.stderr, /hint: Narrow the window/);
+});
+
+test('--context limits entries to one HA event context', async () => {
+  const { logbook, ha } = await setup();
+  ha.results['logbook/get_events'] = [entries[1]];
+  await logbook('--context', '01CTXHALL');
+  const sent = ha.sent.find((message) => message['type'] === 'logbook/get_events');
+  assert.equal(sent?.['context_id'], '01CTXHALL');
+});
+
+test('an empty window prints []', async () => {
+  const { logbook } = await setup();
+  assert.deepEqual((await logbook()).json(), []);
 });

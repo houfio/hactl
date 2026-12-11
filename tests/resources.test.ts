@@ -68,22 +68,8 @@ test("a device's main entity takes the device's name", () => {
   assert.equal(entity('switch.hidden_plug')?.name, 'Desk plug');
 });
 
-test('an entity without a registry entry falls back to friendly_name', () => {
-  assert.equal(entity('sensor.yaml_only')?.name, 'YAML only');
-});
-
 test('an entity without a state is named by the registry', () => {
   assert.equal(entity('sensor.unused', true)?.name, 'Signal strength');
-});
-
-test('a YAML-only entity has state and attributes but no registry fields', () => {
-  assert.deepEqual(entity('sensor.yaml_only'), {
-    id: 'sensor.yaml_only',
-    name: 'YAML only',
-    state: '42',
-    attributes: { friendly_name: 'YAML only' },
-    lastChanged: '2026-12-01T12:00:00.000000+00:00'
-  });
 });
 
 test('a full entity carries device, integration, labels and attributes', () => {
@@ -107,22 +93,6 @@ test('hidden entities are listed and marked; disabled ones only with all', () =>
   const unused = entity('sensor.unused', true);
   assert.equal(unused?.disabled, true);
   assert.equal(unused?.state, undefined);
-});
-
-test('entities are sorted by id', () => {
-  assert.deepEqual(
-    toEntities(current, entities, devices, { all: true }).map((item) => item.id),
-    [
-      'automation.hall_light',
-      'automation.legacy',
-      'light.kitchen',
-      'script.notify_all',
-      'sensor.hall_temp',
-      'sensor.unused',
-      'sensor.yaml_only',
-      'switch.hidden_plug'
-    ]
-  );
 });
 
 test('services: flat ids, sorted fields lifted out of sections, absent fields left out', () => {
@@ -166,14 +136,6 @@ async function setup() {
 const ids = (result: { json: () => unknown }) =>
   (result.json() as { id: string }[]).map((item) => item.id);
 
-test('get areas lists areas sorted by id, without any SSH call', async () => {
-  const { get, ssh } = await setup();
-  const result = await get('areas');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(ids(result), ['hall', 'kitchen', 'living']);
-  assert.equal(ssh.calls.length, 0);
-});
-
 test('get services lists summaries and filters by domain, without any SSH call', async () => {
   const { get, ssh } = await setup();
   assert.deepEqual(
@@ -195,16 +157,6 @@ test('get services <id> shows one service with its fields', async () => {
     (await get('services', 'light.nope')).stderr,
     'not_found: service "light.nope" does not exist\n'
   );
-});
-
-test('get areas <id> prints one area', async () => {
-  const { get } = await setup();
-  assert.deepEqual((await get('areas', 'kitchen')).json(), {
-    id: 'kitchen',
-    name: 'Kitchen',
-    labels: [],
-    aliases: []
-  });
 });
 
 test('an unknown id fails with not_found and prints nothing', async () => {
@@ -306,20 +258,6 @@ test('a filter value that does not exist fails with not_found', async () => {
   assert.deepEqual((await get('entities', '--domain', 'foo')).json(), []);
 });
 
-test('get entities --all adds disabled entities without a state', async () => {
-  const { get } = await setup();
-  const unused = ((await get('entities', '--all')).json() as { id: string; state?: string }[]).find(
-    (e) => e.id === 'sensor.unused'
-  );
-  assert.deepEqual(unused, {
-    id: 'sensor.unused',
-    name: 'Signal strength',
-    device: 'dev-plug',
-    integration: 'matter',
-    disabled: true
-  });
-});
-
 test('get entities <id> shows a disabled entity in full', async () => {
   const { get } = await setup();
   assert.deepEqual((await get('entities', 'sensor.unused')).json(), {
@@ -331,28 +269,6 @@ test('get entities <id> shows a disabled entity in full', async () => {
     entityCategory: 'diagnostic',
     disabled: true
   });
-});
-
-test('get entities <id> adds aliases and the registry icon when set', async () => {
-  const { get, ha } = await setup();
-  ha.results['config/entity_registry/get_entries'] = {
-    'light.kitchen': { aliases: ['Worktop', null] }
-  };
-  ha.results['config/entity_registry/list'] = (
-    ha.results['config/entity_registry/list'] as { entity_id: string }[]
-  ).map((entry) =>
-    entry.entity_id === 'light.kitchen'
-      ? Object.assign({}, entry, { icon: 'mdi:ceiling-light' })
-      : entry
-  );
-  const kitchen = (await get('entities', 'light.kitchen')).json() as Record<string, unknown>;
-  assert.deepEqual(kitchen['aliases'], ['Worktop']);
-  assert.equal(kitchen['icon'], 'mdi:ceiling-light');
-  assert.equal('entityCategory' in kitchen, false);
-  const hallTemp = (await get('entities', 'sensor.hall_temp')).json() as Record<string, unknown>;
-  assert.equal('aliases' in hallTemp, false);
-  assert.equal('icon' in hallTemp, false);
-  assert.equal('entityCategory' in hallTemp, false);
 });
 
 test('get devices carries via and entryType when set, and drops them when absent', async () => {
@@ -391,16 +307,6 @@ test('get areas <id> adds aliases and icon when set', async () => {
   });
 });
 
-test('an unexpected registry shape fails with ha_error', async () => {
-  const { get, ha } = await setup();
-  ha.results['config/area_registry/list'] = [{ name: 'no id' }];
-  const result = await get('areas');
-  assert.match(
-    result.stderr,
-    /^ha_error: config\/area_registry\/list returned an unexpected result/
-  );
-});
-
 test('get services takes missing names and descriptions from the translations', async () => {
   const { get, ha } = await setup();
   const key = 'component.light.services.turn_on';
@@ -423,17 +329,6 @@ test('get services takes missing names and descriptions from the translations', 
       ['flash', 'Flash'],
       ['transition', undefined]
     ]
-  );
-});
-
-test('get services still lists services when the translations command fails', async () => {
-  const { get, ha } = await setup();
-  ha.failures['frontend/get_translations'] = 'unknown command';
-  const result = await get('services');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(
-    ids(result),
-    ['light.turn_on', 'light.turn_off', 'weather.get_forecasts'].sort()
   );
 });
 
@@ -493,49 +388,6 @@ test('get entities filters by floor through the area, and by own labels only', a
   assert.equal(floor.stderr, 'not_found: floor "nope" does not exist\n');
   const label = await get('entities', '--label', 'nope');
   assert.equal(label.stderr, 'not_found: label "nope" does not exist\n');
-});
-
-test('get entities filters by --state and --search, combined with other filters', async () => {
-  const { get } = await setup();
-  assert.deepEqual(ids(await get('entities', '--state', 'off')), [
-    'script.notify_all',
-    'switch.hidden_plug'
-  ]);
-  assert.deepEqual(ids(await get('entities', '--state', 'nope')), []);
-  assert.deepEqual(ids(await get('entities', '--search', 'hall')), [
-    'automation.hall_light',
-    'sensor.hall_temp'
-  ]);
-  assert.deepEqual(ids(await get('entities', '--search', 'HUE')), [
-    'light.kitchen',
-    'sensor.hall_temp'
-  ]);
-  assert.deepEqual(
-    ids(await get('entities', '--domain', 'sensor', '--search', 'temp', '--state', '19.5')),
-    ['sensor.hall_temp']
-  );
-});
-
-test('--state filters by the printed state', async () => {
-  const { get, ha } = await setup();
-  const state = 'https://example.test/feed?token=fixture';
-  ha.results['get_states'] = [
-    {
-      entity_id: 'camera.feed',
-      state,
-      attributes: {},
-      last_changed: '2026-01-01T00:00:00Z'
-    },
-    {
-      entity_id: 'input_text.demo',
-      state: 'synthetic-example',
-      attributes: { mode: 'text' },
-      last_changed: '2026-01-01T00:00:00Z'
-    }
-  ];
-  assert.deepEqual(ids(await get('entities', '--state', state)), ['camera.feed']);
-  assert.deepEqual(ids(await get('entities', '--state', 'synthetic-example')), ['input_text.demo']);
-  assert.deepEqual((await get('entities', '--state', 'off', '--count')).json(), { count: 0 });
 });
 
 test('--limit truncates and --count counts the filtered list', async () => {

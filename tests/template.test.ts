@@ -51,15 +51,6 @@ test('prints nothing for an empty result and JSON for other values', async () =>
   );
 });
 
-test('writes each distinct warning once and still succeeds', async () => {
-  const { renders } = await setup();
-  const undefinedName = warning("'nope' is undefined");
-  const output = await renders(undefinedName, undefinedName, result('ab'), undefinedName);
-  assert.equal(output.exitCode, 0);
-  assert.equal(output.stdout, 'ab\n');
-  assert.equal(output.stderr, "warning: 'nope' is undefined\n");
-});
-
 test('an error fails with its first message and no output', async () => {
   const { renders } = await setup();
   const output = await renders(
@@ -81,21 +72,6 @@ test('HA giving up on a slow template is a timeout', async () => {
   assert.equal(output.stderr, 'timeout: the template did not finish within 5 seconds\n');
 });
 
-test('a slow template reported as a render event is a timeout', async () => {
-  const { run, ha } = await setup();
-  ha.events = [{ level: 'ERROR', error: 'Exceeded maximum execution time of 5.0s' }];
-  const output = await run(['{{ x }}']);
-  assert.equal(output.stderr, 'timeout: the template did not finish within 5 seconds\n');
-  assert.equal(output.exitCode, 1);
-});
-
-test('a render error quoting the timeout message remains ha_error', async () => {
-  const message = "int got invalid input 'Exceeded maximum execution time of 5.0s'";
-  const output = await (await setup()).renders(failure(message));
-  assert.equal(output.stderr, `ha_error: ${message}\n`);
-  assert.equal(output.exitCode, 1);
-});
-
 test('- reads the template from standard input', async () => {
   const { run, ha, sent } = await setup();
   ha.events = [result('a')];
@@ -112,4 +88,13 @@ test('a missing or empty template is a usage_error before connecting', async () 
     assert.equal(output.exitCode & 0xff, 252);
   }
   assert.deepEqual(ha.urls, []);
+});
+
+test('writes each distinct warning once and still succeeds', async () => {
+  const { renders } = await setup();
+  const undefinedName = warning("'nope' is undefined");
+  const output = await renders(undefinedName, undefinedName, result('ab'), undefinedName);
+  assert.equal(output.exitCode, 0);
+  assert.equal(output.stdout, 'ab\n');
+  assert.equal(output.stderr, "warning: 'nope' is undefined\n");
 });

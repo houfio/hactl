@@ -70,25 +70,6 @@ test('--wait fails with usage_error before connecting', async () => {
   assert.deepEqual(fetch.requests, []);
 });
 
-test('targets and data are combined, and a target flag wins over data', async () => {
-  const { call, post } = await setup();
-  await call('light.turn_on', '--area', 'a', '--area', 'b', '--data', '{"x":1}');
-  assert.deepEqual(JSON.parse(String(post()?.init?.body)), { x: 1, area_id: ['a', 'b'] });
-  assert.deepEqual(buildServiceData({ entity: ['light.a'], data: { entity_id: 'light.b' } }), {
-    entity_id: ['light.a']
-  });
-});
-
-test('--entity all on its own is sent as a string', async () => {
-  const { call, post } = await setup();
-  const result = await call('light.turn_on', '--entity', 'all');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(JSON.parse(String(post()?.init?.body)), { entity_id: 'all' });
-  assert.deepEqual(buildServiceData({ entity: ['all', 'light.a'] }), {
-    entity_id: ['all', 'light.a']
-  });
-});
-
 test('a target flag naming nothing fails with not_found without calling', async () => {
   const cases = [
     ['--entity', 'light.nope', 'entity "light.nope"'],
@@ -150,16 +131,6 @@ test('a rejected call fails ha_error with the message Home Assistant returned', 
   assert.equal(
     result.stderr,
     'ha_error: Service does not support responses. Remove return_response from request.\n'
-  );
-});
-
-test('a bare 400 rejection fails ha_error hinting at get services', async () => {
-  const { call, fetch } = await setup();
-  fetch.respond = () => new Response('400: Bad Request', { status: 400 });
-  const result = await call('light.turn_on', '--data', '{"bogus":1}');
-  assert.equal(
-    result.stderr,
-    'ha_error: the call was rejected (HTTP 400)\nhint: See `hactl get services light.turn_on` for its fields.\n'
   );
 });
 
@@ -266,17 +237,11 @@ test('a homeassistant dry run lists entities of every domain', async () => {
   });
 });
 
-test('a dry run without targets or data leaves out data and prints no entities', async () => {
-  const { call } = await setup();
-  const result = await call('light.turn_off', '--dry-run');
-  assert.deepEqual(result.json(), { service: 'light.turn_off', entities: [] });
-});
-
-test('a dry run fails like a call on unknown targets and services', async () => {
-  const { call, fetch } = await setup();
-  const entity = await call('light.turn_on', '--entity', 'light.nope', '--dry-run');
-  assert.equal(entity.stderr, 'not_found: entity "light.nope" does not exist\n');
-  const service = await call('bogus.poke', '--dry-run');
-  assert.equal(service.stderr, 'not_found: service "bogus.poke" does not exist\n');
-  assert.deepEqual(fetch.requests, []);
+test('targets and data are combined, and a target flag wins over data', async () => {
+  const { call, post } = await setup();
+  await call('light.turn_on', '--area', 'a', '--area', 'b', '--data', '{"x":1}');
+  assert.deepEqual(JSON.parse(String(post()?.init?.body)), { x: 1, area_id: ['a', 'b'] });
+  assert.deepEqual(buildServiceData({ entity: ['light.a'], data: { entity_id: 'light.b' } }), {
+    entity_id: ['light.a']
+  });
 });

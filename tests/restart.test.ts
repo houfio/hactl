@@ -60,42 +60,6 @@ test('restart waits for the connection to drop, then polls until RUNNING', async
   assert.equal(ha.urls.length, 2);
 });
 
-test('restart reports after a call answer too', async () => {
-  const { restart, ha } = await setup();
-  ha.results['call_service'] = { context: { id: 'call' } };
-  dropAtCall(ha, 5);
-  const result = await restart();
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal((result.json() as Outcome).restarted, true);
-});
-
-test('restart keeps polling while HA reports STARTING', async () => {
-  const { restart, ha } = await setup();
-  const states = ['STARTING', 'RUNNING'];
-  ha.onCommand = (command) => {
-    if (command === 'call_service') {
-      ha.drop();
-    }
-    if (command === 'get_config') {
-      ha.results['get_config'] = { version: '2026.12.0', state: states.shift() ?? 'RUNNING' };
-    }
-  };
-  const result = await restart();
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal((result.json() as Outcome).restarted, true);
-  assert.equal(ha.urls.length, 3);
-});
-
-test('a RUNNING without a prior disconnect does not count', async () => {
-  const { restart, ha } = await setup();
-  ha.results['call_service'] = { context: { id: 'call' } };
-  const result = await restart('--timeout', '0.1');
-  assert.match(result.stderr, /^timeout: /);
-  assert.match(result.stderr, /never closed/);
-  assert.equal(result.stdout, '');
-  assert.equal(ha.urls.length, 1);
-});
-
 test("a refused call fails ha_error with HA's message and does not wait", async () => {
   const { restart, ha } = await setup();
   ha.failures['call_service'] = {

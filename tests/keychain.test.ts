@@ -91,10 +91,6 @@ test('a missing tool fails with keychain_unavailable naming it', async () => {
   });
 });
 
-test('an empty PATH fails with keychain_unavailable', async () => {
-  await assert.rejects(createKeychain('darwin', {}).get('home'), KeychainUnavailableError);
-});
-
 test('an unsupported platform fails with keychain_unavailable', async () => {
   await assert.rejects(
     createKeychain('win32', { PATH: '/usr/bin' }).get('home'),

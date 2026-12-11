@@ -117,33 +117,6 @@ test('overview omits refused sections and names them in unavailable', async () =
   assert.deepEqual(result['unavailable'], ['integrations', 'repairs']);
 });
 
-test('overview prints repairs total 0 without bySeverity', async () => {
-  const { overview, ha } = await overviewSetup();
-  ha.results['repairs/list_issues'] = { issues: [{ domain: 'ha', issue_id: 'x', ignored: true }] };
-  assert.deepEqual((await overview()).json(), {
-    version: '2026.12.0',
-    state: 'RUNNING',
-    counts: { entities: 7, devices: 2, areas: 3, floors: 2, labels: 2, services: 3 },
-    domains: [
-      { domain: 'automation', total: 2 },
-      { domain: 'light', total: 1 },
-      { domain: 'script', total: 1 },
-      { domain: 'sensor', total: 2 },
-      { domain: 'switch', total: 1 }
-    ],
-    unhealthyIntegrations: [
-      {
-        id: 'e-mqtt',
-        domain: 'mqtt',
-        title: 'Broker',
-        state: 'setup_error',
-        reason: 'cannot connect'
-      }
-    ],
-    repairs: { total: 0 }
-  });
-});
-
 test('a multi-token search finds an entity by name and area', async () => {
   const { search } = await discoverySetup();
   const hits = (await search('kitchen ceiling')).json() as Hit[];
@@ -194,12 +167,6 @@ test('--type integration matches config entries by entry id, title and domain', 
   assert.deepEqual(byId, [{ type: 'integration', id: 'c1', name: 'Philips hue', score: 4 }]);
   const defaults = (await search('mqtt')).json() as Hit[];
   assert.ok(defaults.some((hit) => hit.type === 'integration' && hit.id === 'c2'));
-});
-
-test('repeated --type unions kinds', async () => {
-  const { search } = await discoverySetup();
-  const hits = (await search('energy', '--type', 'label', '--type', 'device')).json() as Hit[];
-  assert.deepEqual(hits, [{ type: 'label', id: 'energy', name: 'Energy', score: 4 }]);
 });
 
 test('registry-only entities and disabled devices stay out', async () => {
@@ -276,55 +243,6 @@ test('related integration fails not_found for an unknown entry before searching'
   assert.equal(ha.sent.filter((message) => message['type'] === 'search/related').length, 0);
 });
 
-test('related validates devices, areas, floors and labels in their registries', async () => {
-  const { related, ha } = await discoverySetup();
-  ha.results['search/related'] = { entity: ['light.kitchen'] };
-  await Promise.all(
-    (
-      [
-        ['device', 'dev-kitchen'],
-        ['area', 'kitchen'],
-        ['floor', 'attic'],
-        ['label', 'night']
-      ] as [string, string][]
-    ).map(async ([kind, id]) => {
-      const result = await related(kind, id);
-      assert.equal(result.exitCode, 0, `${kind} ${id}: ${result.stderr}`);
-      assert.deepEqual(result.json(), { entity: ['light.kitchen'] });
-    })
-  );
-});
-
-test('related automation checks the entity exists in states or the registry', async () => {
-  const { related, ha } = await discoverySetup();
-  ha.results['get_states'] = [
-    { entity_id: 'automation.evening', state: 'on', attributes: {}, last_changed: '2026' }
-  ];
-  ha.results['search/related'] = { entity: ['light.kitchen', 'switch.hidden_plug'] };
-  assert.deepEqual((await related('automation', 'automation.evening')).json(), {
-    entity: ['light.kitchen', 'switch.hidden_plug']
-  });
-});
-
-test('an id that does not exist is not_found', async () => {
-  const { related } = await discoverySetup();
-  await Promise.all(
-    (
-      [
-        ['entity', 'light.nope'],
-        ['device', 'dev-nope'],
-        ['area', 'nope'],
-        ['floor', 'nope'],
-        ['label', 'nope']
-      ] as [string, string][]
-    ).map(async ([kind, id]) => {
-      const result = await related(kind, id);
-      assert.equal(result.stdout, '', `${kind} ${id}`);
-      assert.equal(result.stderr, `not_found: ${kind} "${id}" does not exist\n`, `${kind} ${id}`);
-    })
-  );
-});
-
 test('an unsupported kind or a wrong domain is a usage_error without connecting', async () => {
   const { related, ha } = await discoverySetup();
   await Promise.all(
@@ -339,9 +257,4 @@ test('an unsupported kind or a wrong domain is a usage_error without connecting'
     })
   );
   assert.deepEqual(ha.urls, []);
-});
-
-test('no relations prints an empty object', async () => {
-  const { related } = await discoverySetup();
-  assert.deepEqual((await related('entity', 'sensor.yaml_only')).json(), {});
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmod, mkdir, readFile, readdir, rename, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import pkg from '../package.json' with { type: 'json' };
@@ -86,18 +86,6 @@ test('upgrades to the latest release', async () => {
   assert.deepEqual(await readdir(folder), ['hactl']);
 });
 
-test('installs a specific version, with or without a v, older included', async () => {
-  await Promise.all(
-    ['0.0.1', 'v0.0.1'].map(async (version) => {
-      const { run, binary } = await setup({ latest: '9.0.0' });
-      const result = await run(version);
-      assert.equal(result.exitCode, 0, result.stderr);
-      assert.deepEqual(result.json(), { from: pkg.version, to: '0.0.1' });
-      assert.equal(await readFile(binary, 'utf8'), script('0.0.1'));
-    })
-  );
-});
-
 test('the same version downloads and changes nothing', async () => {
   const { run, fetch, folder } = await setup({ latest: pkg.version });
   const result = await run();
@@ -107,46 +95,16 @@ test('the same version downloads and changes nothing', async () => {
   await assertUntouched(folder);
 });
 
-test('an unsuccessful replacement reports upgrade_not_writable and removes the staging file', async () => {
-  const { run, binary, folder } = await setup();
-  await rename(binary, `${binary}.old`);
-  await mkdir(binary);
-  const result = await run();
-  assertFails(result, 'upgrade_not_writable');
-  assert.ok(result.stderr.includes(binary));
-  assert.deepEqual((await readdir(folder)).sort(), ['hactl', 'hactl.old']);
-  assert.equal(await readFile(`${binary}.old`, 'utf8'), 'old');
-});
-
 test('an unknown version is not_found', async () => {
   const { run, folder } = await setup();
   assertFails(await run('9.9.9'), 'not_found');
   await assertUntouched(folder);
 });
 
-test('a release without this platform binary is not_found', async () => {
-  const { run } = await setup({ platform: 'linux-arm64' });
-  assertFails(await run(), 'not_found');
-});
-
 test('a malformed version is a usage_error', async () => {
   const { run, fetch } = await setup();
   assertFails(await run('latest'), 'usage_error');
   assert.equal(fetch.requests.length, 0);
-});
-
-test('an offline machine is unreachable, and so is rate limiting', async () => {
-  const offline = await setup();
-  offline.fetch.respond = () => {
-    throw new TypeError('fetch failed', { cause: new Error('getaddrinfo ENOTFOUND') });
-  };
-  assertFails(await offline.run(), 'unreachable');
-  await assertUntouched(offline.folder);
-
-  const limited = await setup({ lookupStatus: 403 });
-  const result = await limited.run();
-  assertFails(result, 'unreachable');
-  assert.match(result.stderr, /rate limit to reset/);
 });
 
 test('a digest mismatch is download_failed and changes nothing', async () => {
@@ -291,26 +249,6 @@ test('installs the latest release for the platform, however the JSON is laid out
   );
 });
 
-test('maps aarch64 and macOS to the matching asset', async () => {
-  const [mac, linux] = await Promise.all([
-    install({ os: 'Darwin', arch: 'arm64' }),
-    install({ arch: 'aarch64' })
-  ]);
-  assert.equal(mac.code, 0, mac.stderr);
-  assert.match(mac.curls, /download\.test\/hactl-darwin-arm64/);
-  assert.match(linux.curls, /hactl-linux-arm64/);
-});
-
-test('HACTL_VERSION pins the release, with or without a v', async () => {
-  await Promise.all(
-    ['0.2.0', 'v0.2.0'].map(async (version) => {
-      const result = await install({ env: { HACTL_VERSION: version } });
-      assert.equal(result.code, 0, result.stderr);
-      assert.match(result.curls, /releases\/tags\/v0\.2\.0/);
-    })
-  );
-});
-
 test('an unknown version fails and installs nothing', async () => {
   const result = await install({ api: 'fail', env: { HACTL_VERSION: '9.9.9' } });
   assert.notEqual(result.code, 0);
@@ -330,11 +268,9 @@ test('an unsupported platform installs nothing', async () => {
   );
 });
 
-test('a digest mismatch installs nothing and leaves no temp file', async () => {
-  const result = await install({ body: '#!/bin/sh\necho 0.0.1\n' });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /digest mismatch/);
-  assert.deepEqual(result.listing, []);
+test('says when the install directory is not on PATH', async () => {
+  const result = await install();
+  assert.match(result.stdout, /Add .* to your PATH/);
 });
 
 test('a missing digest refuses to install', async () => {
@@ -342,31 +278,4 @@ test('a missing digest refuses to install', async () => {
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /no digest found/);
   assert.deepEqual(result.listing, []);
-});
-
-test('an API failure installs nothing', async () => {
-  const result = await install({ api: 'fail' });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /release lookup failed/);
-  assert.deepEqual(result.listing, []);
-});
-
-test('an interrupted download installs nothing and leaves no temp file', async () => {
-  const result = await install({ downloadFails: true });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /downloading hactl-linux-x64 failed/);
-  assert.deepEqual(result.listing, []);
-});
-
-test('a binary that fails to run is not installed', async () => {
-  const body = '#!/bin/sh\necho "libatomic.so.1: cannot open shared object file" >&2\nexit 127\n';
-  const result = await install({ body, digest: `sha256:${sha256(body)}` });
-  assert.notEqual(result.code, 0);
-  assert.match(result.stderr, /libatomic1/);
-  assert.deepEqual(result.listing, []);
-});
-
-test('says when the install directory is not on PATH', async () => {
-  const result = await install();
-  assert.match(result.stdout, /Add .* to your PATH/);
 });

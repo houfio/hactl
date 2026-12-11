@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pkg from '../package.json' with { type: 'json' };
@@ -47,6 +49,7 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
     [['ctx', 'describe', 'a'], undefined, /^usage_error: /],
     [['ctx', 'current'], undefined, /^usage_error: /],
     [['ctx', 'list', '--nope'], -4, /^usage_error: /, /hint: /],
+    [['ctx', 'list', '--context', 'home-b'], -4, /^usage_error: /],
     [['ctx', 'set', 'a', '--install', 'nope'], -4, /^usage_error: /],
     [['ctx', 'set', 'a'], -4, /^usage_error: /],
     [['ctx', 'delete', 'Home_B'], -4, /^usage_error: invalid context name "Home_B"/],
@@ -110,4 +113,43 @@ test('apply help states the special write rules', async () => {
   assert.match(result.stdout, /homeassistant\.reload_config_entry/);
   assert.match(result.stdout, /--if-hash/);
   assert.match(result.stdout, /--allow-unknown-refs/);
+});
+
+test('hactl ctx alone prints the ctx help and exits 0', async () => {
+  const result = await hactl(['ctx'], { home: await tempDir() });
+  assert.equal(result.exitCode, 0);
+  for (const sub of ['set', 'list', 'use', 'delete', 'token-set', 'verify']) {
+    assert.match(result.stdout, new RegExp(`ctx ${sub}\\b`), `missing ${sub}`);
+  }
+});
+
+test('root help classifies read-only, local and instance-changing commands', async () => {
+  const result = await hactl(['--help'], { home: await tempDir() });
+  assert.equal(result.exitCode, 0);
+  for (const read of ['overview', 'search', 'watch']) {
+    assert.match(result.stdout, new RegExp(`\\b${read}\\b`));
+  }
+  for (const changer of ['call', 'restart', 'apply']) {
+    assert.match(result.stdout, new RegExp(`\\b${changer}\\b`));
+  }
+});
+
+test('an exception no command maps fails as internal_error with the issue-tracker hint', async () => {
+  const home = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({ contexts: [{ name: 'x', url: 'https://x', install: { type: 'haos' } }] })
+  );
+  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'x' }));
+  const keychain = {
+    get: () => Promise.reject(new Error('totally unexpected')),
+    has: () => Promise.resolve(false),
+    set: () => Promise.resolve(),
+    delete: () => Promise.resolve()
+  };
+  const result = await hactl(['check'], { home, keychain });
+  assert.match(result.stderr, /^internal_error: /);
+  assert.match(result.stderr, /github\.com\/houfio\/hactl\/issues/);
 });

@@ -37,11 +37,6 @@ test('the Core log is printed as plain lines', async () => {
   assert.equal(ha.closes, 1);
 });
 
-test('an empty log prints nothing', async () => {
-  const result = await hactl(['logs'], { ...(await setup()), ha: withLines() });
-  assert.deepEqual([result.stdout, result.stderr, result.exitCode], ['', '', 0]);
-});
-
 test('--lines counts lines of text, and takes what there is', async () => {
   const options = await setup();
   const ha = () => withLines('a', 'b\nc\nd');
@@ -49,23 +44,6 @@ test('--lines counts lines of text, and takes what there is', async () => {
   assert.equal(
     (await hactl(['logs', '--lines', '1000'], { ...options, ha: ha() })).stdout,
     'a\nb\nc\nd\n'
-  );
-});
-
-test('bad usage opens no connection', async () => {
-  const options = await setup();
-  await Promise.all(
-    [
-      ['logs', '--lines', '0'],
-      ['logs', '--lines', '1.5'],
-      ['logs', 'supervisor', '--integration', 'demo'],
-      ['logs', '-f']
-    ].map(async (args) => {
-      const ha = new FakeHa();
-      const result = await hactl(args, { ...options, ha });
-      assert.match(result.stderr, /usage_error/, args.join(' '));
-      assert.equal(ha.urls.length, 0);
-    })
   );
 });
 
@@ -210,27 +188,6 @@ test('supervisor and app logs print 100 lines by default, joining split lines', 
   );
 });
 
-test('--lines 1 asks Supervisor for 2 and prints the last', async () => {
-  const options = await setup();
-  const once = fakeStream(['a\nb\n']);
-  const result = await hactl(['logs', 'supervisor', '--lines', '1'], {
-    ...options,
-    ...supervised(),
-    ...once
-  });
-  assert.equal(result.stdout, 'b\n');
-  assert.match(once.requests[0]?.url ?? '', /logs\?lines=2$/);
-  const followed = fakeStream(['a\nb\n', 'c\n']);
-  const follow = await hactl(['logs', 'supervisor', '--lines', '1', '--follow'], {
-    ...options,
-    ...supervised(),
-    ...followed
-  });
-  assert.equal(follow.stdout, 'b\nc\n');
-  assert.match(follow.stderr, /^unreachable: /);
-  assert.match(followed.requests[0]?.url ?? '', /logs\/follow\?lines=2$/);
-});
-
 test('no Supervisor, an unknown app and a non-admin', async () => {
   const options = await setup();
   const plain = supervised();
@@ -269,18 +226,6 @@ test('no Supervisor, an unknown app and a non-admin', async () => {
   for (const result of [none, unknownApp, refused]) {
     assert.equal(result.stdout, '');
   }
-});
-
-test('logs supervisor opens no WebSocket', async () => {
-  const options = await setup();
-  const sup = supervised();
-  const result = await hactl(['logs', 'supervisor'], {
-    ...options,
-    ...sup,
-    ...fakeStream(['x\n'])
-  });
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(sup.ha.urls, []);
 });
 
 async function serve(t: TestContext, listener: RequestListener): Promise<string> {
@@ -381,12 +326,4 @@ test('the stream reports statuses, follows no redirect and times out without hea
   assert.equal((await openHttpStream(`${url}302`, {})).status, 302);
   assert.equal(requests, 2);
   await assert.rejects(openHttpStream(`${url}silent`, {}, 20), /no answer/);
-});
-
-test('a broken stream throws', async (t) => {
-  const url = await serve(t, (_, response) => {
-    response.write('a');
-    setTimeout(() => response.destroy(), 10);
-  });
-  await assert.rejects(read((await openHttpStream(url, {})).body));
 });

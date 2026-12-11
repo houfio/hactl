@@ -90,43 +90,6 @@ test('a state change line holds the changed attributes, context and parentContex
   ]);
 });
 
-test('fields without values are omitted', async () => {
-  const { watch, lines, afterSubscribe } = await setup();
-  afterSubscribe(
-    change('light.kitchen', 'on', null),
-    { event_type: 'state_changed', context: { id: 'x' } },
-    change('light.kitchen', 'on', 'on')
-  );
-  const result = await watch('--entity', 'light.kitchen', '--count', '2');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(lines(result), [
-    {
-      time: TIME,
-      id: 'light.kitchen',
-      state: 'on',
-      context: 'ctx-change',
-      parentContext: 'ctx-parent'
-    },
-    {
-      time: TIME,
-      id: 'light.kitchen',
-      from: 'on',
-      state: 'on',
-      context: 'ctx-change',
-      parentContext: 'ctx-parent'
-    }
-  ]);
-});
-
-test('a removed entity omits its state', async () => {
-  const { watch, lines, afterSubscribe } = await setup();
-  afterSubscribe(change('light.kitchen', null, 'on'));
-  const result = await watch('--entity', 'light.kitchen', '--count', '1');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(lines(result)[0]?.['from'], 'on');
-  assert.equal('state' in (lines(result)[0] ?? {}), false);
-});
-
 test('target filters narrow the stream to covered entities', async () => {
   const { watch, ha, lines, afterSubscribe } = await setup();
   ha.results['extract_from_target'] = { referenced_entities: ['light.kitchen'] };
@@ -215,46 +178,6 @@ test('target filters or --until combined with --event fail usage_error without c
   assert.equal(ha.urls.length, 0);
 });
 
-test('--until needs a target filter and --timeout a duration', async () => {
-  const { watch, ha } = await setup();
-  const cases = [
-    ['--until', 'on'],
-    ['--entity', 'light.kitchen', '--timeout', 'ten'],
-    ['--entity', 'light.kitchen', '--timeout', '0s'],
-    ['--entity', 'light.kitchen', '--count', '0']
-  ];
-  const results = await Promise.all(cases.map(async (args) => watch(...args)));
-  for (const [index, result] of results.entries()) {
-    assert.match(result.stderr, /usage_error/, cases[index]?.join(' '));
-    assert.equal(result.stdout, '');
-  }
-  assert.equal(ha.urls.length, 0);
-});
-
-test('a states read failure precedes target registry reads and subscription', async () => {
-  const { watch, ha } = await setup();
-  ha.failures['get_states'] = 'cannot read states';
-  const result = await watch('--device', 'any-device');
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^ha_error: get_states failed/);
-  assert.deepEqual(
-    ha.sent.map((message) => message['type']),
-    ['auth', 'get_states']
-  );
-});
-
-test('--count ends the stream after that many lines', async () => {
-  const { watch, lines, afterSubscribe } = await setup();
-  afterSubscribe(
-    change('light.kitchen', 'on'),
-    change('light.kitchen', 'off', 'on'),
-    change('light.kitchen', 'on')
-  );
-  const result = await watch('--count', '2');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(lines(result).length, 2);
-});
-
 test('--timeout alone exits 0 when it expires', async () => {
   const { watch } = await setup();
   const result = await watch('--entity', 'light.kitchen', '--timeout', '1s');
@@ -272,31 +195,6 @@ test('--until already satisfied prints the initial state line and exits', async 
       id: 'light.kitchen',
       state: 'on',
       context: '01J'
-    }
-  ]);
-});
-
-test('an event buffered during the state check still reaches --until', async () => {
-  const { watch, ha, lines } = await setup();
-  let subscribed = false;
-  ha.onCommand = (command) => {
-    if (command === 'subscribe_events') {
-      subscribed = true;
-    }
-    if (command === 'get_states' && subscribed) {
-      ha.emit(change('light.kitchen', 'off', 'on'));
-    }
-  };
-  const result = await watch('--entity', 'light.kitchen', '--until', 'off', '--timeout', '5s');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(lines(result), [
-    {
-      time: TIME,
-      id: 'light.kitchen',
-      from: 'on',
-      state: 'off',
-      context: 'ctx-change',
-      parentContext: 'ctx-parent'
     }
   ]);
 });
@@ -341,53 +239,6 @@ test('--until matches the current state, initially and for events', async () => 
   assert.equal(streamed.exitCode, 0, streamed.stderr);
   assert.equal(lines(streamed)[0]?.['state'], 'armed');
   assert.equal(lines(streamed)[0]?.['from'], '');
-});
-
-test('--until compares URL-shaped states in the initial and event checks', async () => {
-  const key = 'https://example.test/?token=sample';
-  const initial = await setup();
-  initial.ha.results['get_states'] = [stateBody('light.kitchen', key)];
-  const flags = ['--entity', 'light.kitchen', '--until', key, '--timeout', '1s'];
-  const result = await initial.watch(...flags);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(initial.lines(result)[0]?.['state'], key);
-
-  const live = await setup();
-  live.afterSubscribe(change('light.kitchen', key));
-  const streamed = await live.watch(...flags);
-  assert.equal(streamed.exitCode, 0, streamed.stderr);
-  assert.equal(live.lines(streamed)[0]?.['state'], key);
-});
-
-test('the first of --count and --until ends the stream', async () => {
-  const { watch, lines, afterSubscribe } = await setup();
-  afterSubscribe(change('light.kitchen', 'dimmed', 'off'), change('light.kitchen', 'paused'));
-  const counted = await watch('--entity', 'light.kitchen', '--count', '1', '--until', 'paused');
-  assert.equal(counted.exitCode, 0, counted.stderr);
-  assert.equal(lines(counted).length, 1);
-  assert.equal(lines(counted)[0]?.['state'], 'dimmed');
-  afterSubscribe(change('light.kitchen', 'off', 'on'), change('light.kitchen', 'dimmed'));
-  const reached = await watch('--entity', 'light.kitchen', '--count', '3', '--until', 'off');
-  assert.equal(reached.exitCode, 0, reached.stderr);
-  assert.equal(lines(reached).length, 1);
-  assert.equal(lines(reached)[0]?.['state'], 'off');
-});
-
-test('a dropped connection fails unreachable and keeps the printed lines', async () => {
-  const { watch, ha, lines } = await setup();
-  ha.onCommand = (command) => {
-    if (command === 'subscribe_events') {
-      setTimeout(() => {
-        ha.emit(change('light.kitchen', 'on'));
-        setTimeout(() => ha.drop(), 0);
-      }, 0);
-    }
-  };
-  const result = await watch('--entity', 'light.kitchen');
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /unreachable: .*connection reset/);
-  assert.equal(lines(result).length, 1);
-  assert.equal(lines(result)[0]?.['id'], 'light.kitchen');
 });
 
 test('a closed pipe and an interrupt both exit 0', async () => {

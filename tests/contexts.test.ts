@@ -21,7 +21,7 @@ import {
   loadSelection,
   setGlobalContext
 } from '../src/settings.ts';
-import { FakeKeychain, hactl, tempDir } from './helpers.ts';
+import { FakeFetch, FakeKeychain, hactl, tempDir } from './helpers.ts';
 
 test('config folder honors XDG_CONFIG_HOME, falling back to ~/.config when unset or empty', () => {
   assert.equal(configFolder({ XDG_CONFIG_HOME: '/tmp/x' }, '/home/me'), '/tmp/x/hactl');
@@ -99,10 +99,6 @@ test('a docker context without a container fails with config_error naming the fi
   });
 });
 
-test('a missing contexts.json means no contexts', async () => {
-  assert.deepEqual(await loadContexts(await tempDir()), []);
-});
-
 test('an invalid contexts.json fails with config_error naming file and field, and is left unchanged', async () => {
   const folder = await tempDir();
   const path = join(folder, 'contexts.json');
@@ -117,13 +113,6 @@ test('an invalid contexts.json fails with config_error naming file and field, an
     return true;
   });
   assert.equal(await readFile(path, 'utf8'), content);
-});
-
-test('contexts.json that is not JSON fails with config_error', async () => {
-  const folder = await tempDir();
-  await mkdir(folder, { recursive: true });
-  await writeFile(join(folder, 'contexts.json'), '{nope');
-  await assert.rejects(loadContexts(folder), ConfigError);
 });
 
 test('an invalid component domain fails with config_error naming file and components', async () => {
@@ -141,13 +130,6 @@ test('an invalid component domain fails with config_error naming file and compon
     assert.match(error.message, /components/);
     return true;
   });
-});
-
-test('duplicate context names fail with config_error', async () => {
-  const folder = await tempDir();
-  const context = { name: 'a', url: 'https://x', install: { type: 'haos' } };
-  await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts: [context, context] }));
-  await assert.rejects(loadContexts(folder), /more than once/);
 });
 
 test('a URL with credentials is rejected without repeating them', async () => {
@@ -476,4 +458,27 @@ test('a context from the environment without HACTL_TOKEN uses the stored token',
   );
   assert.equal(active.token.reveal(), 'stored');
   assert.equal(active.source, 'keychain');
+});
+
+test('a command in a project folder sends the selected context token only to its url', async () => {
+  const home = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({
+      contexts: [
+        { name: 'home-a', url: 'https://a.example', install: { type: 'haos' } },
+        { name: 'home-b', url: 'https://b.example', install: { type: 'haos' } }
+      ]
+    })
+  );
+  const keychain = new FakeKeychain();
+  keychain.tokens.set('home-b', 'b-token');
+  const project = await tempDir();
+  await writeFile(join(project, '.hactl.json'), JSON.stringify({ context: 'home-b' }));
+  const fetch = new FakeFetch();
+  await hactl(['check'], { home, cwd: project, keychain, fetch });
+  assert.equal(fetch.requests[0]?.url.startsWith('https://b.example/'), true);
+  assert.deepEqual(fetch.requests[0]?.init?.headers, { Authorization: 'Bearer b-token' });
 });

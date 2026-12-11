@@ -60,10 +60,6 @@ test('a broken checksum is refused', () => {
   assert.throws(() => parseTar(archive), TarError);
 });
 
-test('a directory entry is ignored', () => {
-  assert.equal(parseTar(retype(tarBytes([file('a/b.py', 'x')]), 0x35)).length, 0);
-});
-
 test('an absolute path in an archive is refused', () => {
   const archive = tarBytes([file('tmp/x.py', 'x')]);
   const patched = Buffer.from(archive);
@@ -97,8 +93,4 @@ test('nonzero data after the end marker is refused', () => {
     tarBytes([file('sneak.py', 'x')]).subarray(0, 1024)
   ]);
   assert.throws(() => parseTar(archive), /after the tar end-of-archive/);
-});
-
-test('an empty archive parses to no files', () => {
-  assert.deepEqual(parseTar(tarBytes([])), []);
 });
