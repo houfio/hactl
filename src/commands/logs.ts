@@ -73,24 +73,6 @@ function subscribeCoreLog(
   );
 }
 
-/** The tail, filtered to `integration`; fails after `firstEventMs` without an event. */
-export async function coreLogTail(
-  session: HaSession,
-  integration: string | undefined
-): Promise<string[]> {
-  const first = Promise.withResolvers<string[]>();
-  void subscribeCoreLog(session, integration, first.resolve, first.reject).then(
-    undefined,
-    first.reject
-  );
-  return await Promise.race([
-    first.promise,
-    session.wait(firstEventMs).then(() => {
-      throw new HaError('system_log/subscribe_raw sent no log');
-    })
-  ]);
-}
-
 async function coreLog(
   context: HactlContext,
   active: ActiveContext,

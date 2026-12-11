@@ -3,17 +3,9 @@ import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { withHa } from '../ha.ts';
 import { isUnhealthyEntry, toIntegrations, toServices } from '../resources.ts';
-import { listFlags, optionalRead, pick } from './get/read.ts';
-import { coreLogTail } from './logs.ts';
+import { optionalRead, pick } from './get/read.ts';
 
-const defaultLimit = 25;
-const errorLines = /\b(?:ERROR|WARNING)\b/;
-
-interface OverviewFlags {
-  readonly limit?: number;
-}
-
-export const overviewCommand = buildCommand<OverviewFlags, [], HactlContext>({
+export const overviewCommand = buildCommand<{}, [], HactlContext>({
   docs: {
     brief: 'Print a read-only summary of the instance',
     fullDescription: `Print a read-only summary of the instance
@@ -23,31 +15,18 @@ devices, areas, floors, labels and services, "domains" (each entity domain with
 its "total" and, when nonzero, "unavailable" and "unknown" state counts, sorted
 by domain), "unhealthyIntegrations" (config entries not loaded and not manually
 disabled, sorted by ID, with "id", "domain", "title", "state" and "reason" when
-available), "repairs" ("total" non-ignored issues plus "bySeverity" when any
-exist, unstated severity counts as warning), "unavailableEntities" (sorted IDs
-of entities in state "unavailable") and "recentErrors" (Core log lines
-containing ERROR or WARNING, oldest first). --limit keeps the first n
-unavailable IDs and the last n error lines.
+available) and "repairs" ("total" non-ignored issues plus "bySeverity" when any
+exist, unstated severity counts as warning).
 
 If Home Assistant refuses a read or reports it missing or unsupported, that
-section is omitted and "unavailable" lists "integrations", "repairs" and/or
-"logs". The Core log needs an admin token. Any other read error stops the
-command. Use \`hactl diagnose\` for details of one entity, device
-or integration.`
+section is omitted and "unavailable" lists "integrations" and/or "repairs".
+Any other read error stops the command. Unavailable entity IDs:
+\`hactl get entities --state unavailable\`; error lines: \`hactl logs\`.`
   },
-  parameters: {
-    flags: {
-      limit: {
-        ...listFlags.limit,
-        brief: `Cap unavailableEntities and recentErrors (positive whole number, default ${defaultLimit})`
-      }
-    }
-  },
-  async func(flags) {
-    const limit = flags.limit ?? defaultLimit;
-    await withHa(this, async ({ session, read }) => {
+  parameters: {},
+  async func() {
+    await withHa(this, async ({ read }) => {
       const unavailable = new Set<string>();
-      const logLines = optionalRead(unavailable, 'logs', () => coreLogTail(session, undefined));
       const [config, current, devices, areas, floors, labels, svcs, entries, issues] =
         await Promise.all([
           read('coreConfig'),
@@ -60,7 +39,6 @@ or integration.`
           optionalRead(unavailable, 'integrations', () => read('configEntries')),
           optionalRead(unavailable, 'repairs', () => read('repairIssues'))
         ] as const);
-      const log = await logLines;
 
       const byDomain = new Map<string, { total: number; unavailable: number; unknown: number }>();
       for (const { entity_id: entityId, state } of current) {
@@ -128,14 +106,6 @@ or integration.`
               )
             }),
         ...(repairs === undefined ? {} : { repairs }),
-        unavailableEntities: current
-          .filter((entry) => entry.state === 'unavailable')
-          .map((entry) => entry.entity_id)
-          .sort()
-          .slice(0, limit),
-        ...(log === undefined
-          ? {}
-          : { recentErrors: log.filter((line) => errorLines.test(line)).slice(-limit) }),
         ...(unavailable.size === 0 ? {} : { unavailable: [...unavailable].sort() })
       };
       printJson(this, overview);

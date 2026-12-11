@@ -18,7 +18,7 @@ interface Output {
 interface ProcessOutput {
   readonly stdout: Output;
   readonly stderr: Output;
-  /** Stricli only assigns this when unset, so a command's success code (e.g. drift) survives. */
+  /** Lets stricli set the real process exit code. */
   exitCode?: number | string | null;
   /** Replaces the token's value with `REDACTED` in everything written afterwards. */
   readonly scrubToken: (token: Secret) => void;
@@ -83,7 +83,6 @@ export function buildProcessContext(): HactlContext {
     },
     env: process.env,
     scrubToken: scrubbed.scrubToken,
-    // Lets stricli set the real process exit code.
     get exitCode() {
       return process.exitCode ?? null;
     },

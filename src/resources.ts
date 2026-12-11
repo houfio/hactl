@@ -124,31 +124,9 @@ const repairIssue = type({
 
 export const repairIssues = type({ issues: repairIssue.array() });
 
-export const diagnosticsList = type({
-  domain: 'string',
-  handlers: { config_entry: 'boolean', device: 'boolean' }
-}).array();
-
 export const entityEntries = type({
   '[string]': type({ 'aliases?': '(string | null)[]' }).or('null')
 });
-
-export const exposedEntities = type({
-  exposed_entities: { '[string]': { '[string]': 'boolean' } }
-});
-
-const blueprintEntry = type({
-  metadata: {
-    name: 'string',
-    domain: 'string',
-    'description?': 'string',
-    'input?': { '[string]': 'unknown' },
-    'source_url?': 'string',
-    'author?': 'string'
-  }
-}).or({ error: 'string' });
-
-export const blueprints = type({ '[string]': blueprintEntry });
 
 export const relatedResult = type({ '[string]': 'string[]' });
 
@@ -165,7 +143,6 @@ export interface ReadResults {
   readonly services: typeof services.infer;
   readonly configEntries: typeof configEntries.infer;
   readonly repairIssues: typeof repairIssues.infer;
-  readonly diagnostics: typeof diagnosticsList.infer;
   readonly coreConfig: typeof coreConfig.infer;
 }
 
@@ -441,52 +418,6 @@ export function toRepairs(file: typeof repairIssues.infer): Repair[] {
         translationPlaceholders: issue.translation_placeholders ?? undefined
       })
     )
-    .sort(byId);
-}
-
-export interface ExposedEntity {
-  readonly id: string;
-  readonly assistants: readonly string[];
-}
-
-export function toExposedEntities(result: typeof exposedEntities.infer): ExposedEntity[] {
-  return Object.entries(result.exposed_entities)
-    .map(([id, assistants]) => ({
-      id,
-      assistants: Object.keys(assistants)
-        .filter((assistant) => assistants[assistant] === true)
-        .sort()
-    }))
-    .filter((entity) => entity.assistants.length > 0)
-    .sort(byId);
-}
-
-export interface Blueprint {
-  readonly id: string;
-  readonly domain: string;
-  readonly name?: string;
-  readonly error?: string;
-  readonly description?: string;
-  readonly inputs?: Readonly<Record<string, unknown>>;
-  readonly sourceUrl?: string;
-  readonly author?: string;
-}
-
-export function toBlueprints(domain: string, result: typeof blueprints.infer): Blueprint[] {
-  return Object.entries(result)
-    .map(([path, entry]) => {
-      const metadata = 'metadata' in entry ? entry.metadata : undefined;
-      return compact({
-        id: `${domain}/${path}`,
-        domain,
-        name: metadata?.name,
-        error: 'error' in entry ? entry.error : undefined,
-        description: metadata?.description,
-        inputs: metadata?.input,
-        sourceUrl: metadata?.source_url,
-        author: metadata?.author
-      });
-    })
     .sort(byId);
 }
 

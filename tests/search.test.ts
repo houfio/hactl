@@ -93,19 +93,10 @@ test('repeated --type unions kinds', async () => {
   assert.deepEqual(hits, [{ type: 'label', id: 'energy', name: 'Energy', score: 4 }]);
 });
 
-test('without --all registry-only entities and disabled devices stay out', async () => {
+test('registry-only entities and disabled devices stay out', async () => {
   const { search } = await setup();
   assert.deepEqual((await search('unused')).json(), []);
   assert.deepEqual((await search('strength')).json(), []);
-  const all = (await search('strength', '--all')).json() as Hit[];
-  assert.deepEqual(all, [
-    {
-      type: 'entity',
-      id: 'sensor.unused',
-      name: 'Signal strength',
-      score: 1
-    }
-  ]);
 });
 
 test('invalid queries and flags are usage_error without connecting', async () => {

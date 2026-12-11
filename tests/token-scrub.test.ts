@@ -59,18 +59,6 @@ test('the active token inside an error message shows as REDACTED', async () => {
   assert.equal(result.stderr, 'ha_error: render_template failed: refused by REDACTED\n');
 });
 
-test('a written snapshot file holds REDACTED where the active token appears', async () => {
-  const { home, ha, ...options } = await setup();
-  ha.results = await haFixtures();
-  const states = ha.results['get_states'] as { entity_id: string; state: string }[];
-  states[0]!.state = `uses ${token}`;
-  const result = await hactl(['snapshot', '--out', 'snap.json'], { ...options, home, ha });
-  assert.equal(result.exitCode, 0, result.stderr);
-  const raw = await readFile(join(home, 'snap.json'), 'utf8');
-  assert.match(raw, /uses REDACTED/);
-  assert.doesNotMatch(raw, /lit\.eral-token/);
-});
-
 test('an adopted component file holds REDACTED where the active token appears', async () => {
   const { home, keychain, ha } = await setup({ install: { type: 'haos' }, ssh: 'lex@host' });
   const content = `token is ${token}`;

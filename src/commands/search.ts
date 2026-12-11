@@ -33,7 +33,6 @@ const registryRead = {
 interface SearchFlags {
   readonly type?: readonly Kind[];
   readonly limit?: number;
-  readonly all?: boolean;
 }
 
 interface Item {
@@ -67,8 +66,7 @@ function lower(values: readonly (string | undefined)[]): string[] {
 async function collect(
   session: HaSession,
   read: HaReader,
-  wanted: ReadonlySet<Kind>,
-  all: boolean
+  wanted: ReadonlySet<Kind>
 ): Promise<Item[]> {
   const needsAreas = wanted.has('entity') || wanted.has('device') || wanted.has('area');
   const names = new Set<ReadName>();
@@ -117,14 +115,14 @@ async function collect(
       await read('states'),
       await read('entityRegistry'),
       await read('deviceRegistry'),
-      { all }
+      { all: false }
     )) {
       add('entity', entity, areaFields(entity.area));
     }
   }
   if (wanted.has('device')) {
     for (const device of toDevices(await read('deviceRegistry'))) {
-      if (device.disabled === true && !all) {
+      if (device.disabled === true) {
         continue;
       }
       add('device', device, areaFields(device.area));
@@ -173,7 +171,7 @@ otherwise. Higher scores first, ties by ID.
 Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with
 absent fields omitted, or []. "state" appears only for entities. "area" is the
 area ID. The entity set matches \`hactl get entities\` (entities with a state,
-hidden included). --all adds registry-only entities and disabled devices.
+hidden included).
 --type narrows the kinds searched (repeatable).
 
   hactl search kitchen
@@ -192,11 +190,6 @@ hidden included). --all adds registry-only entities and disabled devices.
       limit: {
         ...listFlags.limit,
         brief: `Print at most this many results (positive whole number, default ${defaultLimit})`
-      },
-      all: {
-        kind: 'boolean',
-        optional: true,
-        brief: 'Also search registry-only entities and disabled devices'
       }
     },
     positional: {
@@ -213,7 +206,7 @@ hidden included). --all adds registry-only entities and disabled devices.
     const wanted = new Set<Kind>(flags.type ?? kinds);
     const limit = flags.limit ?? defaultLimit;
     await withHa(this, async ({ session, read }) => {
-      const items = await collect(session, read, wanted, flags.all === true);
+      const items = await collect(session, read, wanted);
       const hits = items
         .filter((item) => tokens.every((word) => item.fields.some((f) => f.includes(word))))
         .map((item) => ({

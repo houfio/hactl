@@ -22,7 +22,7 @@ export const checkCommand = buildCommand<{}, [], HactlContext>({
 
 Asks Home Assistant to check the YAML it would load on restart, includes,
 packages and \`!secret\` included, not config entries or integration runtime
-setup. Use \`hactl diagnose\` for runtime health. Needs the config integration
+setup. Use \`hactl overview\` for runtime health. Needs the config integration
 and an admin token. Nothing is reloaded or restarted. No answer within 60
 seconds fails timeout.
 

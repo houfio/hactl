@@ -47,7 +47,7 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
   download_failed: 'The binary could not be downloaded or failed its digest or version check',
   conflict:
-    'A guard refused an operation, such as a stale --if-hash, a cross-instance diff, an existing YAML definition or an unreloadable entry. A `sync apply` conflict may have written earlier operations',
+    'A guard refused an operation, such as a stale --if-hash, an existing YAML definition or an unreloadable entry. A `sync apply` conflict may have written earlier operations',
   internal_error: 'An unexpected error occurred. The hint links to the issue tracker'
 };
 

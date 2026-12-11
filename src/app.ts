@@ -11,8 +11,6 @@ import { applyCommand } from './commands/apply.ts';
 import { callCommand } from './commands/call.ts';
 import { checkCommand } from './commands/check.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
-import { diagnoseCommand } from './commands/diagnose.ts';
-import { diffCommand } from './commands/diff.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { historyCommand } from './commands/history.ts';
 import { logbookCommand } from './commands/logbook.ts';
@@ -21,7 +19,6 @@ import { overviewCommand } from './commands/overview.ts';
 import { relatedCommand } from './commands/related.ts';
 import { restartCommand } from './commands/restart.ts';
 import { searchCommand } from './commands/search.ts';
-import { snapshotCommand } from './commands/snapshot.ts';
 import { syncRoutes } from './commands/sync.ts';
 import { templateCommand } from './commands/template.ts';
 import { tracesCommand } from './commands/traces.ts';
@@ -69,8 +66,6 @@ const root = buildRouteMap({
     overview: overviewCommand,
     search: searchCommand,
     related: relatedCommand,
-    snapshot: snapshotCommand,
-    diff: diffCommand,
     traces: tracesCommand,
     logbook: logbookCommand,
     history: historyCommand,
@@ -78,7 +73,6 @@ const root = buildRouteMap({
     template: templateCommand,
     logs: logsCommand,
     check: checkCommand,
-    diagnose: diagnoseCommand,
     apply: applyCommand,
     sync: syncRoutes,
     upgrade: upgradeCommand
@@ -92,12 +86,11 @@ profile selected for the command. Create a long-lived access token in your Home
 Assistant profile, then set up a context (see \`hactl ctx --help\`).
 
 \`hactl get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`logbook\`, \`history\`,
-\`traces\`, \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\`, \`diff\` and
-\`sync journal\` only read. \`snapshot --out\` writes only a local file. \`hactl call\`,
-\`restart\`, \`apply\` and \`sync apply\` change the instance, except with \`--dry-run\`;
-\`call\` also runs services that only return data. \`ctx\`, \`upgrade\`, \`sync enroll\`,
-\`sync adopt\`, \`sync plan\` and \`sync pull\` change only this machine.
-Every command and group has its own \`--help\`.
+\`traces\`, \`watch\`, \`template\`, \`check\` and \`sync journal\` only read.
+\`hactl call\`, \`restart\`, \`apply\` and \`sync apply\` change the instance, except
+with \`--dry-run\`; \`call\` also runs services that only return data. \`ctx\`,
+\`upgrade\`, \`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\` change
+only this machine. Every command and group has its own \`--help\`.
 
 Results print as JSON, except \`logs\` (plain text), \`watch\` (one JSON object per
 line) and \`template\` (string results as text). A failure prints nothing on
@@ -106,7 +99,6 @@ lines it already printed. hactl prints instance data as is; only occurrences of
 the active context's own token print as REDACTED. Standard error starts with a
 stable code and a message, sometimes a \`hint:\` line. Exit status: 252 for bad
 flags or arguments, 251 for an unknown command, 1 for other failures.
-\`hactl diff --exit-code\` returns 2 on drift.
 
 For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN
 then replaces the keychain token for that context only (see \`hactl ctx --help\`).

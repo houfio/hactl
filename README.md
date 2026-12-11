@@ -80,17 +80,7 @@ response and prints their data. Results print as JSON, except `logs` and string
 data as it is; only the active context's own token prints as `REDACTED`, and
 exports written by `sync` may contain credentials such as webhook IDs.
 
-### Compare instance state and edit stored configuration
-
-Capture a baseline with `hactl snapshot`, then compare the live instance
-with `hactl diff` (`--exit-code` gives status 2 on drift). A snapshot records
-selected state and registry fields, not editor configs. Review it for secrets
-before sharing.
-
-```bash
-hactl snapshot --domain light --out before.json
-hactl diff before.json
-```
+### Edit stored configuration
 
 With an admin token, `hactl get automations` (or `scripts` or `scenes`) finds an
 editor config ID and its hash, and `hactl apply` previews changes with `--dry-run`
@@ -107,13 +97,11 @@ over SSH. Reloading an integration is `hactl call homeassistant.reload_config_en
 hactl overview
 hactl get integrations --status setup_error
 hactl get repairs --severity critical
-hactl diagnose sensor.kitchen_temp
 hactl check
 ```
 
 `overview` summarizes instance health. `get integrations` lists config entries and
-`get repairs` lists issues reported by Repairs. `diagnose` collects a targeted
-bundle for an entity ID, `--device` or `--integration`. `check` validates YAML
+`get repairs` lists issues reported by Repairs. `check` validates YAML
 without applying it and needs the `config` integration and an admin token. To
 stream Core logs with an admin token, run `hactl logs --follow` and press Ctrl+C to
 stop.

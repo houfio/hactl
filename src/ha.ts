@@ -10,7 +10,6 @@ import {
   configEntries,
   coreConfig,
   deviceRegistry,
-  diagnosticsList,
   entityRegistry,
   floorRegistry,
   labelRegistry,
@@ -167,8 +166,6 @@ export function readHa<N extends ReadName>(session: HaSession, name: N): Promise
         return send('config_entries/get', configEntries);
       case 'repairIssues':
         return send('repairs/list_issues', repairIssues);
-      case 'diagnostics':
-        return send('diagnostics/list', diagnosticsList);
       case 'coreConfig':
         return send('get_config', coreConfig);
     }
