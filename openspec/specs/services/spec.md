@@ -152,11 +152,15 @@ With `--response`, `hactl call` SHALL ask HA for the response data of a service 
 - **THEN** it fails with `ha_error` carrying HA's message
 
 ### Requirement: Services that require a response
-`hactl call` SHALL NOT run a service that requires a response, with or without `--response`. It SHALL fail with `usage_error` and a hint naming `hactl query <id>`.
+When HA marks a service as requiring a response, `hactl call` SHALL ask for the response and print it as with `--response`, with or without that flag. Combined with `--wait`, such a call SHALL fail with `usage_error` before calling the service.
 
 #### Scenario: Forecast
-- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}' --response`
-- **THEN** it fails with `usage_error` and a hint naming `hactl query weather.get_forecasts`, and the service is not called
+- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}'`
+- **THEN** it prints the forecast response data
+
+#### Scenario: Wait on a response-only service
+- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --wait 5`
+- **THEN** it fails with `usage_error` and the service is not called
 
 ### Requirement: Dry run
 With `--dry-run`, `hactl call` SHALL NOT call the service or subscribe to events. It SHALL apply the same target and response-requirement checks as a live call. Unlike a live call, it SHALL fail with `not_found` when HA's list does not include the service. Combined with `--wait` or `--response`, it fails with `usage_error` and opens no connection.

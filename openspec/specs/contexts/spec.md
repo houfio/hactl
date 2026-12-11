@@ -27,7 +27,7 @@ Contexts SHALL be read only from `contexts.json` in the hactl config folder. Not
 - **THEN** it fails with `config_error` naming the file and the field, and the file is unchanged
 
 ### Requirement: Context shape
-A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS base `url` without a query, fragment or credentials, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. The URL scheme is case-insensitive and a path prefix is allowed. It MAY have `ssh`, an SSH target, and `components`, an array of custom-component domains matching `^[a-z0-9_]+$`. A context without `ssh` has no SSH access. There are no defaults.
+A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS base `url` without a query, fragment or credentials, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. The URL scheme is case-insensitive and a path prefix is allowed. It MAY have `ssh`, an SSH target. A context without `ssh` has no SSH access. There are no defaults.
 
 #### Scenario: haos
 - **GIVEN** a context `{ "name": "home-a", "url": "https://a.example", "install": { "type": "haos" } }`
@@ -43,7 +43,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** it fails with `config_error` naming the file and `container`
 
 #### Scenario: Invalid component domain
-- **GIVEN** a context in `contexts.json` with `components` `["../x"]`
+- **GIVEN** a context in `contexts.json` with a `components` field, which contexts no longer have
 - **WHEN** any command reads it
 - **THEN** it fails with `config_error` naming the file and `components`
 
@@ -57,7 +57,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** it fails with `config_error` naming the file and `url`, without the password
 
 ### Requirement: Create or update a context
-`hactl ctx set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional and `--no-ssh` removes it. Repeatable `--component <domain>` SHALL replace the allowlist and `--no-components` SHALL clear it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
+`hactl ctx set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional and `--no-ssh` removes it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
 
 #### Scenario: Create
 - **WHEN** the user runs `hactl ctx set home-b --url https://b.example --install docker --container ha --ssh user@server`
@@ -74,11 +74,11 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** `home-b` is saved with `install` `{ "type": "haos" }`
 
 #### Scenario: Component allowlist
-- **WHEN** the user runs `hactl ctx set home-b --component my_integration --component other_one`
-- **THEN** `home-b` is saved with `components` `["my_integration", "other_one"]` and nothing else changes
+- **WHEN** the user runs `hactl ctx set home-b --component my_integration`
+- **THEN** it fails with `usage_error`, as contexts have no component allowlist, and nothing is written
 
 #### Scenario: Invalid input
-- **WHEN** the name is invalid, `--url` or `--install` is missing on create, `--container` is missing for `docker`, `--container` is given for `haos`, or `--component` is combined with `--no-components`
+- **WHEN** the name is invalid, `--url` or `--install` is missing on create, `--container` is missing for `docker`, or `--container` is given for `haos`
 - **THEN** it fails with `usage_error` naming the problem, and nothing is written
 
 #### Scenario: Remove SSH access
@@ -272,7 +272,7 @@ A setting SHALL be in the shared schema only if any folder may set it safely: it
 - **THEN** the folder's permissions are no broader than 0700 and `contexts.json`'s are no broader than 0600
 
 ### Requirement: State folder
-The hactl state folder SHALL be `$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when `XDG_STATE_HOME` is unset or empty. It holds `backups/` for the backups `apply` and `components push` write for `rollback`, `components/` for `hactl components` locks, `sync/` for `hactl sync` state, and any other subfolder a capability defines for its private recovery data. Folders SHALL be created with mode `0700`, and files SHALL be written atomically with mode `0600`.
+The hactl state folder SHALL be `$XDG_STATE_HOME/hactl`, or `~/.local/state/hactl` when `XDG_STATE_HOME` is unset or empty. It holds `sync/` for `hactl sync` state. Folders SHALL be created with mode `0700`, and files SHALL be written atomically with mode `0600`.
 
 #### Scenario: XDG state set
 - **GIVEN** `XDG_STATE_HOME=/tmp/s`

@@ -59,18 +59,18 @@ The positive count flags (`--limit`, `--lines` and `watch --count`) SHALL accept
 - **THEN** it prints the `ctx` help listing every subcommand, and exits with code 0
 
 ### Requirement: Read-only and local-only commands
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance; `sync journal` SHALL only read local state. `ctx`, `upgrade`, `sync enroll|adopt|plan|pull`, `snapshot --out` and `components pull --out` SHALL change only this machine. Every `--dry-run` SHALL only read.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance; `sync journal` SHALL only read local state. `ctx`, `upgrade`, `sync enroll|adopt|plan|pull` and `snapshot --out` SHALL change only this machine. Every `--dry-run` SHALL only read.
 
 #### Scenario: Dry-run never writes
 - **WHEN** a mutating command is run with `--dry-run`
 - **THEN** it changes nothing on the instance
 
 ### Requirement: Commands that can change the instance
-`call`, `restart`, `apply`, `rollback`, `integration` writes, `registry` writes, `components push` and `sync apply` can change HA. `query` SHALL invoke only services HA marks as requiring a response, relying on the integration's claim. Root help SHALL state this classification.
+`call`, `restart`, `apply` and `sync apply` can change HA. Root help SHALL state this classification and that `call` also runs services that only return data.
 
 #### Scenario: Root help classifies commands
 - **WHEN** the user runs `hactl --help`
-- **THEN** it names every read-only command, the writers that only change this machine, every command that can change the instance, and explains the metadata-based limit on `query`
+- **THEN** it names every read-only command, the writers that only change this machine and every command that can change the instance
 
 ### Requirement: Self-describing help
 Every command and group `--help` SHALL document its arguments, flags with defaults, output shape, effects, failure modes, prerequisites (admin token, Supervisor, SSH), retention limits, and how its IDs connect to other commands.
