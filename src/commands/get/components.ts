@@ -1,18 +1,10 @@
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../../active.ts';
-import {
-  componentApplyAdapter,
-  componentScope,
-  listComponentDomains,
-  remoteManifest,
-  type PresentManifest
-} from '../../components.ts';
 import { printJson, type HactlContext } from '../../context.ts';
 import { NotFoundError } from '../../errors.ts';
+import { componentScope, listComponentDomains, type ComponentFile } from '../../kinds/component.ts';
+import { adapters } from '../../kinds/index.ts';
 import { checkListFlags, listFlags, type ListFlags } from './read.ts';
-
-const filesOf = (manifest: PresentManifest) =>
-  manifest.files.map((file) => ({ path: file.path, sha256: file.sha256 }));
 
 export const componentsCommand = buildCommand<ListFlags, [string | undefined], HactlContext>({
   docs: {
@@ -50,7 +42,7 @@ works with a domain, and they cannot be combined.
   async func(this: HactlContext, flags, domain) {
     checkListFlags(flags, domain);
     if (domain !== undefined) {
-      componentApplyAdapter.checkId(domain);
+      adapters.component.checkId(domain);
     }
     const active = await resolveActiveContext(this);
     const scope = componentScope(active.context);
@@ -63,10 +55,15 @@ works with a domain, and they cannot be combined.
       printJson(this, flags.limit === undefined ? domains : domains.slice(0, flags.limit));
       return;
     }
-    const manifest = await remoteManifest(this.ssh, scope, domain);
-    if (manifest.absent) {
+    const live = await adapters.component.read({ context: this, active }, domain);
+    if (live.absent) {
       throw new NotFoundError(`component "${domain}" is not installed`);
     }
-    printJson(this, { id: domain, hash: manifest.hash, files: filesOf(manifest) });
+    const { files } = live.form as { files: ComponentFile[] };
+    printJson(this, {
+      id: domain,
+      hash: live.hash,
+      files: files.map((file) => ({ path: file.path, sha256: file.sha256 }))
+    });
   }
 });

@@ -379,13 +379,12 @@ test('an unknown target fails not_found', async () => {
   assert.equal(sentOf(ha, 'config/area_registry/update').length, 0);
 });
 
-test('an entity without a registry entry says so, naming unique IDs', async () => {
+test('an entity without a registry entry fails not_found', async () => {
   const { run, ha } = await setup();
   entityGetsInstall(ha, ha.results['config/entity_registry/list'] as Record<string, unknown>[]);
   const result = await run(['entity', 'light.noentry', '--file', '-'], '{"name":"X"}');
   assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /not_found: entity "light\.noentry" has no registry entry/);
-  assert.match(result.stderr, /Only entities with a unique ID are in the registry/);
+  assert.match(result.stderr, /not_found: entity "light\.noentry" does not exist/);
 });
 
 // --- references ---

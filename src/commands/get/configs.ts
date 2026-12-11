@@ -1,10 +1,13 @@
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../../active.ts';
-import { configHash, entityConfigId, fetchConfig, type ConfigKind } from '../../config-store.ts';
+import { configHash, type ConfigKind } from '../../config-store.ts';
 import { printJson, type HactlContext } from '../../context.ts';
 import { NotFoundError } from '../../errors.ts';
 import { withHa } from '../../ha.ts';
+import { entityConfigId, fetchConfig } from '../../kinds/editor.ts';
+import { adapters } from '../../kinds/index.ts';
 import { compact } from '../../resources.ts';
+import { text } from '../../util.ts';
 import { checkListFlags, idParameter, listFlags, type ListFlags } from './read.ts';
 
 interface ConfigResource {
@@ -102,11 +105,9 @@ Review the output before sharing it.
         async ({ read }) => {
           const current = await read('states');
           const entities = current.filter((state) => state.entity_id.startsWith(`${kind}.`));
-          const text = (value: unknown): string | undefined =>
-            typeof value === 'string' && value !== '' ? value : undefined;
           if (id !== undefined) {
-            const config = await fetchConfig(this.fetch, active, kind, id);
-            if (config === null) {
+            const live = await adapters[kind].read({ context: this, active }, id);
+            if (live.absent) {
               throw new NotFoundError(
                 `${kind} "${id}" does not exist`,
                 `Run \`hactl get ${plural}\` to find a config ID with a hash.`
@@ -123,8 +124,8 @@ Review the output before sharing it.
                 name: text(entity?.attributes['friendly_name']),
                 state: entity?.state,
                 lastTriggered: text(entity?.attributes['last_triggered']),
-                hash: configHash(config),
-                config
+                hash: live.hash,
+                config: live.raw
               })
             );
             return;

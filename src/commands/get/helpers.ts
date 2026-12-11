@@ -1,8 +1,10 @@
 import { buildCommand } from '@stricli/core';
+import { resolveActiveContext } from '../../active.ts';
 import { printJson, type HactlContext } from '../../context.ts';
 import { NotFoundError } from '../../errors.ts';
 import { withHa } from '../../ha.ts';
-import { helperDomains, listHelpers, parseHelperId } from '../../helpers.ts';
+import { helperDomains, listHelpers, parseHelperId } from '../../kinds/helper.ts';
+import { adapters } from '../../kinds/index.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, listFlags, type ListFlags } from './read.ts';
 
@@ -48,38 +50,38 @@ Review the output before sharing it.
   },
   async func(this: HactlContext, flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ session }) => {
-      const value = await (async () => {
-        const helpers = await listHelpers(session);
-        if (id === undefined) {
-          if (flags.count === true) {
-            return { count: helpers.length };
+    const active = await resolveActiveContext(this);
+    await withHa(
+      this,
+      async ({ session }) => {
+        const value = await (async () => {
+          const helpers = await listHelpers(session);
+          if (id === undefined) {
+            if (flags.count === true) {
+              return { count: helpers.length };
+            }
+            const items = helpers.map((helper) =>
+              compact({
+                id: helper.id,
+                entity: helper.entity,
+                name: helper.name,
+                hash: helper.yaml ? undefined : helper.hash
+              })
+            );
+            return flags.limit === undefined ? items : items.slice(0, flags.limit);
           }
-          const items = helpers.map((helper) =>
-            compact({
-              id: helper.id,
-              entity: helper.entity,
-              name: helper.name,
-              hash: helper.yaml ? undefined : helper.hash
-            })
-          );
-          return flags.limit === undefined ? items : items.slice(0, flags.limit);
-        }
-        const entry =
-          parseHelperId(id) === undefined
-            ? undefined
-            : helpers.find((helper) => helper.id === id && !helper.yaml);
-        if (entry === undefined) {
+          if (parseHelperId(id) !== undefined) {
+            const live = await adapters.helper.read({ context: this, active, session }, id);
+            if (!live.absent) {
+              const helper = live.raw as { entity?: string };
+              return compact({ id, entity: helper.entity, hash: live.hash, config: live.form });
+            }
+          }
           throw new NotFoundError(`helper "${id}" does not exist`);
-        }
-        return compact({
-          id: entry.id,
-          entity: entry.entity,
-          hash: entry.hash,
-          config: entry.settings
-        });
-      })();
-      printJson(this, value);
-    });
+        })();
+        printJson(this, value);
+      },
+      active
+    );
   }
 });

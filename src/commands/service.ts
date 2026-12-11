@@ -2,6 +2,7 @@ import { type } from 'arktype';
 import { NotFoundError, UsageError } from '../errors.ts';
 import { parseResult, type HaReader } from '../ha.ts';
 import type { services } from '../resources.ts';
+import { strings } from '../util.ts';
 import type { HaSession } from '../ws.ts';
 
 export interface ServiceId {
@@ -109,9 +110,6 @@ export async function checkTargets(read: HaReader, flags: ServiceFlags): Promise
     }
   });
 }
-
-const strings = (value: unknown): string[] =>
-  [value].flat().filter((item): item is string => typeof item === 'string');
 
 const extractResult = type({ referenced_entities: 'string[]' });
 const targetKeys = ['entity_id', 'area_id', 'device_id', 'floor_id', 'label_id'] as const;

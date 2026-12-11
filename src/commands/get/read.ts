@@ -89,9 +89,7 @@ function refused(error: unknown): boolean {
     error instanceof UnauthorizedError ||
     error instanceof AdminRequiredError ||
     (error instanceof HaCommandError &&
-      (error.haCode === 'unauthorized' ||
-        error.haCode === 'not_found' ||
-        error.haCode === 'unknown_command'))
+      (error.haCode === 'not_found' || error.haCode === 'unknown_command'))
   );
 }
 

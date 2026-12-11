@@ -1,110 +1,25 @@
 import { resolve } from 'node:path';
-import { resolveActiveContext, type ActiveContext } from './active.ts';
-import { liveReferences, unknownRefs, type ReferenceSets } from './commands/config-refs.ts';
-import { componentApplyAdapter, localManifest } from './components.ts';
-import { configDiff, configHash, configKinds, type Reference } from './config-store.ts';
+import { resolveActiveContext } from './active.ts';
+import { liveReferences, unknownRefs, type ReferenceSets } from './config-refs.ts';
+import { configHash, formDiff } from './config-store.ts';
 import { printJson, type HactlContext } from './context.ts';
-import { dashboardApplyAdapter } from './dashboards.ts';
-import { editorApplyAdapter } from './editor-apply.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
 import { withHa } from './ha.ts';
-import { helperApplyAdapter } from './helpers.ts';
 import { readYamlInput } from './input.ts';
-import { integrationApplyAdapter } from './integrations.ts';
-import { registryApplyAdapter } from './registry-items.ts';
+import { localManifest } from './kinds/component.ts';
+import {
+  adapters,
+  type ApplyEnv,
+  type Desired,
+  type KindAdapter,
+  type LiveRead,
+  type WriteResult
+} from './kinds/index.ts';
 import { compact } from './resources.ts';
-import type { HaSession } from './ws.ts';
+import { requireSshTarget } from './ssh.ts';
 
-/** Everything an adapter needs besides its own arguments. */
-export interface ApplyEnv {
-  readonly context: HactlContext;
-  readonly active: ActiveContext;
-  /** Present for kinds whose `session` mode asked for one. */
-  readonly session?: HaSession;
-}
-
-export type LiveRead =
-  | {
-      readonly absent: true;
-      /** Adapter-private live state carried to check/write/verify. */
-      readonly raw?: unknown;
-    }
-  | {
-      readonly absent: false;
-      /** The item in file form: what `--file` describes, canonical for hashing. */
-      readonly form: unknown;
-      readonly hash: string;
-      /** Set when the item exists but hactl cannot write it (YAML-defined). */
-      readonly readOnly?: string | undefined;
-      /** Adapter-private live state carried to check/write/verify. */
-      readonly raw?: unknown;
-    };
-
-export interface Desired {
-  /** Canonical file form of the item after the write. */
-  readonly form: unknown;
-  /** Adapter-private write payload (merged params, file bytes, ...). */
-  readonly write?: unknown;
-  /** Literal references the desired form makes; the flow checks them live. */
-  readonly refs: readonly Reference[];
-  /** Set when the write has work an equal file form hides (entity rename). */
-  readonly changed?: boolean;
-  /** Extra fields merged into the dry-run preview (`entityId`, ...). */
-  readonly preview?: Readonly<Record<string, unknown>> | undefined;
-}
-
-export interface WriteResult {
-  /** The id the write actually produced, when HA assigns it (name-derived creates). */
-  readonly id?: string;
-  /** Extra fields merged into the result (`requireRestart`, `restartRequired`). */
-  readonly extras?: Readonly<Record<string, unknown>>;
-  /** The read-back the write already made; skips the verify read. */
-  readonly back?: LiveRead;
-}
-
-interface DiffEntry {
-  readonly path: string;
-  readonly live?: unknown;
-  readonly local?: unknown;
-}
-
-export interface KindAdapter {
-  readonly kind: string;
-  /** What input flag the kind takes; 'delete-only' kinds accept nothing else. */
-  readonly input: 'file' | 'dir' | 'delete-only';
-  readonly canCreate: boolean;
-  readonly canDelete: boolean;
-  /** 'delete' opens the HA websocket only for `--delete` (component needs it for the entry check). */
-  readonly session: 'always' | 'delete' | 'never';
-  checkId(id: string): void;
-  readLive(env: ApplyEnv, id: string): Promise<LiveRead>;
-  /** Turns the parsed input plus the live item into the desired file form and write payload. */
-  prepare(env: ApplyEnv, id: string, input: unknown, live: LiveRead): Promise<Desired>;
-  /** Kind guards beyond references: collisions, read-only items, delete blocks. */
-  check?(
-    env: ApplyEnv,
-    id: string,
-    operation: 'create' | 'update' | 'delete',
-    live: LiveRead,
-    desired: Desired | undefined
-  ): Promise<void>;
-  /** The dry-run `diff` payload; default diffs live and desired file forms path-wise. */
-  diff?(env: ApplyEnv, live: LiveRead, desired: Desired | undefined): Promise<unknown>;
-  /** Extra fields merged into a delete's dry-run preview (`affected`, `entry`, ...). */
-  deletePreview?(env: ApplyEnv, live: LiveRead, id: string): Promise<Record<string, unknown>>;
-  write(
-    env: ApplyEnv,
-    id: string,
-    desired: Desired | undefined,
-    live: LiveRead
-  ): Promise<WriteResult>;
-  /** File-form differences with `live`/`local` values, used by the default diff and verify. */
-  diffForms?(liveForm: unknown, desiredForm: unknown): DiffEntry[];
-  /** File-form equality for the noop check and the read-back verify. */
-  same?(liveForm: unknown, desiredForm: unknown): boolean;
-  /** The not_found error when the kind needs an existing item. */
-  absentError?(id: string): Error;
-}
+export { adapters, applyKinds, isApplyKind, type ApplyKind } from './kinds/index.ts';
+export type { ApplyEnv, Desired, KindAdapter, LiveRead, WriteResult } from './kinds/index.ts';
 
 export interface ApplyFlags {
   readonly file?: string;
@@ -117,7 +32,7 @@ export interface ApplyFlags {
 
 const sameForm = (a: unknown, b: unknown): boolean => configHash(a) === configHash(b);
 
-const issueList = (issues: readonly Reference[]) =>
+const issueList = (issues: readonly { path: string; kind: string; id: string }[]) =>
   issues.map((issue) => compact({ path: issue.path, kind: issue.kind, reference: issue.id }));
 
 function checkFlags(adapter: KindAdapter, flags: ApplyFlags, id: string): void {
@@ -128,7 +43,7 @@ function checkFlags(adapter: KindAdapter, flags: ApplyFlags, id: string): void {
   if (flags.file !== undefined && adapter.input === 'dir') {
     throw new UsageError('component takes --dir <path>, not --file');
   }
-  if (adapter.input === 'delete-only') {
+  if (adapter.input === 'none') {
     if (flags.file !== undefined || flags.dir !== undefined) {
       throw new UsageError(`apply ${kind} only takes --delete`);
     }
@@ -147,17 +62,6 @@ function checkFlags(adapter: KindAdapter, flags: ApplyFlags, id: string): void {
   }
 }
 
-const diffForms = (
-  adapter: KindAdapter,
-  live: LiveRead,
-  desired: Desired | undefined
-): DiffEntry[] =>
-  adapter.diffForms === undefined
-    ? configDiff(live.absent ? {} : live.form, desired?.form ?? {}).map((entry) =>
-        compact({ path: entry.path, live: entry.before, local: entry.after })
-      )
-    : adapter.diffForms(live.absent ? {} : live.form, desired?.form ?? {});
-
 /** Compares the read-back (or a fresh live read) to the desired form; deletes must read absent. */
 async function verifyWrite(
   env: ApplyEnv,
@@ -167,7 +71,7 @@ async function verifyWrite(
   result: WriteResult
 ): Promise<string | undefined> {
   const { kind } = adapter;
-  const back = result.back ?? (await adapter.readLive(env, id));
+  const back = result.back ?? (await adapter.read(env, id));
   if (desired === undefined) {
     if (!back.absent) {
       throw new HaError(`${kind} "${id}" still exists after its delete was accepted`);
@@ -177,9 +81,8 @@ async function verifyWrite(
   if (back.absent) {
     throw new HaError(`${kind} "${id}" does not exist after its write was accepted`);
   }
-  const same = adapter.same ?? sameForm;
-  if (!same(back.form, desired.form)) {
-    const paths = diffForms(adapter, back, desired).map((entry) => entry.path);
+  if (!sameForm(back.form, desired.form)) {
+    const paths = formDiff(back.form, desired.form).map((entry) => entry.path);
     throw new HaError(
       `${kind} "${id}" did not verify: ${paths.join(', ') || 'the stored form'} differs`
     );
@@ -196,7 +99,7 @@ export interface ApplyPlan {
   readonly live: LiveRead;
   readonly desired: Desired | undefined;
   readonly operation: ApplyOperation;
-  readonly issues: readonly Reference[];
+  readonly issues: readonly { path: string; kind: string; id: string }[];
 }
 
 /** Plans one apply without writing; `sync push` passes `refSets` that include its own creates. */
@@ -209,11 +112,10 @@ export async function planApply(
   refSets?: ReferenceSets
 ): Promise<ApplyPlan> {
   const { kind } = adapter;
-  const live = await adapter.readLive(env, id);
-  const absentError = () =>
-    adapter.absentError?.(id) ?? new NotFoundError(`${kind} "${id}" does not exist`);
+  const live = await adapter.read(env, id);
+  const notFound = () => new NotFoundError(`${kind} "${id}" does not exist`);
   if (remove && live.absent) {
-    throw absentError();
+    throw notFound();
   }
   if (!live.absent && live.readOnly !== undefined) {
     throw new ConflictError(
@@ -221,19 +123,18 @@ export async function planApply(
     );
   }
   if (live.absent && !remove && !adapter.canCreate) {
-    throw absentError();
+    throw notFound();
   }
   const desired = remove ? undefined : await adapter.prepare(env, id, input, live);
   const issues =
-    desired === undefined || desired.refs.length === 0 || env.session === undefined
+    desired === undefined || desired.refs.length === 0
       ? []
-      : unknownRefs(desired.refs, refSets ?? (await liveReferences(env.session)));
-  const same = adapter.same ?? sameForm;
+      : unknownRefs(desired.refs, refSets ?? (await liveReferences(env.session!)));
   const operation: ApplyOperation = remove
     ? 'delete'
     : live.absent
       ? 'create'
-      : same(live.form, desired!.form) && desired!.changed !== true
+      : sameForm(live.form, desired!.form) && desired!.changed !== true
         ? 'noop'
         : 'update';
   await adapter.check?.(env, id, operation === 'noop' ? 'update' : operation, live, desired);
@@ -246,18 +147,19 @@ export async function previewPlan(
   plan: ApplyPlan
 ): Promise<Record<string, unknown>> {
   const { adapter, id, live, desired, operation, issues } = plan;
+  const { diff, ...extras } =
+    adapter.diff === undefined
+      ? { diff: formDiff(live.absent ? {} : live.form, desired?.form ?? {}) }
+      : await adapter.diff(env, id, live, desired);
   return compact({
     operation,
     kind: adapter.kind,
     id,
     hash: live.absent ? undefined : live.hash,
-    diff:
-      adapter.diff === undefined
-        ? diffForms(adapter, live, desired)
-        : await adapter.diff(env, live, desired),
+    diff,
     issues: issueList(issues),
-    ...(desired?.preview ??
-      (operation === 'delete' ? ((await adapter.deletePreview?.(env, live, id)) ?? {}) : {}))
+    ...extras,
+    ...(desired?.preview ?? {})
   });
 }
 
@@ -317,38 +219,6 @@ async function applyItem(
   printJson(context, compact({ operation, kind, id: writtenId, hash, verified: true, ...extras }));
 }
 
-export const applyKinds = [
-  ...configKinds,
-  'helper',
-  'dashboard',
-  'area',
-  'floor',
-  'label',
-  'entity',
-  'device',
-  'integration',
-  'component'
-] as const;
-export type ApplyKind = (typeof applyKinds)[number];
-
-export const adapters: Record<ApplyKind, KindAdapter> = {
-  automation: editorApplyAdapter('automation'),
-  script: editorApplyAdapter('script'),
-  scene: editorApplyAdapter('scene'),
-  helper: helperApplyAdapter,
-  dashboard: dashboardApplyAdapter,
-  area: registryApplyAdapter('area'),
-  floor: registryApplyAdapter('floor'),
-  label: registryApplyAdapter('label'),
-  entity: registryApplyAdapter('entity'),
-  device: registryApplyAdapter('device'),
-  integration: integrationApplyAdapter,
-  component: componentApplyAdapter
-};
-
-export const isApplyKind = (kind: string): kind is ApplyKind =>
-  (applyKinds as readonly string[]).includes(kind);
-
 /** Parses --file/--dir before connecting so input refusals are usage_error. */
 async function readInput(
   context: HactlContext,
@@ -369,23 +239,20 @@ async function readInput(
 export async function runApply(
   context: HactlContext,
   flags: ApplyFlags,
-  kind: ApplyKind,
+  kind: string,
   id: string
 ): Promise<void> {
-  const adapter = adapters[kind];
+  const adapter = adapters[kind as keyof typeof adapters];
   checkFlags(adapter, flags, id);
   adapter.checkId(id);
   const input = flags.delete === true ? undefined : await readInput(context, adapter, flags);
   const active = await resolveActiveContext(context);
-  const needsSession =
-    adapter.session === 'always' || (adapter.session === 'delete' && flags.delete === true);
-  if (needsSession) {
-    await withHa(
-      context,
-      async ({ session }) => applyItem({ context, active, session }, adapter, flags, id, input),
-      active
-    );
-  } else {
-    await applyItem({ context, active }, adapter, flags, id, input);
+  if (adapter.usesSsh === true) {
+    requireSshTarget(active.context);
   }
+  await withHa(
+    context,
+    async ({ session }) => applyItem({ context, active, session }, adapter, flags, id, input),
+    active
+  );
 }

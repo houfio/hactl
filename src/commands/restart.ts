@@ -70,13 +70,14 @@ async function restartAndWait(
         ),
         closed
       ]);
+      if (outcome instanceof AdminRequiredError) {
+        throw new AdminRequiredError(
+          'Home Assistant refused the restart: it needs an admin token',
+          adminHint(active)
+        );
+      }
       if (outcome instanceof HaCommandError) {
-        throw outcome.haCode === 'unauthorized'
-          ? new AdminRequiredError(
-              'Home Assistant refused the restart: it needs an admin token',
-              adminHint(active)
-            )
-          : outcome;
+        throw outcome;
       }
       if (outcome === 'closed' || outcome instanceof UnreachableError) {
         // HA closed the session: the old process is stopping.

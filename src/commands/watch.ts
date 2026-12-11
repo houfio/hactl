@@ -4,13 +4,7 @@ import { resolveActiveContext } from '../active.ts';
 import { adminHint } from '../active.ts';
 import { changedAttributes } from '../attributes.ts';
 import type { HactlContext } from '../context.ts';
-import {
-  AdminRequiredError,
-  HaCommandError,
-  NotFoundError,
-  TimeoutError,
-  UsageError
-} from '../errors.ts';
+import { AdminRequiredError, NotFoundError, TimeoutError, UsageError } from '../errors.ts';
 import { haReader, parseResult } from '../ha.ts';
 import { compact } from '../resources.ts';
 import { parseDuration, startDurationTimer } from '../window.ts';
@@ -313,11 +307,7 @@ A lost connection fails with unreachable. Watch does not reconnect. A line's
           }
         });
       } catch (error) {
-        if (
-          flags.event !== undefined &&
-          error instanceof HaCommandError &&
-          error.haCode === 'unauthorized'
-        ) {
+        if (flags.event !== undefined && error instanceof AdminRequiredError) {
           throw new AdminRequiredError(
             `Home Assistant refused to stream "${flags.event}" events: event types outside its allowlist need an admin token`,
             adminHint(active)

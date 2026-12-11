@@ -1,16 +1,14 @@
 import { buildCommand } from '@stricli/core';
-import { configHash } from '../../config-store.ts';
+import { resolveActiveContext } from '../../active.ts';
 import { printJson, type HactlContext } from '../../context.ts';
+import { NotFoundError } from '../../errors.ts';
+import { withHa } from '../../ha.ts';
 import {
   assertNotRecoveryMode,
-  dashboardForm,
-  findDashboard,
   listDashboards,
-  metaOf,
-  readDashboardBody,
-  type DashboardData
-} from '../../dashboards.ts';
-import { withHa } from '../../ha.ts';
+  type DashboardSummary
+} from '../../kinds/dashboard.ts';
+import { adapters } from '../../kinds/index.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, listFlags, type ListFlags } from './read.ts';
 
@@ -63,34 +61,40 @@ Review the output before sharing it.
   },
   async func(this: HactlContext, flags, urlPath) {
     checkListFlags(flags, urlPath);
-    await withHa(this, async ({ session }) => {
-      const value = await (async () => {
-        if (urlPath === undefined) {
-          await assertNotRecoveryMode(session);
-          const dashboards = await listDashboards(session);
-          if (flags.count === true) {
-            return { count: dashboards.length };
+    const active = await resolveActiveContext(this);
+    await withHa(
+      this,
+      async ({ session }) => {
+        const value = await (async () => {
+          if (urlPath === undefined) {
+            await assertNotRecoveryMode(session);
+            const dashboards = await listDashboards(session);
+            if (flags.count === true) {
+              return { count: dashboards.length };
+            }
+            const items = dashboards.map((dashboard) =>
+              compact({ id: dashboard.id, title: dashboard.title, mode: dashboard.mode })
+            );
+            return flags.limit === undefined ? items : items.slice(0, flags.limit);
           }
-          const items = dashboards.map((dashboard) =>
-            compact({ id: dashboard.id, title: dashboard.title, mode: dashboard.mode })
-          );
-          return flags.limit === undefined ? items : items.slice(0, flags.limit);
-        }
-        await assertNotRecoveryMode(session);
-        const dashboard = await findDashboard(session, urlPath);
-        const body = await readDashboardBody(session, dashboard, false);
-        const data: DashboardData = {
-          meta: metaOf(dashboard),
-          body: body.absent ? null : body.body
-        };
-        return compact({
-          id: dashboard.id,
-          mode: dashboard.mode,
-          hash: configHash(dashboardForm(data)),
-          ...(dashboardForm(data) as Record<string, unknown>)
-        });
-      })();
-      printJson(this, value);
-    });
+          const live = await adapters.dashboard.read({ context: this, active, session }, urlPath);
+          if (live.absent) {
+            throw new NotFoundError(
+              `dashboard "${urlPath}" does not exist`,
+              'Run `hactl get dashboards` to list named dashboards. The default dashboard is not managed by hactl.'
+            );
+          }
+          const { mode } = live.raw as { mode: DashboardSummary['mode'] };
+          return compact({
+            id: urlPath,
+            mode,
+            hash: live.hash,
+            ...(live.form as Record<string, unknown>)
+          });
+        })();
+        printJson(this, value);
+      },
+      active
+    );
   }
 });

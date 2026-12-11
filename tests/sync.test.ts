@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { manifestHash } from '../src/components.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
-import { normalizeHelper, type HelperDomain } from '../src/helpers.ts';
+import { manifestHash } from '../src/kinds/component.ts';
+import { normalizeHelper, type HelperDomain } from '../src/kinds/helper.ts';
 import { parseTar, tarBytes } from '../src/tar.ts';
 import { sha256 } from '../src/util.ts';
 import {
@@ -756,7 +756,7 @@ test('push updates a component and reports restartRequired', async () => {
   ssh.respondBytes = (_command, input) => {
     if (input === undefined) return { code: 0, stdout: live.archive };
     uploaded = Buffer.from(input as Uint8Array);
-    return { code: 0, stdout: Buffer.from('moved a.py\nremoved legacy.py\n') };
+    return { code: 0 };
   };
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
@@ -765,7 +765,8 @@ test('push updates a component and reports restartRequired', async () => {
     restartRequired: true
   });
   const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
-  assert.equal(sent.get('remove')?.toString('utf8'), 'legacy.py\n');
+  const manifest = sent.get('manifest')?.toString('utf8') ?? '';
+  assert.doesNotMatch(manifest, /legacy\.py/);
   assert.equal(sent.get('files/a.py')?.toString('utf8'), 'new');
   assert.deepEqual(await readLock(cwd), { component: ['my_int'] });
   // No reload or restart command went over the websocket.

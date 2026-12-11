@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { configDiff, configHash, referencesOf, sameConfig } from '../src/config-store.ts';
+import { configDiff, configHash, referencesOf } from '../src/config-store.ts';
+import { storedForm } from '../src/kinds/editor.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -585,27 +586,44 @@ test('read-back rejects a changed script ID', async () => {
   await Promise.all([verify(), verify({ id: 'script-id', alias: 'Before', sequence: [] })]);
 });
 
-test('configHash ignores key order; sameConfig tolerates HA save normalization', () => {
+test('configHash ignores key order; storedForm tolerates HA save normalization', () => {
   const a = { b: 1, a: { y: [1, { z: 2, w: 3 }] } };
   const b = { a: { y: [1, { w: 3, z: 2 }] }, b: 1 };
   assert.equal(configHash(a), configHash(b));
   assert.match(configHash(a), /^[0-9a-f]{64}$/);
   const saved = saveAsHa('automation', 'a1', automationConfig);
-  assert.equal(sameConfig('automation', saved, automationConfig), true);
-  assert.equal(sameConfig('scene', { id: 'scene-id', entities: {} }, { entities: {} }), true);
-  assert.equal(sameConfig('scene', { id: 'scene-id' }, { id: 'other' }), false);
-  assert.equal(sameConfig('automation', saved, { ...automationConfig, id: 'other' }), false);
-  assert.equal(sameConfig('automation', automationConfig, saved), false);
-  assert.equal(sameConfig('automation', { triggers: [] }, { trigger: [1], triggers: [] }), false);
-  assert.equal(
-    sameConfig('script', { id: 's1', sequence: [] }, { id: 'other', sequence: [] }),
-    false
+  assert.deepEqual(
+    storedForm('automation', 'a1', saved),
+    storedForm('automation', 'a1', automationConfig)
   );
-  assert.equal(sameConfig('script', { id: 's1', sequence: [] }, { sequence: [] }), false);
-  assert.equal(sameConfig('automation', saved, { ...automationConfig, alias: 'changed' }), false);
+  assert.deepEqual(
+    storedForm('scene', 'scene-id', { id: 'scene-id', entities: {} }),
+    storedForm('scene', 'scene-id', { entities: {} })
+  );
+  assert.notDeepEqual(storedForm('scene', 'a', { id: 'a' }), storedForm('scene', 'b', { id: 'b' }));
+  assert.notDeepEqual(
+    storedForm('automation', 'other', saved),
+    storedForm('automation', 'other', { ...automationConfig, id: 'other' })
+  );
+  assert.notDeepEqual(
+    storedForm('automation', 'a1', { triggers: [] }),
+    storedForm('automation', 'a1', { trigger: [1], triggers: [] })
+  );
+  assert.notDeepEqual(
+    storedForm('script', 's1', { id: 's1', sequence: [] }),
+    storedForm('script', 's1', { id: 'other', sequence: [] })
+  );
+  assert.notDeepEqual(
+    storedForm('script', 's1', { id: 's1', sequence: [] }),
+    storedForm('script', 's1', { sequence: [] })
+  );
+  assert.notDeepEqual(
+    storedForm('automation', 'a1', saved),
+    storedForm('automation', 'a1', { ...automationConfig, alias: 'changed' })
+  );
 });
 
-test('sameConfig tolerates HA renaming service to action in nested steps', () => {
+test('storedForm tolerates HA renaming service to action in nested steps', () => {
   const nested = {
     trigger: [{ platform: 'state', entity_id: 'light.kitchen' }],
     action: [
@@ -621,7 +639,10 @@ test('sameConfig tolerates HA renaming service to action in nested steps', () =>
       }
     ]
   };
-  assert.equal(sameConfig('automation', saveAsHa('automation', 'a9', nested), nested), true);
+  assert.deepEqual(
+    storedForm('automation', 'a9', saveAsHa('automation', 'a9', nested)),
+    storedForm('automation', 'a9', nested)
+  );
   const script = {
     alias: 'S',
     sequence: [
@@ -629,11 +650,14 @@ test('sameConfig tolerates HA renaming service to action in nested steps', () =>
       { repeat: { count: 2, sequence: [{ service: 'script.bell' }] } }
     ]
   };
-  assert.equal(sameConfig('script', saveAsHa('script', 's9', script), script), true);
+  assert.deepEqual(
+    storedForm('script', 's9', saveAsHa('script', 's9', script)),
+    storedForm('script', 's9', script)
+  );
   // a `service` key under a payload key is not renamed: those bodies must not compare equal
   const withData = { sequence: [{ action: 'x.y', data: { service: 'html5' } }] };
   const savedData = { sequence: [{ action: 'x.y', data: { action: 'html5' } }] };
-  assert.equal(sameConfig('script', savedData, withData), false);
+  assert.notDeepEqual(storedForm('script', 's1', savedData), storedForm('script', 's1', withData));
 });
 
 test('referencesOf collects only dotted service ids', () => {

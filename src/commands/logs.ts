@@ -122,9 +122,6 @@ function explain(error: unknown, integration: string | undefined): unknown {
   if (!(error instanceof HaCommandError)) {
     return error;
   }
-  if (error.haCode === 'unauthorized') {
-    return adminNeeded();
-  }
   if (error.haCode === 'not_found' && integration !== undefined) {
     return new NotFoundError(`integration "${integration}" does not exist`);
   }

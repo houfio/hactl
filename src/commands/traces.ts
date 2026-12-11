@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
-import { AdminRequiredError, HaCommandError, NotFoundError, UsageError } from '../errors.ts';
+import { HaCommandError, NotFoundError, UsageError } from '../errors.ts';
 import { parseResult, withHa } from '../ha.ts';
 import { compact, entityRegistry, nullableText, type states as stateList } from '../resources.ts';
 import type { HaSession } from '../ws.ts';
@@ -86,15 +86,10 @@ function resolveTarget(
   throw new NotFoundError(`entity "${id}" does not exist`);
 }
 
-/** A trace/* command HA refused to a valid token means the token is not an admin's. */
+/** A trace/* command's not_found is a missing run, not a failure of the command. */
 function explainTrace(error: unknown, runId: string | undefined): unknown {
   if (!(error instanceof HaCommandError)) {
     return error;
-  }
-  if (error.haCode === 'unauthorized') {
-    return new AdminRequiredError(
-      'Home Assistant refused access to traces: they need an admin token'
-    );
   }
   if (error.haCode === 'not_found') {
     return new NotFoundError(runId === undefined ? error.message : `run "${runId}" does not exist`);

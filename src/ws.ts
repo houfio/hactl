@@ -1,7 +1,8 @@
 import { type } from 'arktype';
-import { unauthorizedHint, type ActiveContext } from './active.ts';
+import { adminHint, unauthorizedHint, type ActiveContext } from './active.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import {
+  AdminRequiredError,
   HaCommandError,
   HaError,
   TimeoutError,
@@ -279,12 +280,19 @@ export function openHa(
             } else if (reply.success) {
               request.resolve(reply.result);
             } else {
-              const error = new HaCommandError(
-                `${request.command} failed: ${reply.error.message}`,
-                reply.error.code,
-                reply.error.translation_key ?? undefined
+              request.reject(
+                // A refusal to a token HA otherwise accepted means the token is not an admin's.
+                reply.error.code === 'unauthorized'
+                  ? new AdminRequiredError(
+                      `Home Assistant refused ${request.command}: it needs an admin token`,
+                      adminHint(active)
+                    )
+                  : new HaCommandError(
+                      `${request.command} failed: ${reply.error.message}`,
+                      reply.error.code,
+                      reply.error.translation_key ?? undefined
+                    )
               );
-              request.reject(error);
             }
             return;
           }

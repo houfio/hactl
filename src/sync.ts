@@ -10,7 +10,12 @@ import {
   type ApplyEnv,
   type ApplyPlan
 } from './apply.ts';
-import { liveReferences, type ReferenceSets } from './commands/config-refs.ts';
+import { liveReferences, type ReferenceSets } from './config-refs.ts';
+import { printJson, type HactlContext } from './context.ts';
+import { ConfigError, ConflictError, NotFoundError, UsageError } from './errors.ts';
+import { withHa } from './ha.ts';
+import { parseYamlMapping } from './input.ts';
+import { isNotFound, writeJsonFile } from './json-file.ts';
 import {
   componentBytesManifest,
   componentDomainPattern,
@@ -20,14 +25,10 @@ import {
   manifestHash,
   remoteManifest,
   writeComponentTree
-} from './components.ts';
-import { printJson, type HactlContext } from './context.ts';
-import { ConfigError, ConflictError, NotFoundError, UsageError } from './errors.ts';
-import { withHa } from './ha.ts';
-import { parseHelperId } from './helpers.ts';
-import { parseYamlMapping } from './input.ts';
-import { isNotFound, writeJsonFile } from './json-file.ts';
+} from './kinds/component.ts';
+import { parseHelperId } from './kinds/helper.ts';
 import { scrubBytes, scrubText } from './secret.ts';
+import { requireSshTarget } from './ssh.ts';
 import { errorMessage } from './util.ts';
 import type { HaSession } from './ws.ts';
 
@@ -211,7 +212,7 @@ async function pullItem(
     return 'pull';
   }
   const adapter = adapters[kind];
-  const live = await adapter.readLive(env, id);
+  const live = await adapter.read(env, id);
   if (live.absent) {
     return 'gone';
   }
@@ -256,22 +257,19 @@ export async function syncPull(
     adapters[kind].checkId(id!);
   }
   const active = await resolveActiveContext(context);
-  const needsSession = targets.some(
-    (target) => target.kind === 'helper' || target.kind === 'dashboard'
-  );
+  if (targets.some((target) => adapters[target.kind].usesSsh === true)) {
+    requireSshTarget(active.context);
+  }
   const pulled: { kind: SyncKind; id: string }[] = [];
   const removed: { kind: SyncKind; id: string }[] = [];
-  const run = async (session?: HaSession): Promise<void> => {
-    const env: ApplyEnv = { context, active, ...(session === undefined ? {} : { session }) };
+  const run = async ({ session }: { session: HaSession }): Promise<void> => {
+    const env: ApplyEnv = { context, active, session };
     /* eslint-disable no-await-in-loop -- Pulls run in lock order; the first read failure stops the command. */
     for (const target of targets) {
       const result = await pullItem(env, root, target.kind, target.id);
       if (result === 'gone') {
         if (kind !== undefined) {
-          throw (
-            adapters[target.kind].absentError?.(target.id) ??
-            new NotFoundError(`${target.kind} "${target.id}" does not exist`)
-          );
+          throw new NotFoundError(`${target.kind} "${target.id}" does not exist`);
         }
         await rm(join(root, itemPath(target.kind, target.id)), { recursive: true, force: true });
         lock[target.kind] = (lock[target.kind] ?? []).filter((item) => item !== target.id);
@@ -286,11 +284,7 @@ export async function syncPull(
     /* eslint-enable no-await-in-loop */
     await writeLock(root, lock);
   };
-  if (needsSession) {
-    await withHa(context, ({ session }) => run(session), active);
-  } else {
-    await run();
-  }
+  await withHa(context, run, active);
   if (kind === undefined) {
     printJson(context, { pulled, removed });
   } else {
@@ -366,18 +360,16 @@ export async function syncPush(
   }
 
   const active = await resolveActiveContext(context);
-  const needsSession = ops.some(
-    (op) =>
-      adapters[op.kind].session === 'always' ||
-      (op.remove && adapters[op.kind].session === 'delete')
-  );
+  if (ops.some((op) => adapters[op.kind].usesSsh === true)) {
+    requireSshTarget(active.context);
+  }
 
-  const run = async (session?: HaSession): Promise<void> => {
-    const env: ApplyEnv = { context, active, ...(session === undefined ? {} : { session }) };
+  const run = async ({ session }: { session: HaSession }): Promise<void> => {
+    const env: ApplyEnv = { context, active, session };
     // Prefetch references once; helpers and scripts in the workspace will exist
     // after the push, so their entity ids count as known.
     let refSets: ReferenceSets | undefined;
-    if (session !== undefined && ops.some((op) => !op.remove)) {
+    if (ops.some((op) => !op.remove)) {
       const live = await liveReferences(session);
       const entity = new Set(live.entity);
       for (const op of ops) {
@@ -396,7 +388,7 @@ export async function syncPush(
     for (const op of ops) {
       const adapter = adapters[op.kind];
       if (op.remove) {
-        const live = await adapter.readLive(env, op.id);
+        const live = await adapter.read(env, op.id);
         if (live.absent) {
           planned.push({ op: { ...op, alreadyGone: true } });
           continue;
@@ -478,9 +470,5 @@ export async function syncPush(
     printJson(context, { operations, restartRequired });
   };
 
-  if (needsSession) {
-    await withHa(context, ({ session }) => run(session), active);
-  } else {
-    await run();
-  }
+  await withHa(context, run, active);
 }

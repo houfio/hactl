@@ -3,7 +3,7 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
-import { AdminRequiredError, ConfigInvalidError, HaError, UnauthorizedError } from '../errors.ts';
+import { ConfigInvalidError, HaError } from '../errors.ts';
 import { getConfig, getJson } from '../ha.ts';
 
 const checkTimeoutMs = 60_000;
@@ -43,24 +43,11 @@ homeassistant.restart\` sends one and \`hactl restart\` waits it out.
     if (!config.components.includes('config')) {
       throw new HaError('the instance has no `config` integration, so it cannot check its YAML');
     }
-    let body: unknown;
-    try {
-      body = await getJson(this.fetch, active, '/api/config/core/check_config', {
-        method: 'POST',
-        timeoutMs: checkTimeoutMs,
-        onTimeout: 'timeout'
-      });
-    } catch (error) {
-      // /api/config accepted the token, so a 401 here means a non-admin token.
-      throw error instanceof UnauthorizedError
-        ? new AdminRequiredError(
-            'Home Assistant refused the YAML configuration check: it needs an admin token',
-            active.source === 'env'
-              ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
-              : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`
-          )
-        : error;
-    }
+    const body = await getJson(this.fetch, active, '/api/config/core/check_config', {
+      method: 'POST',
+      timeoutMs: checkTimeoutMs,
+      onTimeout: 'timeout'
+    });
     const result = checkResult(body);
     if (result instanceof type.errors) {
       throw new HaError('/api/config/core/check_config did not answer like Home Assistant');

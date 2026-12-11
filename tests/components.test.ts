@@ -1,21 +1,18 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { link, mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { ContextDefinition } from '../src/contexts.ts';
+import { HaError, SshFailedError, SshNotConfiguredError, UsageError } from '../src/errors.ts';
 import {
   componentScope,
   localManifest,
   manifestHash,
-  maxComponentBytes,
-  maxComponentDepth,
-  maxComponentFiles,
   remoteCommand,
   remoteManifest
-} from '../src/components.ts';
-import type { ContextDefinition } from '../src/contexts.ts';
-import { HaError, SshFailedError, SshNotConfiguredError, UsageError } from '../src/errors.ts';
+} from '../src/kinds/component.ts';
 import { parseTar, tarBytes } from '../src/tar.ts';
 import { FakeHa, FakeKeychain, FakeSsh, hactl, tempDir } from './helpers.ts';
 
@@ -79,18 +76,14 @@ test('a confirmed-absent exit returns an absent manifest', async () => {
   });
 });
 
-for (const [code, pattern] of [
-  [3, /symlink or not a directory/],
-  [6, /symlink or special file/],
-  [7, /hard-linked file/],
-  [8, /control character/],
-  [9, /more than 2000 files/],
-  [10, /deeper than 16 levels/],
-  [11, /more than 64 MiB/]
-] as const) {
-  test(`remote exit ${code} refuses with ha_error`, async () => {
+for (const pattern of [
+  /is a symlink or not a directory/,
+  /contains a symlink or special file/,
+  /control character/
+]) {
+  test(`a remote refusal naming ${pattern} fails with ha_error`, async () => {
     const ssh = new FakeSsh();
-    ssh.respond = () => ({ code });
+    ssh.respond = () => ({ code: 3, stderr: `${pattern.source}\n` });
     await assert.rejects(
       remoteManifest(ssh.run, componentScope(dockerContext), 'my_int'),
       (error: unknown) => {
@@ -259,12 +252,6 @@ test('a symlink inside the source tree is refused', async () => {
   );
 });
 
-test('a hard-linked file in the source tree is refused', async () => {
-  const root = await tree({ 'a.py': 'x' });
-  await link(join(root, 'a.py'), join(root, 'hard.py'));
-  await assert.rejects(localManifest(root), /hard-linked file/);
-});
-
 test('a special file in the source tree is refused', async () => {
   const root = await tree({ 'a.py': 'x' });
   execFileSync('mkfifo', [join(root, 'pipe')]);
@@ -275,37 +262,6 @@ test('a control character in a name is refused', async () => {
   const root = await tree({ 'a.py': 'x' });
   await writeFile(join(root, 'bad\tname.py'), 'x');
   await assert.rejects(localManifest(root), /control character/);
-});
-
-test('a tree over the file-count bound is refused', async () => {
-  const root = await tempDir();
-  await Promise.all(
-    Array.from({ length: maxComponentFiles + 1 }, (_, i) => writeFile(join(root, `f${i}.py`), 'x'))
-  );
-  await assert.rejects(localManifest(root), /more than 2000 files/);
-});
-
-test('a tree over the byte bound is refused without reading it', async () => {
-  const root = await tree({ 'big.py': 'x' });
-  await truncate(join(root, 'big.py'), maxComponentBytes + 1);
-  await assert.rejects(localManifest(root), /more than 64 MiB/);
-});
-
-test('a tree over the depth bound is refused', async () => {
-  const root = await tempDir();
-  const deep = join(root, ...Array.from({ length: maxComponentDepth }, (_, i) => `d${i}`));
-  await mkdir(deep, { recursive: true });
-  await writeFile(join(deep, 'deep.py'), 'x');
-  await assert.rejects(localManifest(root), /deeper than 16 levels/);
-});
-
-test('a file exactly at the depth bound is allowed', async () => {
-  const root = await tempDir();
-  const deep = join(root, ...Array.from({ length: maxComponentDepth - 1 }, (_, i) => `d${i}`));
-  await mkdir(deep, { recursive: true });
-  await writeFile(join(deep, 'deep.py'), 'x');
-  const manifest = await localManifest(root);
-  assert.equal(manifest.absent, false);
 });
 
 test('the read script confirms absence only via a searchable ancestor', async () => {
@@ -485,7 +441,7 @@ test('apply component mirrors the tree, removing live files the source omits', a
   ssh.respondBytes = (_command, input) => {
     if (input === undefined) return { code: 0, stdout: live.archive };
     uploaded = Buffer.from(input as Uint8Array);
-    return { code: 0, stdout: Buffer.from('moved a.py\nremoved legacy.py\n') };
+    return { code: 0 };
   };
   const result = await run(['apply', 'component', 'my_int', '--dir', source]);
   assert.equal(result.exitCode, 0, result.stderr);
@@ -496,9 +452,12 @@ test('apply component mirrors the tree, removing live files the source omits', a
   assert.equal(json['verified'], true);
   assert.equal(json['restartRequired'], true);
   const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
-  assert.equal(sent.get('remove')?.toString('utf8'), 'legacy.py\n');
-  assert.equal(sent.has('purge'), false);
+  // The staged tree replaces the dir wholesale, so legacy.py disappears with the swap.
+  const manifest = sent.get('manifest')?.toString('utf8') ?? '';
+  assert.match(manifest, /a\.py/);
+  assert.doesNotMatch(manifest, /legacy\.py/);
   assert.equal(sent.get('files/a.py')?.toString('utf8'), 'new');
+  assert.equal(sent.has('files/legacy.py'), false);
 });
 
 test('a noop apply writes nothing and reports no restart', async () => {
@@ -574,46 +533,16 @@ test('a create uploads a manifest and files tar, then verifies by hash', async (
   assert.equal(sent.get('files/sub/b.py')?.toString('utf8'), 'yy');
 });
 
-test('an interrupted write names verified, unknown and untouched files', async () => {
+test('a failed transfer fails ha_error with the retry hint', async () => {
   const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'new', 'b.py': 'newb' });
-  const live = remoteComponent({ 'a.py': 'old', 'b.py': 'oldb' });
-  const back = remoteComponent({ 'a.py': 'new', 'b.py': 'oldb' });
-  answerManifests(
-    ssh,
-    { code: 0, stdout: live.manifestOut },
-    { code: 0, stdout: back.manifestOut }
-  );
+  const source = await tree({ 'a.py': 'new' });
+  const live = remoteComponent({ 'a.py': 'old' });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
   ssh.respondBytes = (_command, input) =>
-    input === undefined
-      ? { code: 0, stdout: live.archive }
-      : { code: 255, stderr: 'write failed', stdout: Buffer.from('moved a.py\n') };
+    input === undefined ? { code: 0, stdout: live.archive } : { code: 255, stderr: 'lost' };
   const result = await run(['apply', 'component', 'my_int', '--dir', source]);
-  assert.match(result.stderr, /^ha_error.*did not verify/);
-  assert.match(result.stderr, /Verified: a\.py/);
-  assert.match(result.stderr, /Untouched: b\.py/);
-});
-
-test('an interrupted removal classifies each removed file', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'x', 'gone.py': 'g', 'still.py': 's', 'late.py': 'l' });
-  // Read-back still lists still.py (printed but present) and late.py (never attempted).
-  const back = remoteComponent({ 'a.py': 'x', 'still.py': 's', 'late.py': 'l' });
-  answerManifests(
-    ssh,
-    { code: 0, stdout: live.manifestOut },
-    { code: 0, stdout: back.manifestOut }
-  );
-  ssh.respondBytes = (_command, input) =>
-    input === undefined
-      ? { code: 0, stdout: live.archive }
-      : { code: 255, stderr: 'lost', stdout: Buffer.from('removed gone.py\nremoved still.py\n') };
-  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
-  assert.match(result.stderr, /^ha_error.*did not verify/);
-  assert.match(result.stderr, /Removed verified: gone\.py/);
-  assert.match(result.stderr, /Removed unknown: still\.py/);
-  assert.match(result.stderr, /Removed untouched: late\.py/);
+  assert.match(result.stderr, /^ha_error.*writing custom_components\/my_int on lex@host failed/);
+  assert.match(result.stderr, /Re-running the same apply completes it/);
 });
 
 test('a guard failure at the remote recheck is a conflict', async () => {
@@ -671,12 +600,12 @@ test('apply component --delete removes the tree after the entry check', async ()
   const { run, ssh, ha } = await setup();
   ha.results['config_entries/get'] = [];
   const live = remoteComponent({ 'a.py': 'x' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut }, { code: 4 });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut }, { code: 0 }, { code: 4 });
   let uploaded: Buffer | undefined;
   ssh.respondBytes = (_command, input) => {
     if (input === undefined) return { code: 0, stdout: live.archive };
     uploaded = Buffer.from(input as Uint8Array);
-    return { code: 0, stdout: Buffer.from('removed a.py\n') };
+    return { code: 0 };
   };
   const result = await run(['apply', 'component', 'my_int', '--delete']);
   assert.equal(result.exitCode, 0, result.stderr);
@@ -684,9 +613,8 @@ test('apply component --delete removes the tree after the entry check', async ()
   assert.equal(json['operation'], 'delete');
   assert.equal(json['verified'], true);
   assert.equal(json['restartRequired'], true);
-  const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
-  assert.equal(sent.get('remove')?.toString('utf8'), 'a.py\n');
-  assert.equal(sent.has('purge'), true);
+  // The delete script removes the dir itself; nothing is uploaded.
+  assert.equal(uploaded, undefined);
   assert.equal(
     ha.sent.some((message) => message['type'] === 'config_entries/get'),
     true

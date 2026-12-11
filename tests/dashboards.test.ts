@@ -694,20 +694,14 @@ test('a dashboard create needs a title and a hyphenated path, and a taken panel 
 });
 
 test('a failed body save on create reports the live hash to finish the apply', async () => {
-  const { run, store } = await setup({ saveError: { code: 'x', message: 'save blew up' } });
+  const { run } = await setup({ saveError: { code: 'x', message: 'save blew up' } });
   const res = await run(
     ['apply', 'dashboard', 'wall-panel', '--file', '-'],
     dashFile({ title: 'Wall' }, { views: [] })
   );
   assert.equal(res.exitCode, 1);
-  const liveHash = dashboardHash(
-    store.dashboards.find((d) => d.url_path === 'wall-panel')!,
-    null
-  );
-  assert.match(
-    res.stderr,
-    new RegExp(`apply dashboard wall-panel --file <path> --if-hash ${liveHash}`)
-  );
+  assert.match(res.stderr, /saving its body failed: lovelace\/config\/save failed: save blew up/);
+  assert.match(res.stderr, /Re-running the same apply completes it/);
 });
 
 test('apply dashboard --delete removes the dashboard and verifies', async () => {

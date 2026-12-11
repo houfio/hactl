@@ -1,9 +1,15 @@
 import { type } from 'arktype';
-import { resolveActiveContext, unauthorizedHint, type ActiveContext } from './active.ts';
+import { adminHint, resolveActiveContext, unauthorizedHint, type ActiveContext } from './active.ts';
 import { causeMessage } from './cause.ts';
 import type { HactlContext } from './context.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
-import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from './errors.ts';
+import {
+  AdminRequiredError,
+  HaError,
+  TimeoutError,
+  UnauthorizedError,
+  UnreachableError
+} from './errors.ts';
 import type { Schema } from './json-file.ts';
 import {
   areaRegistry,
@@ -99,6 +105,10 @@ export async function getJson(
     }
   }
   if (response.status === 401) {
+    // A 401 on a later request while /api/config accepts the token is an admin refusal.
+    if (path !== '/api/config' && (await tokenAccepted(fetchFn, active))) {
+      throw new AdminRequiredError(`${method} ${path} needs an admin token`, adminHint(active));
+    }
     throw new UnauthorizedError(
       `the token for context "${context.name}" was rejected (HTTP 401)`,
       unauthorizedHint(active)
@@ -124,6 +134,15 @@ export async function getJson(
 
 function notHa(context: ContextDefinition, path: string): HaError {
   return new HaError(`${baseUrl(context)}${path} did not answer like Home Assistant`);
+}
+
+async function tokenAccepted(fetchFn: typeof fetch, active: ActiveContext): Promise<boolean> {
+  try {
+    await getConfig(fetchFn, active);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): Promise<HaConfig> {
