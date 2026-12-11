@@ -150,7 +150,7 @@ For `entity` and `device`, the file SHALL hold metadata only (`name`, `icon`, `a
 - **THEN** `legacy.py` is removed on the instance and the final manifest is verified
 
 ### Requirement: Component restart and removal
-A verified component change SHALL report `restartRequired: true`; apply SHALL NOT run the files, check the configuration or restart HA. `--delete` SHALL remove `custom_components/<domain>` and fail with `conflict`, without removing anything, while HA lists an integration entry for that domain. A failed transfer SHALL name the files verified, unknown and untouched.
+A verified component change SHALL report `restartRequired: true`; apply SHALL NOT run the files, check the configuration or restart HA. `--delete` SHALL remove `custom_components/<domain>` and fail with `conflict`, without removing anything, while HA lists an integration entry for that domain. A failed transfer SHALL fail with `ha_error`; running the same apply again completes it.
 
 #### Scenario: Component still configured
 - **GIVEN** HA lists an integration entry for `my_integration`
