@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.17.0](https://github.com/houfio/hactl/compare/v0.16.0...v0.17.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sync:** hactl-lock.json maps each managed ID to the hash of its file form; ID-list locks fail with config_error, so re-create them with `hactl sync pull <kind> <id>` per item. `sync push` refuses items changed in Home Assistant since the lock recorded them, and `sync pull` skips files with local edits, unless `--force`.
+
+### Features
+
+* **get:** print integration and device diagnostics with --diagnostics ([5f3686e](https://github.com/houfio/hactl/commit/5f3686e0076efa7f9cc656132a8ea6e627915554))
+* **sync:** quote pulled strings that YAML 1.1 or 1.2 would misread ([888490f](https://github.com/houfio/hactl/commit/888490f98633818d0ac91fd9499524f2229605d1))
+* **sync:** record item hashes in the lock and refuse conflicting writes ([2aeac91](https://github.com/houfio/hactl/commit/2aeac9194eb6ea91c0f0beee220b2a472afe9ea7))
+
 ## [0.16.0](https://github.com/houfio/hactl/compare/v0.15.0...v0.16.0) (2026-12-11)
 
 
