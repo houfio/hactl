@@ -35,6 +35,8 @@ interface JsonRequest {
   readonly onTimeout?: 'unreachable' | 'timeout';
   /** An undefined result leaves the HTTP 404 unhandled. */
   readonly onNotFound?: (response: Response) => unknown | Promise<unknown>;
+  /** Maps a failed response other than 401 to the thrown error. */
+  readonly onError?: (response: Response) => Error | Promise<Error>;
 }
 
 function describeCause(exc: unknown, ms: number): string {
@@ -103,7 +105,9 @@ export async function getJson(
     );
   }
   if (!response.ok) {
-    throw new HaError(`${method} ${path} returned HTTP ${response.status}`);
+    throw request.onError !== undefined
+      ? await request.onError(response)
+      : new HaError(`${method} ${path} returned HTTP ${response.status}`);
   }
   let text: string;
   try {

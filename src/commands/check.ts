@@ -34,7 +34,7 @@ automation.reload\`. For changes that require a restart, \`hactl call
 homeassistant.restart\` sends one and \`hactl restart\` waits it out.
 
   hactl check
-  hactl check && hactl call homeassistant.reload_all --wait 0`
+  hactl check && hactl call homeassistant.reload_all`
   },
   parameters: {},
   async func() {

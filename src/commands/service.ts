@@ -1,10 +1,8 @@
 import { type } from 'arktype';
-import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
+import { NotFoundError, UsageError } from '../errors.ts';
 import { parseResult, type HaReader } from '../ha.ts';
 import type { services } from '../resources.ts';
 import type { HaSession } from '../ws.ts';
-
-const responseResult = type({ response: 'unknown' });
 
 export interface ServiceId {
   readonly domain: string;
@@ -112,7 +110,7 @@ export async function checkTargets(read: HaReader, flags: ServiceFlags): Promise
   });
 }
 
-export const strings = (value: unknown): string[] =>
+const strings = (value: unknown): string[] =>
   [value].flat().filter((item): item is string => typeof item === 'string');
 
 const extractResult = type({ referenced_entities: 'string[]' });
@@ -160,20 +158,6 @@ export async function targetedEntities(
   return targeted;
 }
 
-export async function callForResponse(
-  session: HaSession,
-  { domain, service }: ServiceId,
-  data: Readonly<Record<string, unknown>>
-): Promise<unknown> {
-  const reply = await session.send('call_service', {
-    domain,
-    service,
-    service_data: data,
-    return_response: true
-  });
-  return parseResult(responseResult, reply, 'call_service').response;
-}
-
 /** What HA says a service returns, or undefined when it does not list the service. */
 export async function responseSupport(
   read: HaReader,
@@ -190,20 +174,6 @@ export async function responseSupport(
     return 'none';
   }
   return response.optional ? 'optional' : 'required';
-}
-
-export function explain({ domain, service }: ServiceId, error: Error): Error {
-  if (!(error instanceof HaCommandError)) {
-    return error;
-  }
-  const id = `${domain}.${service}`;
-  if (error.translationKey === 'service_not_found') {
-    return new NotFoundError(`service "${id}" does not exist`);
-  }
-  if (error.haCode === 'invalid_format') {
-    return new HaError(error.message, `See \`hactl get services ${id}\` for its fields.`);
-  }
-  return error;
 }
 
 const targetFlag = (kind: string) =>
