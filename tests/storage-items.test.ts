@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { configHash } from '../src/config-store.ts';
@@ -31,7 +31,6 @@ async function setup(store?: Partial<HelperStore>) {
     })
   );
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const stateDir = await tempDir();
   const keychain = new FakeKeychain();
   const ha = new FakeHa();
   keychain.tokens.set('home', ha.token);
@@ -141,11 +140,10 @@ async function setup(store?: Partial<HelperStore>) {
       home,
       keychain,
       ha,
-      env: { XDG_STATE_HOME: stateDir },
       now,
       ...(stdin === undefined ? {} : { stdin })
     });
-  return { run, ha, items, registry, stateDir };
+  return { run, ha, items, registry };
 }
 
 const settingsOf = (item: Record<string, unknown>): Record<string, unknown> => {
@@ -194,52 +192,29 @@ test('get helpers lists storage helpers and YAML-defined helpers without hash', 
   assert.match(yaml.stderr, /^not_found:/);
 });
 
-test('apply helper validates domain, id, file and guards before connecting', async () => {
+test('apply helper validates domain, id and file before connecting', async () => {
   const { run, ha } = await setup();
-  const badDomain = await run(
-    ['apply', 'helper', 'template.outside', '--file', '-', '--if-absent'],
-    '{}'
-  );
+  const badDomain = await run(['apply', 'helper', 'template.outside', '--file', '-'], '{}');
   assert.equal(badDomain.exitCode, -4);
   assert.match(badDomain.stderr, /^usage_error:/);
 
-  const badId = await run(
-    ['apply', 'helper', 'input_number.Bad Id', '--file', '-', '--if-absent'],
-    '{}'
-  );
+  const badId = await run(['apply', 'helper', 'input_number.Bad Id', '--file', '-'], '{}');
   assert.equal(badId.exitCode, -4);
   assert.match(badId.stderr, /^usage_error:/);
 
-  const noGuard = await run(['apply', 'helper', 'input_number.target_temp', '--file', '-'], '{}');
-  assert.equal(noGuard.exitCode, -4);
-  const both = await run(
-    [
-      'apply',
-      'helper',
-      'input_number.x',
-      '--file',
-      '-',
-      '--if-hash',
-      'a'.repeat(64),
-      '--if-absent'
-    ],
-    '{}'
-  );
-  assert.equal(both.exitCode, -4);
-  assert.match(both.stderr, /cannot be combined/);
-
-  const dashFlag = await run(
-    ['apply', 'helper', 'input_number.x', '--file', '-', '--if-absent', '--title', 'X'],
-    '{}'
-  );
-  assert.equal(dashFlag.exitCode, -4);
-  assert.match(dashFlag.stderr, /only apply to dashboard/);
-
-  const nonObject = await run(
-    ['apply', 'helper', 'input_number.x', '--file', '-', '--if-absent'],
-    '[1]'
-  );
+  const nonObject = await run(['apply', 'helper', 'input_number.x', '--file', '-'], '[1]');
   assert.equal(nonObject.exitCode, -4);
+
+  const noInput = await run(['apply', 'helper', 'input_number.target_temp']);
+  assert.equal(noInput.exitCode, -4);
+  assert.match(noInput.stderr, /^usage_error:/);
+
+  const bothInputs = await run(
+    ['apply', 'helper', 'input_number.target_temp', '--file', '-', '--delete'],
+    '{}'
+  );
+  assert.equal(bothInputs.exitCode, -4);
+  assert.match(bothInputs.stderr, /^usage_error:/);
 
   assert.equal(ha.sent.length, 0);
 });
@@ -247,7 +222,7 @@ test('apply helper validates domain, id, file and guards before connecting', asy
 test('apply helper creates with the requested id, fixing the name in a second call', async () => {
   const { run, items, registry, ha } = await setup({ items: new Map(), registry: [] });
   const res = await run(
-    ['apply', 'helper', 'input_select.scene_mode', '--file', '-', '--if-absent'],
+    ['apply', 'helper', 'input_select.scene_mode', '--file', '-'],
     JSON.stringify({ name: 'Scene mode', options: ['a', 'b'] })
   );
   assert.equal(res.exitCode, 0, res.stderr);
@@ -280,7 +255,7 @@ test('apply helper creates with the requested id, fixing the name in a second ca
 test('apply helper create without a name stores the id as name', async () => {
   const { run, items, ha } = await setup({ items: new Map(), registry: [] });
   const res = await run(
-    ['apply', 'helper', 'input_button.doorbell', '--file', '-', '--if-absent'],
+    ['apply', 'helper', 'input_button.doorbell', '--file', '-'],
     JSON.stringify({ icon: 'mdi:bell' })
   );
   assert.equal(res.exitCode, 0, res.stderr);
@@ -297,10 +272,7 @@ test('apply helper fails ha_error naming the assigned id when HA picks another',
     registry: [],
     forceRename: true
   });
-  const res = await run(
-    ['apply', 'helper', 'input_boolean.night_mode', '--file', '-', '--if-absent'],
-    '{}'
-  );
+  const res = await run(['apply', 'helper', 'input_boolean.night_mode', '--file', '-'], '{}');
   assert.equal(res.exitCode, 1);
   assert.match(res.stderr, /ha_error:.*night_mode_2/);
   assert.match(res.stderr, /apply helper input_boolean\.night_mode_2 --delete --if-hash/);
@@ -313,7 +285,7 @@ test('apply helper partial create reports the live hash and finishing command', 
     failUpdate: 'update blew up'
   });
   const res = await run(
-    ['apply', 'helper', 'input_select.scene_mode', '--file', '-', '--if-absent'],
+    ['apply', 'helper', 'input_select.scene_mode', '--file', '-'],
     JSON.stringify({ name: 'Scene mode', options: ['a'] })
   );
   assert.equal(res.exitCode, 1);
@@ -321,12 +293,12 @@ test('apply helper partial create reports the live hash and finishing command', 
   assert.match(res.stderr, /ha_error:.*update blew up/);
   assert.match(
     res.stderr,
-    new RegExp(`apply helper input_select\\.scene_mode --if-hash ${liveHash}`)
+    new RegExp(`apply helper input_select\\.scene_mode --file <path> --if-hash ${liveHash}`)
   );
 });
 
-test('apply helper updates with a backup, and normalizes HA defaults into the hash', async () => {
-  const { run, items, stateDir } = await setup();
+test('apply helper updates and normalizes HA defaults into the hash', async () => {
+  const { run, items } = await setup();
   const res = await run(
     [
       'apply',
@@ -346,12 +318,6 @@ test('apply helper updates with a backup, and normalizes HA defaults into the ha
     out['hash'],
     configHash({ name: 'Target temp', min: 10, max: 25, step: 1, mode: 'slider' })
   );
-  const backup = JSON.parse(
-    await readFile(join(stateDir, 'hactl', 'backups', `${out['backupId']}.json`), 'utf8')
-  ) as Record<string, unknown>;
-  assert.equal(backup['kind'], 'helper');
-  assert.equal(backup['version'], 2);
-  assert.deepEqual(backup['config'], existing);
   assert.deepEqual(items.get('input_number.target_temp'), {
     id: 'target_temp',
     name: 'Target temp',
@@ -365,7 +331,7 @@ test('apply helper updates with a backup, and normalizes HA defaults into the ha
 test('apply helper normalization matches HA formats for timer, schedule and counter', async () => {
   const { run, items } = await setup({ items: new Map(), registry: [] });
   const timer = await run(
-    ['apply', 'helper', 'timer.laundry', '--file', '-', '--if-absent'],
+    ['apply', 'helper', 'timer.laundry', '--file', '-'],
     JSON.stringify({ name: 'Laundry', duration: '01:02', restore: true })
   );
   assert.equal(timer.exitCode, 0, timer.stderr);
@@ -377,7 +343,7 @@ test('apply helper normalization matches HA formats for timer, schedule and coun
   });
 
   const schedule = await run(
-    ['apply', 'helper', 'schedule.heating', '--file', '-', '--if-absent'],
+    ['apply', 'helper', 'schedule.heating', '--file', '-'],
     JSON.stringify({
       name: 'Heating',
       wednesday: [
@@ -403,7 +369,7 @@ test('apply helper normalization matches HA formats for timer, schedule and coun
   });
 
   const counter = await run(
-    ['apply', 'helper', 'counter.visits', '--file', '-', '--if-absent'],
+    ['apply', 'helper', 'counter.visits', '--file', '-'],
     JSON.stringify({ name: 'Visits' })
   );
   assert.equal(counter.exitCode, 0, counter.stderr);
@@ -439,10 +405,7 @@ test('apply helper is a noop on equal settings and refuses YAML-defined ids', as
     false
   );
 
-  const yaml = await run(
-    ['apply', 'helper', 'input_boolean.guest_mode', '--file', '-', '--if-absent'],
-    '{}'
-  );
+  const yaml = await run(['apply', 'helper', 'input_boolean.guest_mode', '--file', '-'], '{}');
   assert.equal(yaml.exitCode, 1);
   assert.match(yaml.stderr, /^conflict:.*YAML/);
 
@@ -452,17 +415,9 @@ test('apply helper is a noop on equal settings and refuses YAML-defined ids', as
   );
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /^conflict:/);
-
-  const listFailed = await run(
-    ['apply', 'helper', 'input_number.target_temp', '--file', '-', '--if-absent'],
-    '{}'
-  );
-  // --if-absent on an existing helper is a conflict, not a write.
-  assert.equal(listFailed.exitCode, 1);
-  assert.match(listFailed.stderr, /^conflict:.*exists/);
 });
 
-test('a restored registry orphan is not a helper: list omits it and --if-absent reuses it', async () => {
+test('a restored registry orphan is not a helper: list omits it and apply creates it', async () => {
   const { run, items } = await setup({
     registry: [
       {
@@ -507,7 +462,7 @@ test('a restored registry orphan is not a helper: list omits it and --if-absent 
   assert.match(single.stderr, /^not_found:/);
 
   const res = await run(
-    ['apply', 'helper', 'input_number.cycle_days', '--if-absent', '--file', '-'],
+    ['apply', 'helper', 'input_number.cycle_days', '--file', '-'],
     JSON.stringify({ min: 0, max: 30, name: 'Cycle days' })
   );
   assert.equal(res.exitCode, 0, res.stderr);
@@ -517,8 +472,8 @@ test('a restored registry orphan is not a helper: list omits it and --if-absent 
   assert.ok(items.has('input_number.cycle_days'));
 });
 
-test('apply helper --delete previews the removed entity, backs up and verifies gone', async () => {
-  const { run, items, registry, stateDir } = await setup();
+test('apply helper --delete previews the removed entity and verifies gone', async () => {
+  const { run, items, registry } = await setup();
   const preview = await run([
     'apply',
     'helper',
@@ -545,16 +500,10 @@ test('apply helper --delete previews the removed entity, backs up and verifies g
     operation: 'delete',
     kind: 'helper',
     id: 'input_number.target_temp',
-    backupId: out['backupId'],
     verified: true
   });
   assert.ok(!items.has('input_number.target_temp'));
   assert.ok(registry.every((entry) => entry['entity_id'] !== 'input_number.target_temp'));
-  const backup = JSON.parse(
-    await readFile(join(stateDir, 'hactl', 'backups', `${out['backupId']}.json`), 'utf8')
-  ) as Record<string, unknown>;
-  assert.equal(backup['kind'], 'helper');
-  assert.deepEqual(backup['config'], existing);
 
   const missing = await run([
     'apply',
@@ -566,38 +515,4 @@ test('apply helper --delete previews the removed entity, backs up and verifies g
   ]);
   assert.equal(missing.exitCode, 1);
   assert.match(missing.stderr, /^not_found:/);
-});
-
-test('rollback restores a helper and --if-absent recreates a deleted one', async () => {
-  const { run, items } = await setup();
-  const changed = await run(
-    [
-      'apply',
-      'helper',
-      'input_number.target_temp',
-      '--file',
-      '-',
-      '--if-hash',
-      configHash(existing)
-    ],
-    JSON.stringify({ name: 'Target temp', min: 10, max: 25 })
-  );
-  const { backupId, hash: changedHash } = changed.json() as { backupId: string; hash: string };
-
-  const restored = await run(['rollback', backupId, '--if-hash', changedHash]);
-  assert.equal(restored.exitCode, 0, restored.stderr);
-  assert.deepEqual(items.get('input_number.target_temp'), { id: 'target_temp', ...existing });
-
-  const deleted = await run([
-    'apply',
-    'helper',
-    'input_number.target_temp',
-    '--delete',
-    '--if-hash',
-    configHash(existing)
-  ]);
-  const deletedId = (deleted.json() as Record<string, unknown>)['backupId'] as string;
-  const recreated = await run(['rollback', deletedId, '--if-absent']);
-  assert.equal(recreated.exitCode, 0, recreated.stderr);
-  assert.deepEqual(items.get('input_number.target_temp'), { id: 'target_temp', ...existing });
 });

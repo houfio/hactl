@@ -35,9 +35,7 @@ const valid: readonly unknown[] = [
   { name: 'a1', url: 'https://ha.local', install: haos, ssh: 'root@x' },
   { name: 'proxy', url: 'HTTPS://proxy.local/ha/', install: haos },
   { name: 'home-b', url: 'https://ha.example.ts.net', install: docker, ssh: 'lex@server' },
-  { name: 'home-c', url: 'https://ha.example.ts.net', install: docker },
-  { name: 'comps', url: 'https://x', install: haos, components: ['my_int', 'other2'] },
-  { name: 'empty', url: 'https://x', install: haos, components: [] }
+  { name: 'home-c', url: 'https://ha.example.ts.net', install: docker }
 ];
 
 const invalid: readonly (readonly [string, unknown])[] = [
@@ -57,24 +55,7 @@ const invalid: readonly (readonly [string, unknown])[] = [
   ['empty ssh', { name: 'a', url: 'https://x', install: haos, ssh: '' }],
   ['unknown field', { name: 'a', url: 'https://x', install: haos, extra: 1 }],
   ['missing url', { name: 'a', install: haos }],
-  [
-    'component domain with a path',
-    { name: 'a', url: 'https://x', install: haos, components: ['../x'] }
-  ],
-  [
-    'component domain with capitals',
-    { name: 'a', url: 'https://x', install: haos, components: ['My_int'] }
-  ],
-  [
-    'component domain with a dash',
-    { name: 'a', url: 'https://x', install: haos, components: ['my-int'] }
-  ],
-  [
-    'duplicate component domains',
-    { name: 'a', url: 'https://x', install: haos, components: ['x', 'x'] }
-  ],
-  ['components not an array', { name: 'a', url: 'https://x', install: haos, components: 'my_int' }],
-  ['components not strings', { name: 'a', url: 'https://x', install: haos, components: [1] }]
+  ['removed allowlist field', { name: 'a', url: 'https://x', install: haos, components: ['x'] }]
 ];
 
 test('the schema accepts valid contexts', () => {

@@ -1,16 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { configDiff, configHash, writeBackup } from '../src/config-store.ts';
-import {
-  MAX_DASHBOARD_DEPTH,
-  MAX_DASHBOARD_INPUT_BYTES,
-  MAX_DASHBOARD_PATCH_OPS,
-  applyDashboardPatch,
-  parseDashboardPatch,
-  parseDashboardYaml
-} from '../src/dashboard-body.ts';
+import { configHash } from '../src/config-store.ts';
+import { UsageError } from '../src/errors.ts';
+import { parseYamlMapping } from '../src/input.ts';
 import { FakeHa, FakeKeychain, FakeSsh, haFixtures, hactl, tempDir } from './helpers.ts';
 
 const fixtures = await haFixtures();
@@ -58,19 +52,17 @@ const panelsOf = (store: DashboardState): Record<string, unknown> =>
     ...Object.fromEntries(store.dashboards.map((d) => [d.url_path, {}]))
   };
 
-/** The hashable {meta, body} form of a stored dashboard entry. */
-const dashboardData = (entry: DashboardEntry, body: unknown) => ({
-  meta: {
-    title: entry.title ?? null,
-    icon: entry.icon ?? null,
-    sidebar: entry.show_in_sidebar ?? true,
-    requireAdmin: entry.require_admin ?? false
-  },
-  body: body ?? null
+/** The file form `apply dashboard --file` takes and `get dashboards <path>` prints. */
+const dashboardForm = (entry: DashboardEntry, body: unknown) => ({
+  title: entry.title ?? null,
+  icon: entry.icon ?? null,
+  sidebar: entry.show_in_sidebar ?? true,
+  requireAdmin: entry.require_admin ?? false,
+  ...(body === null || body === undefined ? {} : { config: body })
 });
 
 const dashboardHash = (entry: DashboardEntry, body: unknown): string =>
-  configHash(dashboardData(entry, body));
+  configHash(dashboardForm(entry, body));
 
 async function setup(initial?: Partial<DashboardState>) {
   const home = await tempDir();
@@ -297,8 +289,7 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
     sidebar: true,
     requireAdmin: false,
     mode: 'storage',
-    hash: dashboardHash(store.dashboards[2]!, null),
-    bodyAbsent: true
+    hash: dashboardHash(store.dashboards[2]!, null)
   });
 
   const rawString = await run(['get', 'dashboards', 'string-board']);
@@ -367,169 +358,85 @@ test('get dashboards <url-path> refuses recovery mode and does not treat other r
   assert.equal(unavailable.exitCode, 1);
   assert.match(unavailable.stderr, /^ha_error:/);
 
-  // YAML-mode config_not_found is also an error, never bodyAbsent
+  // YAML-mode config_not_found is also an error, never an omitted config
   store.readError = { code: 'config_not_found', message: 'No config found.' };
   const yamlMissing = await run(['get', 'dashboards', 'alpha-yaml']);
   assert.equal(yamlMissing.exitCode, 1);
   assert.match(yamlMissing.stderr, /^ha_error:/);
 });
 
-test('parseDashboardYaml rejects duplicate keys, custom tags, alias bombs, non-JSON values, depth and size', () => {
-  assert.throws(() => parseDashboardYaml('a: 1\na: 2\n', 'test'), /valid YAML|unique/);
+test('the YAML input parser enforces document, tag, alias, value, depth and size bounds', () => {
+  const parse = (text: string) => parseYamlMapping(text, 'input');
+  assert.deepEqual(parse('a: 1\nb: [x, {y: z}]'), { a: 1, b: ['x', { y: 'z' }] });
+  assert.throws(() => parse('a: 1\n---\nb: 2'), /exactly one YAML document/);
+  assert.throws(() => parse('a: 1\na: 2'), /is not valid YAML/);
+  assert.throws(() => parse('views: !include views.yaml'), /unsupported YAML syntax/);
+  assert.throws(() => parse('a: !!binary eA=='), /disallowed YAML tag/);
   assert.throws(
-    () => parseDashboardYaml('views: !include views.yaml\n', 'test'),
-    /unsupported|tag/
+    () => parse('a: &x [1]\nb: [*x, *x, *x, *x, *x]\n' + 'c: [*x, *x]\n'.repeat(30)),
+    UsageError
   );
-  assert.throws(() => parseDashboardYaml('token: !secret api_key\n', 'test'), /unsupported|tag/);
-  assert.throws(
-    () => parseDashboardYaml('bin: !!binary R0lGODlh\n', 'test'),
-    /disallowed YAML tag/
-  );
-  assert.throws(
-    () => parseDashboardYaml('when: !!timestamp 2026-01-01\n', 'test'),
-    /disallowed YAML tag/
-  );
-  assert.throws(() => parseDashboardYaml('x: .inf\n', 'test'), /non-JSON number/);
-  assert.throws(() => parseDashboardYaml('x: .nan\n', 'test'), /non-JSON number/);
-  assert.throws(() => parseDashboardYaml('1: value\n', 'test'), /non-string YAML mapping key/);
-  assert.throws(() => parseDashboardYaml('a: 1\n---\nb: 2\n', 'test'), /exactly one YAML document/);
-  assert.throws(() => parseDashboardYaml('- a\n- b\n', 'test'), /YAML mapping/);
-  const bomb = [
-    'a: &a [1, 2, 3, 4]',
-    'b: &b [*a, *a, *a, *a]',
-    'c: &c [*b, *b, *b, *b]',
-    'd: &d [*c, *c, *c, *c]',
-    'e: &e [*d, *d, *d, *d]',
-    'f: [*e, *e, *e, *e]'
-  ].join('\n');
-  assert.throws(() => parseDashboardYaml(bomb, 'test'), /expand|limit/);
+  assert.throws(() => parse('a: .inf'), /non-JSON number/);
+  let deep = 'x';
+  for (let i = 0; i < 40; i++) deep = `{ a: ${deep} }`;
+  assert.throws(() => parse(`root: ${deep}`), /nesting depth/);
+  assert.throws(() => parse('k: ' + 'x'.repeat(1024 * 1024)), /input limit/);
+  assert.throws(() => parse('- a\n- b'), /must contain a YAML mapping/);
+  assert.throws(() => parse('? [1]: v'), /non-string YAML mapping key/);
+  assert.throws(() => parse('a: !secret pass'), UsageError);
+});
 
-  let deep = 'leaf';
-  for (let i = 0; i <= MAX_DASHBOARD_DEPTH + 1; i++) {
-    deep = `a:\n${deep
-      .split('\n')
-      .map((l) => `  ${l}`)
-      .join('\n')}`;
+const dashFile = (meta: Record<string, unknown>, config?: unknown): string =>
+  [
+    ...Object.entries(meta).map(([key, value]) => `${key}: ${JSON.stringify(value)}`),
+    ...(config === undefined ? [] : ['config:', indentYaml(config)])
+  ].join('\n') + '\n';
+
+const indentYaml = (value: unknown, pad = '  '): string => {
+  if (Array.isArray(value)) {
+    return value.length === 0
+      ? ' []'
+      : '\n' +
+          value.map((item) => `${pad}- ${indentYaml(item, pad + '  ').trimStart()}`).join('\n');
   }
-  assert.throws(() => parseDashboardYaml(deep, 'test'), /nesting depth/);
+  if (typeof value === 'object' && value !== null) {
+    const entries = Object.entries(value as Record<string, unknown>);
+    return entries.length === 0
+      ? ' {}'
+      : '\n' +
+          entries.map(([key, child]) => `${pad}${key}:${indentYaml(child, pad + '  ')}`).join('\n');
+  }
+  return ` ${JSON.stringify(value)}`;
+};
 
-  const huge = `title: "${'x'.repeat(MAX_DASHBOARD_INPUT_BYTES + 10)}"\n`;
-  assert.throws(() => parseDashboardYaml(huge, 'test'), /byte dashboard input limit/);
-});
-
-test('comment-only YAML changes produce identical canonical hash and empty semantic diff', () => {
-  const a = parseDashboardYaml('views:\n  - title: Main\ntitle: Home\n', 'a');
-  const b = parseDashboardYaml(
-    '# Header comment\ntitle: Home # inline\nviews:\n  - title: Main\n',
-    'b'
-  );
-  assert.equal(configHash(a), configHash(b));
-  assert.deepEqual(configDiff(a, b), []);
-});
-
-test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and non-mapping results', () => {
-  assert.throws(
-    () => parseDashboardPatch(JSON.stringify([{ op: 'add', path: 'no-slash', value: 1 }]), 'p'),
-    /start with "\/"/
-  );
-  assert.throws(
-    () => parseDashboardPatch(JSON.stringify([{ op: 'add', path: '/a~2b', value: 1 }]), 'p'),
-    /invalid "~" escape/
-  );
-  assert.throws(
-    () =>
-      parseDashboardPatch(
-        JSON.stringify([{ op: 'move', from: '/views/0', path: '/views/0/cards/0' }]),
-        'p'
-      ),
-    /own child/
-  );
-  assert.throws(
-    () =>
-      parseDashboardPatch(
-        JSON.stringify(
-          Array.from({ length: MAX_DASHBOARD_PATCH_OPS + 1 }, () => ({
-            op: 'replace',
-            path: '/title',
-            value: 'x'
-          }))
-        ),
-        'p'
-      ),
-    /exceeding the limit/
-  );
-
-  assert.throws(
-    () => applyDashboardPatch(sampleDashboard, [{ op: 'remove', path: '/nonexistent' }]),
-    /does not exist/
-  );
-  assert.throws(
-    () =>
-      applyDashboardPatch(sampleDashboard, [
-        { op: 'replace', path: '/views/0/cards/9', value: {} }
-      ]),
-    /out of bounds/
-  );
-  assert.throws(
-    () => applyDashboardPatch(sampleDashboard, [{ op: 'test', path: '/title', value: 'Wrong' }]),
-    /test value did not match/
-  );
-  assert.throws(
-    () => applyDashboardPatch(sampleDashboard, [{ op: 'replace', path: '', value: ['not-a-map'] }]),
-    /mapping/
-  );
-
-  assert.throws(
-    () =>
-      parseDashboardPatch(
-        '[{"op":"replace","path":"/title","path":"/views","value":"x"}]',
-        'patch'
-      ),
-    /unique/i
-  );
-
-  const moved = applyDashboardPatch(sampleDashboard, [
-    { op: 'move', from: '/views/0/cards/1', path: '/views/0/cards/0' }
-  ]);
-  assert.notEqual(configHash(moved), configHash(sampleDashboard));
-  const diff = configDiff(sampleDashboard, moved);
-  assert.ok(diff.length > 0);
-  const cards = (moved['views'] as { cards: { type: string; unknown_option?: number }[] }[])[0]!
-    .cards;
-  assert.equal(cards[0]!.type, 'custom:my-card');
-  assert.equal(cards[0]!.unknown_option, 42);
-  assert.equal(cards[1]!.type, 'entities');
-});
-
-test('apply dashboard --dry-run previews diff, hashes and issues without writing or backing up', async () => {
-  const { run, ha, stateDir, store } = await setup();
-  const yamlInput = [
+test('apply dashboard --dry-run previews operation, hash, diff and issues without writing', async () => {
+  const { run, ha, store } = await setup();
+  const file = [
     'title: Updated Energy',
-    'views:',
-    '  - title: Overview',
-    '    cards:',
-    '      - type: entities',
-    '        entity_id: light.missing_lamp',
-    '      - type: custom:my-card',
-    '        unknown_option: 42',
-    '        tap_action:',
-    '          action: toggle',
-    '        hold_action:',
-    '          action: more-info'
+    'icon: null',
+    'config:',
+    '  views:',
+    '    - title: Overview',
+    '      cards:',
+    '        - type: entities',
+    '          entity_id: light.missing_lamp',
+    '        - type: custom:my-card',
+    '          unknown_option: 42'
   ].join('\n');
 
   const res = await run(
     ['apply', 'dashboard', 'energy-overview', '--file', '-', '--dry-run'],
-    yamlInput
+    file
   );
   assert.equal(res.exitCode, 0, res.stderr);
   const out = res.json() as Record<string, unknown>;
   assert.equal(out['operation'], 'update');
   assert.equal(out['kind'], 'dashboard');
   assert.equal(out['id'], 'energy-overview');
-  assert.equal(out['currentHash'], dashboardHash(store.dashboards[0]!, sampleDashboard));
-  assert.ok(typeof out['nextHash'] === 'string');
-  assert.ok(Array.isArray(out['diff']) && (out['diff'] as unknown[]).length > 0);
+  assert.equal(out['hash'], dashboardHash(store.dashboards[0]!, sampleDashboard));
+  const diff = out['diff'] as { path: string; live?: unknown; local?: unknown }[];
+  assert.ok(diff.some((entry) => entry.path === 'title'));
+  assert.ok(diff.some((entry) => entry.path === 'icon'));
   assert.deepEqual(out['issues'], [
     { path: 'views[0].cards[0].entity_id', kind: 'entity', reference: 'light.missing_lamp' }
   ]);
@@ -537,32 +444,33 @@ test('apply dashboard --dry-run previews diff, hashes and issues without writing
     ha.sent.some((m) => m['type'] === 'lovelace/config/save'),
     false
   );
-  await assert.rejects(() => readdir(join(stateDir, 'hactl', 'backups')));
 });
 
 test('apply dashboard checks card entity and entities references', async () => {
   const { run, store } = await setup();
-  const yamlInput = [
-    'title: Updated Energy',
-    'views:',
-    '  - title: Overview',
-    '    cards:',
-    '      - type: entities',
-    '        entity: sensor.missing_one',
-    '      - type: entities',
-    '        entities:',
-    '          - sensor.missing_two',
-    '          - entity: sensor.missing_three',
-    '      - type: markdown',
-    '        entity: "{{ now() }}"',
-    '        entities: [all]',
-    '      - type: entities',
-    '        entity: light.kitchen'
+  const file = [
+    'title: Energy',
+    'icon: mdi:lightning-bolt',
+    'config:',
+    '  views:',
+    '    - title: Overview',
+    '      cards:',
+    '        - type: entities',
+    '          entity: sensor.missing_one',
+    '        - type: entities',
+    '          entities:',
+    '            - sensor.missing_two',
+    '            - entity: sensor.missing_three',
+    '        - type: markdown',
+    '          entity: "{{ now() }}"',
+    '          entities: [all]',
+    '        - type: entities',
+    '          entity: light.kitchen'
   ].join('\n');
 
   const res = await run(
     ['apply', 'dashboard', 'energy-overview', '--file', '-', '--dry-run'],
-    yamlInput
+    file
   );
   assert.equal(res.exitCode, 0, res.stderr);
   const out = res.json() as Record<string, unknown>;
@@ -579,7 +487,7 @@ test('apply dashboard checks card entity and entities references', async () => {
   const hash = dashboardHash(store.dashboards[0]!, sampleDashboard);
   const save = await run(
     ['apply', 'dashboard', 'energy-overview', '--file', '-', '--if-hash', hash],
-    yamlInput
+    file
   );
   assert.equal(save.exitCode, 1);
   assert.match(save.stderr, /not_found.*sensor\.missing_one/);
@@ -595,65 +503,19 @@ test('apply dashboard checks card entity and entities references', async () => {
       hash,
       '--allow-unknown-refs'
     ],
-    yamlInput
+    file
   );
   assert.equal(allowed.exitCode, 0, allowed.stderr);
 });
 
-test('apply dashboard patches a card move with --if-hash, writes 0600 backup and verifies read-back', async () => {
-  const { run, stateDir, store } = await setup();
-  const patch = JSON.stringify([
-    { op: 'move', from: '/views/0/cards/1', path: '/views/0/cards/0' }
-  ]);
-  const res = await run(
-    [
-      'apply',
-      'dashboard',
-      'energy-overview',
-      '--patch',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, sampleDashboard)
-    ],
-    patch
+test('apply dashboard updates meta and body, verified by read-back', async () => {
+  const { run, store } = await setup();
+  const next = { title: 'New Views', views: [{ title: 'V', cards: [] }] };
+  const file = dashFile(
+    { title: 'Energy 2', icon: 'mdi:bolt', sidebar: false, requireAdmin: true },
+    next
   );
-  assert.equal(res.exitCode, 0, res.stderr);
-  const out = res.json() as Record<string, unknown>;
-  assert.equal(out['operation'], 'update');
-  assert.equal(out['kind'], 'dashboard');
-  assert.equal(out['id'], 'energy-overview');
-  assert.equal(out['verified'], true);
-  assert.ok(typeof out['backupId'] === 'string');
-
-  const backupsDir = join(stateDir, 'hactl', 'backups');
-  assert.equal((await stat(backupsDir)).mode & 0o777, 0o700);
-  const backupFile = join(backupsDir, `${out['backupId']}.json`);
-  assert.equal((await stat(backupFile)).mode & 0o777, 0o600);
-  const backup = JSON.parse(await readFile(backupFile, 'utf8')) as Record<string, unknown>;
-  assert.equal(backup['kind'], 'dashboard');
-  assert.equal(backup['version'], 2);
-  assert.equal(backup['id'], 'energy-overview');
-  assert.equal(backup['context'], 'home');
-  assert.equal(backup['url'], 'https://ha.example');
-  assert.deepEqual(backup['config'], dashboardData(store.dashboards[0]!, sampleDashboard));
-
-  const saved = store.bodies.get('energy-overview') as { views: { cards: { type: string }[] }[] };
-  assert.equal(saved.views[0]!.cards[0]!.type, 'custom:my-card');
-});
-
-test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispatch, no-op, first save and read-back mismatch', async () => {
-  const { run, ha, store, stateDir } = await setup();
-  const delRes = await run(['apply', 'dashboard', 'energy-overview', '--delete']);
-  assert.equal(delRes.exitCode, -4);
-  assert.match(delRes.stderr, /^usage_error:/);
-  assert.equal(ha.sent.length, 0);
-
-  const noGuard = await run(['apply', 'dashboard', 'energy-overview', '--file', '-'], 'title: A\n');
-  assert.equal(noGuard.exitCode, -4);
-  assert.match(noGuard.stderr, /^usage_error:/);
-  assert.equal(ha.sent.length, 0);
-
-  const includeTag = await run(
+  const res = await run(
     [
       'apply',
       'dashboard',
@@ -663,11 +525,61 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
       '--if-hash',
       dashboardHash(store.dashboards[0]!, sampleDashboard)
     ],
-    'views: !include views.yaml\n'
+    file
   );
-  assert.equal(includeTag.exitCode, -4);
-  assert.match(includeTag.stderr, /^usage_error:/);
-  assert.equal(ha.sent.length, 0);
+  assert.equal(res.exitCode, 0, res.stderr);
+  const out = res.json() as Record<string, unknown>;
+  assert.equal(out['operation'], 'update');
+  assert.equal(out['verified'], true);
+  assert.equal(out['hash'], dashboardHash(store.dashboards[0]!, next));
+  const entry = store.dashboards[0]!;
+  assert.equal(entry.title, 'Energy 2');
+  assert.equal(entry.icon, 'mdi:bolt');
+  assert.equal(entry.show_in_sidebar, false);
+  assert.equal(entry.require_admin, true);
+  assert.deepEqual(store.bodies.get('energy-overview'), next);
+});
+
+test('a file without config deletes the saved body', async () => {
+  const { run, ha, store } = await setup();
+  const res = await run(
+    [
+      'apply',
+      'dashboard',
+      'energy-overview',
+      '--file',
+      '-',
+      '--if-hash',
+      dashboardHash(store.dashboards[0]!, sampleDashboard)
+    ],
+    dashFile({ title: 'Energy', icon: 'mdi:lightning-bolt' })
+  );
+  assert.equal(res.exitCode, 0, res.stderr);
+  assert.equal(
+    ha.sent.some((m) => m['type'] === 'lovelace/config/delete'),
+    true
+  );
+  assert.equal(store.bodies.has('energy-overview'), false);
+});
+
+test('a raw string config is written as the body', async () => {
+  const { run, store } = await setup();
+  const file = ['title: Energy', 'icon: mdi:lightning-bolt', 'config: "raw string body"'].join(
+    '\n'
+  );
+  const res = await run(['apply', 'dashboard', 'energy-overview', '--file', '-'], file);
+  assert.equal(res.exitCode, 0, res.stderr);
+  assert.equal(store.bodies.get('energy-overview'), 'raw string body');
+});
+
+test('apply dashboard enforces guards: stale hash, YAML mode, unknown fields and noop', async () => {
+  const { run, ha, store } = await setup();
+  const unknownField = await run(
+    ['apply', 'dashboard', 'energy-overview', '--file', '-'],
+    'bogus: 1\n'
+  );
+  assert.equal(unknownField.exitCode, -4);
+  assert.match(unknownField.stderr, /usage_error.*unknown dashboard field "bogus"/);
 
   const stale = await run(
     ['apply', 'dashboard', 'energy-overview', '--file', '-', '--if-hash', '0'.repeat(64)],
@@ -692,30 +604,24 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
   assert.match(yamlRefuse.stderr, /^conflict:.*YAML mode/);
 
   ha.sent.length = 0;
-  const noopYaml = [
-    '# comment only',
+  const noopFile = [
+    '# comment changes do not alter the canonical form',
     'title: Energy',
-    'views:',
-    '  - title: Overview',
-    '    cards:',
-    '      - type: entities',
-    '        entities: [light.kitchen]',
-    '        entity_id: light.kitchen',
-    '      - type: custom:my-card',
-    '        unknown_option: 42'
+    'icon: mdi:lightning-bolt',
+    'sidebar: true',
+    'requireAdmin: false',
+    'config:',
+    '  title: Energy',
+    '  views:',
+    '    - title: Overview',
+    '      cards:',
+    '        - type: entities',
+    '          entities: [light.kitchen]',
+    '          entity_id: light.kitchen',
+    '        - type: custom:my-card',
+    '          unknown_option: 42'
   ].join('\n');
-  const noop = await run(
-    [
-      'apply',
-      'dashboard',
-      'energy-overview',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, sampleDashboard)
-    ],
-    noopYaml
-  );
+  const noop = await run(['apply', 'dashboard', 'energy-overview', '--file', '-'], noopFile);
   assert.equal(noop.exitCode, 0, noop.stderr);
   assert.deepEqual(noop.json(), {
     operation: 'noop',
@@ -728,235 +634,32 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
     ha.sent.some((m) => m['type'] === 'lovelace/config/save'),
     false
   );
+});
 
-  const listed = await run(
-    ['apply', 'dashboard', 'empty-board', '--file', '-', '--if-absent', '--title', 'Empty'],
-    'title: First\nviews: []\n'
-  );
-  assert.equal(listed.exitCode, 1);
-  assert.match(listed.stderr, /^conflict:/);
-  assert.match(listed.stderr, /--if-hash/);
-
-  ha.sent.length = 0;
-  const firstSave = await run(
-    [
-      'apply',
-      'dashboard',
-      'empty-board',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[2]!, null)
-    ],
-    'title: First\nviews: []\n'
-  );
-  assert.equal(firstSave.exitCode, 0, firstSave.stderr);
-  const firstOut = firstSave.json() as Record<string, unknown>;
-  assert.equal(firstOut['operation'], 'update');
-  assert.equal(firstOut['verified'], true);
-  assert.ok(typeof firstOut['backupId'] === 'string');
-  const firstBackup = JSON.parse(
-    await readFile(join(stateDir, 'hactl', 'backups', `${firstOut['backupId']}.json`), 'utf8')
-  ) as Record<string, unknown>;
-  assert.deepEqual(firstBackup['config'], dashboardData(store.dashboards[2]!, null));
-
-  ha.sent.length = 0;
-  store.onConfigRead = () => {
-    store.recoveryMode = true;
-  };
-  const recDispatch = await run(
-    [
-      'apply',
-      'dashboard',
-      'energy-overview',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, sampleDashboard)
-    ],
-    'title: Changed\nviews: []\n'
-  );
-  assert.equal(recDispatch.exitCode, 1);
-  assert.match(recDispatch.stderr, /^ha_error:.*recovery mode/);
-  assert.equal(
-    ha.sent.some((m) => m['type'] === 'lovelace/config/save'),
-    false
-  );
-  store.recoveryMode = false;
-  store.onConfigRead = undefined;
-
+test('a read-back that differs from what was sent fails ha_error', async () => {
+  const { run, store } = await setup();
   store.onSave = () => {
-    // Acknowledge save without updating stored body
+    // Acknowledge save without updating the stored body.
   };
-  const mismatch = await run(
-    [
-      'apply',
-      'dashboard',
-      'energy-overview',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, sampleDashboard)
-    ],
-    'title: Divergent\nviews: []\n'
+  const res = await run(
+    ['apply', 'dashboard', 'energy-overview', '--file', '-'],
+    dashFile({ title: 'Energy', icon: 'mdi:lightning-bolt' }, { title: 'Diverged', views: [] })
   );
-  assert.equal(mismatch.exitCode, 1);
-  assert.match(mismatch.stderr, /^ha_error:.*does not match/);
-  assert.match(mismatch.stderr, /hactl rollback \S+ --dry-run/);
+  assert.equal(res.exitCode, 1);
+  assert.match(res.stderr, /^ha_error:.*did not verify/);
 });
 
-test('apply dashboard refuses patching a string body', async () => {
-  const { run, store } = await setup({
-    dashboards: [{ url_path: 'string-board', title: 'String', mode: 'storage' }],
-    bodies: new Map<string, unknown>([['string-board', 'raw string body']])
-  });
-
-  const patchString = await run(
-    [
-      'apply',
-      'dashboard',
-      'string-board',
-      '--patch',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, 'raw string body')
-    ],
-    JSON.stringify([{ op: 'replace', path: '/title', value: 'New' }])
-  );
-  assert.equal(patchString.exitCode, 1);
-  assert.match(patchString.stderr, /^conflict:.*string body/);
-});
-
-test('rollback previews and restores a dashboard backup, refusing cross-target and intervening edits', async () => {
-  const { run, ha, stateDir, store } = await setup();
-  const editedYaml = 'title: Edited Energy\nviews: []\n';
-  const applied = await run(
-    [
-      'apply',
-      'dashboard',
-      'energy-overview',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, sampleDashboard)
-    ],
-    editedYaml
-  );
-  assert.equal(applied.exitCode, 0, applied.stderr);
-  const { backupId, hash: editedHash } = applied.json() as { backupId: string; hash: string };
-
-  const preview = await run(['rollback', backupId, '--dry-run']);
-  assert.equal(preview.exitCode, 0, preview.stderr);
-  const previewOut = preview.json() as Record<string, unknown>;
-  assert.equal(previewOut['operation'], 'rollback');
-  assert.equal(previewOut['kind'], 'dashboard');
-  assert.equal(previewOut['id'], 'energy-overview');
-  assert.equal(previewOut['currentHash'], editedHash);
-  assert.equal(previewOut['nextHash'], dashboardHash(store.dashboards[0]!, sampleDashboard));
-  assert.ok(Array.isArray(previewOut['diff']) && (previewOut['diff'] as unknown[]).length > 0);
-
-  store.bodies.set('energy-overview', { title: 'Someone Else Edited', views: [] });
-  const conflict = await run(['rollback', backupId, '--if-hash', editedHash]);
-  assert.equal(conflict.exitCode, 1);
-  assert.match(conflict.stderr, /^conflict:/);
-
-  const currentHash = dashboardHash(store.dashboards[0]!, store.bodies.get('energy-overview'));
-  const restored = await run(['rollback', backupId, '--if-hash', currentHash]);
-  assert.equal(restored.exitCode, 0, restored.stderr);
-  assert.deepEqual(restored.json(), {
-    operation: 'rollback',
-    kind: 'dashboard',
-    id: 'energy-overview',
-    hash: dashboardHash(store.dashboards[0]!, sampleDashboard),
-    verified: true
-  });
-  assert.deepEqual(store.bodies.get('energy-overview'), sampleDashboard);
-
-  const otherId = '20260101T090000Z-other1';
-  await writeBackup(join(stateDir, 'hactl', 'backups'), {
-    backupId: otherId,
-    context: 'home',
-    url: 'https://other-ha.example',
-    kind: 'dashboard',
-    version: 2,
-    id: 'energy-overview',
-    createdAt: now.toISOString(),
-    config: dashboardData(store.dashboards[0]!, sampleDashboard)
-  });
-  ha.sent.length = 0;
-  const crossTarget = await run(['rollback', otherId, '--dry-run']);
-  assert.equal(crossTarget.exitCode, -4);
-  assert.match(crossTarget.stderr, /^usage_error:/);
-  assert.equal(ha.sent.length, 0);
-});
-
-test('apply dashboard --if-absent validates title, hyphen and flags before connecting', async () => {
-  const { run, ha } = await setup();
-  const noTitle = await run(['apply', 'dashboard', 'new-board', '--if-absent', '--file', '-'], 'x');
-  assert.equal(noTitle.exitCode, -4);
-  assert.match(noTitle.stderr, /^usage_error:.*--title/);
-
-  const noHyphen = await run(
-    ['apply', 'dashboard', 'newboard', '--if-absent', '--title', 'New'],
-    undefined
-  );
-  assert.equal(noHyphen.exitCode, -4);
-  assert.match(noHyphen.stderr, /^usage_error:.*hyphen/);
-
-  const metaDelete = await run([
-    'apply',
-    'dashboard',
-    'energy-overview',
-    '--delete',
-    '--title',
-    'X'
-  ]);
-  assert.equal(metaDelete.exitCode, -4);
-  assert.match(metaDelete.stderr, /^usage_error:.*--delete/);
-
-  const iconClash = await run([
-    'apply',
-    'dashboard',
-    'energy-overview',
-    '--icon',
-    'mdi:x',
-    '--clear-icon',
-    '--if-hash',
-    '0'.repeat(64)
-  ]);
-  assert.equal(iconClash.exitCode, -4);
-  assert.match(iconClash.stderr, /^usage_error:.*--icon/);
-
-  const nothing = await run(['apply', 'dashboard', 'energy-overview', '--if-hash', '0'.repeat(64)]);
-  assert.equal(nothing.exitCode, -4);
-  assert.match(nothing.stderr, /^usage_error:.*nothing to change/);
-
-  assert.equal(ha.sent.length, 0);
-});
-
-test('apply dashboard --if-absent creates the dashboard and saves its body', async () => {
+test('apply dashboard creates a storage dashboard and saves its body', async () => {
   const { run, store } = await setup();
   const created = await run(
-    [
-      'apply',
-      'dashboard',
-      'wall-panel',
-      '--if-absent',
-      '--title',
-      'Wall',
-      '--icon',
-      'mdi:tablet',
-      '--file',
-      '-'
-    ],
-    'views: []\n'
+    ['apply', 'dashboard', 'wall-panel', '--file', '-'],
+    dashFile({ title: 'Wall', icon: 'mdi:tablet' }, { views: [] })
   );
   assert.equal(created.exitCode, 0, created.stderr);
   const out = created.json() as Record<string, unknown>;
   assert.equal(out['operation'], 'create');
   assert.equal(out['id'], 'wall-panel');
   assert.equal(out['verified'], true);
-  assert.equal('backupId' in out, false);
   const entry = store.dashboards.find((d) => d.url_path === 'wall-panel');
   assert.ok(entry !== undefined);
   assert.equal(entry.mode, 'storage');
@@ -965,83 +668,68 @@ test('apply dashboard --if-absent creates the dashboard and saves its body', asy
   assert.equal(entry.show_in_sidebar, true);
   assert.equal(entry.require_admin, false);
   assert.deepEqual(store.bodies.get('wall-panel'), { views: [] });
+});
+
+test('a dashboard create needs a title and a hyphenated path, and a taken panel conflicts', async () => {
+  const { run, ha } = await setup();
+  const noTitle = await run(
+    ['apply', 'dashboard', 'new-board', '--file', '-'],
+    'config:\n  views: []\n'
+  );
+  assert.equal(noTitle.exitCode, -4);
+  assert.match(noTitle.stderr, /usage_error.*title/);
+
+  const noHyphen = await run(['apply', 'dashboard', 'newboard', '--file', '-'], 'title: New\n');
+  assert.equal(noHyphen.exitCode, -4);
+  assert.match(noHyphen.stderr, /usage_error.*hyphen/);
 
   const clashed = await run(
-    ['apply', 'dashboard', 'media-browser', '--if-absent', '--title', 'Clash'],
-    undefined
+    ['apply', 'dashboard', 'media-browser', '--file', '-'],
+    'title: Clash\n'
   );
   assert.equal(clashed.exitCode, 1);
   assert.match(clashed.stderr, /^conflict:.*panel/);
+  assert.equal(
+    ha.sent.some((m) => m['type'] === 'lovelace/dashboards/create'),
+    false
+  );
 });
 
-test('apply dashboard metadata flags update the entry and leave the body untouched', async () => {
+test('a failed body save on create reports the live hash to finish the apply', async () => {
+  const { run, store } = await setup({ saveError: { code: 'x', message: 'save blew up' } });
+  const res = await run(
+    ['apply', 'dashboard', 'wall-panel', '--file', '-'],
+    dashFile({ title: 'Wall' }, { views: [] })
+  );
+  assert.equal(res.exitCode, 1);
+  const liveHash = dashboardHash(
+    store.dashboards.find((d) => d.url_path === 'wall-panel')!,
+    null
+  );
+  assert.match(
+    res.stderr,
+    new RegExp(`apply dashboard wall-panel --file <path> --if-hash ${liveHash}`)
+  );
+});
+
+test('apply dashboard --delete removes the dashboard and verifies', async () => {
   const { run, store } = await setup();
-  const res = await run([
-    'apply',
-    'dashboard',
-    'energy-overview',
-    '--no-sidebar',
-    '--require-admin',
-    '--clear-icon',
-    '--title',
-    'Energy 2',
-    '--if-hash',
-    dashboardHash(store.dashboards[0]!, sampleDashboard)
-  ]);
-  assert.equal(res.exitCode, 0, res.stderr);
-  const entry = store.dashboards[0]!;
-  assert.equal(entry.title, 'Energy 2');
-  assert.equal(entry.icon, undefined);
-  assert.equal(entry.show_in_sidebar, false);
-  assert.equal(entry.require_admin, true);
-  assert.deepEqual(store.bodies.get('energy-overview'), sampleDashboard);
-  const out = res.json() as Record<string, unknown>;
-  assert.equal(out['operation'], 'update');
-  assert.equal(out['hash'], dashboardHash(entry, sampleDashboard));
-
-  const noop = await run([
-    'apply',
-    'dashboard',
-    'energy-overview',
-    '--no-sidebar',
-    '--require-admin',
-    '--clear-icon',
-    '--title',
-    'Energy 2',
-    '--if-hash',
-    String(out['hash'])
-  ]);
-  assert.equal(noop.exitCode, 0, noop.stderr);
-  assert.equal((noop.json() as Record<string, unknown>)['operation'], 'noop');
-});
-
-test('apply dashboard --delete backs up meta and body, removes the dashboard and verifies', async () => {
-  const { run, stateDir, store } = await setup();
-  const entry = store.dashboards[0]!;
   const res = await run([
     'apply',
     'dashboard',
     'energy-overview',
     '--delete',
     '--if-hash',
-    dashboardHash(entry, sampleDashboard)
+    dashboardHash(store.dashboards[0]!, sampleDashboard)
   ]);
   assert.equal(res.exitCode, 0, res.stderr);
-  const out = res.json() as Record<string, unknown>;
-  assert.deepEqual(out, {
+  assert.deepEqual(res.json(), {
     operation: 'delete',
     kind: 'dashboard',
     id: 'energy-overview',
-    backupId: out['backupId'],
     verified: true
   });
   assert.ok(store.dashboards.every((d) => d.url_path !== 'energy-overview'));
-  const backup = JSON.parse(
-    await readFile(join(stateDir, 'hactl', 'backups', `${out['backupId']}.json`), 'utf8')
-  ) as Record<string, unknown>;
-  assert.equal(backup['kind'], 'dashboard');
-  assert.equal(backup['version'], 2);
-  assert.deepEqual(backup['config'], dashboardData(entry, sampleDashboard));
 
   const missing = await run([
     'apply',
@@ -1053,56 +741,4 @@ test('apply dashboard --delete backs up meta and body, removes the dashboard and
   ]);
   assert.equal(missing.exitCode, 1);
   assert.match(missing.stderr, /^not_found:/);
-});
-
-test('apply dashboard partial create reports the live hash and the finishing command', async () => {
-  const { run, store } = await setup({ saveError: { code: 'x', message: 'save blew up' } });
-  const res = await run(
-    ['apply', 'dashboard', 'wall-panel', '--if-absent', '--title', 'Wall', '--file', '-'],
-    'views: []\n'
-  );
-  assert.equal(res.exitCode, 1);
-  const liveHash = dashboardHash(
-    store.dashboards.find((d) => d.url_path === 'wall-panel')!,
-    null
-  );
-  assert.match(res.stderr, new RegExp(`apply dashboard wall-panel --if-hash ${liveHash}`));
-});
-
-test('rollback --if-absent recreates a deleted dashboard with its recorded metadata and body', async () => {
-  const { run, store } = await setup();
-  const deleted = await run([
-    'apply',
-    'dashboard',
-    'energy-overview',
-    '--delete',
-    '--if-hash',
-    dashboardHash(store.dashboards[0]!, sampleDashboard)
-  ]);
-  const { backupId } = deleted.json() as { backupId: string };
-
-  const recreated = await run(['rollback', backupId, '--if-absent']);
-  assert.equal(recreated.exitCode, 0, recreated.stderr);
-  const entry = store.dashboards.find((d) => d.url_path === 'energy-overview')!;
-  assert.deepEqual(store.bodies.get('energy-overview'), sampleDashboard);
-  assert.equal(entry.icon, 'mdi:lightning-bolt');
-  assert.equal(entry.title, 'Energy');
-  assert.equal((recreated.json() as Record<string, unknown>)['verified'], true);
-});
-
-test('rollback refuses an old body-only dashboard backup', async () => {
-  const { run, stateDir, store } = await setup();
-  await writeBackup(join(stateDir, 'hactl', 'backups'), {
-    backupId: '20260101T090000Z-oldone',
-    context: 'home',
-    url: 'https://ha.example',
-    kind: 'dashboard',
-    id: 'energy-overview',
-    createdAt: now.toISOString(),
-    config: sampleDashboard
-  });
-  const res = await run(['rollback', '20260101T090000Z-oldone', '--if-hash', '0'.repeat(64)]);
-  assert.equal(res.exitCode, -4);
-  assert.match(res.stderr, /^usage_error:.*old/);
-  assert.ok(store.bodies.has('energy-overview'));
 });

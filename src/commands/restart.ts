@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
+import { adminHint } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import {
   AdminRequiredError,
@@ -11,7 +12,6 @@ import {
 import { readHa } from '../ha.ts';
 import type { Connect } from '../socket.ts';
 import { openHa } from '../ws.ts';
-import { adminHint } from './integration.ts';
 
 const defaultTimeout = 300;
 const connectTimeoutMs = 10_000;

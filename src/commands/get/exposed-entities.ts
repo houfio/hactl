@@ -1,9 +1,9 @@
 import { buildCommand } from '@stricli/core';
+import { adminHint } from '../../active.ts';
 import type { HactlContext } from '../../context.ts';
 import { AdminRequiredError, HaCommandError } from '../../errors.ts';
 import { parseResult, withHa } from '../../ha.ts';
 import { exposedEntities, toExposedEntities } from '../../resources.ts';
-import { adminHint } from '../integration.ts';
 import { checkListFlags, listFlags, printItems, type ListFlags } from './read.ts';
 
 export const exposedEntitiesCommand = buildCommand<ListFlags, [], HactlContext>({

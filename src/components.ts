@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
+import type { KindAdapter } from './apply.ts';
 import type { ContextDefinition } from './contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
+import { readHa } from './ha.ts';
 import { pathExists } from './json-file.ts';
 import { requireSshTarget, runRemote, shellQuote, type SshRunner } from './ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
 import { errorMessage, sha256 } from './util.ts';
+import type { HaSession } from './ws.ts';
 
 export const componentDomainPattern = /^[a-z0-9_]+$/;
 export const maxComponentFiles = 2000;
@@ -31,21 +34,14 @@ export type ComponentManifest =
 
 export type PresentManifest = ComponentManifest & { readonly absent: false };
 
-/** The SSH scope a domain may be touched through; checks run before any remote call. */
+/** The SSH scope a component tree is reached through. */
 export interface ComponentScope {
   readonly target: string;
   readonly install: ContextDefinition['install'];
 }
 
-export function componentScope(context: ContextDefinition, domain: string): ComponentScope {
-  const target = requireSshTarget(context);
-  if (!context.components?.includes(domain)) {
-    throw new UsageError(
-      `context "${context.name}" does not allow component "${domain}"`,
-      `Allow it with \`hactl ctx set ${context.name} --component ${domain}\`.`
-    );
-  }
-  return { target, install: context.install };
+export function componentScope(context: ContextDefinition): ComponentScope {
+  return { target: requireSshTarget(context), install: context.install };
 }
 
 /** A fixed hactl-built script runs under `sh -c` on haos, or inside the container on docker. */
@@ -596,10 +592,10 @@ export type ComponentPushResult =
   | { readonly type: 'unverified'; readonly outcome: WriteOutcome; readonly error: HaError };
 
 /**
- * The guarded push shared by `components push`, sync and rollback: fetch replaced bytes,
- * save the backup, then one staged remote write, read back and classify. Nothing before
- * dispatch throws: pre-dispatch failures return 'refused', post-dispatch ambiguity
- * 'unverified'.
+ * The guarded push shared by apply and sync: fetch replaced bytes for the optional
+ * backup callback, then one staged remote write, read back and classify. Nothing
+ * before dispatch throws: pre-dispatch failures return 'refused', post-dispatch
+ * ambiguity 'unverified'.
  */
 export async function pushComponent(args: ComponentPush): Promise<ComponentPushResult> {
   const { ssh, scope, domain, desired, live } = args;
@@ -756,3 +752,151 @@ export async function writeComponentTree(
     throw error;
   }
 }
+
+/** Prints each directory name directly under custom_components, one per line. */
+const listScript = `root=$(realpath /config 2>/dev/null) || exit 5
+base=$root/custom_components
+if [ -L "$base" ] || { [ -e "$base" ] && [ ! -d "$base" ]; }; then exit ${refuseShape}; fi
+[ -d "$base" ] || exit 0
+cd "$base" || exit 5
+find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print | sed 's|^\\./||'`;
+
+/** The domain directories under custom_components, sorted. */
+export async function listComponentDomains(
+  ssh: SshRunner,
+  scope: ComponentScope
+): Promise<string[]> {
+  const result = await runRemote(ssh, scope.target, remoteCommand(scope, listScript));
+  if (result.code !== 0) {
+    const detail = result.stderr.trim();
+    throw new HaError(
+      `could not list custom_components on ${scope.target}${detail === '' ? '' : `: ${detail}`}`
+    );
+  }
+  return result.stdout
+    .toString('utf8')
+    .split('\n')
+    .filter((line) => line !== '')
+    .sort();
+}
+
+/** The integration-entry check blocking a component delete. */
+const componentDeleteBlock = async (session: HaSession, domain: string): Promise<void> => {
+  const using = (await readHa(session, 'configEntries'))
+    .filter((entry) => entry.domain === domain)
+    .map((entry) => entry.entry_id)
+    .sort();
+  if (using.length > 0) {
+    throw new ConflictError(
+      `an integration entry still uses component "${domain}": ${using.join(', ')}`,
+      `Remove it with \`hactl apply integration ${using[0]} --delete\`.`
+    );
+  }
+};
+
+interface ComponentInput {
+  readonly dir: string;
+  readonly manifest: PresentManifest;
+}
+
+interface ComponentLive {
+  readonly scope: ComponentScope;
+  readonly manifest: PresentManifest;
+}
+
+const formOf = (manifest: PresentManifest): unknown => ({ files: manifest.files });
+
+export const componentApplyAdapter: KindAdapter = {
+  kind: 'component',
+  input: 'dir',
+  canCreate: true,
+  canDelete: true,
+  session: 'delete',
+
+  checkId(id) {
+    if (!componentDomainPattern.test(id)) {
+      throw new UsageError(
+        `"${id}" is not a component domain: it must match ${componentDomainPattern.source}`
+      );
+    }
+  },
+
+  async readLive({ context, active }, id) {
+    const scope = componentScope(active.context);
+    const manifest = await remoteManifest(context.ssh, scope, id);
+    if (manifest.absent) {
+      return { absent: true };
+    }
+    return {
+      absent: false,
+      form: formOf(manifest),
+      hash: manifest.hash,
+      raw: { scope, manifest } satisfies ComponentLive
+    };
+  },
+
+  async prepare(_env, _id, input) {
+    const { manifest } = input as ComponentInput;
+    return { form: formOf(manifest), write: input, refs: [] };
+  },
+
+  async check({ session }, id, operation) {
+    if (operation === 'delete') {
+      await componentDeleteBlock(session!, id);
+    }
+  },
+
+  async diff(_env, live, desired) {
+    const liveManifest = live.absent
+      ? ({ absent: true } satisfies ComponentManifest)
+      : (live.raw as ComponentLive).manifest;
+    const desiredManifest =
+      desired === undefined
+        ? ({ absent: true } satisfies ComponentManifest)
+        : (desired.write as ComponentInput).manifest;
+    const diff = diffManifests(desiredManifest, liveManifest);
+    return { added: diff.added, changed: diff.changed, removed: diff.omitted };
+  },
+
+  async write({ context, active }, id, desired, live) {
+    const scope = componentScope(active.context);
+    const input = desired?.write as ComponentInput | undefined;
+    const manifest: ComponentManifest = input?.manifest ?? { absent: true };
+    const liveManifest: ComponentManifest = live.absent
+      ? { absent: true }
+      : (live.raw as ComponentLive).manifest;
+    const diff = diffManifests(manifest, liveManifest);
+    const written = [...diff.added, ...diff.changed];
+    const result = await pushComponent({
+      ssh: context.ssh,
+      scope,
+      domain: id,
+      desired: manifest,
+      bytes: async () =>
+        new Map(
+          await Promise.all(
+            written.map(
+              async (path) => [path, await readFile(join(input!.dir, ...path.split('/')))] as const
+            )
+          )
+        ),
+      live: liveManifest,
+      removeOmitted: true,
+      expected: liveManifest.absent ? 'absent' : liveManifest.hash,
+      now: context.now(),
+      unverifiedHint: `Check \`hactl get components ${id}\` to see where it landed.`
+    });
+    const verified = requireVerified(
+      result,
+      `Preview it again with \`hactl apply component ${id} --dry-run\`.`
+    );
+    return {
+      back: manifest.absent
+        ? { absent: true }
+        : { absent: false, form: formOf(input!.manifest), hash: verified.hash! },
+      extras: { restartRequired: true }
+    };
+  },
+
+  absentError: (id) => new NotFoundError(`custom_components/${id} is not present`)
+};

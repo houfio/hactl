@@ -2,10 +2,10 @@ import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join, win32 } from 'node:path';
 import { componentDomainPattern, localManifest, type PresentManifest } from './components.ts';
 import { configKinds, type ConfigKind } from './config-store.ts';
-import { parseDashboardYaml } from './dashboard-body.ts';
 import type { DashboardMeta } from './dashboards.ts';
 import { ConfigError, ConflictError, UsageError } from './errors.ts';
 import { parseHelperId } from './helpers.ts';
+import { parseYamlMapping } from './input.ts';
 import { isNotFound } from './json-file.ts';
 import { jsonBytes } from './state-files.ts';
 import { isObject, sha256 } from './util.ts';
@@ -360,7 +360,7 @@ export async function readWorkspace(cwd: string): Promise<Workspace> {
     let body: unknown;
     if (ref.kind === 'dashboard') {
       try {
-        body = parseDashboardYaml(bytes.toString('utf8'), `sync body "${file}"`);
+        body = parseYamlMapping(bytes.toString('utf8'), `sync body "${file}"`);
       } catch (error) {
         throw error instanceof UsageError ? new ConfigError(error.message) : error;
       }

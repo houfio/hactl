@@ -1,5 +1,4 @@
 import { type } from 'arktype';
-import { componentDomainPattern } from './components.ts';
 import { ConfigError, ContextNotFoundError, definedNamesHint, UsageError } from './errors.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { contextsPath } from './paths.ts';
@@ -42,22 +41,13 @@ export const install = type({ '+': 'reject', type: "'haos'" }).or({
   container: nonEmpty
 });
 
-const components = type(componentDomainPattern)
-  .array()
-  .narrow(
-    (domains, context) =>
-      new Set(domains).size === domains.length ||
-      context.reject({ expected: 'a list of distinct component domains' })
-  );
-
 /** A context as stored in `contexts.json`; there are no defaults, so this is also what commands use. */
 export const contextDefinition = type({
   '+': 'reject',
   name: contextNamePattern,
   url,
   install,
-  'ssh?': nonEmpty,
-  'components?': components
+  'ssh?': nonEmpty
 });
 export type ContextDefinition = typeof contextDefinition.infer;
 

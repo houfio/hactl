@@ -24,10 +24,10 @@ import {
   type Reference
 } from './config-store.ts';
 import type { HactlContext } from './context.ts';
-import { parseDashboardYaml } from './dashboard-body.ts';
 import { dashboardAdapter, type DashboardData, type DashboardMeta } from './dashboards.ts';
 import { ConfigError, ConflictError, HaError } from './errors.ts';
 import { helperAdapter, normalizeHelper, parseHelperId } from './helpers.ts';
+import { parseYamlMapping } from './input.ts';
 import { scrubBytes, scrubText } from './secret.ts';
 import { jsonBytes, save } from './state-files.ts';
 import type { StorageAdapter, StoredItem } from './storage-items.ts';
@@ -191,7 +191,7 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
         item: read.item
       };
     }
-    const scope = componentScope(active.context, ref.id);
+    const scope = componentScope(active.context);
     await checkComponentRoute(io, undefined);
     const manifest = await remoteManifest(context.ssh, scope, ref.id);
     await checkComponentRoute(io, manifest.root);
@@ -297,7 +297,7 @@ export async function exportLive(
 ): Promise<ExportPayload> {
   const { token } = io.active;
   if (kindFamily(ref) === 'component') {
-    const scope = componentScope(io.active.context, ref.id);
+    const scope = componentScope(io.active.context);
     const entries = await fetchComponentTree(io.context.ssh, scope, ref.id);
     const tree = componentBytesManifest(entries);
     if (manifestHash(tree) !== (live.body as PresentManifest).hash) {
@@ -307,10 +307,14 @@ export async function exportLive(
     for (const entry of entries) {
       files.set(entry.path, scrubBytes(entry.bytes, token));
     }
+    // The written manifest describes the scrubbed files, so the export verifies.
+    const written = componentBytesManifest(
+      [...files.entries()].map(([path, bytes]) => ({ path, bytes }))
+    );
     return {
       type: 'dir',
       dir: file ?? `custom_components/${ref.id}`,
-      manifest: live.body as PresentManifest,
+      manifest: { absent: false, hash: manifestHash(written), files: written },
       files
     };
   }
@@ -322,7 +326,7 @@ export async function exportLive(
       throw new ConflictError(`dashboard "${ref.id}" has no mapping body to export`);
     }
     const yamlText = `${stringify(body)}\n`;
-    const reparsed = parseDashboardYaml(yamlText, `dashboard "${ref.id}" export`);
+    const reparsed = parseYamlMapping(yamlText, `dashboard "${ref.id}" export`);
     if (configHash(reparsed) !== configHash(body)) {
       throw new HaError(`dashboard "${ref.id}" could not be exported as deployable YAML`);
     }

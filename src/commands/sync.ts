@@ -87,8 +87,7 @@ Dashboard entries also gain a meta block with title, icon, sidebar and
 requireAdmin. Dashboards must be listed storage dashboards; a listed one
 without a stored body adopts an empty body that plans its first save. YAML-mode
 and unlisted ones are unavailable, as are YAML-defined helpers.
-Components use the enrolled SSH route and require the domain in the context's
-allowlist. Never overwrites a local entry or file without --overwrite and does
+Components use the enrolled SSH route. Never overwrites a local entry or file without --overwrite and does
 not change HA. On
 success prints kind, ID, operation and local file or dir as JSON. A successful export is not a
 guarantee that it is safe to commit: the file may contain credentials such as
@@ -228,7 +227,7 @@ still matches its baseline, plans as converged when HA confirms it is gone
 changed it — restore the entry and pull, or stop managing it with
 \`hactl sync release <kind> <id>\`. A removed custom-component entry prunes its
 whole folder, blocked while a config entry still uses the domain — remove it
-with \`hactl integration delete <entry-id>\`. Component setup through YAML
+with \`hactl apply integration <entry-id> --delete\`. Component setup through YAML
 configuration is not detected.
 
 Lists match elements by content instead of index. Elements equal on both
@@ -381,9 +380,8 @@ helper ids are <domain>.<id>), {kind: dashboard, id, file, meta} for dashboards
 (.yaml/.yml bodies plus a required meta block with title, icon, sidebar and
 requireAdmin), {kind: custom-component, id: <domain>, dir: <path>} for components.
 Sync reads editor configs through the REST API and dashboards and helpers
-through the WebSocket API. Components go through the enrolled SSH route and
-require the domain in the context's allowlist. The workspace cannot grant SSH
-targets, containers or allowlist entries. Only API-visible backing-file drift is
+through the WebSocket API. Components go through the enrolled SSH route. The workspace cannot grant SSH
+targets or containers. Only API-visible backing-file drift is
 detectable for editor kinds, not arbitrary host edits. Recovery mode, YAML-mode
 and unlisted dashboards, and YAML-defined helpers are unavailable. A listed
 dashboard without a stored body is owned and reports drift; its removal is

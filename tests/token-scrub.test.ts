@@ -71,29 +71,43 @@ test('a written snapshot file holds REDACTED where the active token appears', as
   assert.doesNotMatch(raw, /lit\.eral-token/);
 });
 
-test('a pulled component file holds REDACTED where the active token appears', async () => {
-  const { home, keychain } = await setup({
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@host',
-    components: ['my_int']
-  });
+test('an adopted component file holds REDACTED where the active token appears', async () => {
+  const { home, keychain, ha } = await setup({ install: { type: 'haos' }, ssh: 'lex@host' });
   const content = `token is ${token}`;
   const digest = createHash('sha256').update(content).digest('hex');
   const ssh = new FakeSsh();
-  ssh.respond = () => ({ code: 0, stdout: `${digest} ${Buffer.byteLength(content)} a.py\n` });
+  ssh.respond = () => ({
+    code: 0,
+    stdout: `root /config\n${digest} ${Buffer.byteLength(content)} a.py\n`
+  });
   ssh.respondBytes = () => ({
     code: 0,
     stdout: tarBytes([{ path: 'a.py', bytes: Buffer.from(content) }])
   });
-  const out = join(home, 'exported');
-  const result = await hactl(['components', 'pull', 'my_int', '--out', out], {
-    home,
-    keychain,
-    ssh,
-    env: { XDG_STATE_HOME: await tempDir() }
-  });
+  const cwd = await tempDir();
+  await mkdir(join(cwd, 'custom_components', 'my_int'), { recursive: true });
+  await writeFile(
+    join(cwd, 'hactl-sync.json'),
+    JSON.stringify({
+      version: 2,
+      resources: [{ kind: 'custom-component', id: 'my_int', dir: 'custom_components/my_int' }]
+    })
+  );
+  const env = { XDG_STATE_HOME: await tempDir() };
+  const fetch = new FakeFetch();
+  fetch.respond = ({ url: location }) =>
+    location.endsWith('/api/config')
+      ? jsonResponse({ version: '2026.12.0', state: 'RUNNING', components: [] })
+      : jsonResponse({ message: 'not found' }, 404);
+  const run = (args: readonly string[]) =>
+    hactl(['sync', ...args], { home, cwd, keychain, ssh, env, ha, fetch });
+  assert.equal((await run(['enroll', 'home', 'https://ha.example'])).stderr, '');
+  const result = await run(['adopt', 'custom-component', 'my_int', '--overwrite']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(await readFile(join(out, 'a.py'), 'utf8'), 'token is REDACTED');
+  assert.equal(
+    await readFile(join(cwd, 'custom_components', 'my_int', 'a.py'), 'utf8'),
+    'token is REDACTED'
+  );
 });
 
 test('an adopted sync body file holds REDACTED where the active token appears', async () => {

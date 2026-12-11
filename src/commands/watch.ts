@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
+import { adminHint } from '../active.ts';
 import { changedAttributes } from '../attributes.ts';
 import type { HactlContext } from '../context.ts';
 import {
@@ -14,7 +15,6 @@ import { haReader, parseResult } from '../ha.ts';
 import { compact } from '../resources.ts';
 import { parseDuration, startDurationTimer } from '../window.ts';
 import { openHa } from '../ws.ts';
-import { adminHint } from './integration.ts';
 import { checkTargets, targetedEntities, type ServiceFlags } from './service.ts';
 
 const currentStates = type({

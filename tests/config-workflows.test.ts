@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -7,9 +7,7 @@ import {
   configDiffByElement,
   configHash,
   referencesOf,
-  sameConfig,
-  writeBackup,
-  type EditorBackup
+  sameConfig
 } from '../src/config-store.ts';
 import {
   FakeFetch,
@@ -260,16 +258,16 @@ test('apply needs exactly one of --file and --delete, before connecting', async 
   assert.equal(fetch.requests.length, 0);
 });
 
-test('apply rejects a file that is not a JSON object, before connecting', async () => {
+test('apply rejects a file that is not a YAML mapping, before connecting', async () => {
   const { run, home, fetch } = await setup();
-  await writeFile(join(home, 'cfg.json'), 'not json {');
+  await writeFile(join(home, 'cfg.json'), 'a: [1,2');
   const invalid = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
   assert.equal(invalid.exitCode, -4);
-  assert.match(invalid.stderr, /not valid JSON: YAML is not accepted/);
+  assert.match(invalid.stderr, /is not valid YAML/);
   await writeFile(join(home, 'cfg.json'), '[1, 2]');
   const array = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
   assert.equal(array.exitCode, -4);
-  assert.match(array.stderr, /must contain a JSON object/);
+  assert.match(array.stderr, /must contain a YAML mapping/);
   const missing = await run(['apply', 'automation', 'a1', '--file', 'gone.json']);
   assert.equal(missing.exitCode, -4);
   assert.match(missing.stderr, /does not exist/);
@@ -289,32 +287,21 @@ test('apply creates a missing config and verifies the read-back', async () => {
   assert.equal(output['kind'], 'automation');
   assert.equal(output['id'], 'evening_lights');
   assert.equal(output['verified'], true);
-  assert.equal(output['backupId'], undefined);
   const post = fetch.requests.find((request) => request.init?.method === 'POST');
   assert.deepEqual(JSON.parse(String(post?.init?.body)), automationConfig);
   // HA normalized the save (id + plural keys); the read-back still counts as verified.
   assert.equal(output['hash'], configHash(configs.get('automation:evening_lights')));
 });
 
-test('apply updates an existing config, writing a 0600 backup', async () => {
+test('apply updates an existing config and verifies the read-back', async () => {
   const existing = saveAsHa('automation', 'a1', automationConfig);
-  const { run, state } = await setup(new Map([['automation:a1', existing]]));
+  const { run } = await setup(new Map([['automation:a1', existing]]));
   const updated = { ...automationConfig, alias: 'Evening v2' };
   const result = await run(['apply', 'automation', 'a1', '--file', '-'], JSON.stringify(updated));
   assert.equal(result.exitCode, 0, result.stderr);
   const output = result.json() as Record<string, unknown>;
   assert.equal(output['operation'], 'update');
   assert.equal(output['verified'], true);
-  const backupId = String(output['backupId']);
-  assert.match(backupId, /^20260101T090000Z-[0-9a-f]{6}$/);
-  const backupPath = join(state, 'hactl', 'backups', `${backupId}.json`);
-  assert.equal((await stat(backupPath)).mode & 0o777, 0o600);
-  const backup = JSON.parse(await readFile(backupPath, 'utf8')) as Record<string, unknown>;
-  assert.equal(backup['context'], 'home');
-  assert.equal(backup['url'], 'https://ha.example');
-  assert.equal(backup['kind'], 'automation');
-  assert.equal(backup['id'], 'a1');
-  assert.deepEqual(backup['config'], existing);
 });
 
 test('apply is a noop when the stored config matches, and never writes', async () => {
@@ -341,7 +328,7 @@ test('apply --if-hash fails conflict on a stale hash or a missing resource', asy
   const { run, fetch } = await setup(configs);
   const stale = await run(
     ['apply', 'automation', 'a1', '--file', '-', '--if-hash', 'd'.repeat(64)],
-    JSON.stringify(automationConfig)
+    JSON.stringify({ ...automationConfig, alias: 'Changed' })
   );
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /conflict/);
@@ -396,7 +383,7 @@ test('apply rejects an unknown reference, unless it is a template or allowed', a
 });
 
 test('apply refuses to shadow a YAML-defined config id, also under --dry-run', async () => {
-  const { run, ha, fetch, state } = await setup();
+  const { run, ha, fetch } = await setup();
   const states = [...(fixtures['get_states'] as unknown[])] as Record<string, unknown>[];
   states.push({
     entity_id: 'automation.yaml_auto',
@@ -428,7 +415,6 @@ test('apply refuses to shadow a YAML-defined config id, also under --dry-run', a
   assert.equal(script.exitCode, 1);
   assert.match(script.stderr, /conflict.*script\.notify_all/);
   assert.ok(fetch.requests.every((request) => request.init?.method !== 'POST'));
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
   // A create over an id no entity carries still works.
   const created = await run(
     ['apply', 'automation', 'fresh_id', '--file', '-'],
@@ -471,7 +457,7 @@ test('entity_id all and none are not unknown references', async () => {
 
 test('apply --dry-run prints the diff and issues, writing nothing', async () => {
   const existing = saveAsHa('automation', 'a1', automationConfig);
-  const { run, fetch, state } = await setup(new Map([['automation:a1', existing]]));
+  const { run, fetch } = await setup(new Map([['automation:a1', existing]]));
   const next = {
     ...automationConfig,
     alias: 'Evening v2',
@@ -484,8 +470,7 @@ test('apply --dry-run prints the diff and issues, writing nothing', async () => 
   assert.equal(result.exitCode, 0, result.stderr);
   const output = result.json() as Record<string, unknown>;
   assert.equal(output['operation'], 'update');
-  assert.equal(output['currentHash'], configHash(existing));
-  assert.equal(output['nextHash'], configHash(next));
+  assert.equal(output['hash'], configHash(existing));
   assert.deepEqual(output['issues'], [
     { path: 'action[0].target.entity_id', kind: 'entity', reference: 'light.ghost' }
   ]);
@@ -495,21 +480,9 @@ test('apply --dry-run prints the diff and issues, writing nothing', async () => 
     )
   );
   assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
 });
 
-test('apply --dry-run still enforces --if-hash', async () => {
-  const existing = saveAsHa('automation', 'a1', automationConfig);
-  const { run } = await setup(new Map([['automation:a1', existing]]));
-  const result = await run(
-    ['apply', 'automation', 'a1', '--file', '-', '--dry-run', '--if-hash', 'd'.repeat(64)],
-    JSON.stringify(automationConfig)
-  );
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /conflict/);
-});
-
-test('apply --delete backs up, deletes and verifies the config is gone', async () => {
+test('apply --delete deletes and verifies the config is gone', async () => {
   const existing = saveAsHa('automation', 'a1', automationConfig);
   const configs = new Map<string, unknown>([['automation:a1', existing]]);
   const { run } = await setup(configs);
@@ -517,7 +490,6 @@ test('apply --delete backs up, deletes and verifies the config is gone', async (
   assert.equal(result.exitCode, 0, result.stderr);
   const output = result.json() as Record<string, unknown>;
   assert.equal(output['operation'], 'delete');
-  assert.match(String(output['backupId']), /^20260101T090000Z-/);
   assert.equal(output['verified'], true);
   assert.equal(configs.has('automation:a1'), false);
   const missing = await run(['apply', 'automation', 'a1', '--delete']);
@@ -527,7 +499,7 @@ test('apply --delete backs up, deletes and verifies the config is gone', async (
 
 test('guarded delete reports an absent config as not_found and a stale hash as conflict', async () => {
   const existing = saveAsHa('automation', 'a1', automationConfig);
-  const { run, fetch, state } = await setup(new Map([['automation:a1', existing]]));
+  const { run, fetch } = await setup(new Map([['automation:a1', existing]]));
   const guard = ['--delete', '--if-hash', 'd'.repeat(64)];
   const args = ['apply', 'automation', 'missing', ...guard];
   const results = await Promise.all([
@@ -541,7 +513,6 @@ test('guarded delete reports an absent config as not_found and a stale hash as c
     assert.equal(result.stdout, '');
   }
   assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
 });
 
 test('a refused write fails ha_error hinting at YAML-managed configs', async () => {
@@ -596,10 +567,10 @@ test('a token rejected by the config API and /api/config fails unauthorized', as
   assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
 });
 
-test('read-back rejects a changed script ID and names an existing backup only', async () => {
+test('read-back rejects a changed script ID', async () => {
   const verify = async (existing?: { id: string; alias: string; sequence: unknown[] }) => {
     const path = '/api/config/script/config/check_script';
-    const { run, fetch, state } = await setup();
+    const { run, fetch } = await setup();
     let saved = existing;
     fetch.respond = ({ url, init }) => {
       assert.ok(url.endsWith(path));
@@ -617,254 +588,9 @@ test('read-back rejects a changed script ID and names an existing backup only', 
     );
     assert.equal(result.exitCode, 1);
     assert.equal(result.stdout, '');
-    assert.match(result.stderr, /^ha_error: .*does not match what was sent/);
-    if (existing === undefined) {
-      assert.doesNotMatch(result.stderr, /hactl rollback/);
-      await assert.rejects(readdir(join(state, 'hactl', 'backups')));
-    } else {
-      const [backup] = await readdir(join(state, 'hactl', 'backups'));
-      assert.ok(backup);
-      assert.ok(result.stderr.includes(`hactl rollback ${backup.slice(0, -5)}`));
-      assert.match(result.stderr, /--dry-run/);
-    }
+    assert.match(result.stderr, /^ha_error: .*did not verify: id differs/);
   };
   await Promise.all([verify(), verify({ id: 'script-id', alias: 'Before', sequence: [] })]);
-});
-
-async function backupForRollback(state: string, overrides: Partial<EditorBackup> = {}) {
-  const backup = {
-    backupId: '20251231T000000Z-aabbcc',
-    context: 'home',
-    url: 'https://ha.example',
-    kind: 'automation' as const,
-    id: 'a1',
-    createdAt: '2025-12-31T00:00:00.000Z',
-    config: automationConfig,
-    ...overrides
-  };
-  const folder = join(state, 'hactl', 'backups');
-  await mkdir(folder, { recursive: true });
-  await writeBackup(folder, backup);
-  return backup.backupId;
-}
-
-test('rollback restores a backup with read-back verification', async () => {
-  const existing = { ...automationConfig, alias: 'Current' };
-  const configs = new Map<string, unknown>([['automation:a1', existing]]);
-  const { run, state, fetch } = await setup(configs);
-  const backup = await backupForRollback(state);
-  const result = await run(['rollback', backup, '--if-hash', configHash(existing)]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const output = result.json() as Record<string, unknown>;
-  assert.deepEqual(Object.keys(output).sort(), ['hash', 'id', 'kind', 'operation', 'verified']);
-  assert.equal(output['operation'], 'rollback');
-  assert.equal(output['verified'], true);
-  const restored = saveAsHa('automation', 'a1', automationConfig);
-  assert.equal(output['hash'], configHash(restored));
-  assert.deepEqual(configs.get('automation:a1'), restored);
-  assert.deepEqual(
-    fetch.requests.map(({ init }) => init?.method),
-    ['GET', 'POST', 'GET']
-  );
-});
-
-test('rollback fails not_found without a backup and usage_error on a target mismatch', async () => {
-  const { run, state, fetch, ha } = await setup();
-  const missing = await run(['rollback', 'nope', '--if-absent']);
-  assert.equal(missing.exitCode, 1);
-  assert.match(missing.stderr, /not_found/);
-  const backup = await backupForRollback(state, { context: 'other' });
-  const mismatched = await run(['rollback', backup, '--if-absent']);
-  assert.equal(mismatched.exitCode, -4);
-  assert.match(mismatched.stderr, /usage_error.*"other"/);
-  assert.match(mismatched.stderr, /\nhint: Set HACTL_CONTEXT to "other"/);
-  await backupForRollback(state, { url: 'https://other.example' });
-  const wrongUrl = await run(['rollback', backup, '--dry-run']);
-  assert.equal(wrongUrl.exitCode, -4);
-  assert.match(wrongUrl.stderr, /usage_error.*URL recorded in the backup/);
-  // The check runs before any config request: only the context resolution happened.
-  assert.equal(fetch.requests.length, 0);
-  assert.equal(ha.urls.length, 0);
-});
-
-test('rollback validates its guard flags before connecting', async () => {
-  const { run, state, fetch, ha } = await setup();
-  const backup = await backupForRollback(state);
-  const hash = configHash(automationConfig);
-  const invalidFlags = [
-    [],
-    ['--if-hash', hash, '--if-absent'],
-    ['--dry-run', '--if-hash', hash],
-    ['--dry-run', '--if-absent'],
-    ['--if-hash', 'invalid']
-  ];
-  await Promise.all(
-    invalidFlags.map(async (flags) => {
-      const result = await run(['rollback', backup, ...flags]);
-      assert.equal(result.exitCode, -4);
-      assert.match(result.stderr, /usage_error/);
-    })
-  );
-  assert.equal(fetch.requests.length, 0);
-  assert.equal(ha.urls.length, 0);
-});
-
-test('rollback --dry-run previews the restore without writing', async () => {
-  const existing = { ...saveAsHa('automation', 'a1', automationConfig), alias: 'Current' };
-  const configs = new Map<string, unknown>([['automation:a1', existing]]);
-  const { run, state, fetch } = await setup(configs);
-  const backup = await backupForRollback(state, {
-    config: { ...automationConfig, alias: 'Backup', notes: 'backup note' }
-  });
-  const result = await run(['rollback', backup, '--dry-run']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const output = result.json() as Record<string, unknown>;
-  assert.equal(output['operation'], 'rollback');
-  assert.equal(output['currentHash'], configHash(existing));
-  assert.equal(output['currentAbsent'], undefined);
-  assert.deepEqual(configs.get('automation:a1'), existing);
-  assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
-});
-
-test('rollback refuses to overwrite an edit newer than the preview', async () => {
-  const configs = new Map<string, unknown>([['automation:a1', automationConfig]]);
-  const { run, state, fetch } = await setup(configs);
-  const backup = await backupForRollback(state);
-  const preview = await run(['rollback', backup, '--dry-run']);
-  assert.equal(preview.exitCode, 0, preview.stderr);
-  const hash = (preview.json() as { currentHash: string }).currentHash;
-  const newer = { ...automationConfig, alias: 'Newer' };
-  configs.set('automation:a1', newer);
-  const stale = await run(['rollback', backup, '--if-hash', hash]);
-  assert.equal(stale.exitCode, 1);
-  assert.match(stale.stderr, /^conflict: .*changed since/);
-  const present = await run(['rollback', backup, '--if-absent']);
-  assert.equal(present.exitCode, 1);
-  assert.match(present.stderr, /^conflict: .*exists/);
-  assert.deepEqual(configs.get('automation:a1'), newer);
-  assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
-});
-
-test('rollback preview shows webhook ID changes', async () => {
-  const withWebhook = (webhookId: string) => ({
-    ...automationConfig,
-    trigger: [{ trigger: 'webhook', webhook_id: webhookId }]
-  });
-  const current = withWebhook('hook-current');
-  const configs = new Map<string, unknown>([['automation:a1', current]]);
-  const { run, state } = await setup(configs);
-  const backup = await backupForRollback(state, {
-    config: withWebhook('hook-backup')
-  });
-  const result = await run(['rollback', backup, '--dry-run']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((result.json() as { diff: unknown }).diff, [
-    {
-      path: 'triggers[0].webhook_id',
-      before: 'hook-current',
-      after: 'hook-backup'
-    }
-  ]);
-});
-
-test('rollback previews confirmed absence and restores only with --if-absent', async () => {
-  const { run, state, fetch } = await setup();
-  const backup = await backupForRollback(state);
-  const preview = await run(['rollback', backup, '--dry-run']);
-  assert.equal(preview.exitCode, 0, preview.stderr);
-  const output = preview.json() as Record<string, unknown>;
-  assert.equal(output['currentHash'], undefined);
-  assert.equal(output['currentAbsent'], true);
-  const stale = await run(['rollback', backup, '--if-hash', configHash(automationConfig)]);
-  assert.equal(stale.exitCode, 1);
-  assert.match(stale.stderr, /^conflict: .*does not exist/);
-  const result = await run(['rollback', backup, '--if-absent']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operation: 'rollback',
-    kind: 'automation',
-    id: 'a1',
-    hash: configHash(saveAsHa('automation', 'a1', automationConfig)),
-    verified: true
-  });
-  assert.deepEqual(
-    fetch.requests.map(({ init }) => init?.method),
-    ['GET', 'GET', 'GET', 'GET', 'POST', 'GET']
-  );
-});
-
-test('rollback refuses unavailable reads rather than reporting absence', async () => {
-  const unavailable = [
-    () => new Response('404: Not Found', { status: 404 }),
-    () => jsonResponse({ message: 'not found' }, 404),
-    () => jsonResponse(null),
-    () => jsonResponse({ message: 'server error' }, 503)
-  ];
-  await Promise.all(
-    unavailable.map(async (response) => {
-      const { run, state, fetch, ha } = await setup();
-      const backup = await backupForRollback(state);
-      fetch.respond = response;
-      const results = await Promise.all(
-        ['--dry-run', '--if-absent'].map((flag) => run(['rollback', backup, flag]))
-      );
-      for (const result of results) {
-        assert.equal(result.exitCode, 1);
-        assert.match(result.stderr, /^ha_error:/);
-        assert.equal(result.stdout, '');
-      }
-      assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
-      assert.equal(ha.urls.length, 0);
-    })
-  );
-});
-
-test('rollback refuses to restore an absent editor config over a YAML-defined ID', async () => {
-  const { run, state, fetch } = await setup();
-  const backup = await backupForRollback(state, { kind: 'script', id: 'notify_all' });
-  const result = await run(['rollback', backup, '--if-absent']);
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /^conflict: .*defined in YAML as script\.notify_all/);
-  assert.deepEqual(
-    fetch.requests.map(({ init }) => init?.method),
-    ['GET']
-  );
-});
-
-test('rollback rechecks absence after checking for a YAML collision', async () => {
-  const configs = new Map<string, unknown>();
-  const { run, state, fetch, ha } = await setup(configs);
-  const backup = await backupForRollback(state);
-  const newer = { ...automationConfig, alias: 'Newer' };
-  ha.onCommand = (command) => {
-    if (command === 'get_states') {
-      configs.set('automation:a1', newer);
-    }
-  };
-  const result = await run(['rollback', backup, '--if-absent']);
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /^conflict: .*exists/);
-  assert.deepEqual(configs.get('automation:a1'), newer);
-  assert.deepEqual(
-    fetch.requests.map(({ init }) => init?.method),
-    ['GET', 'GET']
-  );
-});
-
-test('rollback detects a YAML script collision by config key after an entity rename', async () => {
-  const { run, state, fetch, ha } = await setup();
-  const backup = await backupForRollback(state, {
-    kind: 'script',
-    id: 'original_script_key',
-    config: { alias: 'Script', sequence: [] }
-  });
-  ha.results['config/entity_registry/list'] = [
-    { entity_id: 'script.notify_all', platform: 'script', unique_id: 'original_script_key' }
-  ];
-  const result = await run(['rollback', backup, '--if-absent']);
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /^conflict: .*defined in YAML as script\.notify_all/);
-  assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
 });
 
 test('configHash ignores key order; sameConfig tolerates HA save normalization', () => {

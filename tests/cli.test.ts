@@ -107,7 +107,7 @@ test('sync help explains where baselines live and how to recover them', async ()
   assert.match(overview.stdout, /\{id\}/);
   assert.match(plan.stdout, /pruned/);
   assert.match(plan.stdout, /sync release/);
-  assert.match(plan.stdout, /integration delete/);
+  assert.match(plan.stdout, /apply integration <entry-id> --delete/);
   assert.match(plan.stdout, /YAML\s+configuration is not detected/);
   assert.match(overview.stdout, /owned set/);
   assert.match(overview.stdout, /purges a pruned component/);
@@ -120,14 +120,14 @@ test('sync help explains where baselines live and how to recover them', async ()
   assert.match(release.stdout, /baseline/);
 });
 
-test('registry entity delete help explains the orphan rule and its limits', async () => {
+test('apply help states the special write rules', async () => {
   const home = await tempDir();
-  const result = await hactl(['registry', 'entity', 'delete', '--help'], { home });
+  const result = await hactl(['apply', '--help'], { home });
   assert.equal(result.exitCode, 0);
   assert.match(result.stdout, /orphaned/);
-  assert.match(result.stdout, /restored/);
-  assert.match(result.stdout, /could register it again/);
-  assert.match(result.stdout, /affected/);
-  assert.match(result.stdout, /dashboards are not checked/);
-  assert.match(result.stdout, /cannot be recreated/);
+  assert.match(result.stdout, /restartRequired/);
+  assert.match(result.stdout, /requireRestart/);
+  assert.match(result.stdout, /homeassistant\.reload_config_entry/);
+  assert.match(result.stdout, /--if-hash/);
+  assert.match(result.stdout, /--allow-unknown-refs/);
 });

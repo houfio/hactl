@@ -120,8 +120,11 @@ export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
     fullDescription: `Call a service and report observed state changes
 
 Calls a service ID (<domain>.<service>) without confirmation. Find IDs with
-\`hactl get services\`. A service Home Assistant marks as requiring a response
-is refused. Use \`hactl query\` instead.
+\`hactl get services\`. A service Home Assistant marks as requiring a response,
+such as weather.get_forecasts or calendar.get_events, is called and its
+response data printed, as with --response — such a service cannot be watched:
+--wait is refused before calling. Reloading an integration is a service call
+too: \`hactl call homeassistant.reload_config_entry\`.
 
 --entity, --area, --device, --floor and --label replace the same key in --data. A target naming nothing fails not_found before calling.
 IDs inside --data pass through unchecked. A sole --entity all sends the special
@@ -199,31 +202,32 @@ until Home Assistant runs again.
         try {
           const seconds = flags.wait ?? defaultWaitSeconds;
           const watching = flags.response !== true && flags.dryRun !== true;
-          const [, , targeted, log] = await inOrder([
-            responseSupport(read, service).then((support) => {
-              if (support === 'required') {
-                throw new UsageError(
-                  `"${id}" requires a response`,
-                  `Run it with \`hactl query ${id}\`.`
-                );
-              }
-              if (support === undefined && flags.dryRun === true) {
-                // HA would say this itself, but a dry run sends nothing.
-                throw new NotFoundError(`service "${id}" does not exist`);
-              }
-            }),
-            checkTargets(read, flags),
+          const [support] = await inOrder([
+            responseSupport(read, service),
+            checkTargets(read, flags)
+          ]);
+          if (support === 'required' && flags.wait !== undefined) {
+            throw new UsageError(
+              `"${id}" requires a response and cannot be watched`,
+              'Run it without --wait; its response is printed instead of state changes.'
+            );
+          }
+          const [targeted, log] = await inOrder([
             flags.dryRun === true || (watching && seconds > 0)
               ? // Targeted entities' changes count even without the call's context, which HA drops after 5 seconds.
                 targetedEntities(session, read, service.domain, data)
               : Promise.resolve(new Set(strings(data['entity_id']))),
             watching ? logStateChanges(session) : Promise.resolve(undefined)
           ]);
+          if (support === undefined && flags.dryRun === true) {
+            // HA would say this itself, but a dry run sends nothing.
+            throw new NotFoundError(`service "${id}" does not exist`);
+          }
           let output: unknown;
           if (flags.dryRun === true) {
             const entities = [...targeted].sort();
             output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
-          } else if (flags.response === true) {
+          } else if (support === 'required' || flags.response === true) {
             output = await callForResponse(session, service, data);
           } else {
             output = await callAndWatch(session, service, data, seconds, targeted, log as StateLog);

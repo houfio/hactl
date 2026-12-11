@@ -1,5 +1,6 @@
 import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
+import type { KindAdapter } from './apply.ts';
 import { configHash } from './config-store.ts';
 import {
   AdminRequiredError,
@@ -10,7 +11,12 @@ import {
 } from './errors.ts';
 import { parseResult } from './ha.ts';
 import { entityRegistry, states } from './resources.ts';
-import { partialWrite, type ItemInspection, type StorageAdapter } from './storage-items.ts';
+import {
+  partialWrite,
+  type ItemInspection,
+  type StorageAdapter,
+  type StoredItem
+} from './storage-items.ts';
 import { isObject } from './util.ts';
 import type { HaSession } from './ws.ts';
 
@@ -434,5 +440,63 @@ export const helperAdapter: StorageAdapter = {
     await helperSend(session, active, `${target.domain}/delete`, {
       [`${target.domain}_id`]: item.itemId
     });
+  }
+};
+
+/** Adapts the storage adapter to the kind-adapter interface `apply` drives. */
+export const helperApplyAdapter: KindAdapter = {
+  kind: 'helper',
+  input: 'file',
+  canCreate: true,
+  canDelete: true,
+  session: 'always',
+
+  checkId: (id) => helperAdapter.checkId(id),
+
+  async readLive({ session }, id) {
+    const read = await helperAdapter.inspect(session!, id);
+    if (read.absent) {
+      return { absent: true };
+    }
+    if (read.readOnly !== undefined) {
+      return { absent: false, form: {}, hash: '', readOnly: read.readOnly };
+    }
+    const item = read.item!;
+    return {
+      absent: false,
+      form: item.data,
+      hash: item.hash,
+      raw: { item, removes: read.removes }
+    };
+  },
+
+  async prepare(_env, id, input) {
+    const target = parseHelperId(id)!;
+    const settings = normalizeHelper(target.domain, target.itemId, input as Fields);
+    return { form: settings, write: settings, refs: [] };
+  },
+
+  async check({ session }, id, operation) {
+    if (operation === 'create') {
+      await helperAdapter.checkCollision(session!, id);
+    }
+  },
+
+  async deletePreview(_env, live) {
+    const removes = (live.raw as { removes?: string } | undefined)?.removes;
+    return removes === undefined ? {} : { removes };
+  },
+
+  async write({ session, active }, id, desired, live) {
+    if (desired === undefined) {
+      const { item } = live.raw as { item: StoredItem };
+      await helperAdapter.delete(session!, active, item, id);
+    } else if (live.absent) {
+      await helperAdapter.create(session!, active, id, desired.write);
+    } else {
+      const { item } = live.raw as { item: StoredItem };
+      await helperAdapter.update(session!, active, item, id, desired.write);
+    }
+    return {};
   }
 };

@@ -61,7 +61,7 @@ snapshot compact and quiet, since attribute values change often.
 umask) and prints { "path", "counts" } instead: the path as supplied and a count
 per item section.
 
-The reads are not atomic. This is not a backup for rollback: editor configs are
+The reads are not atomic, and editor configs are
 not captured. Occurrences of the active token are written as REDACTED; other
 credentials such as webhook IDs appear as stored, so review a file before
 sharing it.

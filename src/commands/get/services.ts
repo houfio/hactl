@@ -38,14 +38,14 @@ export const servicesCommand = buildCommand<ServiceFlags, [string | undefined], 
     brief: 'List services, or show one with its fields',
     fullDescription: `List services, or show one with its fields
 
-The service ID is <domain>.<service>, as used by \`hactl call\` and \`hactl query\`.
+The service ID is <domain>.<service>, as used by \`hactl call\`.
 Prints a JSON array sorted by "id", or [] if none match. Each item has "id" plus "name"
 and "description" when available. With an ID, prints one object or fails with not_found.
 hactl requests English translations for missing names and descriptions.
 
 A service ID adds:
   "target"    true when Home Assistant declares a target. Omitted otherwise
-  "response"  when it returns data: required (use \`hactl query\`) or optional
+  "response"  when it returns data: required (printed automatically) or optional
               (\`hactl call --response\`)
   "fields"    the keys --data takes: "id", "name", "description", "required", "example"
               and "selector" (the type and limits of the value). Sorted by field ID.

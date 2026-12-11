@@ -46,7 +46,6 @@ export function contextEntry(
     url: baseUrl(definition),
     install: definition.install,
     ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
-    ...(definition.components === undefined ? {} : { components: definition.components }),
     token: state.token,
     ...(selection?.name === definition.name
       ? {

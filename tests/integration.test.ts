@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { configHash } from '../src/config-store.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
-import { targetFingerprint } from '../src/snapshot.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -30,6 +29,7 @@ const entry = {
   source: 'user',
   state: 'loaded',
   supports_unload: true,
+  supports_reconfigure: true,
   disabled_by: null,
   reason: null,
   num_subentries: 0,
@@ -37,6 +37,17 @@ const entry = {
 };
 
 const single = (part: Record<string, unknown>) => ({ config_entry: { ...entry, ...part } });
+
+/** The entry as `get integrations <id>` prints it — the file form that is hashed. */
+const entryForm = {
+  id: 'e-1',
+  domain: 'hue',
+  title: 'Bridge',
+  state: 'loaded',
+  source: 'user',
+  supportsUnload: true,
+  supportsReconfigure: true
+};
 
 /** The two registries the delete preview reads. */
 const entities = [
@@ -82,148 +93,18 @@ async function setup(fetch: FakeFetch = entryApi()) {
     'config/entity_registry/list': entities,
     'config/device_registry/list': devices
   };
-  const run = (...args: string[]) => hactl(['integration', ...args], { home, keychain, ha, fetch });
+  const run = (...args: string[]) => hactl(['apply', ...args], { home, keychain, ha, fetch });
   return { run, ha, fetch };
 }
 
-const hashOf = (part: Record<string, unknown>) =>
-  configHash([
-    targetFingerprint(homeContext),
-    'e-1',
-    part['modified_at'] ?? entry.modified_at,
-    part['state'] ?? entry.state,
-    part['disabled_by'] ?? entry.disabled_by,
-    part['removedEntities'] ?? ['light.on_other_device', 'light.owned'],
-    part['removedDevices'] ?? ['dev-solo'],
-    part['unlinkedDevices'] ?? ['dev-shared']
-  ]);
-
-test('reload posts to the entry endpoint and prints the reread state', async () => {
-  const { run, ha, fetch } = await setup();
-  const result = await run('reload', 'e-1');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { id: 'e-1', requireRestart: false, state: 'loaded' });
-  const posts = fetch.requests.filter((request) => request.init?.method === 'POST');
-  assert.deepEqual(
-    posts.map((request) => request.url),
-    [`https://ha.example${apiPath}/e-1/reload`]
-  );
-  assert.equal(
-    ha.sent.filter((message) => message['type'] === 'config_entries/get_single').length,
-    2
-  );
-});
-
-test("reload passes through HA's require_restart", async () => {
-  const { run } = await setup(entryApi(() => jsonResponse({ require_restart: true })));
-  const result = await run('reload', 'e-1');
-  assert.deepEqual(result.json(), { id: 'e-1', requireRestart: true, state: 'loaded' });
-});
-
-test('reload refuses an entry without unload support or a disabled one, without posting', async () => {
-  const { run, ha, fetch } = await setup();
-  ha.results['config_entries/get_single'] = single({ supports_unload: false });
-  const cannotUnload = await run('reload', 'e-1');
-  assert.equal(cannotUnload.exitCode, 1);
-  assert.match(cannotUnload.stderr, /conflict.*does not support unloading/);
-  ha.results['config_entries/get_single'] = single({ disabled_by: 'user', state: 'not_loaded' });
-  const disabled = await run('reload', 'e-1');
-  assert.equal(disabled.exitCode, 1);
-  assert.match(disabled.stderr, /conflict.*disabled by user/);
-  assert.equal(fetch.requests.length, 0);
-});
-
-test('reload and delete fail not_found for a missing entry, without writing', async () => {
-  const { run, ha, fetch } = await setup();
-  ha.failures['config_entries/get_single'] = {
-    code: 'not_found',
-    message: 'Config entry not found'
-  };
-  await Promise.all(
-    [
-      ['reload', 'e-missing'],
-      ['delete', 'e-missing', '--dry-run']
-    ].map(async (args) => {
-      const result = await run(...args);
-      assert.equal(result.exitCode, 1, args[0]);
-      assert.equal(result.stderr, 'not_found: integration "e-missing" does not exist\n', args[0]);
-    })
-  );
-  assert.equal(fetch.requests.length, 0);
-});
-
-test('a get_single unauthorized fails ha_error asking for an admin token, without posting', async () => {
-  const { run, ha, fetch } = await setup();
-  ha.failures['config_entries/get_single'] = { code: 'unauthorized', message: 'x' };
-  const result = await run('reload', 'e-1');
-  assert.equal(result.exitCode, 1);
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^ha_error: .*needs an admin token/);
-  assert.equal(fetch.requests.length, 0);
-});
-
-test('a refused reload of a working token is an admin error', async () => {
-  const fetch = new FakeFetch();
-  fetch.respond = ({ url, init }) => {
-    if (url.endsWith('/api/config')) {
-      return jsonResponse({ version: '2026.11.3', state: 'RUNNING', components: [] });
-    }
-    return jsonResponse({ message: 'unauthorized' }, init?.method === 'POST' ? 401 : 404);
-  };
-  const { run } = await setup(fetch);
-  const result = await run('reload', 'e-1');
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /^ha_error: .*admin token/);
-});
-
-test('reload fails ha_error when the reread entry is not loaded', async () => {
-  const { run, ha } = await setup();
-  let reads = 0;
-  ha.onCommand = (command) => {
-    if (command === 'config_entries/get_single') {
-      reads += 1;
-      ha.results['config_entries/get_single'] = single(
-        reads === 1 ? {} : { state: 'failed_unload', reason: 'Cannot unload' }
-      );
-    }
-  };
-  const result = await run('reload', 'e-1');
-  assert.equal(result.exitCode, 1);
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /ha_error: .*failed_unload.*Cannot unload/);
-});
-
-test('a transport failure after the reload may have been sent reports an unknown outcome', async () => {
-  const fetch = new FakeFetch();
-  const { run } = await setup(fetch);
-  const result = await run('reload', 'e-1');
-  assert.equal(result.exitCode, 1);
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /ha_error: .*outcome is unknown.*"loaded"/);
-  assert.equal(fetch.requests.length, 1);
-});
-
-test('delete --dry-run prints the registry impact and hash without changing anything', async () => {
-  const { run, fetch } = await setup();
-  const result = await run('delete', 'e-1', '--dry-run');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    entry: { id: 'e-1', domain: 'hue', title: 'Bridge', state: 'loaded', source: 'user' },
-    subentries: 0,
-    entities: { removed: ['light.on_other_device', 'light.owned'] },
-    devices: { removed: ['dev-solo'], unlinked: ['dev-shared'] },
-    hash: hashOf({})
-  });
-  assert.equal(fetch.requests.length, 0);
-});
-
-test('delete needs exactly one of --dry-run or --if-hash, checked before connecting', async () => {
+test('apply integration accepts only --delete, checked before connecting', async () => {
   const { run, ha } = await setup();
   await Promise.all(
     [
-      ['delete', 'e-1'],
-      ['delete', 'e-1', '--dry-run', '--if-hash', 'a'.repeat(64)],
-      ['delete', 'e-1', '--if-hash', 'not-a-hash']
+      ['integration', 'e-1'],
+      ['integration', 'e-1', '--file', '-'],
+      ['integration', 'e-1', '--delete', '--file', '-'],
+      ['integration', 'e-1', '--delete', '--if-hash', 'not-a-hash']
     ].map(async (args) => {
       const result = await run(...args);
       assert.equal(result.stdout, '', args.join(' '));
@@ -233,18 +114,72 @@ test('delete needs exactly one of --dry-run or --if-hash, checked before connect
   assert.deepEqual(ha.urls, []);
 });
 
-test('delete --if-hash deletes and verifies the entry is gone', async () => {
+test('delete --dry-run prints the entry, its registry impact and hash without changing anything', async () => {
+  const { run, fetch } = await setup();
+  const result = await run('integration', 'e-1', '--delete', '--dry-run');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    operation: 'delete',
+    kind: 'integration',
+    id: 'e-1',
+    hash: configHash(entryForm),
+    diff: {
+      entities: { removed: ['light.on_other_device', 'light.owned'] },
+      devices: { removed: ['dev-solo'], unlinked: ['dev-shared'] }
+    },
+    issues: [],
+    entry: entryForm,
+    subentries: 0
+  });
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('a missing entry fails not_found for both preview and delete', async () => {
   const { run, ha, fetch } = await setup();
-  const hash = (await run('delete', 'e-1', '--dry-run')).json() as { hash: string };
+  ha.failures['config_entries/get_single'] = {
+    code: 'not_found',
+    message: 'Config entry not found'
+  };
+  await Promise.all(
+    [
+      ['integration', 'e-missing', '--delete', '--dry-run'],
+      ['integration', 'e-missing', '--delete']
+    ].map(async (args) => {
+      const result = await run(...args);
+      assert.equal(result.exitCode, 1, args.join(' '));
+      assert.equal(result.stderr, 'not_found: integration "e-missing" does not exist\n');
+    })
+  );
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('a get_single unauthorized fails ha_error asking for an admin token, without posting', async () => {
+  const { run, ha, fetch } = await setup();
+  ha.failures['config_entries/get_single'] = { code: 'unauthorized', message: 'x' };
+  const result = await run('integration', 'e-1', '--delete', '--dry-run');
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: .*needs an admin token/);
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('delete removes the entry, verifies it is gone and reports requireRestart', async () => {
+  const { run, ha, fetch } = await setup();
   let reads = 0;
   ha.onCommand = (command) => {
     if (command === 'config_entries/get_single' && ++reads === 2) {
       ha.failures['config_entries/get_single'] = { code: 'not_found', message: 'gone' };
     }
   };
-  const result = await run('delete', 'e-1', '--if-hash', hash.hash);
+  const result = await run('integration', 'e-1', '--delete');
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { id: 'e-1', requireRestart: false, verified: true });
+  assert.deepEqual(result.json(), {
+    operation: 'delete',
+    kind: 'integration',
+    id: 'e-1',
+    verified: true,
+    requireRestart: false
+  });
   assert.deepEqual(
     fetch.requests.map((request) => `${request.init?.method} ${request.url}`),
     [`DELETE https://ha.example${apiPath}/e-1`]
@@ -252,22 +187,30 @@ test('delete --if-hash deletes and verifies the entry is gone', async () => {
 });
 
 test('a stale --if-hash fails conflict and deletes nothing', async () => {
-  const { run, ha, fetch } = await setup();
-  const hash = (await run('delete', 'e-1', '--dry-run')).json() as { hash: string };
-  ha.results['config/entity_registry/list'] = [
-    ...entities,
-    { entity_id: 'light.new', config_entry_id: 'e-1' }
-  ];
-  const result = await run('delete', 'e-1', '--if-hash', hash.hash);
+  const { run, fetch } = await setup();
+  const result = await run('integration', 'e-1', '--delete', '--if-hash', '0'.repeat(64));
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /conflict.*changed since the --if-hash hash/);
   assert.equal(fetch.requests.length, 0);
 });
 
+test('a refused delete of a working token is an admin error', async () => {
+  const fetch = new FakeFetch();
+  fetch.respond = ({ url, init }) => {
+    if (url.endsWith('/api/config')) {
+      return jsonResponse({ version: '2026.11.3', state: 'RUNNING', components: [] });
+    }
+    return jsonResponse({ message: 'unauthorized' }, init?.method === 'DELETE' ? 401 : 404);
+  };
+  const { run } = await setup(fetch);
+  const result = await run('integration', 'e-1', '--delete');
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^ha_error: .*admin token/);
+});
+
 test('an unverifiable removal never claims verified', async () => {
   const { run, ha } = await setup();
-  const hash = hashOf({});
-  const present = await run('delete', 'e-1', '--if-hash', hash);
+  const present = await run('integration', 'e-1', '--delete');
   assert.equal(present.exitCode, 1);
   assert.match(present.stderr, /ha_error.*still exists/);
   let reads = 0;
@@ -276,7 +219,7 @@ test('an unverifiable removal never claims verified', async () => {
       ha.failures['config_entries/get_single'] = { code: 'unknown_command', message: 'x' };
     }
   };
-  const unreadable = await run('delete', 'e-1', '--if-hash', hash);
+  const unreadable = await run('integration', 'e-1', '--delete');
   assert.equal(unreadable.exitCode, 1);
   assert.match(unreadable.stderr, /ha_error.*cannot verify/);
 });
@@ -284,7 +227,7 @@ test('an unverifiable removal never claims verified', async () => {
 test('a transport failure on the delete reports an unknown outcome', async () => {
   const fetch = new FakeFetch();
   const { run } = await setup(fetch);
-  const result = await run('delete', 'e-1', '--if-hash', hashOf({}));
+  const result = await run('integration', 'e-1', '--delete');
   assert.equal(result.exitCode, 1);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /ha_error: .*outcome is unknown.*"loaded"/);

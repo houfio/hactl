@@ -10,21 +10,16 @@ import pkg from '../package.json' with { type: 'json' };
 import { applyCommand } from './commands/apply.ts';
 import { callCommand } from './commands/call.ts';
 import { checkCommand } from './commands/check.ts';
-import { componentsRoutes } from './commands/components.ts';
 import { ctxRoutes } from './commands/ctx/index.ts';
 import { diagnoseCommand } from './commands/diagnose.ts';
 import { diffCommand } from './commands/diff.ts';
 import { getRoutes } from './commands/get/index.ts';
 import { historyCommand } from './commands/history.ts';
-import { integrationRoutes } from './commands/integration.ts';
 import { logbookCommand } from './commands/logbook.ts';
 import { logsCommand } from './commands/logs.ts';
 import { overviewCommand } from './commands/overview.ts';
-import { queryCommand } from './commands/query.ts';
-import { registryRoutes } from './commands/registry.ts';
 import { relatedCommand } from './commands/related.ts';
 import { restartCommand } from './commands/restart.ts';
-import { rollbackCommand } from './commands/rollback.ts';
 import { searchCommand } from './commands/search.ts';
 import { snapshotCommand } from './commands/snapshot.ts';
 import { syncRoutes } from './commands/sync.ts';
@@ -69,9 +64,6 @@ const root = buildRouteMap({
   routes: {
     ctx: ctxRoutes,
     get: getRoutes,
-    integration: integrationRoutes,
-    registry: registryRoutes,
-    query: queryCommand,
     call: callCommand,
     restart: restartCommand,
     overview: overviewCommand,
@@ -88,8 +80,6 @@ const root = buildRouteMap({
     check: checkCommand,
     diagnose: diagnoseCommand,
     apply: applyCommand,
-    components: componentsRoutes,
-    rollback: rollbackCommand,
     sync: syncRoutes,
     upgrade: upgradeCommand
   },
@@ -103,11 +93,10 @@ Assistant profile, then set up a context (see \`hactl ctx --help\`).
 
 \`hactl get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`logbook\`, \`history\`,
 \`traces\`, \`watch\`, \`template\`, \`check\`, \`diagnose\`, \`snapshot\`, \`diff\` and
-\`sync journal\` only read. \`snapshot --out\` and \`components pull --out\` write only
-local files. \`hactl call\`, \`restart\`, \`apply\`, \`rollback\`, \`integration\`, \`registry\`,
-\`components push\` and \`sync apply\` change the instance, except with \`--dry-run\`.
-\`query\` calls only services HA marks as requiring a response. \`ctx\`, \`upgrade\`,
-\`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\` change only this machine.
+\`sync journal\` only read. \`snapshot --out\` writes only a local file. \`hactl call\`,
+\`restart\`, \`apply\` and \`sync apply\` change the instance, except with \`--dry-run\`;
+\`call\` also runs services that only return data. \`ctx\`, \`upgrade\`, \`sync enroll\`,
+\`sync adopt\`, \`sync plan\` and \`sync pull\` change only this machine.
 Every command and group has its own \`--help\`.
 
 Results print as JSON, except \`logs\` (plain text), \`watch\` (one JSON object per

@@ -36,11 +36,7 @@ const tree = (files: Record<string, string>) => {
   };
 };
 
-async function setup(options?: {
-  readonly ssh?: string;
-  readonly container?: boolean;
-  readonly components?: string[];
-}) {
+async function setup(options?: { readonly ssh?: string; readonly container?: boolean }) {
   const home = await tempDir();
   const cwd = await tempDir();
   const folder = join(home, '.config', 'hactl');
@@ -57,8 +53,7 @@ async function setup(options?: {
               patch?.container === true || options?.container === true
                 ? { type: 'docker', container: 'ha' }
                 : { type: 'haos' },
-            ssh: patch?.ssh ?? options?.ssh ?? 'root@ha',
-            components: patch?.container === false ? [] : (options?.components ?? ['my_comp'])
+            ssh: patch?.ssh ?? options?.ssh ?? 'root@ha'
           }
         ]
       })
@@ -442,7 +437,7 @@ test('a component prune is blocked while an integration entry uses the domain', 
   assert.equal(plan.outcomes[0].outcome, 'local-only');
   assert.match(
     plan.outcomes[0].blocked,
-    /integration entry still uses custom component "my_comp".*integration delete e1/
+    /integration entry still uses custom component "my_comp".*apply integration e1 --delete/
   );
   const applied = await f.apply(plan.planId);
   assert.match(applied.stderr, /blocked by custom-component "my_comp"/);
@@ -547,20 +542,6 @@ test('adopt keeps a non-UTF-8 component file as-is', async () => {
   assert.equal(adopt.exitCode, 0, adopt.stderr);
   const written = await readFile(join(f.cwd, 'custom_components', 'my_comp', 'icon.png'));
   assert.deepEqual(written, png);
-});
-
-test('an unlisted component is unavailable in plan and refused in adopt', async () => {
-  const f = await setup({ components: [] });
-  f.ssh.respond = () => ({ code: 4, stdout: 'root /config\n' });
-  await f.manifest();
-  await f.enroll();
-  const adopt = await f.run(['adopt', 'custom-component', 'my_comp']);
-  assert.match(adopt.stderr, /does not allow component/);
-  await f.manifest({ kind: 'custom-component', id: 'my_comp', dir: 'cc' });
-  await mkdir(join(f.cwd, 'cc'), { recursive: true });
-  await writeFile(join(f.cwd, 'cc', 'a.py'), 'x');
-  const plan = await f.plan();
-  assert.equal(plan.outcomes[0].outcome, 'unavailable');
 });
 
 test('a changed SSH target or config folder refuses until re-enroll', async () => {

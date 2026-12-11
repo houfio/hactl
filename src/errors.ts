@@ -24,7 +24,7 @@ type ErrorCode =
 export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string>> = {
   usage_error: 'Wrong command, flag or argument',
   config_error:
-    'A context, settings or backup file is invalid or unreadable. The message names its path',
+    'A context, settings or sync file is invalid or unreadable. The message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
   token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',

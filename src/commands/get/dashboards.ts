@@ -3,10 +3,12 @@ import { configHash } from '../../config-store.ts';
 import { printJson, type HactlContext } from '../../context.ts';
 import {
   assertNotRecoveryMode,
+  dashboardForm,
   findDashboard,
   listDashboards,
   metaOf,
-  readDashboardBody
+  readDashboardBody,
+  type DashboardData
 } from '../../dashboards.ts';
 import { withHa } from '../../ha.ts';
 import { compact } from '../../resources.ts';
@@ -26,20 +28,18 @@ path, and they cannot be combined.
 
 With a URL path, resolves that exact path in Home Assistant's dashboard list and fails
 with not_found if absent. The default dashboard is not in that list and is never
-targeted. For a listed dashboard, prints { "id", "title", "icon", "sidebar",
-"requireAdmin", "mode", "hash", "config" }: "icon" is omitted when unset, "hash" is
-the SHA-256 of the canonical JSON of { "meta": { title, icon, sidebar, requireAdmin },
-"body" } — the value "verified" hashes in apply and rollback — and "config" the
-body (a mapping, or a raw string if HA stored one). If HA confirms a storage
-dashboard has no saved body, prints "bodyAbsent": true instead of "config" and the
-hash covers a null body. Any other read error fails.
+targeted. For a listed dashboard, prints { "id", "mode", "hash", "title", "icon",
+"sidebar", "requireAdmin", "config" }: everything after "hash" is exactly the file
+\`hactl apply dashboard <url-path> --file\` accepts — "config" is the saved body
+(a mapping, or a raw string if HA stored one), omitted when no body is saved. "hash"
+is the SHA-256 of that file form's canonical JSON — the value "verified" hashes in
+apply. Unset fields are left out. Any other read error fails.
 
 In Home Assistant's recovery mode, reading a body fails with ha_error because HA
 hides stored bodies. YAML-mode dashboards are readable here but cannot be edited with
 \`hactl apply dashboard\`.
 
-Pass "hash" as --if-hash <sha256> (or --if-absent when "bodyAbsent" is true) to
-\`hactl apply dashboard <url-path>\`.
+Pass "hash" as --if-hash <sha256> to \`hactl apply dashboard <url-path>\`.
 
 Review the output before sharing it.
 
@@ -79,29 +79,15 @@ Review the output before sharing it.
         await assertNotRecoveryMode(session);
         const dashboard = await findDashboard(session, urlPath);
         const body = await readDashboardBody(session, dashboard, false);
-        const meta = metaOf(dashboard);
-        const data = { meta, body: body.absent ? null : body.body };
-        if (body.absent) {
-          return compact({
-            id: dashboard.id,
-            title: dashboard.title,
-            icon: dashboard.icon,
-            sidebar: meta.sidebar,
-            requireAdmin: meta.requireAdmin,
-            mode: dashboard.mode,
-            hash: configHash(data),
-            bodyAbsent: true
-          });
-        }
+        const data: DashboardData = {
+          meta: metaOf(dashboard),
+          body: body.absent ? null : body.body
+        };
         return compact({
           id: dashboard.id,
-          title: dashboard.title,
-          icon: dashboard.icon,
-          sidebar: meta.sidebar,
-          requireAdmin: meta.requireAdmin,
           mode: dashboard.mode,
-          hash: configHash(data),
-          config: body.body
+          hash: configHash(dashboardForm(data)),
+          ...(dashboardForm(data) as Record<string, unknown>)
         });
       })();
       printJson(this, value);

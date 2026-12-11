@@ -862,7 +862,7 @@ async function componentEntriesBlock(sync: Sync, domain: string): Promise<string
     .filter((entry) => entry.domain === domain)
     .map((entry) => entry.entry_id);
   if (using.length === 0) return undefined;
-  const commands = using.map((id) => `\`hactl integration delete ${id}\``).join(', ');
+  const commands = using.map((id) => `\`hactl apply integration ${id} --delete\``).join(', ');
   return `an integration entry still uses custom component "${domain}": remove it first with ${commands}`;
 }
 
@@ -883,7 +883,7 @@ async function executeComponentWrite(
   const manifest =
     desired.type === 'tree' ? desired.manifest : ({ absent: true } satisfies ComponentManifest);
   const files = desired.type === 'tree' ? desired.files : new Map<string, Buffer>();
-  const scope = componentScope(active.context, item.id);
+  const scope = componentScope(active.context);
   let liveTree: ComponentManifest;
   try {
     const current = await requireLive(sync, item);

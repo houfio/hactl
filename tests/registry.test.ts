@@ -13,20 +13,6 @@ const homeContext: ContextDefinition = {
   install: { type: 'haos' }
 };
 
-const kitchenEntity = {
-  entity_id: 'light.kitchen',
-  id: 'e1',
-  name: null,
-  icon: null,
-  area_id: null,
-  labels: ['lights'],
-  // A null entry is HA's computed-name placeholder inside aliases.
-  aliases: [null, 'counter spots'],
-  hidden_by: null,
-  disabled_by: null,
-  modified_at: 10
-};
-
 const REGISTRY_COMMAND =
   /^config\/(area|floor|label|entity|device)_registry\/(create|update|delete|remove)$/;
 
@@ -154,8 +140,14 @@ async function setup() {
   const keychain = new FakeKeychain();
   const ha = new FakeHa();
   keychain.tokens.set('home', ha.token);
-  ha.results = { ...fixtures, 'config/entity_registry/get': { ...kitchenEntity } };
-  const run = (...args: string[]) => hactl(['registry', ...args], { home, keychain, ha });
+  ha.results = { ...fixtures };
+  const run = (args: readonly string[], stdin?: string) =>
+    hactl(['apply', ...args], {
+      home,
+      keychain,
+      ha,
+      ...(stdin === undefined ? {} : { stdin })
+    });
   return { run, ha };
 }
 
@@ -164,18 +156,24 @@ const sentOf = (ha: FakeHa, type: string): Record<string, unknown>[] =>
 
 // --- usage errors, before any connection ---
 
-test('every command needs exactly one of --dry-run or --if-hash', async () => {
+test('missing, conflicting and invalid input fails before connecting', async () => {
   const { run, ha } = await setup();
   await Promise.all(
     [
-      ['area', 'create', '--name', 'X'],
-      ['area', 'create', '--name', 'X', '--dry-run', '--if-hash', 'a'.repeat(64)],
-      ['area', 'delete', 'living', '--if-hash', 'not-a-hash'],
-      ['entity', 'update', 'light.kitchen', '--name', 'X'],
-      ['entity', 'delete', 'light.kitchen'],
-      ['entity', 'delete', 'not-an-id', '--dry-run']
+      // A file kind needs exactly one of --file or --delete.
+      ['area', 'kitchen'],
+      ['area', 'kitchen', '--file', '-', '--delete'],
+      // Devices cannot be deleted.
+      ['device', 'dev-plug', '--delete'],
+      // Entities cannot be created or addressed without an entity ID.
+      ['entity', 'not-an-id', '--file', '-'],
+      ['entity', 'not-an-id', '--delete'],
+      // A non-mapping file is refused at parse.
+      ['area', 'kitchen', '--file', '-'],
+      // --if-hash must be a sha256.
+      ['area', 'kitchen', '--delete', '--if-hash', 'not-a-hash']
     ].map(async (args) => {
-      const result = await run(...args);
+      const result = await run(args, args.includes('--file') ? '[]' : undefined);
       assert.equal(result.stdout, '', args.join(' '));
       assert.match(result.stderr, /^usage_error/, args.join(' '));
     })
@@ -183,78 +181,57 @@ test('every command needs exactly one of --dry-run or --if-hash', async () => {
   assert.deepEqual(ha.urls, []);
 });
 
-test('conflicting, missing and invalid field flags fail before connecting', async () => {
+test('invalid file fields and values fail usage_error once live is read', async () => {
   const { run, ha } = await setup();
-  const hash = 'a'.repeat(64);
+  entityGetsInstall(ha, ha.results['config/entity_registry/list'] as Record<string, unknown>[]);
   await Promise.all(
-    [
-      ['area', 'create', '--dry-run'],
-      ['area', 'update', 'kitchen', '--floor', 'ground', '--clear-floor', '--dry-run'],
-      ['area', 'update', 'kitchen', '--alias', 'a', '--clear-aliases', '--dry-run'],
-      ['area', 'update', 'kitchen', '--dry-run'],
-      ['floor', 'update', 'attic', '--level', '1.5', '--dry-run'],
-      ['label', 'update', 'night', '--color', 'not-a-color', '--dry-run'],
-      ['entity', 'update', 'light.kitchen', '--hide', '--unhide', '--dry-run'],
-      ['entity', 'update', 'light.kitchen', '--disable', '--enable', '--dry-run'],
-      ['entity', 'update', 'light.kitchen', '--new-id', 'bad-id', '--dry-run'],
-      ['entity', 'update', 'light.kitchen', '--new-id', 'light.a', '--automatic-id', '--dry-run'],
-      ['entity', 'update', 'not-an-id', '--name', 'X', '--dry-run'],
-      ['entity', 'update', 'light.kitchen', '--dry-run'],
-      ['device', 'update', 'dev-plug', '--name', 'X', '--clear-name', '--if-hash', hash],
-      ['floor', 'update', 'attic', '--label', 'night', '--dry-run']
-    ].map(async (args) => {
-      const result = await run(...args);
+    (
+      [
+        [['floor', 'attic'], '{"level":1.5}'],
+        [['entity', 'light.kitchen'], '{"entityId":"bad-id"}'],
+        [['entity', 'light.kitchen'], '{"entityId":null}']
+      ] as const
+    ).map(async ([args, stdin]) => {
+      const result = await run([...args, '--file', '-'], stdin);
       assert.equal(result.stdout, '', args.join(' '));
       assert.match(result.stderr, /^usage_error/, args.join(' '));
     })
   );
-  assert.deepEqual(ha.urls, []);
+});
+
+test('unknown fields in the file fail with usage_error', async () => {
+  const { run, ha } = await setup();
+  entityGetsInstall(ha, ha.results['config/entity_registry/list'] as Record<string, unknown>[]);
+  const result = await run(
+    ['area', 'kitchen', '--file', '-'],
+    JSON.stringify({ name: 'X', bogus: 1 })
+  );
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^usage_error: unknown area field "bogus"/);
+  const entity = await run(['entity', 'light.kitchen', '--file', '-'], '{"floor":"ground"}');
+  assert.match(entity.stderr, /^usage_error: unknown entity field "floor"/);
 });
 
 // --- area / floor / label ---
 
-test('area create previews and writes only the given fields', async () => {
+test('area create previews the file form and writes only the given fields', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  const preview = await run(
-    'area',
-    'create',
-    '--name',
-    'Bedroom',
-    '--floor',
-    'ground',
-    '--alias',
-    'chamber',
-    '--label',
-    'night',
-    '--dry-run'
-  );
+  const file = JSON.stringify({
+    name: 'Bedroom',
+    floor: 'ground',
+    aliases: ['chamber'],
+    labels: ['night']
+  });
+  const preview = await run(['area', 'bedroom', '--file', '-', '--dry-run'], file);
   assert.equal(preview.exitCode, 0, preview.stderr);
   const plan = preview.json() as Record<string, unknown>;
   assert.equal(plan['operation'], 'create');
   assert.equal(plan['kind'], 'area');
-  assert.equal(plan['before'], undefined);
-  assert.deepEqual(plan['after'], {
-    name: 'Bedroom',
-    floorId: 'ground',
-    aliases: ['chamber'],
-    labels: ['night']
-  });
-  assert.equal(typeof plan['hash'], 'string');
-  const done = await run(
-    'area',
-    'create',
-    '--name',
-    'Bedroom',
-    '--floor',
-    'ground',
-    '--alias',
-    'chamber',
-    '--label',
-    'night',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  assert.equal(plan['id'], 'bedroom');
+  assert.equal(plan['hash'], undefined, 'an absent item has no live hash');
+  assert.deepEqual(plan['issues'], []);
+  const done = await run(['area', 'bedroom', '--file', '-'], file);
   assert.equal(done.exitCode, 0, done.stderr);
   const sent = sentOf(ha, 'config/area_registry/create');
   assert.equal(sent.length, 1);
@@ -267,55 +244,39 @@ test('area create previews and writes only the given fields', async () => {
     labels: ['night']
   });
   const written = done.json() as Record<string, unknown>;
+  assert.equal(written['operation'], 'create');
+  // HA derives the id from the name; the fake assigns new_area.
   assert.equal(written['id'], 'new_area');
   assert.equal(written['verified'], true);
+  assert.equal(typeof written['hash'], 'string');
 });
 
-test('area update sends clears as null or empty lists and replaces lists', async () => {
+test('creating without a name in the file is a usage error', async () => {
+  const { run, ha } = await setup();
+  const result = await run(['area', 'bedroom', '--file', '-'], '{"icon":"mdi:bed"}');
+  assert.equal(result.exitCode, -4);
+  assert.match(result.stderr, /usage_error.*requires "name"/);
+  assert.equal(sentOf(ha, 'config/area_registry/create').length, 0);
+});
+
+test('area update merges: present fields set, null clears, omitted fields keep', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  // Give living a label so --clear-labels actually changes it.
+  // Give living a label so clearing labels actually changes it.
   const areas = ha.results['config/area_registry/list'] as Record<string, unknown>[];
   ha.results['config/area_registry/list'] = areas.map((record) =>
     record['area_id'] === 'living' ? Object.assign({}, record, { labels: ['night'] }) : record
   );
-  const preview = await run(
-    'area',
-    'update',
-    'living',
-    '--clear-floor',
-    '--icon',
-    'mdi:sofa',
-    '--alias',
-    'parlor',
-    '--alias',
-    'lounge',
-    '--clear-labels',
-    '--dry-run'
-  );
-  const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['after'], {
-    id: 'living',
-    name: 'Living room',
+  const file = JSON.stringify({
+    floor: null,
     icon: 'mdi:sofa',
     aliases: ['parlor', 'lounge'],
-    labels: []
+    labels: null
   });
-  const done = await run(
-    'area',
-    'update',
-    'living',
-    '--clear-floor',
-    '--icon',
-    'mdi:sofa',
-    '--alias',
-    'parlor',
-    '--alias',
-    'lounge',
-    '--clear-labels',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  const preview = await run(['area', 'living', '--file', '-', '--dry-run'], file);
+  const plan = preview.json() as Record<string, unknown>;
+  assert.equal(plan['operation'], 'update');
+  const done = await run(['area', 'living', '--file', '-'], file);
   assert.equal(done.exitCode, 0, done.stderr);
   const sent = sentOf(ha, 'config/area_registry/update')[0]!;
   assert.equal(sent['area_id'], 'living');
@@ -323,29 +284,31 @@ test('area update sends clears as null or empty lists and replaces lists', async
   assert.equal(sent['icon'], 'mdi:sofa');
   assert.deepEqual(sent['aliases'], ['parlor', 'lounge']);
   assert.deepEqual(sent['labels'], []);
+  assert.equal('name' in sent, false, 'an omitted field is not written');
 });
 
-test('area delete lists the cleared entities and devices and confirms removal', async () => {
+test('area delete lists the affected devices and entities and confirms removal', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  const preview = await run('area', 'delete', 'kitchen', '--dry-run');
+  const preview = await run(['area', 'kitchen', '--delete', '--dry-run']);
   const plan = preview.json() as Record<string, unknown>;
   assert.equal(plan['operation'], 'delete');
-  assert.deepEqual(plan['affected'], { device: ['dev-kitchen'], entity: [] });
-  const done = await run('area', 'delete', 'kitchen', '--if-hash', plan['hash'] as string);
+  assert.equal(plan['kind'], 'area');
+  assert.match(plan['hash'] as string, /^[0-9a-f]{64}$/);
+  assert.deepEqual(plan['affected'], { device: ['dev-kitchen'] });
+  const done = await run(['area', 'kitchen', '--delete']);
   assert.equal(done.exitCode, 0, done.stderr);
   const written = done.json() as Record<string, unknown>;
-  assert.equal(written['after'], undefined, 'a deleted record has no after state');
+  assert.equal(written['operation'], 'delete');
+  assert.equal(written['hash'], undefined, 'a delete has no hash');
   assert.equal(written['verified'], true);
   assert.equal(sentOf(ha, 'config/area_registry/delete')[0]!['area_id'], 'kitchen');
 });
 
 test('a delete that leaves the record behind reports it', async () => {
   const { run, ha } = await setup();
-  const preview = await run('floor', 'delete', 'attic', '--dry-run');
-  const hash = (preview.json() as Record<string, unknown>)['hash'] as string;
   ha.results['config/floor_registry/delete'] = {};
-  const done = await run('floor', 'delete', 'attic', '--if-hash', hash);
+  const done = await run(['floor', 'attic', '--delete']);
   assert.equal(done.exitCode, 1);
   assert.match(done.stderr, /ha_error.*still exists/);
 });
@@ -353,96 +316,49 @@ test('a delete that leaves the record behind reports it', async () => {
 test('floor create and update handle level, icon and aliases', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  const created = await run('floor', 'create', '--name', 'Cellar', '--level', '-1', '--dry-run');
+  const created = await run(
+    ['floor', 'cellar', '--file', '-', '--dry-run'],
+    '{"name":"Cellar","level":-1}'
+  );
   const createdPlan = created.json() as Record<string, unknown>;
-  assert.deepEqual(createdPlan['after'], { name: 'Cellar', level: -1, aliases: [] });
+  assert.equal(createdPlan['operation'], 'create');
   const preview = await run(
-    'floor',
-    'update',
-    'attic',
-    '--clear-level',
-    '--clear-icon',
-    '--clear-aliases',
-    '--dry-run'
+    ['floor', 'attic', '--file', '-', '--dry-run'],
+    '{"level":null,"icon":null,"aliases":null}'
   );
   const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['after'], { id: 'attic', name: 'Attic', aliases: [] });
+  assert.equal(plan['operation'], 'update');
   const done = await run(
-    'floor',
-    'update',
-    'attic',
-    '--clear-level',
-    '--clear-icon',
-    '--clear-aliases',
-    '--if-hash',
-    plan['hash'] as string
+    ['floor', 'attic', '--file', '-'],
+    '{"level":null,"icon":null,"aliases":null}'
   );
   assert.equal(done.exitCode, 0, done.stderr);
   const sent = sentOf(ha, 'config/floor_registry/update')[0]!;
-  // attic's level is already null, so the clear is a no-op that is not sent.
-  assert.equal('level' in sent, false);
   assert.equal(sent['icon'], null);
   assert.deepEqual(sent['aliases'], []);
-  // ground has level 0: clearing it sends null.
-  const ground = await run('floor', 'update', 'ground', '--clear-level', '--dry-run');
-  const groundPlan = ground.json() as Record<string, unknown>;
-  const cleared = await run(
-    'floor',
-    'update',
-    'ground',
-    '--clear-level',
-    '--if-hash',
-    groundPlan['hash'] as string
-  );
-  assert.equal(cleared.exitCode, 0, cleared.stderr);
-  assert.equal(sentOf(ha, 'config/floor_registry/update')[1]!['level'], null);
 });
 
 test('label create, update and delete cover color, description and label removal', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  const created = await run(
-    'label',
-    'create',
-    '--name',
-    'Holiday',
-    '--color',
-    '#336699',
-    '--icon',
-    'mdi:tag',
-    '--dry-run'
-  );
-  const createdPlan = created.json() as Record<string, unknown>;
-  assert.deepEqual(createdPlan['after'], {
-    name: 'Holiday',
-    color: '#336699',
-    icon: 'mdi:tag'
-  });
-  const updated = await run(
-    'label',
-    'update',
-    'night',
-    '--clear-color',
-    '--clear-description',
-    '--dry-run'
-  );
-  const plan = updated.json() as Record<string, unknown>;
   const done = await run(
-    'label',
-    'update',
-    'night',
-    '--clear-color',
-    '--clear-description',
-    '--if-hash',
-    plan['hash'] as string
+    ['label', 'holiday', '--file', '-'],
+    '{"name":"Holiday","color":"#336699","icon":"mdi:tag"}'
   );
   assert.equal(done.exitCode, 0, done.stderr);
-  const sent = sentOf(ha, 'config/label_registry/update')[0]!;
-  assert.equal(sent['color'], null);
-  assert.equal(sent['description'], null);
-  const preview = await run('label', 'delete', 'night', '--dry-run');
+  const sent = sentOf(ha, 'config/label_registry/create')[0]!;
+  assert.equal(sent['name'], 'Holiday');
+  assert.equal(sent['color'], '#336699');
+
+  const updated = await run(['label', 'night', '--file', '-'], '{"color":null,"description":null}');
+  assert.equal(updated.exitCode, 0, updated.stderr);
+  const update = sentOf(ha, 'config/label_registry/update')[0]!;
+  assert.equal(update['color'], null);
+  assert.equal(update['description'], null);
+
+  const preview = await run(['label', 'night', '--delete', '--dry-run']);
   const del = preview.json() as Record<string, unknown>;
-  assert.deepEqual(del['affected'], { area: [], device: [], entity: [] });
+  assert.equal(del['operation'], 'delete');
 });
 
 test('an unknown target fails not_found', async () => {
@@ -450,12 +366,12 @@ test('an unknown target fails not_found', async () => {
   entityGetsInstall(ha, ha.results['config/entity_registry/list'] as Record<string, unknown>[]);
   await Promise.all(
     [
-      ['area', 'update', 'nowhere', '--name', 'X', '--dry-run'],
-      ['area', 'delete', 'nowhere', '--dry-run'],
-      ['entity', 'update', 'light.missing', '--name', 'X', '--dry-run'],
-      ['device', 'update', 'dev-missing', '--name', 'X', '--dry-run']
-    ].map(async (args) => {
-      const result = await run(...args);
+      // area creates when the id is absent, so only delete is not_found
+      ['area', 'nowhere', '--delete'],
+      ['entity', 'light.missing', '--file', '-'],
+      ['device', 'dev-missing', '--file', '-']
+    ].map(async (args, index) => {
+      const result = await run(args, index === 0 ? undefined : '{}');
       assert.equal(result.exitCode, 1, args.join(' '));
       assert.match(result.stderr, /not_found.*"(nowhere|light\.missing|dev-missing)"/);
     })
@@ -466,7 +382,7 @@ test('an unknown target fails not_found', async () => {
 test('an entity without a registry entry says so, naming unique IDs', async () => {
   const { run, ha } = await setup();
   entityGetsInstall(ha, ha.results['config/entity_registry/list'] as Record<string, unknown>[]);
-  const result = await run('entity', 'update', 'light.noentry', '--name', 'X', '--dry-run');
+  const result = await run(['entity', 'light.noentry', '--file', '-'], '{"name":"X"}');
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /not_found: entity "light\.noentry" has no registry entry/);
   assert.match(result.stderr, /Only entities with a unique ID are in the registry/);
@@ -474,18 +390,19 @@ test('an entity without a registry entry says so, naming unique IDs', async () =
 
 // --- references ---
 
-test('an unknown floor or label is refused by name, before any write', async () => {
+test('unknown floor, area and label references fail not_found before any write', async () => {
   const { run, ha } = await setup();
-  const floor = await run('area', 'update', 'kitchen', '--floor', 'space', '--dry-run');
+  const floor = await run(['area', 'kitchen', '--file', '-'], '{"floor":"space"}');
   assert.equal(floor.exitCode, 1);
   assert.match(floor.stderr, /not_found.*floor "space"/);
-  const label = await run('area', 'update', 'kitchen', '--label', 'odd', '--dry-run');
+  const label = await run(['area', 'kitchen', '--file', '-'], '{"labels":["odd"]}');
   assert.equal(label.exitCode, 1);
   assert.match(label.stderr, /not_found.*label "odd"/);
-  const entity = await run('entity', 'update', 'light.kitchen', '--area', 'space', '--dry-run');
+  entityGetsInstall(ha, ha.results['config/entity_registry/list'] as Record<string, unknown>[]);
+  const entity = await run(['entity', 'light.kitchen', '--file', '-'], '{"area":"space"}');
   assert.equal(entity.exitCode, 1);
   assert.match(entity.stderr, /not_found.*area "space"/);
-  const device = await run('device', 'update', 'dev-plug', '--label', 'odd', '--dry-run');
+  const device = await run(['device', 'dev-plug', '--file', '-'], '{"labels":["odd"]}');
   assert.equal(device.exitCode, 1);
   assert.match(device.stderr, /not_found.*label "odd"/);
   for (const type of [
@@ -497,60 +414,44 @@ test('an unknown floor or label is refused by name, before any write', async () 
   }
 });
 
-// --- entity updates ---
-
-test('entity update sends every field and reads back by registry id', async () => {
+test('--dry-run lists unknown references in issues; --allow-unknown-refs writes anyway', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  const preview = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--name',
-    'Ceiling spots',
-    '--icon',
-    'mdi:ceiling-light',
-    '--area',
-    'kitchen',
-    '--label',
-    'night',
-    '--alias',
-    'spots',
-    '--hide',
-    '--disable',
-    '--dry-run'
-  );
+  const preview = await run(['area', 'kitchen', '--file', '-', '--dry-run'], '{"floor":"space"}');
+  assert.equal(preview.exitCode, 0, preview.stderr);
   const plan = preview.json() as Record<string, unknown>;
-  assert.equal(plan['changed'], true);
-  assert.deepEqual(plan['after'], {
-    id: 'light.kitchen',
+  assert.deepEqual(plan['issues'], [{ path: 'floor', kind: 'floor', reference: 'space' }]);
+  assert.equal(sentOf(ha, 'config/area_registry/update').length, 0);
+  const done = await run(
+    ['area', 'kitchen', '--file', '-', '--allow-unknown-refs'],
+    '{"floor":"space"}'
+  );
+  assert.equal(done.exitCode, 0, done.stderr);
+  assert.equal(sentOf(ha, 'config/area_registry/update').length, 1);
+});
+
+// --- entity updates ---
+
+test('entity update sends every field and verifies by read-back', async () => {
+  const { run, ha } = await setup();
+  const gets = entityGetsInstall(
+    ha,
+    ha.results['config/entity_registry/list'] as Record<string, unknown>[]
+  );
+  applyWrites(ha, gets);
+  const file = JSON.stringify({
     name: 'Ceiling spots',
     icon: 'mdi:ceiling-light',
-    areaId: 'kitchen',
+    area: 'kitchen',
     labels: ['night'],
     aliases: ['spots'],
     hidden: true,
     disabled: true
   });
-  const done = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--name',
-    'Ceiling spots',
-    '--icon',
-    'mdi:ceiling-light',
-    '--area',
-    'kitchen',
-    '--label',
-    'night',
-    '--alias',
-    'spots',
-    '--hide',
-    '--disable',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  const preview = await run(['entity', 'light.kitchen', '--file', '-', '--dry-run'], file);
+  const plan = preview.json() as Record<string, unknown>;
+  assert.equal(plan['operation'], 'update');
+  const done = await run(['entity', 'light.kitchen', '--file', '-'], file);
   assert.equal(done.exitCode, 0, done.stderr);
   const sent = sentOf(ha, 'config/entity_registry/update')[0]!;
   assert.equal(sent['entity_id'], 'light.kitchen');
@@ -560,210 +461,55 @@ test('entity update sends every field and reads back by registry id', async () =
   assert.deepEqual(sent['aliases'], ['spots']);
   assert.equal(sent['hidden_by'], 'user');
   assert.equal(sent['disabled_by'], 'user');
+  const written = done.json() as Record<string, unknown>;
+  assert.equal(written['verified'], true);
 });
 
-test('entity rename previews the new ID and updates by registry id', async () => {
+test('an entity file can set entityId to rename; the preview says references are not updated', async () => {
   const { run, ha } = await setup();
-  applyWrites(ha);
-  const preview = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--new-id',
-    'light.kitchen_ceiling',
-    '--dry-run'
+  const gets = entityGetsInstall(
+    ha,
+    ha.results['config/entity_registry/list'] as Record<string, unknown>[]
   );
+  applyWrites(ha, gets);
+  const file = '{"entityId":"light.kitchen_ceiling"}';
+  const preview = await run(['entity', 'light.kitchen', '--file', '-', '--dry-run'], file);
   const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['entityId'], { new: 'light.kitchen_ceiling', referencesNotUpdated: true });
-  assert.equal((plan['after'] as Record<string, unknown>)['id'], 'light.kitchen_ceiling');
-  const done = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--new-id',
-    'light.kitchen_ceiling',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  assert.equal(plan['operation'], 'update');
+  assert.deepEqual(plan['entityId'], {
+    new: 'light.kitchen_ceiling',
+    references: 'not updated'
+  });
+  const done = await run(['entity', 'light.kitchen', '--file', '-'], file);
   assert.equal(done.exitCode, 0, done.stderr);
   const sent = sentOf(ha, 'config/entity_registry/update')[0]!;
   assert.equal(sent['entity_id'], 'light.kitchen');
   assert.equal(sent['new_entity_id'], 'light.kitchen_ceiling');
-  assert.equal(
-    sentOf(ha, 'config/entity_registry/get').length >= 2,
-    true,
-    'the read-back must find the renamed entity'
-  );
   const written = done.json() as Record<string, unknown>;
-  assert.equal((written['after'] as Record<string, unknown>)['id'], 'light.kitchen_ceiling');
+  // The output's id is the renamed entity.
+  assert.equal(written['id'], 'light.kitchen_ceiling');
   assert.equal(written['verified'], true);
 });
 
-test('entity update passes through require_restart and reload_delay', async () => {
-  const { run, ha } = await setup();
-  const gets = entityGets({
-    'sensor.unused': {
-      entity_id: 'sensor.unused',
-      id: 'e4',
-      name: null,
-      icon: null,
-      area_id: null,
-      labels: [],
-      aliases: [],
-      hidden_by: null,
-      disabled_by: 'integration',
-      modified_at: 0
-    }
-  });
-  applyWrites(ha, gets);
-  const apply = ha.onCommand;
-  ha.onCommand = (command) => {
-    apply(command);
-    if (command === 'config/entity_registry/update') {
-      ha.results['config/entity_registry/update'] = {
-        entity_entry: {},
-        require_restart: true,
-        reload_delay: 3
-      };
-    }
-  };
-  const preview = await run('entity', 'update', 'sensor.unused', '--enable', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
-  const done = await run(
-    'entity',
-    'update',
-    'sensor.unused',
-    '--enable',
-    '--if-hash',
-    plan['hash'] as string
-  );
-  assert.equal(done.exitCode, 0, done.stderr);
-  const written = done.json() as Record<string, unknown>;
-  assert.equal(written['requireRestart'], true);
-  assert.equal(written['reloadDelay'], 3);
-});
-
-test('a collision, a cross-domain ID and a live-state ID give no hash and conflict on --if-hash', async () => {
+test('a rename collision, a cross-domain id and a live-state id fail conflict', async () => {
   const { run, ha } = await setup();
   const list = ha.results['config/entity_registry/list'] as Record<string, unknown>[];
   entityGetsInstall(ha, list);
-  const registry = await run(
-    'entity',
-    'update',
-    'sensor.unused',
-    '--new-id',
-    'sensor.hall_temp',
-    '--dry-run'
+  const registered = await run(
+    ['entity', 'sensor.unused', '--file', '-'],
+    '{"entityId":"sensor.hall_temp"}'
   );
-  assert.equal((registry.json() as Record<string, unknown>)['hash'], undefined);
-  assert.match(
-    JSON.stringify((registry.json() as Record<string, unknown>)['entityId']),
-    /already registered/
-  );
+  assert.match(registered.stderr, /conflict.*already registered/);
   const live = await run(
-    'entity',
-    'update',
-    'sensor.hall_temp',
-    '--new-id',
-    'sensor.yaml_only',
-    '--dry-run'
+    ['entity', 'sensor.hall_temp', '--file', '-'],
+    '{"entityId":"sensor.yaml_only"}'
   );
-  assert.match(JSON.stringify((live.json() as Record<string, unknown>)['entityId']), /live state/);
+  assert.match(live.stderr, /conflict.*live state/);
   const domain = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--new-id',
-    'sensor.kitchen',
-    '--dry-run'
+    ['entity', 'light.kitchen', '--file', '-'],
+    '{"entityId":"sensor.kitchen"}'
   );
-  assert.match(
-    JSON.stringify((domain.json() as Record<string, unknown>)['entityId']),
-    /different domain/
-  );
-  const refused = await run(
-    'entity',
-    'update',
-    'sensor.unused',
-    '--new-id',
-    'sensor.hall_temp',
-    '--if-hash',
-    'a'.repeat(64)
-  );
-  assert.equal(refused.exitCode, 1);
-  assert.match(refused.stderr, /conflict.*already registered/);
-  assert.equal(sentOf(ha, 'config/entity_registry/update').length, 0);
-});
-
-test('automatic-id asks HA for the pending name and area', async () => {
-  const { run, ha } = await setup();
-  applyWrites(ha);
-  ha.results['config/entity_registry/get_automatic_entity_ids'] = {
-    'light.kitchen': 'light.ceiling_spots'
-  };
-  const preview = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--name',
-    'Ceiling spots',
-    '--area',
-    'kitchen',
-    '--automatic-id',
-    '--dry-run'
-  );
-  assert.equal(preview.exitCode, 0, preview.stderr);
-  const sent = sentOf(ha, 'config/entity_registry/get_automatic_entity_ids')[0]!;
-  assert.deepEqual(sent['entity_ids'], ['light.kitchen']);
-  assert.deepEqual(sent['overrides'], {
-    'light.kitchen': { name: 'Ceiling spots', area_id: 'kitchen' }
-  });
-  const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['entityId'], {
-    new: 'light.ceiling_spots',
-    referencesNotUpdated: true
-  });
-  assert.equal(typeof plan['hash'], 'string');
-  const done = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--name',
-    'Ceiling spots',
-    '--area',
-    'kitchen',
-    '--automatic-id',
-    '--if-hash',
-    plan['hash'] as string
-  );
-  assert.equal(done.exitCode, 0, done.stderr);
-  const update = sentOf(ha, 'config/entity_registry/update')[0]!;
-  assert.equal(update['new_entity_id'], 'light.ceiling_spots');
-});
-
-test('an unavailable automatic-id reports it and gives no hash', async () => {
-  const { run, ha } = await setup();
-  ha.results['config/entity_registry/get_automatic_entity_ids'] = { 'light.kitchen': null };
-  const none = await run('entity', 'update', 'light.kitchen', '--automatic-id', '--dry-run');
-  const plan = none.json() as Record<string, unknown>;
-  assert.deepEqual(plan['unavailable'], ['automaticId']);
-  assert.equal(plan['hash'], undefined);
-  ha.failures['config/entity_registry/get_automatic_entity_ids'] = {
-    code: 'unknown_command',
-    message: 'Unknown command.'
-  };
-  const unknown = await run('entity', 'update', 'light.kitchen', '--automatic-id', '--dry-run');
-  assert.deepEqual((unknown.json() as Record<string, unknown>)['unavailable'], ['automaticId']);
-  const refused = await run(
-    'entity',
-    'update',
-    'light.kitchen',
-    '--automatic-id',
-    '--if-hash',
-    'a'.repeat(64)
-  );
-  assert.equal(refused.exitCode, 1);
-  assert.match(refused.stderr, /ha_error.*automaticId could not be read/);
+  assert.match(domain.stderr, /conflict.*different domain/);
   assert.equal(sentOf(ha, 'config/entity_registry/update').length, 0);
 });
 
@@ -772,41 +518,15 @@ test('an unavailable automatic-id reports it and gives no hash', async () => {
 test('device update sends name_by_user, area, labels and disabled state', async () => {
   const { run, ha } = await setup();
   applyWrites(ha);
-  const preview = await run(
-    'device',
-    'update',
-    'dev-plug',
-    '--name',
-    'Corner plug',
-    '--area',
-    'living',
-    '--label',
-    'energy',
-    '--disable',
-    '--dry-run'
-  );
-  const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['after'], {
-    id: 'dev-plug',
+  const file = JSON.stringify({
     name: 'Corner plug',
-    areaId: 'living',
+    area: 'living',
     labels: ['energy'],
     disabled: true
   });
-  const done = await run(
-    'device',
-    'update',
-    'dev-plug',
-    '--name',
-    'Corner plug',
-    '--area',
-    'living',
-    '--label',
-    'energy',
-    '--disable',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  const preview = await run(['device', 'dev-plug', '--file', '-', '--dry-run'], file);
+  assert.equal((preview.json() as Record<string, unknown>)['operation'], 'update');
+  const done = await run(['device', 'dev-plug', '--file', '-'], file);
   assert.equal(done.exitCode, 0, done.stderr);
   const sent = sentOf(ha, 'config/device_registry/update')[0]!;
   assert.equal(sent['device_id'], 'dev-plug');
@@ -816,101 +536,65 @@ test('device update sends name_by_user, area, labels and disabled state', async 
   assert.equal(sent['disabled_by'], 'user');
 });
 
-// --- guards ---
+// --- create guard ---
 
-test('a name already used in the registry gives no hash and conflicts on --if-hash', async () => {
+test('a name already used in the registry fails conflict, also under --dry-run', async () => {
   const { run, ha } = await setup();
-  const preview = await run('area', 'create', '--name', 'kitchen', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
-  assert.match(String(plan['problem']), /already used by area "kitchen"/);
-  assert.equal(plan['hash'], undefined);
-  const refused = await run('area', 'create', '--name', 'kitchen', '--if-hash', 'a'.repeat(64));
+  const preview = await run(['area', 'kitchen2', '--file', '-', '--dry-run'], '{"name":"kitchen"}');
+  assert.equal(preview.exitCode, 1);
+  assert.match(preview.stderr, /conflict.*already used by area "kitchen"/);
+  const refused = await run(['area', 'kitchen2', '--file', '-'], '{"name":"kitchen"}');
   assert.equal(refused.exitCode, 1);
-  assert.match(refused.stderr, /conflict.*already used/);
   assert.equal(sentOf(ha, 'config/area_registry/create').length, 0);
 });
 
-test('a no-op previews changed:false and --if-hash writes nothing', async () => {
+// --- noop and if-hash ---
+
+test('a file equal to the live item is a noop that writes nothing', async () => {
   const { run, ha } = await setup();
-  const preview = await run('area', 'update', 'kitchen', '--name', 'Kitchen', '--dry-run');
+  const preview = await run(['area', 'kitchen', '--file', '-', '--dry-run'], '{"name":"Kitchen"}');
   const plan = preview.json() as Record<string, unknown>;
-  assert.equal(plan['changed'], false);
-  assert.equal(typeof plan['hash'], 'string');
-  const done = await run(
-    'area',
-    'update',
-    'kitchen',
-    '--name',
-    'Kitchen',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  assert.equal(plan['operation'], 'noop');
+  const done = await run(['area', 'kitchen', '--file', '-'], '{"name":"Kitchen"}');
   assert.equal(done.exitCode, 0, done.stderr);
   assert.equal(sentOf(ha, 'config/area_registry/update').length, 0);
   const written = done.json() as Record<string, unknown>;
-  assert.deepEqual(written['before'], written['after']);
+  assert.equal(written['operation'], 'noop');
   assert.equal(written['verified'], true);
+  assert.equal(typeof written['hash'], 'string');
 });
 
-test('an affected record assigned after a delete preview makes the hash stale', async () => {
+test('a stale --if-hash fails conflict and writes nothing', async () => {
   const { run, ha } = await setup();
-  const preview = await run('floor', 'delete', 'ground', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['affected'], { area: ['hall', 'living'] });
-  // Someone assigns another area to the floor after the preview.
-  const areas = ha.results['config/area_registry/list'] as Record<string, unknown>[];
-  ha.results['config/area_registry/list'] = [
-    ...areas,
-    { area_id: 'guest', name: 'Guest', floor_id: 'ground', aliases: [], labels: [], modified_at: 5 }
-  ];
-  const stale = await run('floor', 'delete', 'ground', '--if-hash', plan['hash'] as string);
+  const stale = await run(['floor', 'ground', '--delete', '--if-hash', '0'.repeat(64)]);
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /conflict/);
   assert.equal(sentOf(ha, 'config/floor_registry/delete').length, 0);
 });
 
-test('a changed affected record makes a label-delete hash stale', async () => {
+test('a changed live item between preview and write fails conflict', async () => {
   const { run, ha } = await setup();
-  const entities = ha.results['config/entity_registry/list'] as Record<string, unknown>[];
-  ha.results['config/entity_registry/list'] = entities.map((record) =>
-    record['entity_id'] === 'light.kitchen'
-      ? Object.assign({}, record, { labels: [...(record['labels'] as string[]), 'night'] })
-      : record
-  );
-  const preview = await run('label', 'delete', 'night', '--dry-run');
+  const preview = await run(['floor', 'attic', '--file', '-', '--dry-run'], '{"name":"Attic X"}');
   const plan = preview.json() as Record<string, unknown>;
-  assert.deepEqual(plan['affected'], {
-    area: [],
-    device: [],
-    entity: ['light.kitchen']
-  });
-  const current = ha.results['config/entity_registry/list'] as Record<string, unknown>[];
-  ha.results['config/entity_registry/list'] = current.map((record) =>
-    record['entity_id'] === 'light.kitchen'
-      ? Object.assign({}, record, { modified_at: 77 })
-      : record
+  // Someone changes the record after the preview.
+  const floors = ha.results['config/floor_registry/list'] as Record<string, unknown>[];
+  ha.results['config/floor_registry/list'] = floors.map((record) =>
+    record['floor_id'] === 'attic' ? Object.assign({}, record, { icon: 'mdi:x' }) : record
   );
-  const stale = await run('label', 'delete', 'night', '--if-hash', plan['hash'] as string);
+  const stale = await run(
+    ['floor', 'attic', '--file', '-', '--if-hash', plan['hash'] as string],
+    '{"name":"Attic X"}'
+  );
   assert.equal(stale.exitCode, 1);
   assert.match(stale.stderr, /conflict/);
-  assert.equal(sentOf(ha, 'config/label_registry/delete').length, 0);
+  assert.equal(sentOf(ha, 'config/floor_registry/update').length, 0);
 });
 
 test('a read-back that differs fails ha_error naming the field', async () => {
   const { run, ha } = await setup();
   // The fake does not apply the write: the read-back shows the old name.
   ha.results['config/area_registry/update'] = {};
-  const preview = await run('area', 'update', 'kitchen', '--name', 'Galley', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
-  const done = await run(
-    'area',
-    'update',
-    'kitchen',
-    '--name',
-    'Galley',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  const done = await run(['area', 'kitchen', '--file', '-'], '{"name":"Galley"}');
   assert.equal(done.exitCode, 1);
   assert.match(done.stderr, /ha_error.*name/);
   assert.equal(done.stdout, '');
@@ -918,19 +602,8 @@ test('a read-back that differs fails ha_error naming the field', async () => {
 
 test('an admin-guarded write fails with the admin hint', async () => {
   const { run, ha } = await setup();
-  applyWrites(ha);
   ha.failures['config/area_registry/update'] = { code: 'unauthorized', message: 'No admin' };
-  const preview = await run('area', 'update', 'kitchen', '--name', 'Galley', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
-  const done = await run(
-    'area',
-    'update',
-    'kitchen',
-    '--name',
-    'Galley',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  const done = await run(['area', 'kitchen', '--file', '-'], '{"name":"Galley"}');
   assert.equal(done.exitCode, 1);
   assert.match(done.stderr, /ha_error.*admin token/);
 });
@@ -961,7 +634,7 @@ function entityList(ha: FakeHa, ...extra: Record<string, unknown>[]) {
   return entityGetsInstall(ha, list);
 }
 
-test('entity delete removes an orphaned entry and lists related items', async () => {
+test('entity delete removes an orphaned entry and previews related items', async () => {
   const { run, ha } = await setup();
   const gets = entityList(
     ha,
@@ -974,16 +647,14 @@ test('entity delete removes an orphaned entry and lists related items', async ()
     config_entry: ['c1'],
     script: []
   };
-  const preview = await run('entity', 'delete', 'sensor.orphan', '--dry-run');
+  const preview = await run(['entity', 'sensor.orphan', '--delete', '--dry-run']);
   assert.equal(preview.exitCode, 0, preview.stderr);
-  const noEntry = await run('entity', 'delete', 'sensor.no_entry', '--dry-run');
+  const noEntry = await run(['entity', 'sensor.no_entry', '--delete', '--dry-run']);
   assert.equal(noEntry.exitCode, 0, noEntry.stderr);
-  assert.match((noEntry.json() as Record<string, unknown>)['hash'] as string, /^[0-9a-f]{64}$/);
   const plan = preview.json() as Record<string, unknown>;
   assert.equal(plan['operation'], 'delete');
   assert.equal(plan['kind'], 'entity');
   assert.equal(plan['id'], 'sensor.orphan');
-  assert.equal(plan['after'], undefined);
   assert.deepEqual(plan['affected'], {
     automation: ['automation.hall_light'],
     integration: ['c1']
@@ -991,14 +662,10 @@ test('entity delete removes an orphaned entry and lists related items', async ()
   assert.match(plan['hash'] as string, /^[0-9a-f]{64}$/);
 
   applyWrites(ha, gets);
-  const done = await run('entity', 'delete', 'sensor.orphan', '--if-hash', plan['hash'] as string);
+  const done = await run(['entity', 'sensor.orphan', '--delete']);
   assert.equal(done.exitCode, 0, done.stderr);
   const written = done.json() as Record<string, unknown>;
-  assert.equal(written['after'], undefined);
-  assert.deepEqual(written['affected'], {
-    automation: ['automation.hall_light'],
-    integration: ['c1']
-  });
+  assert.equal(written['operation'], 'delete');
   assert.equal(written['verified'], true);
   assert.deepEqual(
     sentOf(ha, 'config/entity_registry/remove').map((s) => s['entity_id']),
@@ -1024,16 +691,8 @@ test('a restored state counts as orphaned even with a loaded config entry', asyn
     }
   ];
   ha.results['search/related'] = {};
-  const preview = await run('entity', 'delete', 'light.restored', '--dry-run');
-  assert.equal(preview.exitCode, 0, preview.stderr);
   applyWrites(ha, gets);
-  const done = await run(
-    'entity',
-    'delete',
-    'light.restored',
-    '--if-hash',
-    (preview.json() as Record<string, unknown>)['hash'] as string
-  );
+  const done = await run(['entity', 'light.restored', '--delete']);
   assert.equal(done.exitCode, 0, done.stderr);
 });
 
@@ -1050,46 +709,29 @@ test('entity delete refuses a provided entity, a disabled one and an unknown one
     orphanRecord({ entity_id: 'sensor.ghost_disabled', id: 'eg', disabled_by: 'user' })
   );
   // light.kitchen has a live, non-restored state
-  const live = await run('entity', 'delete', 'light.kitchen', '--dry-run');
+  const live = await run(['entity', 'light.kitchen', '--delete']);
   assert.match(live.stderr, /^conflict:.*still provided/);
   // disabled, no state, but its config entry is loaded
-  const disabled = await run('entity', 'delete', 'sensor.disabled', '--dry-run');
+  const disabled = await run(['entity', 'sensor.disabled', '--delete']);
   assert.match(disabled.stderr, /^conflict:.*still provided/);
   // disabled with no config entry: hactl cannot tell whether it is still provided
-  const unsure = await run('entity', 'delete', 'sensor.ghost_disabled', '--dry-run');
+  const unsure = await run(['entity', 'sensor.ghost_disabled', '--delete']);
   assert.match(unsure.stderr, /^conflict:.*cannot tell/);
   assert.match(unsure.stderr, /hint:.*[Ee]nable it first/);
-  const missing = await run('entity', 'delete', 'light.ghost', '--dry-run');
+  const missing = await run(['entity', 'light.ghost', '--delete']);
   assert.match(missing.stderr, /^not_found:/);
   assert.equal(sentOf(ha, 'config/entity_registry/remove').length, 0);
 });
 
-test('a changed entry or a revived entity makes an entity delete fail conflict', async () => {
+test('a revived entity makes an entity delete fail conflict', async () => {
   const { run, ha } = await setup();
-  const orphan = orphanRecord({ config_entry_id: 'c-gone' });
-  const gets = entityList(ha, orphan);
-  ha.results['search/related'] = {};
-  const preview = await run('entity', 'delete', 'sensor.orphan', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
-
-  gets.byId['sensor.orphan'] = { ...orphan, modified_at: 77 };
-  const stale = await run('entity', 'delete', 'sensor.orphan', '--if-hash', plan['hash'] as string);
-  assert.equal(stale.exitCode, 1);
-  assert.match(stale.stderr, /^conflict:/);
-
-  gets.byId['sensor.orphan'] = orphan;
+  entityList(ha, orphanRecord({ config_entry_id: 'c-gone' }));
   const states = ha.results['get_states'] as Record<string, unknown>[];
   ha.results['get_states'] = [
     ...states,
     { entity_id: 'sensor.orphan', state: 'on', attributes: {}, last_changed: 'x' }
   ];
-  const revived = await run(
-    'entity',
-    'delete',
-    'sensor.orphan',
-    '--if-hash',
-    plan['hash'] as string
-  );
+  const revived = await run(['entity', 'sensor.orphan', '--delete']);
   assert.match(revived.stderr, /^conflict:.*still provided/);
   assert.equal(sentOf(ha, 'config/entity_registry/remove').length, 0);
 });
@@ -1098,8 +740,6 @@ test('an entity still present after remove fails ha_error', async () => {
   const { run, ha } = await setup();
   entityList(ha, orphanRecord({ config_entry_id: 'c-gone' }));
   ha.results['search/related'] = {};
-  const preview = await run('entity', 'delete', 'sensor.orphan', '--dry-run');
-  const plan = preview.json() as Record<string, unknown>;
   // The fake acknowledges the remove but the get store keeps the entry.
   const previous = ha.onCommand;
   ha.onCommand = (command) => {
@@ -1108,7 +748,7 @@ test('an entity still present after remove fails ha_error', async () => {
       ha.results[command] = {};
     }
   };
-  const done = await run('entity', 'delete', 'sensor.orphan', '--if-hash', plan['hash'] as string);
+  const done = await run(['entity', 'sensor.orphan', '--delete']);
   assert.equal(done.exitCode, 1);
   assert.match(done.stderr, /ha_error:.*still exists/);
 });

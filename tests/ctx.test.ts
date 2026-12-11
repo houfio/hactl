@@ -203,102 +203,18 @@ test('ctx set --no-ssh with --ssh fails with usage_error and writes nothing', as
   assert.equal(await readFile(join(folderOf(home), 'contexts.json'), 'utf8'), before);
 });
 
-test('ctx set --component saves the allowlist and prints it in the entry', async () => {
+test('the removed --component and --no-components flags fail with usage_error', async () => {
   const home = await tempDir();
-  const result = await hactl(
-    [...dockerB, '--component', 'my_integration', '--component', 'other_one'],
-    { home }
+  await Promise.all(
+    ['--component', '--no-components'].map(async (flag) => {
+      const result = await hactl([...dockerB, flag, ...(flag === '--component' ? ['x'] : [])], {
+        home
+      });
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /^usage_error/);
+    })
   );
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(await storedContexts(home), [
-    {
-      name: 'home-b',
-      url: 'https://b.example/',
-      install: { type: 'docker', container: 'ha' },
-      ssh: 'lex@server',
-      components: ['my_integration', 'other_one']
-    }
-  ]);
-  assert.deepEqual((result.json() as { components: unknown }).components, [
-    'my_integration',
-    'other_one'
-  ]);
-});
-
-test('ctx set --component replaces the whole allowlist; other updates keep it', async () => {
-  const home = await tempDir();
-  await hactl([...dockerB, '--component', 'one', '--component', 'two'], { home });
-  const replaced = await hactl(['ctx', 'set', 'home-b', '--component', 'three'], { home });
-  assert.equal(replaced.exitCode, 0, replaced.stderr);
-  assert.deepEqual((await storedContexts(home))[0], {
-    name: 'home-b',
-    url: 'https://b.example/',
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@server',
-    components: ['three']
-  });
-  const kept = await hactl(['ctx', 'set', 'home-b', '--ssh', 'lex@other'], { home });
-  assert.equal(kept.exitCode, 0, kept.stderr);
-  assert.deepEqual((await storedContexts(home))[0], {
-    name: 'home-b',
-    url: 'https://b.example/',
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@other',
-    components: ['three']
-  });
-});
-
-test('ctx set --no-components removes the allowlist', async () => {
-  const home = await tempDir();
-  await hactl([...dockerB, '--component', 'one'], { home });
-  const result = await hactl(['ctx', 'set', 'home-b', '--no-components'], { home });
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((await storedContexts(home))[0], {
-    name: 'home-b',
-    url: 'https://b.example/',
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@server'
-  });
-  assert.equal('components' in (result.json() as object), false);
-});
-
-test('ctx set --component with --no-components fails with usage_error and writes nothing', async () => {
-  const home = await tempDir();
-  await hactl([...dockerB, '--component', 'one'], { home });
-  const before = await readFile(join(folderOf(home), 'contexts.json'), 'utf8');
-  const result = await hactl(['ctx', 'set', 'home-b', '--component', 'two', '--no-components'], {
-    home
-  });
-  assert.match(result.stderr, /^usage_error: --component and --no-components/);
-  assert.equal(await readFile(join(folderOf(home), 'contexts.json'), 'utf8'), before);
-});
-
-for (const domain of ['../x', 'Has_Caps', 'a b', '', 'dom-ain', 'domain/path']) {
-  test(`ctx set --component "${domain}" fails with usage_error and writes nothing`, async () => {
-    const home = await tempDir();
-    const result = await hactl([...dockerB, '--component', domain], { home });
-    assert.notEqual(result.exitCode, 0);
-    assert.equal(result.stdout, '');
-    assert.match(result.stderr, /^usage_error: /);
-    await assert.rejects(readFile(join(folderOf(home), 'contexts.json')), /ENOENT/);
-  });
-}
-
-test('ctx set --component with a duplicate domain fails with usage_error', async () => {
-  const home = await tempDir();
-  const result = await hactl([...dockerB, '--component', 'one', '--component', 'one'], { home });
-  assert.match(result.stderr, /^usage_error: /);
   await assert.rejects(readFile(join(folderOf(home), 'contexts.json')), /ENOENT/);
-});
-
-test('ctx list shows the allowlist', async () => {
-  const home = await tempDir();
-  await hactl([...dockerB, '--component', 'my_integration'], { home });
-  const result = await hactl(['ctx', 'list'], { home });
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((result.json() as { components?: string[] }[])[0]?.components, [
-    'my_integration'
-  ]);
 });
 
 for (const [label, args, pattern] of [

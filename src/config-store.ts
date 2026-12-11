@@ -1,14 +1,7 @@
-import { randomBytes } from 'node:crypto';
-import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
-import type { HactlContext } from './context.ts';
-import { baseUrl, install } from './contexts.ts';
 import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
 import { getConfig, getJson } from './ha.ts';
-import { readJsonFile, writeJsonFile } from './json-file.ts';
-import { stateFolder } from './paths.ts';
 import { isObject, sha256 } from './util.ts';
 
 const strings = (value: unknown): string[] =>
@@ -545,100 +538,6 @@ export function configDiffByElement(
     ''
   );
 }
-
-const editorBackup = type({
-  backupId: 'string',
-  context: 'string',
-  url: 'string',
-  kind: `'automation' | 'script' | 'scene' | 'dashboard'`,
-  id: 'string',
-  createdAt: 'string',
-  config: 'unknown'
-});
-
-const componentBackup = type({
-  backupId: 'string',
-  context: 'string',
-  url: 'string',
-  kind: `'custom-component'`,
-  id: 'string',
-  createdAt: 'string',
-  ssh: 'string',
-  install,
-  manifest: 'unknown',
-  files: type({ path: 'string', base64: 'string' }).array()
-});
-
-/** Whole storage items: dashboards keep `{ meta, body | null }`, helpers their stored settings. */
-const storageBackup = type({
-  backupId: 'string',
-  context: 'string',
-  url: 'string',
-  kind: `'dashboard' | 'helper'`,
-  version: '2',
-  id: 'string',
-  createdAt: 'string',
-  config: 'unknown'
-});
-
-const backupSchema = editorBackup.or(componentBackup).or(storageBackup);
-
-export type EditorBackup = typeof editorBackup.infer;
-export type ComponentBackup = typeof componentBackup.infer;
-export type StorageBackup = typeof storageBackup.infer;
-export type Backup = typeof backupSchema.infer;
-
-const backupPath = (folder: string, backupId: string) => join(folder, `${backupId}.json`);
-
-/** `<UTC yyyyMMddTHHmmssZ>-<6 random hex>`. */
-function newBackupId(now: Date): string {
-  const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  return `${stamp}-${randomBytes(3).toString('hex')}`;
-}
-
-const safeBackupId = (id: string): boolean => /^[A-Za-z0-9._-]+$/.test(id);
-
-export async function writeBackup(folder: string, backup: Backup): Promise<void> {
-  await writeJsonFile(backupPath(folder, backup.backupId), backup);
-}
-
-/** `undefined` when no such backup file exists; rejects ids that could escape the folder. */
-export async function readBackup(folder: string, backupId: string): Promise<Backup | undefined> {
-  if (!safeBackupId(backupId)) {
-    return undefined;
-  }
-  return readJsonFile(backupPath(folder, backupId), backupSchema);
-}
-
-export const backupsFolder = (context: HactlContext): string =>
-  join(stateFolder(context.env, context.homedir), 'backups');
-
-/** The backup fields the caller supplies; backUp stamps the id, context, url and time. */
-export type BackupEntry =
-  | Omit<EditorBackup, 'backupId' | 'context' | 'url' | 'createdAt'>
-  | Omit<ComponentBackup, 'backupId' | 'context' | 'url' | 'createdAt'>
-  | Omit<StorageBackup, 'backupId' | 'context' | 'url' | 'createdAt'>;
-
-export async function backUp(
-  context: HactlContext,
-  active: ActiveContext,
-  entry: BackupEntry
-): Promise<string> {
-  const backupId = newBackupId(context.now());
-  await writeBackup(backupsFolder(context), {
-    ...entry,
-    backupId,
-    context: active.context.name,
-    url: baseUrl(active.context),
-    createdAt: context.now().toISOString()
-  });
-  return backupId;
-}
-
-export const rollbackHint = (backupId: string | undefined): string | undefined =>
-  backupId === undefined
-    ? undefined
-    : `Preview the restore with \`hactl rollback ${backupId} --dry-run\`.`;
 
 const configApiPath = (kind: ConfigKind, id: string): string =>
   `/api/config/${kind}/config/${encodeURIComponent(id)}`;

@@ -1,16 +1,18 @@
 import { type } from 'arktype';
 import type { ActiveContext } from './active.ts';
-import { configHash } from './config-store.ts';
+import type { KindAdapter } from './apply.ts';
+import { configHash, referencesOfDashboard } from './config-store.ts';
 import {
   AdminRequiredError,
   ConflictError,
   HaCommandError,
   HaError,
-  NotFoundError
+  NotFoundError,
+  UsageError
 } from './errors.ts';
 import { parseResult } from './ha.ts';
 import { compact } from './resources.ts';
-import { partialWrite, type StorageAdapter } from './storage-items.ts';
+import { partialWrite, type StorageAdapter, type StoredItem } from './storage-items.ts';
 import { isObject } from './util.ts';
 import type { HaSession } from './ws.ts';
 
@@ -194,6 +196,7 @@ async function panels(session: HaSession): Promise<ReadonlySet<string>> {
 
 export const dashboardAdapter: StorageAdapter = {
   kind: 'dashboard',
+  applyForm: (data) => dashboardForm(data as DashboardData),
 
   // HA only requires a hyphen on create, which the apply caller enforces.
   checkId() {},
@@ -294,3 +297,114 @@ const isMetaSame = (a: DashboardMeta, b: DashboardMeta): boolean =>
   a.requireAdmin === b.requireAdmin;
 
 const bodiesSame = (a: unknown, b: unknown): boolean => configHash(a) === configHash(b);
+
+const dashboardFileFields = new Set(['title', 'icon', 'sidebar', 'requireAdmin', 'config']);
+
+/** The file form of a stored dashboard: { title, icon, sidebar, requireAdmin, config? }. */
+export const dashboardForm = (data: DashboardData): Record<string, unknown> => ({
+  title: data.meta.title,
+  icon: data.meta.icon,
+  sidebar: data.meta.sidebar,
+  requireAdmin: data.meta.requireAdmin,
+  ...(data.body === null || data.body === undefined ? {} : { config: data.body })
+});
+
+interface DashboardLive {
+  readonly item: StoredItem;
+}
+
+/** Parses the file's metadata block; replace semantics fill defaults for absent fields. */
+const dashboardMetaOf = (file: Record<string, unknown>): DashboardMeta => {
+  const text = (key: 'title' | 'icon'): string | null => {
+    const value = file[key];
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (typeof value !== 'string') {
+      throw new UsageError(`dashboard field "${key}" must be a string or null`);
+    }
+    return value;
+  };
+  const flag = (key: 'sidebar' | 'requireAdmin', fallback: boolean): boolean => {
+    const value = file[key];
+    if (value === undefined || value === null) {
+      return fallback;
+    }
+    if (typeof value !== 'boolean') {
+      throw new UsageError(`dashboard field "${key}" must be a boolean`);
+    }
+    return value;
+  };
+  return {
+    title: text('title'),
+    icon: text('icon'),
+    sidebar: flag('sidebar', true),
+    requireAdmin: flag('requireAdmin', false)
+  };
+};
+
+export const dashboardApplyAdapter: KindAdapter = {
+  kind: 'dashboard',
+  input: 'file',
+  canCreate: true,
+  canDelete: true,
+  session: 'always',
+
+  checkId() {},
+
+  async readLive({ session }, id) {
+    const read = await dashboardAdapter.inspect(session!, id);
+    if (read.absent) {
+      return { absent: true };
+    }
+    const item = read.item!;
+    const form = dashboardForm(item.data as DashboardData);
+    return { absent: false, form, hash: configHash(form), readOnly: read.readOnly, raw: { item } };
+  },
+
+  async prepare(_env, _id, input) {
+    const file = input as Record<string, unknown>;
+    for (const key of Object.keys(file)) {
+      if (!dashboardFileFields.has(key)) {
+        throw new UsageError(
+          `unknown dashboard field "${key}": allowed are ${[...dashboardFileFields].join(', ')}`
+        );
+      }
+    }
+    const meta = dashboardMetaOf(file);
+    const body = 'config' in file ? file['config'] : null;
+    const desired: DashboardData = { meta, body: body ?? null };
+    return {
+      form: dashboardForm(desired),
+      write: desired,
+      refs: isObject(body) ? referencesOfDashboard(body) : []
+    };
+  },
+
+  async check({ session }, id, operation, _live, desired) {
+    if (operation !== 'create') {
+      return;
+    }
+    const meta = (desired!.write as DashboardData).meta;
+    if (meta.title === null) {
+      throw new UsageError('creating a dashboard requires "title" in the file');
+    }
+    if (!id.includes('-')) {
+      throw new UsageError(`dashboard URL path "${id}" must contain a hyphen`);
+    }
+    await dashboardAdapter.checkCollision(session!, id);
+  },
+
+  async write({ session, active }, id, desired, live) {
+    if (desired === undefined) {
+      const { item } = live.raw as DashboardLive;
+      await dashboardAdapter.delete(session!, active, item, id);
+    } else if (live.absent) {
+      await dashboardAdapter.create(session!, active, id, desired.write);
+    } else {
+      const { item } = live.raw as DashboardLive;
+      await dashboardAdapter.update(session!, active, item, id, desired.write);
+    }
+    return {};
+  }
+};

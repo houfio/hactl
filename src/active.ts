@@ -22,6 +22,13 @@ export function envToken(
     : undefined;
 }
 
+/** Points to where an admin-level long-lived access token comes from. */
+export function adminHint(active: ActiveContext): string {
+  return active.source === 'env'
+    ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
+    : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`;
+}
+
 /** A rejected stored token is replaced with token-set; a rejected HACTL_TOKEN only in the environment. */
 export function unauthorizedHint(active: ActiveContext): string {
   return active.source === 'env'

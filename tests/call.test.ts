@@ -170,8 +170,8 @@ test('--wait 0 looks nothing up and does not wait', async () => {
   assert.deepEqual(types(), [
     'get_services',
     'get_states',
-    'subscribe_events',
     'config/entity_registry/list',
+    'subscribe_events',
     'call_service'
   ]);
 });
@@ -400,27 +400,71 @@ test('a dry run fails like a call on unknown targets and services', async () => 
   assert.equal(entity.stderr, 'not_found: entity "light.nope" does not exist\n');
   const service = await call('bogus.poke', '--dry-run');
   assert.equal(service.stderr, 'not_found: service "bogus.poke" does not exist\n');
-  const required = await call('weather.get_forecasts', '--dry-run');
-  assert.equal(
-    required.stderr,
-    'usage_error: "weather.get_forecasts" requires a response\nhint: Run it with `hactl query weather.get_forecasts`.\n'
-  );
   assert.equal(sent('call_service'), undefined);
   assert.equal(sent('subscribe_events'), undefined);
 });
 
-test('a service that requires a response is refused with a pointer to query', async () => {
+test('a service that requires a response prints it without --response', async () => {
+  const { call, ha, sent, ssh } = await setup();
+  ha.results['call_service'] = {
+    context: { id: 'call' },
+    response: { 'weather.home': { forecast: [] } }
+  };
+  const result = await call(
+    'weather.get_forecasts',
+    '--area',
+    'hall',
+    '--data',
+    '{"type":"daily"}'
+  );
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { 'weather.home': { forecast: [] } });
+  assert.equal(sent('call_service')?.['return_response'], true);
+  assert.deepEqual(sent('call_service')?.['service_data'], { type: 'daily', area_id: ['hall'] });
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('a service that requires a response cannot be watched with --wait', async () => {
   const { call, sent } = await setup();
-  const results = await Promise.all([
-    call('weather.get_forecasts'),
-    call('weather.get_forecasts', '--response'),
-    call('weather.get_forecasts', '--entity', 'light.nope')
-  ]);
-  for (const result of results) {
-    assert.equal(
-      result.stderr,
-      'usage_error: "weather.get_forecasts" requires a response\nhint: Run it with `hactl query weather.get_forecasts`.\n'
-    );
-  }
+  const result = await call('weather.get_forecasts', '--wait', '5');
+  assert.match(result.stderr, /^usage_error: /);
+  assert.equal(sent('call_service'), undefined);
+  assert.equal(sent('subscribe_events'), undefined);
+});
+
+test("a required response prints and HA's errors are explained", async () => {
+  const { call, ha } = await setup();
+  ha.results['call_service'] = { context: { id: 'call' }, response: { forecast: 'x' } };
+  assert.deepEqual((await call('weather.get_forecasts')).json(), { forecast: 'x' });
+  ha.failures['call_service'] = { code: 'invalid_format', message: 'bad format' };
+  assert.equal(
+    (await call('weather.get_forecasts')).stderr,
+    'ha_error: call_service failed: bad format\nhint: See `hactl get services weather.get_forecasts` for its fields.\n'
+  );
+});
+
+test('a required-response call fails not_found on unknown services and targets', async () => {
+  const { call, ha, sent } = await setup();
+  ha.failures['call_service'] = {
+    code: 'service_not_found',
+    message: 'Service not found.',
+    translation_key: 'service_not_found'
+  };
+  await Promise.all(
+    (
+      [
+        [['light.nope'], 'service "light.nope"'],
+        [['nope.nope'], 'service "nope.nope"'],
+        [['light.constructor'], 'service "light.constructor"']
+      ] as const
+    ).map(async ([args, named]) => {
+      const result = await call(...args);
+      assert.equal(result.stderr, `not_found: ${named} does not exist\n`);
+    })
+  );
+  delete ha.failures['call_service'];
+  ha.sent.length = 0;
+  const targeted = await call('weather.get_forecasts', '--entity', 'weather.nope');
+  assert.equal(targeted.stderr, 'not_found: entity "weather.nope" does not exist\n');
   assert.equal(sent('call_service'), undefined);
 });

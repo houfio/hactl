@@ -1,17 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import {
-  link,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  stat,
-  symlink,
-  truncate,
-  writeFile
-} from 'node:fs/promises';
+import { link, mkdir, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import {
@@ -24,41 +14,34 @@ import {
   remoteCommand,
   remoteManifest
 } from '../src/components.ts';
-import { writeBackup, type ComponentBackup } from '../src/config-store.ts';
 import type { ContextDefinition } from '../src/contexts.ts';
 import { HaError, SshFailedError, SshNotConfiguredError, UsageError } from '../src/errors.ts';
 import { parseTar, tarBytes } from '../src/tar.ts';
-import { FakeKeychain, FakeSsh, hactl, tempDir } from './helpers.ts';
+import { FakeHa, FakeKeychain, FakeSsh, hactl, tempDir } from './helpers.ts';
 
 const haosContext: ContextDefinition = {
   name: 'home-a',
   url: 'https://a.example',
   install: { type: 'haos' },
-  ssh: 'lex@ha',
-  components: ['my_int', 'other_one']
+  ssh: 'lex@ha'
 };
 
 const dockerContext: ContextDefinition = {
   name: 'home-b',
   url: 'https://b.example',
   install: { type: 'docker', container: 'ha' },
-  ssh: 'lex@host',
-  components: ['my_int']
+  ssh: 'lex@host'
 };
 
 test('a context without ssh fails with ssh_not_configured before any remote call', async () => {
   const ssh = new FakeSsh();
   assert.throws(
     () =>
-      componentScope(
-        {
-          name: 'home-a',
-          url: 'https://a.example',
-          install: { type: 'haos' },
-          components: ['my_int']
-        },
-        'my_int'
-      ),
+      componentScope({
+        name: 'home-a',
+        url: 'https://a.example',
+        install: { type: 'haos' }
+      }),
     (error: unknown) => {
       assert.ok(error instanceof SshNotConfiguredError);
       assert.match(error.hint ?? '', /hactl ctx set home-a --ssh/);
@@ -68,24 +51,10 @@ test('a context without ssh fails with ssh_not_configured before any remote call
   assert.equal(ssh.calls.length, 0);
 });
 
-test('a domain missing from the allowlist fails with usage_error before any remote call', async () => {
-  const ssh = new FakeSsh();
-  assert.throws(
-    () => componentScope(haosContext, 'sneaky'),
-    (error: unknown) => {
-      assert.ok(error instanceof UsageError);
-      assert.match(error.message, /"sneaky"/);
-      assert.match(error.hint ?? '', /hactl ctx set home-a --component sneaky/);
-      return true;
-    }
-  );
-  assert.equal(ssh.calls.length, 0);
-});
-
 test('the remote script runs under sh -c on haos and docker exec -i on docker', () => {
-  assert.equal(remoteCommand(componentScope(haosContext, 'my_int'), 'echo hi'), `sh -c 'echo hi'`);
+  assert.equal(remoteCommand(componentScope(haosContext), 'echo hi'), `sh -c 'echo hi'`);
   assert.equal(
-    remoteCommand(componentScope(dockerContext, 'my_int'), "it's"),
+    remoteCommand(componentScope(dockerContext), "it's"),
     `docker exec -i 'ha' sh -c 'it'\\''s'`
   );
 });
@@ -93,7 +62,7 @@ test('the remote script runs under sh -c on haos and docker exec -i on docker', 
 test('remote manifest makes one ssh call', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ code: 4 });
-  await remoteManifest(ssh.run, componentScope(dockerContext, 'my_int'), 'my_int');
+  await remoteManifest(ssh.run, componentScope(dockerContext), 'my_int');
   assert.equal(ssh.calls.length, 1);
   const command = ssh.calls[0]?.command ?? '';
   assert.match(command, /^docker exec -i 'ha' sh -c '/);
@@ -105,7 +74,7 @@ test('remote manifest makes one ssh call', async () => {
 test('a confirmed-absent exit returns an absent manifest', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ code: 4 });
-  assert.deepEqual(await remoteManifest(ssh.run, componentScope(haosContext, 'my_int'), 'my_int'), {
+  assert.deepEqual(await remoteManifest(ssh.run, componentScope(haosContext), 'my_int'), {
     absent: true
   });
 });
@@ -123,7 +92,7 @@ for (const [code, pattern] of [
     const ssh = new FakeSsh();
     ssh.respond = () => ({ code });
     await assert.rejects(
-      remoteManifest(ssh.run, componentScope(dockerContext, 'my_int'), 'my_int'),
+      remoteManifest(ssh.run, componentScope(dockerContext), 'my_int'),
       (error: unknown) => {
         assert.ok(error instanceof HaError);
         assert.match(error.message, new RegExp(`custom_components/my_int on lex@host`));
@@ -138,7 +107,7 @@ test('an unreadable path is unavailable, not absent', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ code: 5, stderr: 'permission denied\n' });
   await assert.rejects(
-    remoteManifest(ssh.run, componentScope(dockerContext, 'my_int'), 'my_int'),
+    remoteManifest(ssh.run, componentScope(dockerContext), 'my_int'),
     (error: unknown) => {
       assert.ok(error instanceof HaError);
       assert.match(error.message, /could not inspect.*permission denied/);
@@ -151,7 +120,7 @@ test('ssh itself failing raises ssh_failed', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ code: 255, stderr: 'Host key verification failed.\n' });
   await assert.rejects(
-    remoteManifest(ssh.run, componentScope(haosContext, 'my_int'), 'my_int'),
+    remoteManifest(ssh.run, componentScope(haosContext), 'my_int'),
     SshFailedError
   );
 });
@@ -161,7 +130,7 @@ test('manifest lines parse into sorted files with a deterministic hash', async (
   const hashB = 'b'.repeat(64);
   const ssh = new FakeSsh();
   ssh.respond = () => ({ stdout: `${hashB} 3 sub/z.py\n${hashA} 1 a.py\n` });
-  const manifest = await remoteManifest(ssh.run, componentScope(dockerContext, 'my_int'), 'my_int');
+  const manifest = await remoteManifest(ssh.run, componentScope(dockerContext), 'my_int');
   assert.deepEqual(manifest, {
     absent: false,
     hash: manifestHash([
@@ -179,7 +148,7 @@ test('unexpected remote output fails with ha_error', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ stdout: `not-a-hash 1 a.py\n` });
   await assert.rejects(
-    remoteManifest(ssh.run, componentScope(dockerContext, 'my_int'), 'my_int'),
+    remoteManifest(ssh.run, componentScope(dockerContext), 'my_int'),
     (error: unknown) => {
       assert.ok(error instanceof HaError);
       assert.match(error.message, /unexpected output/);
@@ -191,10 +160,7 @@ test('unexpected remote output fails with ha_error', async () => {
 test('a manifest line escaping the tree fails with ha_error', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ stdout: `${'a'.repeat(64)} 1 ../x.py\n` });
-  await assert.rejects(
-    remoteManifest(ssh.run, componentScope(dockerContext, 'my_int'), 'my_int'),
-    HaError
-  );
+  await assert.rejects(remoteManifest(ssh.run, componentScope(dockerContext), 'my_int'), HaError);
 });
 
 test('the manifest hash is a sha256 of the sorted digest lines', () => {
@@ -345,13 +311,13 @@ test('a file exactly at the depth bound is allowed', async () => {
 test('the read script confirms absence only via a searchable ancestor', async () => {
   const ssh = new FakeSsh();
   ssh.respond = () => ({ code: 4 });
-  await remoteManifest(ssh.run, componentScope(haosContext, 'my_int'), 'my_int');
+  await remoteManifest(ssh.run, componentScope(haosContext), 'my_int');
   const command = ssh.calls[0]?.command ?? '';
   assert.match(command, /anc=\$base/);
   assert.match(command, /\[ -d "\$anc" \] && \[ -x "\$anc" \]/);
 });
 
-/** A home dir whose active context `home` allows my_int and carries the token `token-value`. */
+/** A home dir whose active context `home` has SSH and carries the token `token-value`. */
 async function setup() {
   const home = await tempDir();
   const folder = join(home, '.config', 'hactl');
@@ -364,8 +330,7 @@ async function setup() {
           name: 'home',
           url: 'https://ha.example',
           install: { type: 'docker', container: 'ha' },
-          ssh: 'lex@host',
-          components: ['my_int', 'other_one']
+          ssh: 'lex@host'
         }
       ]
     })
@@ -374,16 +339,19 @@ async function setup() {
   const state = await tempDir();
   const keychain = new FakeKeychain();
   keychain.tokens.set('home', 'token-value');
+  const ha = new FakeHa();
+  ha.token = 'token-value';
   const ssh = new FakeSsh();
   const run = (args: readonly string[], now?: Date) =>
     hactl(args, {
       home,
       keychain,
+      ha,
       ssh,
       env: { XDG_STATE_HOME: state },
       ...(now === undefined ? {} : { now })
     });
-  return { run, ssh, home, state };
+  return { run, ssh, ha, home, state };
 }
 
 interface RemoteComponent {
@@ -416,96 +384,71 @@ const answerManifests = (
   ssh.respond = () => queue.shift() ?? {};
 };
 
-test('pull --dry-run prints the manifest and transfers nothing', async () => {
+test('get components lists the installed domains sorted', async () => {
   const { run, ssh } = await setup();
-  const live = remoteComponent({ 'a.py': 'x', 'sub/b.py': 'yy' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['components', 'pull', 'my_int', '--dry-run']);
+  ssh.respond = () => ({ code: 0, stdout: 'zeta\nmy_int\n' });
+  const result = await run(['get', 'components']);
   assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { domain: string; hash: string; files: { path: string }[] };
-  assert.equal(json.domain, 'my_int');
-  assert.equal(json.hash, live.hash);
-  assert.deepEqual(
-    json.files.map((file) => file.path),
-    ['a.py', 'sub/b.py']
-  );
+  assert.deepEqual(result.json(), [{ id: 'my_int' }, { id: 'zeta' }]);
   assert.equal(ssh.calls.length, 1);
+  const empty = await run(['get', 'components', '--count']);
+  assert.deepEqual(empty.json(), { count: 2 });
 });
 
-test('pull writes the tree into a new --out directory', async () => {
-  const { run, ssh, home } = await setup();
+test('get components <domain> prints the manifest hash and files', async () => {
+  const { run, ssh } = await setup();
   const live = remoteComponent({ 'a.py': 'x', 'sub/b.py': 'yy' });
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
-  const out = join(home, 'exported');
-  const result = await run(['components', 'pull', 'my_int', '--out', out]);
+  const result = await run(['get', 'components', 'my_int']);
   assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { out: string; hash: string; files: number };
-  assert.equal(json.out, out);
-  assert.equal(json.hash, live.hash);
-  assert.equal(json.files, 2);
-  assert.equal(await readFile(join(out, 'a.py'), 'utf8'), 'x');
-  assert.equal(await readFile(join(out, 'sub', 'b.py'), 'utf8'), 'yy');
+  assert.deepEqual(result.json(), {
+    id: 'my_int',
+    hash: live.hash,
+    files: [
+      { path: 'a.py', sha256: sha256('x') },
+      { path: 'sub/b.py', sha256: sha256('yy') }
+    ]
+  });
 });
 
-test('pull requires --out unless --dry-run, before any remote call', async () => {
-  const { run, ssh } = await setup();
-  const result = await run(['components', 'pull', 'my_int']);
-  assert.equal(result.exitCode & 0xff, 252);
-  assert.match(result.stderr, /usage_error.*--out/);
-  assert.equal(ssh.calls.length, 0);
-});
-
-test('pull refuses an existing --out path before any remote call', async () => {
-  const { run, ssh, home } = await setup();
-  const out = join(home, 'taken');
-  await mkdir(out, { recursive: true });
-  const result = await run(['components', 'pull', 'my_int', '--out', out]);
-  assert.equal(result.exitCode & 0xff, 252);
-  assert.match(result.stderr, /usage_error.*already exists/);
-  assert.equal(ssh.calls.length, 0);
-});
-
-test('pull fails not_found on an absent component', async () => {
+test('get components fails not_found for an absent domain', async () => {
   const { run, ssh } = await setup();
   answerManifests(ssh, { code: 4 });
-  const result = await run(['components', 'pull', 'my_int', '--out', join(await tempDir(), 'out')]);
+  const result = await run(['get', 'components', 'my_int']);
   assert.match(result.stderr, /^not_found/);
 });
 
-test('pull fails on a truncated archive and leaves no output directory', async () => {
-  const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'big.py': 'x'.repeat(2000) });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive.subarray(0, 700) });
-  const out = join(home, 'exported');
-  const result = await run(['components', 'pull', 'my_int', '--out', out]);
-  assert.match(result.stderr, /^ha_error/);
-  await assert.rejects(lstat(out));
+async function setupWithoutSsh() {
+  const home = await tempDir();
+  const folder = join(home, '.config', 'hactl');
+  await mkdir(folder, { recursive: true });
+  await writeFile(
+    join(folder, 'contexts.json'),
+    JSON.stringify({
+      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
+    })
+  );
+  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
+  const keychain = new FakeKeychain();
+  keychain.tokens.set('home', 'token-value');
+  const ssh = new FakeSsh();
+  const run = (args: readonly string[]) => hactl(args, { home, keychain, ssh });
+  return { run, ssh };
+}
+
+test('a context without ssh fails ssh_not_configured for get and apply', async () => {
+  const { run, ssh } = await setupWithoutSsh();
+  const listed = await run(['get', 'components']);
+  assert.match(listed.stderr, /^ssh_not_configured/);
+  const single = await run(['get', 'components', 'my_int']);
+  assert.match(single.stderr, /^ssh_not_configured/);
+  const source = await tree({ 'a.py': 'x' });
+  const applied = await run(['apply', 'component', 'my_int', '--dir', source]);
+  assert.match(applied.stderr, /^ssh_not_configured/);
+  assert.equal(ssh.calls.length, 0);
 });
 
-test('pull fails ssh_failed when the transfer connection dies', async () => {
-  const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'a.py': 'x' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 255, stderr: 'kex_exchange_identification\n' });
-  const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(result.stderr, /^ssh_failed/);
-});
-
-test('pull refuses when the live tree changed during export', async () => {
-  const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'a.py': 'x' });
-  const drifted = remoteComponent({ 'a.py': 'x', 'new.py': 'n' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: drifted.archive });
-  const out = join(home, 'exported');
-  const result = await run(['components', 'pull', 'my_int', '--out', out]);
-  assert.match(result.stderr, /ha_error.*changed during export/);
-  await assert.rejects(lstat(out));
-});
-
-test('push --dry-run shows the diff and transfers nothing', async () => {
+test('apply component --dry-run prints the file diff and transfers nothing', async () => {
   const { run, ssh } = await setup();
   const source = await tree({
     'a.py': 'new',
@@ -513,149 +456,28 @@ test('push --dry-run shows the diff and transfers nothing', async () => {
     'same.py': 's',
     '__pycache__/same.pyc': 'cache'
   });
-  const live = remoteComponent({ 'a.py': 'old', 'same.py': 's' });
+  const live = remoteComponent({ 'a.py': 'old', 'same.py': 's', 'legacy.py': 'gone' });
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['components', 'push', 'my_int', '--from', source, '--dry-run']);
+  const result = await run(['apply', 'component', 'my_int', '--dir', source, '--dry-run']);
   assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as {
-    live: { absent: boolean; hash: string };
-    hash: string;
-    added: string[];
-    changed: string[];
-    unchanged: number;
-  };
-  assert.deepEqual(json.live, { absent: false, hash: live.hash });
-  assert.deepEqual(json.added, ['b.py']);
-  assert.deepEqual(json.changed, ['a.py']);
-  assert.equal(json.unchanged, 1);
+  const json = result.json() as Record<string, unknown>;
+  assert.equal(json['operation'], 'update');
+  assert.equal(json['kind'], 'component');
+  assert.equal(json['id'], 'my_int');
+  assert.equal(json['hash'], live.hash);
+  assert.deepEqual(json['diff'], {
+    added: ['b.py'],
+    changed: ['a.py'],
+    removed: ['legacy.py']
+  });
   assert.equal(ssh.calls.length, 1);
 });
 
-test('push requires a guard outside --dry-run', async () => {
-  const { run } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const result = await run(['components', 'push', 'my_int', '--from', source]);
-  assert.equal(result.exitCode & 0xff, 252);
-  assert.match(result.stderr, /--if-hash.*--if-absent/);
-});
-
-test('push refuses combining --if-hash and --if-absent', async () => {
-  const { run } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    'a'.repeat(64),
-    '--if-absent'
-  ]);
-  assert.match(result.stderr, /usage_error.*cannot be combined/);
-});
-
-test('push refuses a stale --if-hash', async () => {
+test('apply component mirrors the tree, removing live files the source omits', async () => {
   const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'old' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    'f'.repeat(64)
-  ]);
-  assert.match(result.stderr, /^conflict.*changed since/);
-});
-
-test('push --if-absent refuses a present component', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'x' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['components', 'push', 'my_int', '--from', source, '--if-absent']);
-  assert.match(result.stderr, /^conflict.*already present/);
-});
-
-test('push --if-hash refuses an absent component', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  answerManifests(ssh, { code: 4 });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    'a'.repeat(64)
-  ]);
-  assert.match(result.stderr, /^conflict.*not present/);
-});
-
-test('push refuses live files missing from the source', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'x', 'extra.py': 'e' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
-  assert.match(result.stderr, /^conflict.*extra\.py/);
-  assert.match(result.stderr, /--remove-missing/);
-  assert.equal(ssh.calls.length, 1);
-});
-
-test('push --dry-run --remove-missing lists the files it would remove', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'x', 'legacy.py': 'gone' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--remove-missing',
-    '--dry-run'
-  ]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((result.json() as { removed: string[] }).removed, ['legacy.py']);
-  assert.equal(ssh.calls.length, 1);
-});
-
-test('push --remove-missing cannot combine with --if-absent or an empty source', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const empty = await tree({});
-  /* eslint-disable no-await-in-loop -- Each case is a separate refusal before connecting. */
-  for (const args of [
-    ['components', 'push', 'my_int', '--from', source, '--remove-missing', '--if-absent'],
-    ['components', 'push', 'my_int', '--from', empty, '--remove-missing', '--dry-run']
-  ]) {
-    const result = await run(args);
-    assert.match(result.stderr, /^usage_error:/, args.join(' '));
-  }
-  /* eslint-enable no-await-in-loop */
-  assert.equal(ssh.calls.length, 0);
-});
-
-test('push --remove-missing removes omitted files after writing and backs them up', async () => {
-  const { run, ssh, state } = await setup();
-  const source = await tree({ 'a.py': 'new' });
-  const live = remoteComponent({ 'a.py': 'old', 'legacy.py': 'gone' });
-  const desired = remoteComponent({ 'a.py': 'new' });
+  const source = await tree({ 'a.py': 'new', 'same.py': 's' });
+  const live = remoteComponent({ 'a.py': 'old', 'same.py': 's', 'legacy.py': 'gone' });
+  const desired = remoteComponent({ 'a.py': 'new', 'same.py': 's' });
   answerManifests(
     ssh,
     { code: 0, stdout: live.manifestOut },
@@ -667,26 +489,111 @@ test('push --remove-missing removes omitted files after writing and backs them u
     uploaded = Buffer.from(input as Uint8Array);
     return { code: 0, stdout: Buffer.from('moved a.py\nremoved legacy.py\n') };
   };
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--remove-missing',
-    '--if-hash',
-    live.hash
-  ]);
+  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
   assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { removed: string[]; backupId: string };
-  assert.deepEqual(json.removed, ['legacy.py']);
+  const json = result.json() as Record<string, unknown>;
+  assert.equal(json['operation'], 'update');
+  assert.equal(json['id'], 'my_int');
+  assert.equal(json['hash'], desired.hash);
+  assert.equal(json['verified'], true);
+  assert.equal(json['restartRequired'], true);
   const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
   assert.equal(sent.get('remove')?.toString('utf8'), 'legacy.py\n');
   assert.equal(sent.has('purge'), false);
-  const saved = JSON.parse(
-    await readFile(join(state, 'hactl', 'backups', `${json.backupId}.json`), 'utf8')
-  ) as { files: { path: string; base64: string }[] };
-  assert.deepEqual(saved.files.map((file) => file.path).sort(), ['a.py', 'legacy.py']);
+  assert.equal(sent.get('files/a.py')?.toString('utf8'), 'new');
+});
+
+test('a noop apply writes nothing and reports no restart', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  const live = remoteComponent({ 'a.py': 'x' });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const json = result.json() as Record<string, unknown>;
+  assert.equal(json['operation'], 'noop');
+  assert.equal(json['verified'], true);
+  assert.equal(json['hash'], live.hash);
+  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
+});
+
+test('a stale --if-hash fails conflict and transfers nothing', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  const live = remoteComponent({ 'a.py': 'old' });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  const result = await run([
+    'apply',
+    'component',
+    'my_int',
+    '--dir',
+    source,
+    '--if-hash',
+    'f'.repeat(64)
+  ]);
+  assert.match(result.stderr, /^conflict.*changed since/);
+  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
+});
+
+test('apply --if-hash refuses an absent component', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  answerManifests(ssh, { code: 4 });
+  const result = await run([
+    'apply',
+    'component',
+    'my_int',
+    '--dir',
+    source,
+    '--if-hash',
+    'a'.repeat(64)
+  ]);
+  assert.match(result.stderr, /^conflict/);
+});
+
+test('a create uploads a manifest and files tar, then verifies by hash', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x', 'sub/b.py': 'yy' });
+  const desired = remoteComponent({ 'a.py': 'x', 'sub/b.py': 'yy' });
+  answerManifests(ssh, { code: 4 }, { code: 0, stdout: desired.manifestOut });
+  let uploaded: Buffer | undefined;
+  ssh.respondBytes = (_command, input) => {
+    uploaded = Buffer.from(input as Uint8Array);
+    return { code: 0, stdout: Buffer.from('moved a.py\nmoved sub/b.py\n') };
+  };
+  const now = new Date('2026-12-07T18:00:00.000Z');
+  const result = await run(['apply', 'component', 'my_int', '--dir', source], now);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const json = result.json() as Record<string, unknown>;
+  assert.equal(json['operation'], 'create');
+  assert.equal(json['hash'], desired.hash);
+  assert.equal(json['restartRequired'], true);
+  assert.ok(uploaded);
+  const sent = new Map(parseTar(uploaded).map((entry) => [entry.path, entry.bytes]));
+  const manifest = sent.get('manifest')?.toString('utf8') ?? '';
+  assert.match(manifest, new RegExp(`${sha256('x')}  a\\.py`));
+  assert.equal(sent.get('files/a.py')?.toString('utf8'), 'x');
+  assert.equal(sent.get('files/sub/b.py')?.toString('utf8'), 'yy');
+});
+
+test('an interrupted write names verified, unknown and untouched files', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'new', 'b.py': 'newb' });
+  const live = remoteComponent({ 'a.py': 'old', 'b.py': 'oldb' });
+  const back = remoteComponent({ 'a.py': 'new', 'b.py': 'oldb' });
+  answerManifests(
+    ssh,
+    { code: 0, stdout: live.manifestOut },
+    { code: 0, stdout: back.manifestOut }
+  );
+  ssh.respondBytes = (_command, input) =>
+    input === undefined
+      ? { code: 0, stdout: live.archive }
+      : { code: 255, stderr: 'write failed', stdout: Buffer.from('moved a.py\n') };
+  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
+  assert.match(result.stderr, /^ha_error.*did not verify/);
+  assert.match(result.stderr, /Verified: a\.py/);
+  assert.match(result.stderr, /Untouched: b\.py/);
 });
 
 test('an interrupted removal classifies each removed file', async () => {
@@ -704,219 +611,11 @@ test('an interrupted removal classifies each removed file', async () => {
     input === undefined
       ? { code: 0, stdout: live.archive }
       : { code: 255, stderr: 'lost', stdout: Buffer.from('removed gone.py\nremoved still.py\n') };
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--remove-missing',
-    '--if-hash',
-    live.hash
-  ]);
+  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
   assert.match(result.stderr, /^ha_error.*did not verify/);
   assert.match(result.stderr, /Removed verified: gone\.py/);
   assert.match(result.stderr, /Removed unknown: still\.py/);
   assert.match(result.stderr, /Removed untouched: late\.py/);
-});
-
-test('rollback restores a file a --remove-missing push removed', async () => {
-  const { run, ssh, state } = await setup();
-  const live = remoteComponent({ 'a.py': 'x' });
-  const restored = remoteComponent({ 'a.py': 'x', 'legacy.py': 'back' });
-  const backup = await componentBackup(state, {
-    files: [{ path: 'legacy.py', base64: b64('back') }]
-  });
-  answerManifests(
-    ssh,
-    { code: 0, stdout: live.manifestOut },
-    { code: 0, stdout: restored.manifestOut }
-  );
-  let uploaded: Buffer | undefined;
-  ssh.respondBytes = (_command, input) => {
-    if (input === undefined) return { code: 0, stdout: live.archive };
-    uploaded = Buffer.from(input as Uint8Array);
-    return { code: 0, stdout: Buffer.from('moved legacy.py\n') };
-  };
-  const result = await run(['rollback', backup, '--if-hash', live.hash]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((result.json() as { restored: string[] }).restored, ['legacy.py']);
-  const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
-  assert.equal(sent.get('files/legacy.py')?.toString('utf8'), 'back');
-});
-
-test('a noop push writes nothing and saves no backup', async () => {
-  const { run, ssh, state } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'x' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { restartRequired: boolean; added: string[]; changed: string[] };
-  assert.equal(json.restartRequired, false);
-  assert.deepEqual(json.added, []);
-  assert.deepEqual(json.changed, []);
-  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
-});
-
-test('push --if-absent uploads a manifest and files tar, then verifies by hash', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'x', 'sub/b.py': 'yy' });
-  const desired = remoteComponent({ 'a.py': 'x', 'sub/b.py': 'yy' });
-  answerManifests(ssh, { code: 4 }, { code: 0, stdout: desired.manifestOut });
-  let uploaded: Buffer | undefined;
-  ssh.respondBytes = (_command, input) => {
-    uploaded = Buffer.from(input as Uint8Array);
-    return { code: 0, stdout: Buffer.from('moved a.py\nmoved sub/b.py\n') };
-  };
-  const now = new Date('2026-12-07T18:00:00.000Z');
-  const result = await run(['components', 'push', 'my_int', '--from', source, '--if-absent'], now);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as Record<string, unknown>;
-  assert.equal(json['hash'], desired.hash);
-  assert.equal(json['restartRequired'], true);
-  assert.equal(json['backupId'], undefined);
-  assert.ok(uploaded);
-  const mtimes: number[] = [];
-  for (let offset = 0; offset + 512 <= uploaded.length;) {
-    const head = uploaded.subarray(offset, offset + 512);
-    if (head.every((byte) => byte === 0)) break;
-    const size = Number.parseInt(
-      head
-        .subarray(124, 136)
-        .toString('latin1')
-        .replace(/[\0 ]+$/, ''),
-      8
-    );
-    mtimes.push(
-      Number.parseInt(
-        head
-          .subarray(136, 148)
-          .toString('latin1')
-          .replace(/[\0 ]+$/, ''),
-        8
-      )
-    );
-    offset += 512 + Math.ceil(size / 512) * 512;
-  }
-  assert.ok(mtimes.length >= 3);
-  assert.ok(mtimes.every((mtime) => mtime === Math.floor(now.getTime() / 1000)));
-  const sent = new Map(parseTar(uploaded).map((entry) => [entry.path, entry.bytes]));
-  const manifest = sent.get('manifest')?.toString('utf8') ?? '';
-  assert.match(manifest, new RegExp(`${sha256('x')}  a\\.py`));
-  assert.equal(sent.get('files/a.py')?.toString('utf8'), 'x');
-  assert.equal(sent.get('files/sub/b.py')?.toString('utf8'), 'yy');
-});
-
-test('push writes a 0600 backup of the replaced files and prints its backupId', async () => {
-  const { run, ssh, state } = await setup();
-  const source = await tree({ 'a.py': 'new', 'b.py': 'b' });
-  const live = remoteComponent({ 'a.py': 'old', 'b.py': 'b' });
-  const desired = remoteComponent({ 'a.py': 'new', 'b.py': 'b' });
-  const liveArchive = remoteComponent({ 'a.py': 'old', 'b.py': 'b' });
-  answerManifests(
-    ssh,
-    { code: 0, stdout: live.manifestOut },
-    { code: 0, stdout: desired.manifestOut }
-  );
-  ssh.respondBytes = (_command, input) =>
-    input === undefined
-      ? { code: 0, stdout: liveArchive.archive }
-      : { code: 0, stdout: Buffer.from('moved a.py\n') };
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { backupId: string; changed: string[] };
-  assert.deepEqual(json.changed, ['a.py']);
-  assert.match(json.backupId, /^\d{8}T\d{6}Z-[0-9a-f]{6}$/);
-  const backupPath = join(state, 'hactl', 'backups', `${json.backupId}.json`);
-  const saved = JSON.parse(await readFile(backupPath, 'utf8')) as {
-    context: string;
-    url: string;
-    kind: string;
-    id: string;
-    ssh: string;
-    install: unknown;
-    manifest: { absent: boolean; hash: string };
-    files: { path: string; base64: string }[];
-  };
-  assert.equal(saved.context, 'home');
-  assert.equal(saved.url, 'https://ha.example');
-  assert.equal(saved.kind, 'custom-component');
-  assert.equal(saved.id, 'my_int');
-  assert.equal(saved.ssh, 'lex@host');
-  assert.deepEqual(saved.install, { type: 'docker', container: 'ha' });
-  assert.equal(saved.manifest.hash, live.hash);
-  assert.deepEqual(saved.files, [{ path: 'a.py', base64: Buffer.from('old').toString('base64') }]);
-  assert.equal(((await stat(backupPath)).mode & 0o777).toString(8), '600');
-});
-
-test('an interrupted write classifies verified, unknown and untouched files', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'new', 'b.py': 'newb' });
-  const live = remoteComponent({ 'a.py': 'old', 'b.py': 'oldb' });
-  const back = remoteComponent({ 'a.py': 'new', 'b.py': 'oldb' });
-  answerManifests(
-    ssh,
-    { code: 0, stdout: live.manifestOut },
-    { code: 0, stdout: back.manifestOut }
-  );
-  ssh.respondBytes = (_command, input) =>
-    input === undefined
-      ? { code: 0, stdout: live.archive }
-      : { code: 255, stderr: 'write failed', stdout: Buffer.from('moved a.py\n') };
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
-  assert.match(result.stderr, /^ha_error.*did not verify/);
-  assert.match(result.stderr, /Verified: a\.py/);
-  assert.match(result.stderr, /Untouched: b\.py/);
-  assert.match(result.stderr, /Unknown: none/);
-  assert.match(result.stderr, /Backup "\d{8}T\d{6}Z-[0-9a-f]{6}"/);
-  assert.equal(ssh.calls.length, 4);
-});
-
-test('a write whose read-back cannot run lists every file as unknown', async () => {
-  const { run, ssh } = await setup();
-  const source = await tree({ 'a.py': 'new', 'b.py': 'newb' });
-  const live = remoteComponent({ 'a.py': 'old', 'b.py': 'oldb' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut }, { code: 255, stderr: 'down' });
-  ssh.respondBytes = (_command, input) =>
-    input === undefined
-      ? { code: 0, stdout: live.archive }
-      : { code: 0, stdout: Buffer.from('moved a.py\n') };
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
-  assert.match(result.stderr, /Unknown: a\.py, b\.py/);
 });
 
 test('a guard failure at the remote recheck is a conflict', async () => {
@@ -926,15 +625,7 @@ test('a guard failure at the remote recheck is a conflict', async () => {
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
   ssh.respondBytes = (_command, input) =>
     input === undefined ? { code: 0, stdout: live.archive } : { code: 20 };
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
+  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
   assert.match(result.stderr, /^conflict.*between the check and the write/);
 });
 
@@ -942,145 +633,85 @@ test('a symlinked source file is refused before any remote call', async () => {
   const { run, ssh } = await setup();
   const source = await tree({ 'a.py': 'x' });
   await symlink('/etc/hostname', join(source, 'evil.py'));
-  const result = await run(['components', 'push', 'my_int', '--from', source, '--if-absent']);
+  const result = await run(['apply', 'component', 'my_int', '--dir', source]);
   assert.match(result.stderr, /^usage_error.*symlink/);
   assert.equal(ssh.calls.length, 0);
 });
 
-test('push refuses a missing --from directory', async () => {
+test('apply component refuses a missing --dir', async () => {
   const { run } = await setup();
   const result = await run([
-    'components',
-    'push',
+    'apply',
+    'component',
     'my_int',
-    '--from',
-    join(await tempDir(), 'nope'),
-    '--if-absent'
+    '--dir',
+    join(await tempDir(), 'nope')
   ]);
-  assert.match(result.stderr, /usage_error.*no such directory/);
+  assert.match(result.stderr, /usage_error/);
 });
 
-async function componentBackup(state: string, overrides: Partial<ComponentBackup> = {}) {
-  const backup = {
-    backupId: '20251231T000000Z-aabbcc',
-    context: 'home',
-    url: 'https://ha.example',
-    kind: 'custom-component' as const,
-    id: 'my_int',
-    createdAt: '2025-12-31T00:00:00.000Z',
-    ssh: 'lex@host',
-    install: { type: 'docker' as const, container: 'ha' },
-    manifest: { absent: true },
-    files: [] as { path: string; base64: string }[],
-    ...overrides
-  };
-  const folder = join(state, 'hactl', 'backups');
-  await mkdir(folder, { recursive: true });
-  await writeBackup(folder, backup);
-  return backup.backupId;
-}
-
-const b64 = (content: string) => Buffer.from(content).toString('base64');
-
-test('rollback --dry-run previews the files to restore over the live manifest', async () => {
-  const { run, ssh, state } = await setup();
-  const live = remoteComponent({ 'a.py': 'new', 'b.py': 'b' });
-  const backup = await componentBackup(state, {
-    files: [
-      { path: 'a.py', base64: b64('old') },
-      { path: 'b.py', base64: b64('b') },
-      { path: 'gone.py', base64: b64('x') }
-    ]
-  });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['rollback', backup, '--dry-run']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    kind: 'custom-component',
-    id: 'my_int',
-    currentHash: live.hash,
-    restore: ['a.py', 'gone.py'],
-    unchanged: 1
-  });
-  assert.equal(ssh.calls.length, 1);
-});
-
-test('rollback lays the backup files over the live tree and verifies by read-back', async () => {
-  const { run, ssh, state } = await setup();
-  const live = remoteComponent({ 'a.py': 'new', 'added.py': 'kept' });
-  const desired = remoteComponent({ 'a.py': 'old', 'added.py': 'kept' });
-  const backup = await componentBackup(state, {
-    files: [{ path: 'a.py', base64: b64('old') }]
-  });
-  answerManifests(
-    ssh,
-    { code: 0, stdout: live.manifestOut },
-    { code: 0, stdout: desired.manifestOut }
+test('apply component takes --dir, not --file, and --delete takes no input', async () => {
+  const { run, ssh } = await setup();
+  const source = await tree({ 'a.py': 'x' });
+  await Promise.all(
+    [
+      ['apply', 'component', 'my_int', '--file', '-'],
+      ['apply', 'component', 'my_int'],
+      ['apply', 'component', 'my_int', '--dir', source, '--delete'],
+      ['apply', 'component', 'Bad Domain', '--dir', source],
+      ['apply', 'area', 'kitchen', '--dir', source]
+    ].map(async (args) => {
+      const result = await run(args);
+      assert.equal(result.stdout, '', args.join(' '));
+      assert.match(result.stderr, /^usage_error/, args.join(' '));
+    })
   );
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('apply component --delete removes the tree after the entry check', async () => {
+  const { run, ssh, ha } = await setup();
+  ha.results['config_entries/get'] = [];
+  const live = remoteComponent({ 'a.py': 'x' });
+  answerManifests(ssh, { code: 0, stdout: live.manifestOut }, { code: 4 });
   let uploaded: Buffer | undefined;
   ssh.respondBytes = (_command, input) => {
     if (input === undefined) return { code: 0, stdout: live.archive };
     uploaded = Buffer.from(input as Uint8Array);
-    return { code: 0, stdout: Buffer.from('moved a.py\n') };
+    return { code: 0, stdout: Buffer.from('removed a.py\n') };
   };
-  const result = await run(['rollback', backup, '--if-hash', live.hash]);
+  const result = await run(['apply', 'component', 'my_int', '--delete']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    kind: 'custom-component',
-    id: 'my_int',
-    hash: desired.hash,
-    restored: ['a.py'],
-    restartRequired: true
-  });
-  assert.ok(uploaded);
-  const sent = new Map(parseTar(uploaded).map((entry) => [entry.path, entry.bytes]));
-  assert.equal(sent.get('files/a.py')?.toString('utf8'), 'old');
-  assert.equal(sent.has('files/added.py'), false);
+  const json = result.json() as Record<string, unknown>;
+  assert.equal(json['operation'], 'delete');
+  assert.equal(json['verified'], true);
+  assert.equal(json['restartRequired'], true);
+  const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
+  assert.equal(sent.get('remove')?.toString('utf8'), 'a.py\n');
+  assert.equal(sent.has('purge'), true);
+  assert.equal(
+    ha.sent.some((message) => message['type'] === 'config_entries/get'),
+    true
+  );
 });
 
-test('rollback fails conflict when the live hash differs from --if-hash', async () => {
-  const { run, ssh, state } = await setup();
-  const live = remoteComponent({ 'a.py': 'new' });
-  const backup = await componentBackup(state, {
-    files: [{ path: 'a.py', base64: b64('old') }]
-  });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['rollback', backup, '--if-hash', 'f'.repeat(64)]);
-  assert.match(result.stderr, /^conflict.*changed since the --if-hash hash was read/);
-  assert.equal(ssh.calls.length, 1);
-});
-
-test('rollback refuses a backup bound to another SSH target before connecting', async () => {
-  const { run, ssh, state } = await setup();
-  const backup = await componentBackup(state, { ssh: 'root@other' });
-  const result = await run(['rollback', backup, '--dry-run']);
-  assert.match(result.stderr, /^usage_error.*root@other/);
-  assert.equal(ssh.calls.length, 0);
-});
-
-test('rollback refuses --if-absent for a component backup', async () => {
-  const { run, ssh, state } = await setup();
-  const backup = await componentBackup(state);
-  const result = await run(['rollback', backup, '--if-absent']);
-  assert.match(result.stderr, /^usage_error.*--if-absent is not supported for components/);
-  assert.equal(ssh.calls.length, 0);
-});
-
-test('a backup whose files already match live restores nothing', async () => {
-  const { run, ssh, state } = await setup();
+test('apply component --delete is conflict while an integration entry uses the domain', async () => {
+  const { run, ssh, ha } = await setup();
+  ha.results['config_entries/get'] = [
+    { entry_id: 'e2', domain: 'other' },
+    { entry_id: 'e1', domain: 'my_int' }
+  ];
   const live = remoteComponent({ 'a.py': 'x' });
-  const backup = await componentBackup(state, {
-    files: [{ path: 'a.py', base64: b64('x') }]
-  });
   answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['rollback', backup, '--if-hash', live.hash]);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    kind: 'custom-component',
-    id: 'my_int',
-    hash: live.hash,
-    restored: [],
-    restartRequired: false
-  });
+  const result = await run(['apply', 'component', 'my_int', '--delete']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^conflict.*still uses component "my_int".*e1/);
   assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
+});
+
+test('apply component --delete fails not_found for an absent component', async () => {
+  const { run, ssh } = await setup();
+  answerManifests(ssh, { code: 4 });
+  const result = await run(['apply', 'component', 'my_int', '--delete']);
+  assert.match(result.stderr, /^not_found/);
 });

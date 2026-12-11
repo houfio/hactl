@@ -280,7 +280,7 @@ test('diff reports registry writes to aliases, icon, labels and hidden state', a
   const { home, ha, run } = await setup();
   const path = join(home, 'before.json');
   await run(['snapshot', '--out', path]);
-  // The registry reads after `hactl registry entity update`/`area update` writes.
+  // The registry reads after `hactl apply entity`/`area` writes.
   ha.results['config/entity_registry/get_entries'] = {
     'light.kitchen': { aliases: ['Worktop'] }
   };
@@ -337,7 +337,7 @@ test('diff reports a deleted integration under configEntries.removed', async () 
   const { home, ha, run } = await setup();
   const path = join(home, 'before.json');
   await run(['snapshot', '--out', path]);
-  // The read after `hactl integration delete c3`.
+  // The read after `hactl apply integration c3 --delete`.
   ha.results['config_entries/get'] = (
     ha.results['config_entries/get'] as { entry_id: string }[]
   ).filter((entry) => entry.entry_id !== 'c3');

@@ -67,18 +67,18 @@ hactl overview
 hactl search kitchen --type entity
 hactl related entity light.kitchen
 hactl get entities --domain light --limit 5
-hactl query todo.get_items --entity todo.shopping
+hactl call todo.get_items --entity todo.shopping
 hactl template "{{ states('light.kitchen') }}"
 hactl call light.turn_on --entity light.kitchen --dry-run
 ```
 
 The example URL and entity IDs are fictional. `call --dry-run` previews targets
-without calling. `query` runs only services Home Assistant marks as requiring a
-response. Results print as JSON, except `logs` and string `template` results
-(plain text) and `watch` (one JSON object per line). Run `hactl <command> --help`
-for output fields and limits. hactl prints instance data as it is; only the
-active context's own token prints as `REDACTED`, and exports written by `sync`
-and `components pull` may contain credentials such as webhook IDs.
+without calling. `call` also runs services Home Assistant marks as requiring a
+response and prints their data. Results print as JSON, except `logs` and string
+`template` results (plain text) and `watch` (one JSON object per line). Run
+`hactl <command> --help` for output fields and limits. hactl prints instance
+data as it is; only the active context's own token prints as `REDACTED`, and
+exports written by `sync` may contain credentials such as webhook IDs.
 
 ### Compare instance state and edit stored configuration
 
@@ -94,14 +94,12 @@ hactl diff before.json
 
 With an admin token, `hactl get automations` (or `scripts` or `scenes`) finds an
 editor config ID and its hash, and `hactl apply` previews changes with `--dry-run`
-and guards them with `--if-hash`. Before an update or delete, apply saves an
-local backup that `hactl rollback` restores. YAML-defined configuration
-cannot be edited this way. See `hactl apply --help` and `hactl rollback --help`.
+and guards them with `--if-hash`. YAML-defined configuration cannot be edited this
+way, and hactl keeps no backups: keep files in Git. See `hactl apply --help`.
 
-With an admin token, `hactl integration` reloads or removes config entries, and
-`hactl registry` manages areas, floors, labels and entity or device metadata after
-a `--dry-run` preview approved with `--if-hash`. See `hactl integration --help` and
-`hactl registry --help`.
+`hactl apply` also manages helpers, dashboards, areas, floors, labels and entity
+or device metadata, deletes integration entries, and mirrors custom components
+over SSH. Reloading an integration is `hactl call homeassistant.reload_config_entry`.
 
 ### Troubleshoot
 
