@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { parseTar } from '../src/tar.ts';
+import { parseTar } from '../src/ha/tar.ts';
 import { remoteComponent, setup, tree, type FakeSsh } from './helpers.ts';
 
 const componentSetup = () =>

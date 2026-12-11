@@ -1,5 +1,5 @@
 import { buildRouteMap } from '@stricli/core';
-import type { HactlContext } from '../../context.ts';
+import type { HactlContext } from '../../cli/context.ts';
 import { deleteCommand } from './delete.ts';
 import { listCommand } from './list.ts';
 import { setCommand } from './set.ts';

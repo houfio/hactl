@@ -1,10 +1,8 @@
 import { stripVTControlCharacters } from 'node:util';
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { resolveActiveContext, type ActiveContext } from '../active.ts';
-import { causeMessage } from '../cause.ts';
-import type { HactlContext } from '../context.ts';
-import { baseUrl } from '../contexts.ts';
+import type { HactlContext } from '../cli/context.ts';
+import { causeMessage } from '../cli/errors.ts';
 import {
   AdminRequiredError,
   HaCommandError,
@@ -12,11 +10,13 @@ import {
   NotFoundError,
   UnreachableError,
   UsageError
-} from '../errors.ts';
-import { getConfig } from '../ha.ts';
-import { parseResult, withHa } from '../ha.ts';
-import type { HttpResponse } from '../stream.ts';
-import { openHaUnlessClosed, type HaSession } from '../ws.ts';
+} from '../cli/errors.ts';
+import { getConfig } from '../ha/http.ts';
+import { parseResult, withHa } from '../ha/http.ts';
+import type { HttpResponse } from '../ha/stream.ts';
+import { openHaUnlessClosed, type HaSession } from '../ha/websocket.ts';
+import { resolveActiveContext, type ActiveContext } from '../local/active.ts';
+import { baseUrl } from '../local/contexts.ts';
 
 const sourceLines = 100;
 const firstEventMs = 10_000;

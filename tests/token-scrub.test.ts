@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ContextDefinition } from '../src/contexts.ts';
-import { tarBytes } from '../src/tar.ts';
+import { tarBytes } from '../src/ha/tar.ts';
+import type { ContextDefinition } from '../src/local/contexts.ts';
 import {
   FakeFetch,
   FakeHa,

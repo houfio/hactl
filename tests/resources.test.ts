@@ -1,18 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type } from 'arktype';
-import type { Schema } from '../src/json-file.ts';
+import { toAreas } from '../src/concepts/area.ts';
+import { toDevices } from '../src/concepts/device.ts';
+import { toEntities } from '../src/concepts/entity.ts';
+import { toServices } from '../src/concepts/service.ts';
 import {
   areaRegistry,
   deviceRegistry,
   entityRegistry,
   services,
-  states,
-  toAreas,
-  toDevices,
-  toEntities,
-  toServices
-} from '../src/resources.ts';
+  states
+} from '../src/ha/schemas.ts';
+import type { Schema } from '../src/local/json-file.ts';
 import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();

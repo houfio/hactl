@@ -1,16 +1,16 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext } from '../../active.ts';
-import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
-import type { ContextDefinition } from '../../contexts.ts';
+import type { HactlContext } from '../../cli/context.ts';
+import { printJson } from '../../cli/context.ts';
 import {
   ConfigDirMissingError,
   ContainerNotRunningError,
   InstallMismatchError
-} from '../../errors.ts';
-import { getConfig, type HaConfig } from '../../ha.ts';
-import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
-import { openHa } from '../../ws.ts';
+} from '../../cli/errors.ts';
+import { getConfig, type HaConfig } from '../../ha/http.ts';
+import { runRemote, shellQuote, type SshRunner } from '../../ha/ssh.ts';
+import { openHa } from '../../ha/websocket.ts';
+import { resolveActiveContext } from '../../local/active.ts';
+import type { ContextDefinition } from '../../local/contexts.ts';
 
 /** A Supervisor (so HAOS) is present exactly when HA loads the `hassio` component. */
 function checkInstall(context: ContextDefinition, config: HaConfig): void {

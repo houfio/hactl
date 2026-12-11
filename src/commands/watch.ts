@@ -1,15 +1,15 @@
+import { isDeepStrictEqual } from 'node:util';
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { resolveActiveContext } from '../active.ts';
-import { adminHint } from '../active.ts';
-import { changedAttributes } from '../attributes.ts';
-import type { HactlContext } from '../context.ts';
-import { AdminRequiredError, NotFoundError, TimeoutError, UsageError } from '../errors.ts';
-import { haReader, parseResult } from '../ha.ts';
-import { compact } from '../resources.ts';
-import { parseDuration, startDurationTimer } from '../window.ts';
-import { openHa } from '../ws.ts';
-import { checkTargets, targetedEntities, type ServiceFlags } from './service.ts';
+import type { HactlContext } from '../cli/context.ts';
+import { AdminRequiredError, NotFoundError, TimeoutError, UsageError } from '../cli/errors.ts';
+import { compact } from '../cli/util.ts';
+import { parseDuration, startDurationTimer } from '../cli/window.ts';
+import { checkTargets, targetedEntities, type ServiceFlags } from '../concepts/service.ts';
+import { haReader, parseResult } from '../ha/http.ts';
+import { openHa } from '../ha/websocket.ts';
+import { resolveActiveContext } from '../local/active.ts';
+import { adminHint } from '../local/active.ts';
 
 const currentStates = type({
   entity_id: 'string',
@@ -364,3 +364,14 @@ A lost connection fails with unreachable. Watch does not reconnect. A line's
     }
   }
 });
+
+type Attributes = Readonly<Record<string, unknown>>;
+
+/** Attributes that differ; one that was removed is `null`. */
+function changedAttributes(before: Attributes, after: Attributes): Attributes {
+  return Object.fromEntries(
+    [...new Set([...Object.keys(before), ...Object.keys(after)])]
+      .filter((key) => !isDeepStrictEqual(before[key], after[key]))
+      .map((key) => [key, after[key] ?? null])
+  );
+}

@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { KeychainUnavailableError, UsageError } from '../src/errors.ts';
-import { createKeychain } from '../src/keychain/index.ts';
-import { Secret } from '../src/secret.ts';
+import { KeychainUnavailableError, UsageError } from '../src/cli/errors.ts';
+import { createKeychain } from '../src/local/keychain/index.ts';
+import { Secret } from '../src/local/secret.ts';
 import { fakeTool, tempDir } from './helpers.ts';
 
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ4In0.c2lnbmF0dXJl';

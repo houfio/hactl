@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { createKeychain } from '../src/keychain/index.ts';
+import { createKeychain } from '../src/local/keychain/index.ts';
 import { FakeKeychain, hactl, tempDir } from './helpers.ts';
 
 const folderOf = (home: string) => join(home, '.config', 'hactl');

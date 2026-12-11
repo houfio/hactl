@@ -1,11 +1,11 @@
 import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
-import { loadContexts, requireContext } from '../../contexts.ts';
-import { contextEntry, tokenState } from '../../entry.ts';
-import { configFolder } from '../../paths.ts';
-import { loadSelection, setGlobalContext, setProjectContext } from '../../settings.ts';
-import { contextNameParameter } from '../flags.ts';
+import type { HactlContext } from '../../cli/context.ts';
+import { printJson } from '../../cli/context.ts';
+import { contextNameParameter } from '../../cli/flags.ts';
+import { loadContexts, requireContext } from '../../local/contexts.ts';
+import { contextEntry, tokenState } from '../../local/entry.ts';
+import { configFolder } from '../../local/paths.ts';
+import { loadSelection, setGlobalContext, setProjectContext } from '../../local/settings.ts';
 
 export const useCommand = buildCommand<{ readonly project?: boolean }, [string], HactlContext>({
   docs: {

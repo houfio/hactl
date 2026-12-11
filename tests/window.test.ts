@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { UsageError } from '../src/errors.ts';
-import { parseWindow } from '../src/window.ts';
+import { UsageError } from '../src/cli/errors.ts';
+import { parseWindow } from '../src/cli/window.ts';
 
 const now = new Date('2026-01-01T09:00:00.000Z');
 

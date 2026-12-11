@@ -1,6 +1,4 @@
 import assert from 'node:assert/strict';
-import {} from 'node:fs/promises';
-import {} from 'node:path';
 import { test } from 'node:test';
 import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
 

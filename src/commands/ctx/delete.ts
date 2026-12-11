@@ -1,12 +1,12 @@
 import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
-import { loadContexts, requireContext, saveContexts } from '../../contexts.ts';
-import { loadEntry } from '../../entry.ts';
-import { NoKeychainError } from '../../keychain/index.ts';
-import { configFolder } from '../../paths.ts';
-import { clearGlobalContext } from '../../settings.ts';
-import { contextNameParameter } from '../flags.ts';
+import type { HactlContext } from '../../cli/context.ts';
+import { printJson } from '../../cli/context.ts';
+import { contextNameParameter } from '../../cli/flags.ts';
+import { loadContexts, requireContext, saveContexts } from '../../local/contexts.ts';
+import { loadEntry } from '../../local/entry.ts';
+import { NoKeychainError } from '../../local/keychain/index.ts';
+import { configFolder } from '../../local/paths.ts';
+import { clearGlobalContext } from '../../local/settings.ts';
 
 export const deleteCommand = buildCommand<{}, [string], HactlContext>({
   docs: {

@@ -1,19 +1,19 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import type { HactlContext } from '../../context.ts';
-import { printJson } from '../../context.ts';
+import type { HactlContext } from '../../cli/context.ts';
+import { printJson } from '../../cli/context.ts';
+import { UsageError } from '../../cli/errors.ts';
+import { contextNameParameter } from '../../cli/flags.ts';
 import {
   contextDefinition,
   findContext,
   loadContexts,
   saveContexts,
   type ContextDefinition
-} from '../../contexts.ts';
-import { contextEntry, tokenState } from '../../entry.ts';
-import { UsageError } from '../../errors.ts';
-import { configFolder } from '../../paths.ts';
-import { loadSelection } from '../../settings.ts';
-import { contextNameParameter } from '../flags.ts';
+} from '../../local/contexts.ts';
+import { contextEntry, tokenState } from '../../local/entry.ts';
+import { configFolder } from '../../local/paths.ts';
+import { loadSelection } from '../../local/settings.ts';
 
 interface SetFlags {
   readonly url?: string;

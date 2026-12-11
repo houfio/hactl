@@ -4,8 +4,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
-import type { ActiveContext } from '../src/active.ts';
-import type { ContextDefinition } from '../src/contexts.ts';
 import {
   HaError,
   SshFailedError,
@@ -13,11 +11,13 @@ import {
   TimeoutError,
   UnauthorizedError,
   UnreachableError
-} from '../src/errors.ts';
-import { getConfig, getJson } from '../src/ha.ts';
-import { Secret } from '../src/secret.ts';
-import { createSshRunner, requireSshTarget, runRemote, shellQuote } from '../src/ssh.ts';
-import { openHa } from '../src/ws.ts';
+} from '../src/cli/errors.ts';
+import { getConfig, getJson } from '../src/ha/http.ts';
+import { createSshRunner, requireSshTarget, runRemote, shellQuote } from '../src/ha/ssh.ts';
+import { openHa } from '../src/ha/websocket.ts';
+import type { ActiveContext } from '../src/local/active.ts';
+import type { ContextDefinition } from '../src/local/contexts.ts';
+import { Secret } from '../src/local/secret.ts';
 import {
   FakeFetch,
   FakeHa,

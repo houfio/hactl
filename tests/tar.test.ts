@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseTar, tarBytes, TarError } from '../src/tar.ts';
+import { parseTar, tarBytes, TarError } from '../src/ha/tar.ts';
 
 const file = (path: string, content: string) => ({ path, bytes: Buffer.from(content) });
 

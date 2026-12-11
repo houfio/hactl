@@ -5,7 +5,7 @@ import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { openHttpStream, type HttpStream } from '../src/stream.ts';
+import { openHttpStream, type HttpStream } from '../src/ha/stream.ts';
 import {
   FakeFetch,
   FakeHa,

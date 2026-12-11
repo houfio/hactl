@@ -1,20 +1,18 @@
 import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../context.ts';
-import { printJson } from '../context.ts';
-import { UsageError } from '../errors.ts';
-import { withHa, type HaReader } from '../ha.ts';
-import {
-  toDevices,
-  toEntities,
-  toFloors,
-  toIntegrations,
-  toLabels,
-  toServices,
-  type ReadName
-} from '../resources.ts';
-import type { HaSession } from '../ws.ts';
-import { listFlags } from './get/read.ts';
-import { serviceTexts } from './get/services.ts';
+import type { HactlContext } from '../cli/context.ts';
+import { printJson } from '../cli/context.ts';
+import { UsageError } from '../cli/errors.ts';
+import { listFlags } from '../cli/list.ts';
+import { toDevices } from '../concepts/device.ts';
+import { toEntities } from '../concepts/entity.ts';
+import { toFloors } from '../concepts/floor.ts';
+import { toIntegrations } from '../concepts/integration.ts';
+import { toLabels } from '../concepts/label.ts';
+import { toServices } from '../concepts/service.ts';
+import { serviceTexts } from '../concepts/service.ts';
+import { withHa, type HaReader } from '../ha/http.ts';
+import type { ReadName } from '../ha/schemas.ts';
+import type { HaSession } from '../ha/websocket.ts';
 
 const defaultLimit = 20;
 

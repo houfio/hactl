@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildServiceData } from '../src/commands/service.ts';
+import { buildServiceData } from '../src/concepts/service.ts';
 import { jsonResponse, setup as baseSetup } from './helpers.ts';
 
 const state = (entity_id: string, value: string, attributes: Record<string, unknown> = {}) => ({

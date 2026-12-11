@@ -1,7 +1,14 @@
 import { buildCommand } from '@stricli/core';
-import { applyKinds, isApplyKind, runApply, type ApplyFlags, type ApplyKind } from '../apply.ts';
-import type { HactlContext } from '../context.ts';
-import { UsageError } from '../errors.ts';
+import {
+  applyKinds,
+  isApplyKind,
+  runApply,
+  type ApplyFlags,
+  type ApplyKind
+} from '../apply/apply.ts';
+import type { HactlContext } from '../cli/context.ts';
+import { UsageError } from '../cli/errors.ts';
+import { capabilityTable } from '../concepts/index.ts';
 
 /** Parses an --if-hash value: the 64-digit hex SHA-256 a dry run or get printed, lowercased. */
 function parseHash(input: string): string {
@@ -92,6 +99,10 @@ domain. Reloading an integration is \`hactl call homeassistant.reload_config_ent
 Most writes need an admin token; component writes need SSH
 (\`hactl ctx set --ssh\`). Nothing hactl writes is backed up: keep files in Git
 and review with \`hactl get\` and --dry-run.
+
+Per-concept capabilities:
+
+${capabilityTable()}
 
   hactl apply automation evening_lights --file auto.yaml
   hactl apply helper input_boolean.guest_mode --file guest.yaml --dry-run

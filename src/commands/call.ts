@@ -1,9 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { resolveActiveContext, type ActiveContext } from '../active.ts';
-import { printJson, type HactlContext } from '../context.ts';
-import { HaError, NotFoundError, TimeoutError, UsageError } from '../errors.ts';
-import { getJson, parseResult, withHa } from '../ha.ts';
+import { printJson, type HactlContext } from '../cli/context.ts';
+import { HaError, NotFoundError, TimeoutError, UsageError } from '../cli/errors.ts';
 import {
   buildServiceData,
   checkTargets,
@@ -14,7 +12,9 @@ import {
   targetedEntities,
   type ServiceFlags,
   type ServiceId
-} from './service.ts';
+} from '../concepts/service.ts';
+import { getJson, parseResult, withHa } from '../ha/http.ts';
+import { resolveActiveContext, type ActiveContext } from '../local/active.ts';
 
 interface CallFlags extends ServiceFlags {
   readonly dryRun?: boolean;

@@ -3,24 +3,24 @@ import { mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { type } from 'arktype';
-import { resolveActiveContext } from '../src/active.ts';
-import { contextDefinition, loadContexts } from '../src/contexts.ts';
 import {
   ConfigError,
   ContextNotFoundError,
   NoContextError,
   TokenMissingError,
   UsageError
-} from '../src/errors.ts';
-import { writeJsonFile } from '../src/json-file.ts';
-import type { Keychain } from '../src/keychain/index.ts';
-import { configFolder } from '../src/paths.ts';
+} from '../src/cli/errors.ts';
+import { resolveActiveContext } from '../src/local/active.ts';
+import { contextDefinition, loadContexts } from '../src/local/contexts.ts';
+import { writeJsonFile } from '../src/local/json-file.ts';
+import type { Keychain } from '../src/local/keychain/index.ts';
+import { configFolder } from '../src/local/paths.ts';
 import {
   clearGlobalContext,
   findProjectFile,
   loadSelection,
   setGlobalContext
-} from '../src/settings.ts';
+} from '../src/local/settings.ts';
 import { FakeFetch, FakeKeychain, hactl, tempDir } from './helpers.ts';
 
 test('config folder honors XDG_CONFIG_HOME, falling back to ~/.config when unset or empty', () => {

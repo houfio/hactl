@@ -1,10 +1,12 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { printJson, type HactlContext } from '../context.ts';
-import { HaCommandError, NotFoundError, UsageError } from '../errors.ts';
-import { parseResult, withHa } from '../ha.ts';
-import { compact, entityRegistry, nullableText, type states as stateList } from '../resources.ts';
-import type { HaSession } from '../ws.ts';
+import { printJson, type HactlContext } from '../cli/context.ts';
+import { HaCommandError, NotFoundError, UsageError } from '../cli/errors.ts';
+import { compact } from '../cli/util.ts';
+import { parseResult, withHa } from '../ha/http.ts';
+import type { entityRegistry } from '../ha/schemas.ts';
+import { nullableText, type states as stateList } from '../ha/schemas.ts';
+import type { HaSession } from '../ha/websocket.ts';
 
 const traceItem = type({
   run_id: 'string',

@@ -1,10 +1,10 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { resolveActiveContext } from '../active.ts';
-import { printJson, type HactlContext } from '../context.ts';
-import { HaError, TimeoutError, UsageError } from '../errors.ts';
-import { withHa } from '../ha.ts';
-import type { HaSession } from '../ws.ts';
+import { printJson, type HactlContext } from '../cli/context.ts';
+import { HaError, TimeoutError, UsageError } from '../cli/errors.ts';
+import { withHa } from '../ha/http.ts';
+import type { HaSession } from '../ha/websocket.ts';
+import { resolveActiveContext } from '../local/active.ts';
 
 // Below the reply timeout, so HA gets to report that it gave up.
 const renderSeconds = 5;

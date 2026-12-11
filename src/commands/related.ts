@@ -1,10 +1,10 @@
 import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../context.ts';
-import { printJson } from '../context.ts';
-import { NotFoundError, UsageError } from '../errors.ts';
-import { parseResult, withHa, type HaReader } from '../ha.ts';
-import { relatedResult, toRelated } from '../resources.ts';
-import type { HaSession } from '../ws.ts';
+import type { HactlContext } from '../cli/context.ts';
+import { printJson } from '../cli/context.ts';
+import { NotFoundError, UsageError } from '../cli/errors.ts';
+import { parseResult, withHa, type HaReader } from '../ha/http.ts';
+import { relatedResult } from '../ha/schemas.ts';
+import type { HaSession } from '../ha/websocket.ts';
 
 const entityKinds = ['automation', 'script', 'scene'] as const;
 const kinds = [
@@ -128,3 +128,13 @@ mismatched domain fails usage_error. An unknown ID fails not_found.
     });
   }
 });
+
+export function toRelated(result: typeof relatedResult.infer): Record<string, readonly string[]> {
+  return Object.fromEntries(
+    Object.entries(result)
+      .map(([kind, ids]) => [kind, [...ids].sort()] as const)
+      .sort(([a], [b]) => a.localeCompare(b))
+  );
+}
+
+/** `texts` holds HA's translations, which carry the names the registry mostly lacks. */

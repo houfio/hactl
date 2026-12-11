@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inspect } from 'node:util';
-import { ConfigError, UsageError } from '../src/errors.ts';
-import { Secret } from '../src/secret.ts';
+import { ConfigError, UsageError } from '../src/cli/errors.ts';
+import { Secret } from '../src/local/secret.ts';
 
 test('an error formats as code: message plus a hint line', () => {
   const error = new ConfigError('something broke', 'do this next');

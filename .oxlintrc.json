@@ -6,6 +6,10 @@
     "perf": "error",
     "suspicious": "error"
   },
+  "rules": {
+    "typescript/consistent-type-imports": "error",
+    "typescript/no-import-type-side-effects": "error"
+  },
   "env": {
     "builtin": true
   }

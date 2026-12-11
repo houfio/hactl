@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { contextEntry, tokenState } from '../src/entry.ts';
-import { KeychainUnavailableError } from '../src/errors.ts';
-import type { Keychain } from '../src/keychain/index.ts';
+import { KeychainUnavailableError } from '../src/cli/errors.ts';
+import { contextEntry, tokenState } from '../src/local/entry.ts';
+import type { Keychain } from '../src/local/keychain/index.ts';
 import { FakeKeychain } from './helpers.ts';
 
 test('the entry drops a trailing slash from the url and leaves out an absent ssh', () => {

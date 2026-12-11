@@ -1,17 +1,17 @@
 import { buildCommand } from '@stricli/core';
-import { resolveActiveContext, type ActiveContext } from '../active.ts';
-import { adminHint } from '../active.ts';
-import { printJson, type HactlContext } from '../context.ts';
+import { printJson, type HactlContext } from '../cli/context.ts';
 import {
   AdminRequiredError,
   HaCommandError,
   TimeoutError,
   UnreachableError,
   UsageError
-} from '../errors.ts';
-import { readHa } from '../ha.ts';
-import type { Connect } from '../socket.ts';
-import { openHa } from '../ws.ts';
+} from '../cli/errors.ts';
+import { readHa } from '../ha/http.ts';
+import type { Connect } from '../ha/socket.ts';
+import { openHa } from '../ha/websocket.ts';
+import { resolveActiveContext, type ActiveContext } from '../local/active.ts';
+import { adminHint } from '../local/active.ts';
 
 const defaultTimeout = 300;
 const connectTimeoutMs = 10_000;

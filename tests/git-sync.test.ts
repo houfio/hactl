@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { parseTar } from '../src/tar.ts';
+import { parseTar } from '../src/ha/tar.ts';
 import type { FakeSsh } from './helpers.ts';
 import { jsonResponse, remoteComponent, saveAsHa, setup as baseSetup, tempDir } from './helpers.ts';
 

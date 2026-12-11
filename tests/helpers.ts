@@ -2,16 +2,16 @@ import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '@stricli/core';
-import { app } from '../src/app.ts';
-import { tokenScrubbedOutput, type HactlContext } from '../src/context.ts';
-import type { Keychain } from '../src/keychain/index.ts';
-import type { ToolResult } from '../src/run.ts';
-import { Secret } from '../src/secret.ts';
-import type { Connect } from '../src/socket.ts';
-import type { SshRunner } from '../src/ssh.ts';
-import type { HttpStream } from '../src/stream.ts';
-import { tarBytes } from '../src/tar.ts';
-import { sha256 } from '../src/util.ts';
+import { app } from '../src/cli/app.ts';
+import { tokenScrubbedOutput, type HactlContext } from '../src/cli/context.ts';
+import { sha256 } from '../src/cli/util.ts';
+import type { ToolResult } from '../src/ha/run.ts';
+import type { Connect } from '../src/ha/socket.ts';
+import type { SshRunner } from '../src/ha/ssh.ts';
+import type { HttpStream } from '../src/ha/stream.ts';
+import { tarBytes } from '../src/ha/tar.ts';
+import type { Keychain } from '../src/local/keychain/index.ts';
+import { Secret } from '../src/local/secret.ts';
 
 export function tempDir(): Promise<string> {
   return mkdtemp(join(tmpdir(), 'hactl-test-'));
