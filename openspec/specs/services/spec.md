@@ -140,7 +140,7 @@ When HA does not answer a sent call, the command SHALL fail with `timeout`, sayi
 - **THEN** it fails with `timeout` and the hint names `hactl restart`
 
 ### Requirement: Optional response data
-With `--response`, `hactl call` SHALL ask HA for the response data of a service whose response is optional and print it as JSON, unchanged apart from redacted credentials, instead of the changed states. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
+With `--response`, `hactl call` SHALL ask HA for the response data of a service whose response is optional and print it as JSON, unchanged, instead of the changed states. Using `--response` on a service that returns none SHALL fail with `ha_error` carrying HA's message.
 
 #### Scenario: Script
 - **GIVEN** `script.report` returns data

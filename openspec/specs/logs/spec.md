@@ -5,107 +5,33 @@ Lets a person or script read and follow the logs of a Home Assistant instance, t
 
 ## Requirements
 
-### Requirement: Read the Core log
-`hactl logs` without a source SHALL print the most recent lines of the active context's Core log to standard output as plain text, oldest first, and exit. It SHALL NOT use SSH, need Supervisor or change the instance. HA's logger settings decide which levels are logged, and existing Core lines go back only to HA's last start.
+### Requirement: Print logs
+`hactl logs [<source>]` SHALL print the last lines of the Core log (no source), the Supervisor log (`supervisor`) or an app's log (its slug) as plain text, oldest first, without color codes, counting a record of several lines as that many lines. `--lines <n>` keeps the last `n`; by default all Core lines HA offers and 100 for other sources. Sources other than Core need Supervisor, else `ha_error`; an unknown slug fails with `not_found`.
 
-#### Scenario: Instance without Supervisor
-- **GIVEN** the instance has no Supervisor and the context has no `ssh`
-- **WHEN** the user runs `hactl logs`
-- **THEN** it prints the recent log lines and exits with code 0
-
-#### Scenario: Empty log
-- **WHEN** HA sends an empty initial log event
-- **THEN** it prints nothing and exits with code 0
-
-#### Scenario: No initial log event
-- **GIVEN** HA accepted the Core log subscription
-- **WHEN** no initial log event arrives within 10 seconds of acknowledgement
-- **THEN** it fails with `ha_error` and prints nothing to standard output
-
-### Requirement: Other log sources
-`hactl logs supervisor` SHALL print the Supervisor's log and `hactl logs <app>` the log of the app with that slug, in the same form. On an instance without Supervisor both SHALL fail with `ha_error`, saying the source needs Supervisor. An unknown slug SHALL fail with `not_found` naming it. For both finite and followed Supervisor or app reads, response headers SHALL have a 10-second deadline; the body has no deadline.
-
-#### Scenario: App log
-- **GIVEN** an installed app with slug `example_app`
-- **WHEN** the user runs `hactl logs example_app`
-- **THEN** it prints that app's recent log lines
+#### Scenario: Last lines
+- **WHEN** the user runs `hactl logs --lines 5`
+- **THEN** it prints at most 5 Core log lines, the newest last
 
 #### Scenario: No Supervisor
 - **WHEN** the user runs `hactl logs supervisor` against an instance without Supervisor
 - **THEN** it fails with `ha_error` saying it needs Supervisor, and standard output is empty
 
-#### Scenario: Unknown app
-- **WHEN** the user runs `hactl logs nope` against an instance with Supervisor
-- **THEN** it fails with `not_found` naming `nope`
-
-### Requirement: Plain lines
-Terminal color codes SHALL be removed from the lines of every source. A line is a line of text: a record spanning several is printed, redacted and counted as that many lines.
-
-#### Scenario: Colored line
-- **WHEN** a source delivers a line wrapped in color codes
-- **THEN** it is printed without them
-
-#### Scenario: Record of several lines
-- **WHEN** the newest record spans three lines and the user runs `hactl logs --lines 2`
-- **THEN** it prints the last two of them
-
-### Requirement: Limit the lines
-`--lines <n>` SHALL print at most the last `n` existing lines. Without it, the Core log prints all that HA offers and other sources print 100 lines. HA offers a limited tail of the Core log, so a larger `n` prints what there is.
-
-#### Scenario: Last lines
-- **WHEN** the user runs `hactl logs --lines 5`
-- **THEN** it prints at most 5 lines, the newest last
-
-#### Scenario: More than HA offers
-- **GIVEN** HA offers 100 lines
-- **WHEN** the user runs `hactl logs --lines 1000`
-- **THEN** it prints those 100 lines and exits with code 0
-
-#### Scenario: Not a count
-- **WHEN** the user runs `hactl logs --lines 0`
-- **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: One integration
-`--integration <domain>` SHALL limit the Core log to lines of that integration and the libraries it uses, including lines continuing such a record. An unknown integration SHALL fail with `not_found`. Combined with a source it SHALL fail with `usage_error`.
-
-#### Scenario: Unknown integration
-- **WHEN** the user runs `hactl logs --integration nope`
-- **THEN** it fails with `not_found` naming `nope`, and standard output is empty
+### Requirement: Logs of one integration
+`--integration <domain>` SHALL limit the Core log to lines of that integration and the libraries it uses, including lines continuing such a record. An unknown integration SHALL fail with `not_found`, and combining it with a source SHALL fail with `usage_error` before connecting.
 
 #### Scenario: With a source
 - **WHEN** the user runs `hactl logs supervisor --integration demo`
 - **THEN** it fails with `usage_error` and opens no connection
 
-### Requirement: Follow
-With `--follow`, `hactl logs` SHALL print the existing lines and then each new line as HA delivers it, until interrupted or the connection is lost, with no deadline after startup and no matter how long the log is silent. `--follow` SHALL have no short form. It SHALL work with `--lines`, `--integration` and every source.
+### Requirement: Follow logs
+With `--follow`, `hactl logs` SHALL print the existing lines and then each new line as HA delivers it, with no deadline however quiet the log is. Ctrl+C or a closed standard output SHALL end it with code 0. Any other end of the connection, also a normal close by HA, SHALL fail with `unreachable` without reconnecting; a Core log connection that stops answering SHALL be detected within 60 seconds.
 
 #### Scenario: New line
 - **GIVEN** `hactl logs --follow` is running
 - **WHEN** HA logs a warning
 - **THEN** it is printed without restarting the command
 
-#### Scenario: Quiet log
-- **GIVEN** `hactl logs example_app --follow` is running
-- **WHEN** nothing is logged for 10 minutes
-- **THEN** the command is still running
-
-#### Scenario: Closed pipe
-- **WHEN** the reader of standard output closes it
-- **THEN** the command ends with code 0 and prints no error
-
-#### Scenario: User interrupt
-- **GIVEN** `hactl logs --follow` is following a log
-- **WHEN** the user presses Ctrl+C
-- **THEN** the command ends with code 0 and prints no error
-
-### Requirement: Lost while following
-When the connection ends other than by the user interrupting, `--follow` SHALL fail with `unreachable`, also when HA closed it normally, following the [shared CLI error contract](../cli/spec.md). It SHALL NOT reconnect. While following the Core log, a connection that stops answering SHALL be detected within 60 seconds.
-
 #### Scenario: Restart
 - **GIVEN** `hactl logs --follow` is running
 - **WHEN** HA restarts and closes the connection normally
 - **THEN** it fails with `unreachable`, after the lines already printed
-
-#### Scenario: Silent network loss
-- **WHEN** the network drops without closing the connection while following the Core log
-- **THEN** it fails with `unreachable` within 60 seconds

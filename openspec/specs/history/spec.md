@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or AI agent read compact, redacted state history for one or more entities over a bounded time window, covering continuous sensors that Home Assistant excludes from the logbook, without changing the instance.
+Lets a person or AI agent read compact state history for one or more entities over a bounded time window, covering continuous sensors that Home Assistant excludes from the logbook, without changing the instance.
 
 ## Requirements
 
@@ -20,7 +20,7 @@ Lets a person or AI agent read compact, redacted state history for one or more e
 
 #### Scenario: Include attributes
 - **WHEN** the user runs `hactl history sensor.kitchen_temp --attributes --limit 5`
-- **THEN** it prints at most 5 redacted state entries including attributes
+- **THEN** it prints at most 5 state entries including attributes
 
 ### Requirement: Time window
 `hactl history` SHALL follow the [logbook time-window rules](../logbook/spec.md#requirement-time-window) for `--since` and `--until`, including validation and defaults.

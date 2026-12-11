@@ -6,31 +6,6 @@ Lets a person or script see what happened on an instance over a time window, and
 
 ## Requirements
 
-### Requirement: Read the logbook
-`hactl logbook` SHALL print the logbook entries of the active context for a time window as a JSON array, oldest first. It SHALL NOT use SSH, call a service, need an admin token or change the instance. Help SHALL send readers to `hactl history` for sensors with a unit of measurement.
-
-#### Scenario: Entries
-- **GIVEN** `light.kitchen` was turned on 10 minutes ago
-- **WHEN** the user runs `hactl logbook`
-- **THEN** it prints an entry for `light.kitchen` with state `on`, and exits with code 0
-
-#### Scenario: Nothing happened
-- **WHEN** the window holds no entries
-- **THEN** it prints `[]` and exits with code 0
-
-### Requirement: Logbook entries
-Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives them, `name`, `message`, `entity`, `state`, `domain`, `source`, `context` and `run`. When HA names what caused the entry, the entry SHALL have `cause` with, as given, `event`, `service` (as `<domain>.<service>`), `entity`, `name`, `message`, `state`, `source` and `user`.
-
-#### Scenario: Caused by an automation
-- **GIVEN** `automation.hall_light` turned on `light.hall`
-- **WHEN** the user runs `hactl logbook --entity light.hall`
-- **THEN** the entry for `light.hall` has `cause` naming `automation.hall_light`
-
-#### Scenario: Caused by a service call
-- **GIVEN** a user turned on `light.hall` with `light.turn_on`
-- **WHEN** the user runs `hactl logbook --entity light.hall`
-- **THEN** the entry has `cause` with `service` `light.turn_on` and that user's `user` id
-
 ### Requirement: Time window
 `--since` and `--until` SHALL each take a duration before now, as a whole number with `s`, `m`, `h` or `d`, or an ISO 8601 date, or date and time. A date and time without an offset is this machine's local time, and a date alone is its local midnight. Without them the window is the last hour, ending now. A value that cannot be read, a start in the future, or a start not before the end SHALL fail with `usage_error` without opening a connection. The end MAY be in the future.
 
@@ -76,14 +51,15 @@ Each entry SHALL have `time` as an ISO 8601 UTC timestamp and, when HA gives the
 - **WHEN** the user runs `hactl logbook --entity sensor.outside_temperature`
 - **THEN** it prints `[]`, as HA keeps such sensors out of the logbook
 
-### Requirement: Bound logbook result rows
-`hactl logbook --limit <n>` SHALL return at most the newest `n` matching entries in their oldest-first order.
+### Requirement: Print logbook entries
+`hactl logbook` SHALL print the logbook entries of the time window as a JSON array, oldest first, each with an ISO 8601 UTC `time` and the fields HA gives (`name`, `message`, `entity`, `state`, `context` and others), plus `cause` when HA names what caused it, with services as `<domain>.<service>`. `--limit <n>` SHALL keep the newest `n`. It SHALL NOT need an admin token or change the instance; help SHALL point to `hactl history` for sensors with a unit.
 
-#### Scenario: Keep newest results in chronological order
-- **GIVEN** three matching entries ordered from oldest to newest
-- **WHEN** logbook is run with `--limit 2`
-- **THEN** it prints the newest two, with the older of the two first
+#### Scenario: Caused by an automation
+- **GIVEN** `automation.hall_light` turned on `light.hall`
+- **WHEN** the user runs `hactl logbook --entity light.hall`
+- **THEN** the entry for `light.hall` has `cause` naming `automation.hall_light`
 
-#### Scenario: Invalid bound
-- **WHEN** logbook is run with `--limit 0`
-- **THEN** it fails with `usage_error` without contacting HA
+#### Scenario: Keep the newest
+- **GIVEN** three matching entries
+- **WHEN** the user runs `hactl logbook --limit 2`
+- **THEN** it prints the newest two, the older of the two first

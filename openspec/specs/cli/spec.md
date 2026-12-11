@@ -73,7 +73,7 @@ The positive count flags (`--limit`, `--lines` and `watch --count`) SHALL accept
 - **THEN** it names every read-only command, the writers that only change this machine, every command that can change the instance, and explains the metadata-based limit on `query`
 
 ### Requirement: Self-describing help
-Every command and group `--help` SHALL document its arguments, flags with defaults, output shape, effects, failure modes, prerequisites (admin token, Supervisor, SSH), retention and redaction limits, and how its IDs connect to other commands.
+Every command and group `--help` SHALL document its arguments, flags with defaults, output shape, effects, failure modes, prerequisites (admin token, Supervisor, SSH), retention limits, and how its IDs connect to other commands.
 
 #### Scenario: Command help
 - **WHEN** the user runs `hactl call --help`
