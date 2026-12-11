@@ -11,6 +11,8 @@ import {
 } from '../apply/apply.ts';
 import { parseYamlMapping } from '../apply/input.ts';
 import { liveReferences, type ReferenceSets } from '../apply/refs.ts';
+import { configHash } from '../apply/store.ts';
+import type { LiveRead } from '../apply/types.ts';
 import { type HactlContext, printJson } from '../cli/context.ts';
 import { UsageError, ConfigError, ConflictError, NotFoundError } from '../cli/errors.ts';
 import { errorMessage } from '../cli/util.ts';
@@ -53,12 +55,13 @@ const layout = `The workspace is the current directory: \`automations/<id>.yaml\
 \`dashboards/<url-path>.yaml\` and \`custom_components/<domain>/\` (mirrored
 exactly). Each file holds what \`hactl apply --file\` accepts for its kind, and
 storage configs cannot use \`!secret\`, so pulled files may hold credentials
-such as webhook IDs. Everything else — including \`hactl-lock.json\`, which lists
-the managed IDs per kind — is ignored; remove an ID from the lock by hand to
-stop managing it. Committing a \`.hactl.json\` ("context") in the workspace pins
+such as webhook IDs. \`hactl-lock.json\` records the sha256 hash of each managed
+item's file form as last pulled or pushed — it is how sync sees edits made on the
+other side. Remove an ID from the lock by hand to stop managing it; every other
+file is ignored. Committing a \`.hactl.json\` ("context") in the workspace pins
 the target context for every clone.`;
 
-const pullCommand = buildCommand<Record<string, never>, [SyncKind?, string?], HactlContext>({
+const pullCommand = buildCommand<{ force?: boolean }, [SyncKind?, string?], HactlContext>({
   docs: {
     brief: 'Write live items into the workspace and lock them',
     fullDescription: `Write live items into the workspace and lock them
@@ -67,19 +70,33 @@ ${layout}
 
 With <kind> <id>, writes the live item's file form to its workspace path
 (replacing an existing file, or mirroring the live tree for a component) and
-adds the ID to hactl-lock.json. An item \`hactl get\` cannot read in file form,
-such as a YAML-defined automation, fails as \`get\` does and writes nothing.
-Every string scalar a YAML 1.1 or 1.2 parser would resolve to anything but
-that string — a number, boolean, null or date — is written double-quoted.
-Without arguments, refreshes every locked ID and removes the file and lock
-entry of any ID HA no longer has. Pull changes only this machine — it never
-writes to Home Assistant and never invokes Git.
+records its hash in hactl-lock.json. An item \`hactl get\` cannot read in file
+form, such as a YAML-defined automation, fails as \`get\` does and writes
+nothing. Every string scalar a YAML 1.1 or 1.2 parser would resolve to anything
+but that string — a number, boolean, null or date — is written double-quoted.
+
+A file that already matches the live item is left byte-for-byte untouched, so
+its comments and formatting survive. A file with local edits — content that no
+longer matches its lock hash, or an unlocked file that differs from live — is
+left alone: without arguments pull lists it in "skipped", with arguments it
+fails with \`conflict\`. --force overwrites it either way.
+
+Without arguments, refreshes every locked ID and prints
+{ "pulled", "removed", "skipped" }: removed for items HA no longer has (file
+and lock entry dropped, unless the file has local edits). Pull changes only
+this machine — it never writes to Home Assistant and never invokes Git.
 
   hactl sync pull
   hactl sync pull automation evening_lights`
   },
   parameters: {
-    flags: {},
+    flags: {
+      force: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Overwrite files with local edits instead of skipping or failing'
+      }
+    },
     positional: {
       kind: 'tuple',
       parameters: [
@@ -93,16 +110,16 @@ writes to Home Assistant and never invokes Git.
       ]
     }
   },
-  async func(this: HactlContext, _flags, kind, id) {
+  async func(this: HactlContext, flags, kind, id) {
     if ((kind === undefined) !== (id === undefined)) {
       throw new UsageError('sync pull takes both <kind> and <id>, or neither');
     }
-    await syncPull(this, kind, id);
+    await syncPull(this, kind, id, flags.force === true);
   }
 });
 
 const pushCommand = buildCommand<
-  { dryRun?: boolean; allowUnknownRefs?: boolean },
+  { dryRun?: boolean; allowUnknownRefs?: boolean; force?: boolean },
   [],
   HactlContext
 >({
@@ -127,14 +144,17 @@ completed. On success prints { "operations", "restartRequired" }: one
 { "kind", "id", "operation" } per write and restartRequired when a component
 changed — push never reloads, checks the configuration or restarts HA.
 
-The workspace is the source of truth: push overwrites HA-side edits made since
-the last pull without detecting them. Before pushing, run \`hactl sync pull\`,
-inspect \`git diff\`, then \`hactl sync push --dry-run\`.
+Push refuses with \`conflict\`, before writing anything, when a locked item
+changed or disappeared in Home Assistant since its lock hash was recorded.
+Resolve it with \`hactl sync pull <kind> <id>\` and \`git diff\`, or pass
+--force to overwrite anyway. An item edited identically on both sides is a
+no-op that only refreshes the lock. Run \`hactl sync push --dry-run\` before
+pushing to review this.
 
 --dry-run writes nothing — not HA, the workspace or the lock — and prints the
 planned non-noop operations as a JSON array of
 { "kind", "id", "operation", "diff", "issues" }, as \`hactl apply --dry-run\`
-reports them.
+reports them, adding "conflict": true to each one push would refuse.
 
   hactl sync push
   hactl sync push --dry-run`
@@ -150,6 +170,11 @@ reports them.
         kind: 'boolean',
         optional: true,
         brief: 'Write even when a referenced id does not exist'
+      },
+      force: {
+        kind: 'boolean',
+        optional: true,
+        brief: 'Write even when an item changed in Home Assistant'
       }
     },
     positional: { kind: 'tuple', parameters: [] }
@@ -168,9 +193,13 @@ export const syncRoutes = buildRouteMap({
 ${layout}
 
 \`hactl sync pull\` writes live items into the workspace and locks them;
-\`hactl sync push\` applies the workspace to Home Assistant. hactl keeps no
-state outside the workspace, never invokes Git and never reloads or restarts:
-the files, the lock and Home Assistant are all there is.
+\`hactl sync push\` applies the workspace to Home Assistant. The lock hashes
+make both sides visible: push reports \`conflict\` for items that changed or
+vanished in Home Assistant, and pull skips files with local edits — \`--force\`
+overrides either check, and \`sync push --dry-run\` previews it all. hactl
+keeps no state outside the workspace, never invokes Git and never reloads or
+restarts: the files, the lock and Home Assistant are all there is. Keep the
+workspace's \`.hactl.json\` committed so every clone targets the same context.
 
   hactl sync pull automation evening_lights
   hactl sync pull
@@ -181,7 +210,7 @@ the files, the lock and Home Assistant are all there is.
 
 const lockName = 'hactl-lock.json';
 
-type SyncLock = Partial<Record<SyncKind, string[]>>;
+type SyncLock = Partial<Record<SyncKind, Record<string, string>>>;
 
 const itemPath = (kind: SyncKind, id: string): string =>
   kind === 'component' ? `${syncFolders['component']!}/${id}` : `${syncFolders[kind]!}/${id}.yaml`;
@@ -204,31 +233,38 @@ async function readLock(root: string): Promise<SyncLock> {
     throw new ConfigError(`${lockName} is not valid JSON`);
   }
   if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-    throw new ConfigError(`${lockName} must be an object mapping sync kinds to id lists`);
+    throw new ConfigError(`${lockName} must be an object mapping sync kinds to id hashes`);
   }
   const lock: SyncLock = {};
   for (const [kind, ids] of Object.entries(data)) {
     if (!isSyncKind(kind)) {
       throw new ConfigError(`${lockName} has unknown kind "${kind}"`);
     }
-    if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
-      throw new ConfigError(`${lockName} "${kind}" is not a list of id strings`);
+    if (ids === null || typeof ids !== 'object' || Array.isArray(ids)) {
+      throw new ConfigError(`${lockName} "${kind}" is not an object mapping ids to hashes`);
     }
-    if (new Set(ids).size !== ids.length) {
-      throw new ConfigError(`${lockName} "${kind}" has duplicate ids`);
+    const hashes: Record<string, string> = {};
+    for (const [id, hash] of Object.entries(ids)) {
+      if (!validId(kind, id)) {
+        throw new ConfigError(`${lockName} "${kind}" has an invalid id: "${id}"`);
+      }
+      if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) {
+        throw new ConfigError(`${lockName} "${kind}" "${id}" does not hold a SHA-256 hash`);
+      }
+      hashes[id] = hash;
     }
-    lock[kind] = ids;
+    lock[kind] = hashes;
   }
   return lock;
 }
 
 /** Writes the lock with only non-empty kinds, in spec order, ids sorted. */
 async function writeLock(root: string, lock: SyncLock): Promise<void> {
-  const data: Record<string, string[]> = {};
+  const data: Record<string, Record<string, string>> = {};
   for (const kind of syncKinds) {
     const ids = lock[kind];
-    if (ids !== undefined && ids.length > 0) {
-      data[kind] = [...ids].sort();
+    if (ids !== undefined && Object.keys(ids).length > 0) {
+      data[kind] = Object.fromEntries(Object.entries(ids).sort(([a], [b]) => a.localeCompare(b)));
     }
   }
   await writeJsonFile(join(root, lockName), data, 0o666);
@@ -301,19 +337,80 @@ async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
 }
 /* eslint-enable no-await-in-loop */
 
-/** Pulls one live item into the workspace. Returns 'gone' when HA confirms it absent. */
+/** The lock hash of a live read: the manifest hash for a component, else the file form's. */
+function lockHashOf(kind: SyncKind, live: LiveRead & { readonly absent: false }): string {
+  return kind === 'component' ? live.hash : configHash(live.form);
+}
+
+interface WorkspaceFileState {
+  readonly exists: boolean;
+  /** The canonical hash of the file's form; undefined when it fails to read or parse. */
+  readonly hash?: string;
+}
+
+/** A file that cannot be parsed into a canonical form counts as locally edited. */
+async function workspaceFileState(
+  env: ApplyEnv,
+  kind: SyncKind,
+  id: string,
+  file: string,
+  live: LiveRead
+): Promise<WorkspaceFileState> {
+  let text: string;
+  try {
+    text = await readFile(file, 'utf8');
+  } catch (exc) {
+    if (isNotFound(exc)) {
+      return { exists: false };
+    }
+    throw exc;
+  }
+  try {
+    const input = parseYamlMapping(text, `"${itemPath(kind, id)}"`);
+    const { form } = await adapters[kind]!.prepare(env, id, input, live);
+    return { exists: true, hash: configHash(form) };
+  } catch {
+    return { exists: true };
+  }
+}
+
+type PullOutcome =
+  | { readonly result: 'pull'; readonly hash: string }
+  | { readonly result: 'gone'; readonly safe: boolean }
+  | { readonly result: 'skip' };
+
+/**
+ * Pulls one live item into the workspace. 'gone' reports whether removing the
+ * file is safe; 'skip' is a file with local edits and no --force.
+ */
 async function pullItem(
   env: ApplyEnv,
   root: string,
   kind: SyncKind,
-  id: string
-): Promise<'pull' | 'gone'> {
+  id: string,
+  locked: string | undefined,
+  force: boolean
+): Promise<PullOutcome> {
   const { context, active } = env;
+  const dir = await assertFolder(root, kind);
   if (kind === 'component') {
     const scope = componentScope(active.context);
+    const target = join(dir, id);
     const manifest = await remoteManifest(context.ssh, scope, id);
+    const local = await localManifest(target).catch(() => undefined);
     if (manifest.absent) {
-      return 'gone';
+      const safe =
+        force === true || (local !== undefined && (local.absent || local.hash === locked));
+      return { result: 'gone', safe };
+    }
+    // A matching manifest skips the tree fetch entirely.
+    if (local !== undefined && !local.absent && local.hash === manifest.hash) {
+      return { result: 'pull', hash: manifest.hash };
+    }
+    const edited =
+      local === undefined || (!local.absent && (locked === undefined || local.hash !== locked));
+    if (edited && force !== true) {
+      return { result: 'skip' };
     }
     const entries = await fetchComponentTree(context.ssh, scope, id);
     if (manifestHash(componentBytesManifest(entries)) !== manifest.hash) {
@@ -323,28 +420,39 @@ async function pullItem(
       path: entry.path,
       bytes: scrubBytes(entry.bytes, active.token)
     }));
-    await assertFolder(root, kind);
     await writeComponentTree(
-      join(root, syncFolders['component']!, id),
+      target,
       new Map(files.map((entry) => [entry.path, entry.bytes])),
       manifestHash(componentBytesManifest(files)),
       'replace'
     );
-    return 'pull';
+    return { result: 'pull', hash: manifest.hash };
   }
   const adapter = adapters[kind]!;
   const live = await adapter.read(env, id);
+  const file = join(dir, `${id}.yaml`);
+  const state = await workspaceFileState(env, kind, id, file, live);
   if (live.absent) {
-    return 'gone';
+    return {
+      result: 'gone',
+      safe: force === true || !state.exists || state.hash === locked
+    };
   }
   if (live.readOnly !== undefined) {
     throw new ConflictError(`${kind} "${id}" is ${live.readOnly} and cannot be synced`);
   }
-  const dir = await assertFolder(root, kind);
-  const file = join(dir, `${id}.yaml`);
+  const liveHash = configHash(live.form);
+  if (state.exists && state.hash === liveHash) {
+    return { result: 'pull', hash: liveHash };
+  }
+  const edited =
+    state.exists && (state.hash === undefined || locked === undefined || state.hash !== locked);
+  if (edited && force !== true) {
+    return { result: 'skip' };
+  }
   await mkdir(dir, { recursive: true });
   await writeFile(file, scrubText(serializeForm(live.form), active.token));
-  return 'pull';
+  return { result: 'pull', hash: liveHash };
 }
 
 /** Whether YAML 1.1 or 1.2 reads the string as another value; silent as `parse` warns on `!foo`. */
@@ -395,13 +503,14 @@ async function assertFolder(root: string, kind: SyncKind): Promise<string> {
 export async function syncPull(
   context: HactlContext,
   kind: SyncKind | undefined,
-  id: string | undefined
+  id: string | undefined,
+  force: boolean
 ): Promise<void> {
   const root = context.cwd;
   const lock = await readLock(root);
   const targets =
     kind === undefined
-      ? syncKinds.flatMap((k) => (lock[k] ?? []).map((item) => ({ kind: k, id: item })))
+      ? syncKinds.flatMap((k) => Object.keys(lock[k] ?? {}).map((item) => ({ kind: k, id: item })))
       : [{ kind, id: id! }];
   if (kind !== undefined) {
     adapters[kind]!.checkId(id!);
@@ -412,23 +521,44 @@ export async function syncPull(
   }
   const pulled: { kind: SyncKind; id: string }[] = [];
   const removed: { kind: SyncKind; id: string }[] = [];
+  const skipped: { kind: SyncKind; id: string }[] = [];
   const run = async ({ session }: { session: HaSession }): Promise<void> => {
     const env: ApplyEnv = { context, active, session };
     /* eslint-disable no-await-in-loop -- Pulls run in lock order; the first read failure stops the command. */
     for (const target of targets) {
-      const result = await pullItem(env, root, target.kind, target.id);
-      if (result === 'gone') {
+      const outcome = await pullItem(
+        env,
+        root,
+        target.kind,
+        target.id,
+        lock[target.kind]?.[target.id],
+        force
+      );
+      if (outcome.result === 'pull') {
+        lock[target.kind] = { ...(lock[target.kind] ?? {}), [target.id]: outcome.hash };
+        pulled.push(target);
+      } else if (outcome.result === 'skip') {
+        if (kind !== undefined) {
+          throw new ConflictError(
+            `"${itemPath(target.kind, target.id)}" has local edits`,
+            'Commit or stash them, or pass --force.'
+          );
+        }
+        skipped.push(target);
+      } else {
         if (kind !== undefined) {
           throw new NotFoundError(`${target.kind} "${target.id}" does not exist`);
         }
-        await rm(join(root, itemPath(target.kind, target.id)), { recursive: true, force: true });
-        lock[target.kind] = (lock[target.kind] ?? []).filter((item) => item !== target.id);
-        removed.push(target);
-      } else {
-        if (!(lock[target.kind] ?? []).includes(target.id)) {
-          lock[target.kind] = [...(lock[target.kind] ?? []), target.id];
+        if (outcome.safe) {
+          await rm(join(root, itemPath(target.kind, target.id)), {
+            recursive: true,
+            force: true
+          });
+          delete lock[target.kind]?.[target.id];
+          removed.push(target);
+        } else {
+          skipped.push(target);
         }
-        pulled.push(target);
       }
     }
     /* eslint-enable no-await-in-loop */
@@ -436,7 +566,7 @@ export async function syncPull(
   };
   await withHa(context, run, active);
   if (kind === undefined) {
-    printJson(context, { pulled, removed });
+    printJson(context, { pulled, removed, skipped });
   } else {
     printJson(context, { kind, id, path: itemPath(kind, id!) });
   }
@@ -485,7 +615,11 @@ interface PlannedOp {
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(
   context: HactlContext,
-  flags: { readonly dryRun?: boolean; readonly allowUnknownRefs?: boolean }
+  flags: {
+    readonly dryRun?: boolean;
+    readonly allowUnknownRefs?: boolean;
+    readonly force?: boolean;
+  }
 ): Promise<void> {
   const root = context.cwd;
   const items = await scanWorkspace(root);
@@ -502,7 +636,7 @@ export async function syncPush(
   }
   /* eslint-enable no-await-in-loop */
   for (const kind of syncKinds) {
-    for (const id of lock[kind] ?? []) {
+    for (const id of Object.keys(lock[kind] ?? {})) {
       if (!present.has(`${kind}:${id}`)) {
         ops.push({ kind, id, remove: true });
       }
@@ -561,17 +695,42 @@ export async function syncPush(
         .sort((a, b) => rank(b.op.kind) - rank(a.op.kind))
     ];
 
+    // A locked item conflicts when its live hash moved — including its deletion in HA.
+    const conflicts = ordered.filter(({ op, plan }) => {
+      const locked = lock[op.kind]?.[op.id];
+      return (
+        locked !== undefined &&
+        plan !== undefined &&
+        plan.operation !== 'noop' &&
+        (plan.live.absent || lockHashOf(op.kind, plan.live) !== locked)
+      );
+    });
+    const conflicted = new Set(conflicts.map(({ op }) => `${op.kind}:${op.id}`));
+
     if (flags.dryRun === true) {
       const previews: unknown[] = [];
       /* eslint-disable no-await-in-loop -- Previews print in write order. */
       for (const { op, plan } of ordered) {
         if (plan !== undefined && plan.operation !== 'noop' && op.alreadyGone !== true) {
-          previews.push(await previewPlan(env, plan));
+          const preview = await previewPlan(env, plan);
+          if (conflicted.has(`${op.kind}:${op.id}`)) {
+            preview['conflict'] = true;
+          }
+          previews.push(preview);
         }
       }
       /* eslint-enable no-await-in-loop */
       printJson(context, previews);
       return;
+    }
+
+    if (conflicts.length > 0 && flags.force !== true) {
+      throw new ConflictError(
+        `changed in Home Assistant since the lock recorded them: ${conflicts
+          .map(({ op }) => `${op.kind} "${op.id}"`)
+          .join(', ')}`,
+        'Run `hactl sync pull <kind> <id>` and inspect `git diff`, or pass --force.'
+      );
     }
 
     if (flags.allowUnknownRefs !== true) {
@@ -592,21 +751,27 @@ export async function syncPush(
     for (const { op, plan } of ordered) {
       try {
         if (op.alreadyGone === true) {
-          lock[op.kind] = (lock[op.kind] ?? []).filter((item) => item !== op.id);
+          delete lock[op.kind]?.[op.id];
         } else if (plan !== undefined && plan.operation !== 'noop') {
-          const { id: writtenId, extras } = await commitPlan(env, plan);
+          const { id: writtenId, hash, extras } = await commitPlan(env, plan);
           if (extras['restartRequired'] === true) {
             restartRequired = true;
           }
           operations.push({ kind: op.kind, id: writtenId, operation: plan.operation });
           if (plan.operation === 'delete') {
-            lock[op.kind] = (lock[op.kind] ?? []).filter((item) => item !== op.id);
-          } else if (!(lock[op.kind] ?? []).includes(writtenId)) {
-            lock[op.kind] = [...(lock[op.kind] ?? []), writtenId];
+            delete lock[op.kind]?.[op.id];
+          } else {
+            lock[op.kind] = {
+              ...(lock[op.kind] ?? {}),
+              [writtenId]: op.kind === 'component' ? hash! : configHash(plan.desired!.form)
+            };
           }
-        } else if (!(lock[op.kind] ?? []).includes(op.id)) {
-          // A file matching HA exactly is a takeover even when it is a no-op.
-          lock[op.kind] = [...(lock[op.kind] ?? []), op.id];
+        } else if (plan !== undefined && plan.live.absent === false) {
+          // A noop still records the live hash: takeovers and same edits on both sides.
+          lock[op.kind] = {
+            ...(lock[op.kind] ?? {}),
+            [op.id]: lockHashOf(op.kind, plan.live)
+          };
         }
         await writeLock(root, lock);
       } catch (error) {

@@ -98,13 +98,17 @@ over SSH. Reloading an integration is `hactl call homeassistant.reload_config_en
 `hactl sync` keeps a folder of config files in Git and Home Assistant in step.
 `sync pull <kind> <id>` writes the live item to `automations/<id>.yaml`,
 `scripts/<id>.yaml`, `scenes/<id>.yaml`, `helpers/<domain>.<id>.yaml`,
-`dashboards/<url-path>.yaml` or `custom_components/<domain>/`, and lists its ID
-in `hactl-lock.json`; `sync pull` refreshes every locked ID. `sync push`
-applies the workspace back: new files create, locked files update, locked IDs
-without a file are deleted, and `sync push --dry-run` previews it all.
+`dashboards/<url-path>.yaml` or `custom_components/<domain>/`, and records the
+hash of its file form in `hactl-lock.json`; `sync pull` refreshes every locked
+ID, leaves files that already match untouched and lists files with local edits
+in `skipped`. `sync push` applies the workspace back: new files create, locked
+files update, and locked IDs without a file are deleted.
 
-The workspace is the source of truth — push overwrites HA-side edits made since
-the last pull, so run `sync pull` and inspect `git diff` first. See
+The lock hashes guard both directions — push refuses with `conflict` when an
+item changed or vanished in Home Assistant since its hash was recorded, and a
+targeted pull refuses to replace a locally edited file. Resolve with
+`sync pull <kind> <id>` and `git diff`, or pass `--force` to overwrite anyway;
+`sync push --dry-run` previews everything and marks conflicts. See
 `hactl sync --help`.
 
 ### Troubleshoot

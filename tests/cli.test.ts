@@ -100,7 +100,7 @@ test('sync help documents the layout, the lock and the push caveats', async () =
   const overview = await hactl(['sync', '--help'], { home });
   assert.match(overview.stdout, /never invokes Git/);
   const pull = await hactl(['sync', 'pull', '--help'], { home });
-  assert.match(pull.stdout, /changes only this machine/);
+  assert.match(pull.stdout, /changes only\s+this machine/);
 });
 
 test('apply help states the special write rules', async () => {
