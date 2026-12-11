@@ -336,7 +336,6 @@ async function setup() {
     })
   );
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const state = await tempDir();
   const keychain = new FakeKeychain();
   keychain.tokens.set('home', 'token-value');
   const ha = new FakeHa();
@@ -348,10 +347,9 @@ async function setup() {
       keychain,
       ha,
       ssh,
-      env: { XDG_STATE_HOME: state },
       ...(now === undefined ? {} : { now })
     });
-  return { run, ssh, ha, home, state };
+  return { run, ssh, ha, home };
 }
 
 interface RemoteComponent {

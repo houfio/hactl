@@ -70,54 +70,34 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
   );
 });
 
-test('sync help explains where baselines live and how to recover them', async () => {
+test('sync help documents the layout, the lock and the push caveats', async () => {
   const home = await tempDir();
   /* eslint-disable no-await-in-loop -- Each case checks a different command's help. */
   for (const args of [
     ['sync', '--help'],
-    ['sync', 'enroll', '--help'],
-    ['sync', 'plan', '--help'],
-    ['sync', 'adopt', '--help']
+    ['sync', 'pull', '--help'],
+    ['sync', 'push', '--help']
   ]) {
     const result = await hactl(args, { home });
     const command = args.join(' ');
     assert.equal(result.exitCode, 0, command);
-    assert.match(result.stdout, /hactl\/sync\)/, command);
-    assert.match(result.stdout, /without baselines/, command);
-    assert.match(result.stdout, /converged/, command);
-    assert.match(result.stdout, /--overwrite/, command);
+    assert.match(result.stdout, /automations\/<id>\.yaml/, command);
+    assert.match(result.stdout, /custom_components\/<domain>/, command);
+    assert.match(result.stdout, /hactl-lock\.json/, command);
+    assert.match(result.stdout, /!secret/, command);
+    assert.match(result.stdout, /webhook/, command);
+    assert.match(result.stdout, /\.hactl\.json/, command);
   }
   /* eslint-enable no-await-in-loop */
-  const plan = await hactl(['sync', 'plan', '--help'], { home });
-  assert.equal(plan.exitCode, 0);
-  assert.match(plan.stdout, /inserted/);
-  assert.match(plan.stdout, /"moved"/);
-  assert.match(plan.stdout, /never\s+change a shape/);
-  assert.match(plan.stdout, /10,000\s+element pairs/);
-  assert.match(plan.stdout, /--summary/);
-  const adopt = await hactl(['sync', 'adopt', '--help'], { home });
-  assert.equal(adopt.exitCode, 0);
-  assert.match(adopt.stdout, /--path/);
-  assert.match(adopt.stdout, /\{id\}/);
-  assert.match(adopt.stdout, /layout/);
-  assert.match(adopt.stdout, /manifest edit/);
+  const push = await hactl(['sync', 'push', '--help'], { home });
+  assert.equal(push.exitCode, 0);
+  assert.match(push.stdout, /git diff/);
+  assert.match(push.stdout, /dry-run/);
+  assert.match(push.stdout, /helpers, scripts, scenes, automations,\s*dashboards, components/);
   const overview = await hactl(['sync', '--help'], { home });
-  assert.equal(overview.exitCode, 0);
-  assert.match(overview.stdout, /layout/);
-  assert.match(overview.stdout, /\{id\}/);
-  assert.match(plan.stdout, /pruned/);
-  assert.match(plan.stdout, /sync release/);
-  assert.match(plan.stdout, /apply integration <entry-id> --delete/);
-  assert.match(plan.stdout, /YAML\s+configuration is not detected/);
-  assert.match(overview.stdout, /owned set/);
-  assert.match(overview.stdout, /purges a pruned component/);
+  assert.match(overview.stdout, /never invokes Git/);
   const pull = await hactl(['sync', 'pull', '--help'], { home });
-  assert.equal(pull.exitCode, 0);
-  assert.match(pull.stdout, /accept-deletion/);
-  const release = await hactl(['sync', 'release', '--help'], { home });
-  assert.equal(release.exitCode, 0);
-  assert.match(release.stdout, /not contacted/);
-  assert.match(release.stdout, /baseline/);
+  assert.match(pull.stdout, /changes only this machine/);
 });
 
 test('apply help states the special write rules', async () => {

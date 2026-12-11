@@ -75,7 +75,6 @@ async function setup(initial?: Partial<DashboardState>) {
     })
   );
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const stateDir = await tempDir();
   const keychain = new FakeKeychain();
   const ha = new FakeHa();
   const ssh = new FakeSsh();
@@ -207,12 +206,11 @@ async function setup(initial?: Partial<DashboardState>) {
       keychain,
       ha,
       ssh,
-      env: { XDG_STATE_HOME: stateDir },
       now,
       ...(stdin === undefined ? {} : { stdin })
     });
 
-  return { run, ha, ssh, home, stateDir, store };
+  return { run, ha, ssh, home, store };
 }
 
 test('get dashboards lists named dashboards sorted by id without SSH, with --limit and --count', async () => {

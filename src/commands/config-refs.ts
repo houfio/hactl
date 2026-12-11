@@ -3,7 +3,7 @@ import { ConflictError } from '../errors.ts';
 import { haReader, readHa } from '../ha.ts';
 import type { HaSession } from '../ws.ts';
 
-interface ReferenceSets {
+export interface ReferenceSets {
   readonly entity: ReadonlySet<string>;
   readonly area: ReadonlySet<string>;
   readonly device: ReadonlySet<string>;

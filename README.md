@@ -91,6 +91,20 @@ way, and hactl keeps no backups: keep files in Git. See `hactl apply --help`.
 or device metadata, deletes integration entries, and mirrors custom components
 over SSH. Reloading an integration is `hactl call homeassistant.reload_config_entry`.
 
+### Sync a workspace
+
+`hactl sync` keeps a folder of config files in Git and Home Assistant in step.
+`sync pull <kind> <id>` writes the live item to `automations/<id>.yaml`,
+`scripts/<id>.yaml`, `scenes/<id>.yaml`, `helpers/<domain>.<id>.yaml`,
+`dashboards/<url-path>.yaml` or `custom_components/<domain>/`, and lists its ID
+in `hactl-lock.json`; `sync pull` refreshes every locked ID. `sync push`
+applies the workspace back: new files create, locked files update, locked IDs
+without a file are deleted, and `sync push --dry-run` previews it all.
+
+The workspace is the source of truth — push overwrites HA-side edits made since
+the last pull, so run `sync pull` and inspect `git diff` first. See
+`hactl sync --help`.
+
 ### Troubleshoot
 
 ```bash

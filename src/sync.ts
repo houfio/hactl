@@ -1,1102 +1,486 @@
-import { randomUUID } from 'node:crypto';
-import { mkdir, realpath, rm } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
-import { resolveActiveContext, type ActiveContext } from './active.ts';
-import { causeMessage } from './cause.ts';
-import { rejectYamlCollision } from './commands/config-refs.ts';
+import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { stringify } from 'yaml';
+import { resolveActiveContext } from './active.ts';
 import {
+  adapters,
+  commitPlan,
+  planApply,
+  previewPlan,
+  type ApplyEnv,
+  type ApplyPlan
+} from './apply.ts';
+import { liveReferences, type ReferenceSets } from './commands/config-refs.ts';
+import {
+  componentBytesManifest,
+  componentDomainPattern,
   componentScope,
-  diffManifests,
-  pushComponent,
-  writeComponentTree,
-  type ComponentManifest,
-  type PresentManifest
+  fetchComponentTree,
+  localManifest,
+  manifestHash,
+  remoteManifest,
+  writeComponentTree
 } from './components.ts';
-import { configHash, isConfigKind, persistEditorConfig } from './config-store.ts';
 import { printJson, type HactlContext } from './context.ts';
-import { baseUrl } from './contexts.ts';
-import {
-  AdminRequiredError,
-  ConfigError,
-  ConflictError,
-  HaError,
-  HactlError,
-  NotFoundError,
-  UnauthorizedError,
-  UsageError
-} from './errors.ts';
-import { readHa, withHa } from './ha.ts';
-import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
-import type { StoredItem } from './storage-items.ts';
-import {
-  desiredOf,
-  exportLive,
-  kindFamily,
-  liveIO,
-  readLive,
-  reviewChanges,
-  semanticOf,
-  storageAdapterOf,
-  storageDesired,
-  validateWrite as validateKindWrite,
-  type Desired,
-  type LiveIO
-} from './sync-kinds.ts';
-import {
-  enrollmentJournals,
-  enrollmentPath,
-  intentPath,
-  journalPath,
-  load,
-  planPath,
-  preimageDirPath,
-  preimagePath,
-  privateId,
-  syncFolder,
-  targetLock,
-  workspaceLock,
-  type Enrollment,
-  type Intent,
-  type Journal,
-  type JournalOperation,
-  type Operation,
-  type Outcome,
-  type Plan,
-  type PlanItem,
-  type Target
-} from './sync-state.ts';
-import {
-  inputDigest,
-  keyOf,
-  kindPath,
-  manifestBytes,
-  manifestName,
-  readWorkspace,
-  requireFreePath,
-  requireSameFile,
-  type Entry,
-  type Fingerprint,
-  type Layout,
-  type Resource,
-  type SyncKind,
-  type Workspace
-} from './sync-workspace.ts';
+import { ConfigError, ConflictError, NotFoundError, UsageError } from './errors.ts';
+import { withHa } from './ha.ts';
+import { parseHelperId } from './helpers.ts';
+import { parseYamlMapping } from './input.ts';
+import { isNotFound, writeJsonFile } from './json-file.ts';
+import { scrubBytes, scrubText } from './secret.ts';
+import { errorMessage } from './util.ts';
+import type { HaSession } from './ws.ts';
 
-const newPlan = 'Run `hactl sync plan` and review its output before approving another apply.';
-const repair =
-  'Inspect the local manifest and body files and restore the intended export before retrying.';
-const sameTarget = (a: Target, b: Target) => a.context === b.context && a.url === b.url;
-const targetOf = (active: ActiveContext): Target => ({
-  context: active.context.name,
-  url: baseUrl(active.context)
-});
-const lineage = ({ revision, baseline }: Enrollment) => configHash([revision, baseline]);
+const syncKinds = ['automation', 'script', 'scene', 'helper', 'dashboard', 'component'] as const;
 
-async function setBaseline(
-  folder: string,
-  enrollment: Enrollment,
-  ref: Resource,
-  value: Fingerprint
-) {
-  enrollment.baseline[keyOf(ref)] = value;
-  await save(enrollmentPath(folder, enrollment.root), enrollment);
-}
+export type SyncKind = (typeof syncKinds)[number];
 
-async function forgetBaseline(folder: string, enrollment: Enrollment, ref: Resource) {
-  delete enrollment.baseline[keyOf(ref)];
-  await save(enrollmentPath(folder, enrollment.root), enrollment);
-}
+export const isSyncKind = (kind: string): kind is SyncKind =>
+  (syncKinds as readonly string[]).includes(kind);
 
-/** An absent fingerprint means the ID is no longer owned: forget the key instead of recording null. */
-const recordBaseline = (
-  folder: string,
-  enrollment: Enrollment,
-  ref: Resource,
-  value: Fingerprint
-) =>
-  value === null
-    ? forgetBaseline(folder, enrollment, ref)
-    : setBaseline(folder, enrollment, ref, value);
+const folders: Record<SyncKind, string> = {
+  automation: 'automations',
+  script: 'scripts',
+  scene: 'scenes',
+  helper: 'helpers',
+  dashboard: 'dashboards',
+  component: 'custom_components'
+};
 
-async function recoverLocal(folder: string, enrollment: Enrollment, workspace: Workspace) {
-  const path = intentPath(folder, enrollment.id);
-  const intent = await load<Intent>(path);
-  if (intent === undefined) return;
-  if (workspace.digest !== intent.result) {
-    throw new ConflictError('an interrupted sync export needs local repair', repair);
-  }
-  if (intent.absentPath !== undefined) await requireFreePath(workspace.root, intent.absentPath);
-  if (intent.forget === true) {
-    await forgetBaseline(folder, enrollment, intent.resource);
-  } else {
-    await recordBaseline(folder, enrollment, intent.resource, intent.value ?? null);
-  }
-  await remove(path);
-}
+/** Creates and updates run in this order, deletes in reverse. */
+const writeOrder: readonly SyncKind[] = [
+  'helper',
+  'script',
+  'scene',
+  'automation',
+  'dashboard',
+  'component'
+];
 
-interface Sync {
-  readonly context: HactlContext;
-  readonly active: ActiveContext;
-  readonly folder: string;
-  readonly enrollment: Enrollment;
-  readonly io: LiveIO;
-}
+const lockName = 'hactl-lock.json';
 
-async function withEnrollment(context: HactlContext, run: (sync: Sync) => Promise<unknown>) {
-  const root = await realpath(context.cwd);
-  const active = await resolveActiveContext(context);
-  const target = targetOf(active);
-  const folder = syncFolder(context);
-  await locked(folder, workspaceLock(root), async () => {
-    const enrollment = await load<Enrollment>(enrollmentPath(folder, root));
-    if (enrollment?.root !== root || !sameTarget(enrollment, target)) {
-      throw new ConflictError(
-        'workspace is not enrolled for the selected context and URL',
-        'Confirm the target with `hactl sync enroll <context> <url>`. Use --replace to change enrollment.'
-      );
-    }
-    const io = liveIO(context, active, folder, enrollment);
-    try {
-      await locked(folder, targetLock(target), () =>
-        run({ context, active, folder, enrollment, io })
-      );
-    } finally {
-      io.close();
-    }
-  });
-}
+type SyncLock = Partial<Record<SyncKind, string[]>>;
 
-export async function enroll(context: HactlContext, name: string, url: string, replace: boolean) {
-  const active = await resolveActiveContext(context);
-  const selected = targetOf(active);
-  let normalizedUrl: string;
+const itemPath = (kind: SyncKind, id: string): string =>
+  kind === 'component' ? `${folders.component}/${id}` : `${folders[kind]}/${id}.yaml`;
+
+/** Reads `hactl-lock.json`; a missing file means nothing is managed. */
+async function readLock(root: string): Promise<SyncLock> {
+  let raw: string;
   try {
-    normalizedUrl = new URL(url).href.replace(/\/+$/, '');
+    raw = await readFile(join(root, lockName), 'utf8');
+  } catch (exc) {
+    if (isNotFound(exc)) {
+      return {};
+    }
+    throw exc;
+  }
+  let data: unknown;
+  try {
+    data = JSON.parse(raw);
   } catch {
-    throw new UsageError('enrollment requires the selected context URL');
+    throw new ConfigError(`${lockName} is not valid JSON`);
   }
-  if (!sameTarget(selected, { context: name, url: normalizedUrl })) {
-    throw new ConflictError(
-      'enrollment arguments do not match the selected context and normalized URL'
-    );
+  if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+    throw new ConfigError(`${lockName} must be an object mapping sync kinds to id lists`);
   }
-  const folder = syncFolder(context);
-  const root = await realpath(context.cwd);
-  await locked(folder, workspaceLock(root), async () => {
-    await readWorkspace(root);
-    const path = enrollmentPath(folder, root);
-    let enrollment = await load<Enrollment>(path);
-    if (enrollment !== undefined && !replace && !sameTarget(enrollment, selected)) {
-      throw new ConflictError(
-        'workspace is already enrolled for a different target: use --replace'
-      );
+  const lock: SyncLock = {};
+  for (const [kind, ids] of Object.entries(data)) {
+    if (!isSyncKind(kind)) {
+      throw new ConfigError(`${lockName} has unknown kind "${kind}"`);
     }
-    if (enrollment === undefined || replace) {
-      enrollment = {
-        version: 1,
-        root,
-        id: randomUUID(),
-        revision: randomUUID(),
-        ...selected,
-        baseline: {},
-        route: { ssh: active.context.ssh ?? null, install: active.context.install }
-      };
-      await save(path, enrollment);
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== 'string')) {
+      throw new ConfigError(`${lockName} "${kind}" is not a list of id strings`);
     }
-    printJson(context, { enrollmentId: enrollment.id, ...selected });
-  });
-}
-
-async function workspaceOf(sync: Sync): Promise<Workspace> {
-  let workspace: Workspace;
-  try {
-    workspace = await readWorkspace(sync.enrollment.root);
-  } catch (error) {
-    if ((await load<Intent>(intentPath(sync.folder, sync.enrollment.id))) !== undefined) {
-      throw new ConflictError('an interrupted sync export needs local repair', repair);
+    if (new Set(ids).size !== ids.length) {
+      throw new ConfigError(`${lockName} "${kind}" has duplicate ids`);
     }
-    throw error;
+    lock[kind] = ids;
   }
-  await recoverLocal(sync.folder, sync.enrollment, workspace);
-  return workspace;
+  return lock;
 }
 
-/** The manifest layout's export path for a new entry, rendered with its real ID. */
-function layoutSource(ref: Resource, layout: Layout | undefined): string | undefined {
-  const template = layout?.[ref.kind];
-  if (template === undefined) return undefined;
-  const rendered = template.replace('{id}', ref.id);
-  try {
-    kindPath(ref.kind, rendered);
-  } catch {
-    throw new ConfigError(
-      `sync layout template "${template}" for ${ref.kind} cannot render a path for "${ref.id}"`
-    );
+/** Writes the lock with only non-empty kinds, in spec order, ids sorted. */
+async function writeLock(root: string, lock: SyncLock): Promise<void> {
+  const data: Record<string, string[]> = {};
+  for (const kind of syncKinds) {
+    const ids = lock[kind];
+    if (ids !== undefined && ids.length > 0) {
+      data[kind] = [...ids].sort();
+    }
   }
-  return rendered;
+  await writeJsonFile(join(root, lockName), data, 0o666);
 }
 
-interface Expected {
-  readonly ref: Resource;
-  readonly entry?: Entry;
-  readonly pruned?: true;
-  readonly desired: Desired;
+interface WorkspaceItem {
+  readonly kind: SyncKind;
+  readonly id: string;
+  readonly path: string;
 }
 
-/** Manifest entries, then owned IDs without an entry sorted by kind and ID as absent desired state. */
-function expectedItems(workspace: Workspace, enrollment: Enrollment): Expected[] {
-  const items: Expected[] = workspace.entries.map((entry) => ({
-    ref: entry,
-    entry,
-    desired: desiredOf(workspace, entry)
-  }));
-  const owned = new Set(workspace.entries.map((entry) => keyOf(entry)));
-  const pruned = Object.keys(enrollment.baseline)
-    .filter((key) => !owned.has(key))
-    .sort();
-  for (const key of pruned) {
-    const split = key.indexOf(':');
-    items.push({
-      ref: { kind: key.slice(0, split) as SyncKind, id: key.slice(split + 1) },
-      pruned: true,
-      desired: { type: 'absent' }
+const genericId = /^[a-z0-9_.-]+$/i;
+
+/** Validates that a file stem or directory name is a usable item id. */
+function validId(kind: SyncKind, name: string): boolean {
+  if (kind === 'helper') {
+    return parseHelperId(name) !== undefined;
+  }
+  if (kind === 'component') {
+    return componentDomainPattern.test(name);
+  }
+  return name !== '.' && name !== '..' && genericId.test(name);
+}
+
+/**
+ * Finds the managed candidates under the six kind folders. Anything else in the
+ * workspace is ignored; a wrong entry inside a kind folder is config_error.
+ */
+/* eslint-disable no-await-in-loop -- Entries are checked in sorted order so the first bad one is named. */
+async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
+  const items: WorkspaceItem[] = [];
+  for (const kind of syncKinds) {
+    const dir = join(root, folders[kind]);
+    const folder = await lstat(dir).catch((exc: unknown) => {
+      if (isNotFound(exc)) {
+        return undefined;
+      }
+      throw exc;
     });
+    if (folder === undefined) {
+      continue;
+    }
+    if (!folder.isDirectory() || folder.isSymbolicLink()) {
+      throw new ConfigError(`"${folders[kind]}" is not a directory in this workspace`);
+    }
+    for (const name of (await readdir(dir)).sort()) {
+      const path = join(dir, name);
+      const entry = await lstat(path);
+      const label = `${folders[kind]}/${name}`;
+      if (kind === 'component') {
+        if (!entry.isDirectory() || entry.isSymbolicLink() || !validId(kind, name)) {
+          throw new ConfigError(
+            `"${label}" is not a component directory: custom_components holds only <domain>/ directories`
+          );
+        }
+        items.push({ kind, id: name, path });
+      } else {
+        if (!entry.isFile() || entry.isSymbolicLink() || !name.endsWith('.yaml')) {
+          throw new ConfigError(`"${label}" is not a <id>.yaml file`);
+        }
+        const id = name.slice(0, -'.yaml'.length);
+        if (!validId(kind, id)) {
+          throw new ConfigError(`"${label}" does not name a valid ${kind} id`);
+        }
+        items.push({ kind, id, path });
+      }
+    }
   }
   return items;
 }
+/* eslint-enable no-await-in-loop */
 
-/** Remove an entry, its file or directory and the baseline, recoverable through the same intent as exports. */
-async function removeOwnedEntry(
-  sync: Sync,
-  workspace: Workspace,
-  ref: Resource,
-  original: Entry,
-  removedPath: string
-): Promise<void> {
-  const { folder, enrollment } = sync;
-  const entries = workspace.entries.filter((item) => item !== original);
-  const manifest = manifestBytes(entries, workspace.layout);
-  const files = new Map(workspace.files);
-  files.delete(removedPath);
-  const dirs = new Map(workspace.dirs);
-  dirs.delete(removedPath);
-  const intent: Intent = {
-    version: 1,
-    resource: ref,
-    result: inputDigest(manifest, entries, files, dirs),
-    forget: true,
-    absentPath: removedPath
-  };
-  if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
-    throw new ConflictError('workspace changed during export');
+/** Pulls one live item into the workspace. Returns 'gone' when HA confirms it absent. */
+async function pullItem(
+  env: ApplyEnv,
+  root: string,
+  kind: SyncKind,
+  id: string
+): Promise<'pull' | 'gone'> {
+  const { context, active } = env;
+  if (kind === 'component') {
+    const scope = componentScope(active.context);
+    const manifest = await remoteManifest(context.ssh, scope, id);
+    if (manifest.absent) {
+      return 'gone';
+    }
+    const entries = await fetchComponentTree(context.ssh, scope, id);
+    if (manifestHash(componentBytesManifest(entries)) !== manifest.hash) {
+      throw new ConflictError(`component "${id}" changed while it was being exported`);
+    }
+    const files = entries.map((entry) => ({
+      path: entry.path,
+      bytes: scrubBytes(entry.bytes, active.token)
+    }));
+    await assertFolder(root, kind);
+    await writeComponentTree(
+      join(root, folders.component, id),
+      new Map(files.map((entry) => [entry.path, entry.bytes])),
+      manifestHash(componentBytesManifest(files)),
+      'replace'
+    );
+    return 'pull';
   }
-  await save(intentPath(folder, enrollment.id), intent);
-  if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
-    throw new ConflictError('workspace changed during export', repair);
+  const adapter = adapters[kind];
+  const live = await adapter.readLive(env, id);
+  if (live.absent) {
+    return 'gone';
   }
-  const file = workspace.files.get(removedPath);
-  if (file !== undefined) {
-    await requireSameFile(workspace.root, removedPath, file.bytes);
-    await remove(join(workspace.root, removedPath));
-  } else {
-    await rm(join(workspace.root, removedPath), { recursive: true, force: true });
+  if (live.readOnly !== undefined) {
+    throw new ConflictError(`${kind} "${id}" is ${live.readOnly} and cannot be synced`);
   }
-  if (!manifest.equals(workspace.manifest)) {
-    await replaceBytes(join(workspace.root, manifestName), manifest);
-  }
-  await recoverLocal(folder, enrollment, await readWorkspace(workspace.root));
+  const dir = await assertFolder(root, kind);
+  const file = join(dir, `${id}.yaml`);
+  await mkdir(dir, { recursive: true });
+  await writeFile(file, scrubText(stringify(live.form, { lineWidth: 0 }), active.token));
+  return 'pull';
 }
 
-export async function exportConfig(
+/** The kind folder, refusing a symlink or file that would redirect writes outside it. */
+async function assertFolder(root: string, kind: SyncKind): Promise<string> {
+  const dir = join(root, folders[kind]);
+  const stat = await lstat(dir).catch((exc: unknown) => {
+    if (isNotFound(exc)) {
+      return undefined;
+    }
+    throw exc;
+  });
+  if (stat !== undefined && (stat.isSymbolicLink() || !stat.isDirectory())) {
+    throw new ConfigError(`"${folders[kind]}" is not a directory in this workspace`);
+  }
+  return dir;
+}
+
+/** `sync pull <kind> <id>` pulls one item; without arguments it refreshes the whole lock. */
+export async function syncPull(
   context: HactlContext,
-  ref: Resource,
-  mode: 'adopt' | 'pull',
-  acceptDeletion = false,
-  overwrite = false,
-  path?: string
-) {
-  await withEnrollment(context, async (sync) => {
-    if (path !== undefined) {
-      if (mode !== 'adopt' || overwrite) {
-        throw new UsageError('--path only applies to adopting a new entry');
-      }
-      try {
-        kindPath(ref.kind, path);
-      } catch (error) {
-        throw new UsageError(causeMessage(error));
-      }
-    }
-    const { enrollment, folder, io } = sync;
-    const workspace = await workspaceOf(sync);
-    const key = keyOf(ref);
-    const original = workspace.entries.find((entry) => keyOf(entry) === key);
-    const baseline = enrollment.baseline[key];
-    const family = kindFamily(ref);
-    if (mode === 'adopt' && original !== undefined && !overwrite) {
-      throw new ConflictError(
-        'adopt will not overwrite an existing manifest entry',
-        baseline === undefined
-          ? `To replace the local body with the live one, use \`hactl sync adopt ${ref.kind} ${ref.id} --overwrite\`.`
-          : undefined
-      );
-    }
-    if (overwrite) {
-      if (original === undefined) {
-        throw new ConflictError(
-          'adopt --overwrite needs an existing manifest entry',
-          `Run \`hactl sync adopt ${ref.kind} ${ref.id}\` without --overwrite.`
-        );
-      }
-      if (baseline !== undefined) {
-        throw new ConflictError(
-          'adopt --overwrite only applies to entries without a baseline',
-          `Import HA-only drift with \`hactl sync pull ${ref.kind} ${ref.id}\` instead.`
-        );
-      }
-    }
-    if (mode === 'pull' && (original === undefined || baseline === undefined)) {
-      throw new ConflictError('pull needs an explicitly owned resource with an accepted baseline');
-    }
-    if (acceptDeletion && family === 'component') {
-      throw new UsageError('--accept-deletion does not apply to custom-component');
-    }
-    if (
-      !overwrite &&
-      original !== undefined &&
-      semanticOf(ref, desiredOf(workspace, original)) !== baseline
-    ) {
-      throw new ConflictError('pull will not replace local edits');
-    }
-    const live = await readLive(io, ref);
-    if (live.state === 'unavailable') throw live.error;
-    if (
-      mode === 'pull' &&
-      ref.kind === 'dashboard' &&
-      live.state === 'present' &&
-      (live.body as { body?: unknown }).body === null
-    ) {
-      throw new ConflictError(
-        `dashboard "${ref.id}" has no stored body; its removal is not pulled`
-      );
-    }
-    if (mode === 'adopt' && live.state === 'absent') {
-      throw new NotFoundError(
-        family === 'editor' ? 'no editor-managed config to adopt' : `no live ${ref.kind} to adopt`
-      );
-    }
-    if (mode === 'pull' && live.semantic === baseline) {
-      throw new ConflictError('pull requires HA-only drift');
-    }
-    if (live.state === 'absent') {
-      if (family === 'component') {
-        throw new ConflictError('sync does not import component deletions');
-      }
-      if (!acceptDeletion) {
-        throw new ConflictError(
-          'HA deleted this config: pass --accept-deletion to import its absence'
-        );
-      }
-    }
-    const source =
-      original === undefined
-        ? mode === 'adopt'
-          ? (path ?? layoutSource(ref, workspace.layout))
-          : undefined
-        : 'file' in original
-          ? original.file
-          : 'dir' in original
-            ? original.dir
-            : undefined;
-    if (live.state === 'absent') {
-      await removeOwnedEntry(sync, workspace, ref, original!, source!);
-      printJson(context, { ...ref, operation: mode, deleted: true });
-      return;
-    }
-    const payload = await exportLive(io, ref, live, source);
-    const entry: Entry =
-      payload.type === 'dir'
-        ? { ...ref, dir: payload.dir }
-        : payload.meta !== undefined
-          ? { ...ref, file: payload.file, meta: payload.meta }
-          : { ...ref, file: payload.file };
-    const entries =
-      original === undefined
-        ? [...workspace.entries, entry]
-        : workspace.entries.map((item) => (item === original ? entry : item));
-    const manifest = manifestBytes(entries, workspace.layout);
-    const files = new Map(workspace.files);
-    const dirs = new Map(workspace.dirs);
-    const create = original === undefined;
-    if (payload.type === 'file') {
-      if (create) {
-        if (files.has(payload.file) || dirs.has(payload.file)) {
-          throw new ConflictError('another entry already uses the export path');
+  kind: SyncKind | undefined,
+  id: string | undefined
+): Promise<void> {
+  const root = context.cwd;
+  const lock = await readLock(root);
+  const targets =
+    kind === undefined
+      ? syncKinds.flatMap((k) => (lock[k] ?? []).map((item) => ({ kind: k, id: item })))
+      : [{ kind, id: id! }];
+  if (kind !== undefined) {
+    adapters[kind].checkId(id!);
+  }
+  const active = await resolveActiveContext(context);
+  const needsSession = targets.some(
+    (target) => target.kind === 'helper' || target.kind === 'dashboard'
+  );
+  const pulled: { kind: SyncKind; id: string }[] = [];
+  const removed: { kind: SyncKind; id: string }[] = [];
+  const run = async (session?: HaSession): Promise<void> => {
+    const env: ApplyEnv = { context, active, ...(session === undefined ? {} : { session }) };
+    /* eslint-disable no-await-in-loop -- Pulls run in lock order; the first read failure stops the command. */
+    for (const target of targets) {
+      const result = await pullItem(env, root, target.kind, target.id);
+      if (result === 'gone') {
+        if (kind !== undefined) {
+          throw (
+            adapters[target.kind].absentError?.(target.id) ??
+            new NotFoundError(`${target.kind} "${target.id}" does not exist`)
+          );
         }
-        await requireFreePath(workspace.root, payload.file);
-      }
-      files.set(payload.file, { bytes: payload.bytes, body: payload.body });
-    } else if (payload.type === 'dir') {
-      if (create) {
-        if (files.has(payload.dir) || dirs.has(payload.dir)) {
-          throw new ConflictError('another entry already uses the export path');
-        }
-        await requireFreePath(workspace.root, payload.dir);
-      }
-      dirs.set(payload.dir, { manifest: payload.manifest, files: payload.files });
-    }
-    const intent: Intent = {
-      version: 1,
-      resource: ref,
-      result: inputDigest(manifest, entries, files, dirs),
-      value: live.semantic
-    };
-    if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
-      throw new ConflictError('workspace changed during export');
-    }
-    await save(intentPath(folder, enrollment.id), intent);
-    if ((await readWorkspace(workspace.root)).digest !== workspace.digest) {
-      throw new ConflictError('workspace changed during export', repair);
-    }
-    if (payload.type === 'file') {
-      const existing = create ? undefined : workspace.files.get(payload.file);
-      if (!existing?.bytes.equals(payload.bytes)) {
-        if (create) {
-          await mkdir(join(workspace.root, dirname(payload.file)), { recursive: true });
-        }
-        await replaceBytes(join(workspace.root, payload.file), payload.bytes, create);
-      }
-    } else if (payload.type === 'dir') {
-      await writeComponentTree(
-        join(workspace.root, payload.dir),
-        payload.files,
-        payload.manifest.hash,
-        'replace'
-      );
-    }
-    if (!manifest.equals(workspace.manifest)) {
-      await replaceBytes(join(workspace.root, manifestName), manifest);
-    }
-    await recoverLocal(folder, enrollment, await readWorkspace(workspace.root));
-    printJson(context, {
-      ...ref,
-      operation: mode,
-      ...(payload.type === 'dir' ? { dir: payload.dir } : { file: payload.file }),
-      ...(overwrite ? { overwritten: true } : {})
-    });
-  });
-}
-
-export async function releaseConfig(context: HactlContext, ref: Resource) {
-  await withEnrollment(context, async (sync) => {
-    const { enrollment, folder } = sync;
-    const workspace = await workspaceOf(sync);
-    const key = keyOf(ref);
-    const original = workspace.entries.find((entry) => keyOf(entry) === key);
-    const baseline = enrollment.baseline[key];
-    if (original === undefined) {
-      if (baseline === undefined) {
-        throw new NotFoundError(
-          `nothing to release: no manifest entry or baseline for ${ref.kind} "${ref.id}"`
-        );
-      }
-      await forgetBaseline(folder, enrollment, ref);
-      printJson(context, { ...ref, operation: 'release' });
-      return;
-    }
-    if (baseline !== undefined && semanticOf(ref, desiredOf(workspace, original)) !== baseline) {
-      throw new ConflictError(
-        'release would discard local changes that were not applied: apply them first or restore the entry'
-      );
-    }
-    const removedPath = 'file' in original ? original.file : original.dir;
-    await removeOwnedEntry(sync, workspace, ref, original, removedPath);
-    printJson(context, {
-      ...ref,
-      operation: 'release',
-      ...('file' in original ? { file: original.file } : { dir: original.dir })
-    });
-  });
-}
-
-function drift(baseline: Fingerprint, local: Fingerprint, live: Fingerprint): Outcome {
-  if (local === baseline) return live === baseline ? 'unchanged' : 'HA-only';
-  if (live === baseline) return 'local-only';
-  return local === live ? 'converged' : 'divergent';
-}
-
-export async function planSync(context: HactlContext, summary = false) {
-  await withEnrollment(context, async (sync) => {
-    const { enrollment, folder } = sync;
-    const workspace = await workspaceOf(sync);
-    const plan: Plan = {
-      version: 1,
-      normalization: 1,
-      context: enrollment.context,
-      url: enrollment.url,
-      id: randomUUID(),
-      enrollment: enrollment.id,
-      input: workspace.digest,
-      baseline: lineage(enrollment),
-      items: []
-    };
-    const items: PlanItem[] = [];
-    const review = [];
-    /* eslint-disable no-await-in-loop -- Bound HA reads and retain manifest order. */
-    for (const wanted of expectedItems(workspace, enrollment)) {
-      const { ref, desired, pruned } = wanted;
-      const { kind, id } = ref;
-      const fingerprint = semanticOf(ref, desired);
-      const baseline = enrollment.baseline[keyOf(ref)];
-      let outcome: Outcome;
-      let operation: Operation | undefined;
-      let blocked: string | undefined;
-      let issues: Awaited<ReturnType<typeof validateKindWrite>> = [];
-      const live = await readLive(sync.io, ref);
-      if (live.state === 'unavailable') {
-        outcome = 'unavailable';
-        blocked = causeMessage(live.error);
-      } else if (baseline === undefined && live.state === 'present') {
-        if (fingerprint === live.semantic) {
-          // No baseline to drift from, but local equals live: apply records it.
-          outcome = 'converged';
-        } else {
-          outcome = 'divergent';
-          blocked = `existing config differs from the local body: make them match, or replace the local body with \`hactl sync adopt ${kind} ${id} --overwrite\``;
-        }
-      } else if (
-        desired.type !== 'absent' &&
-        kindFamily(ref) !== 'editor' &&
-        live.state === 'absent' &&
-        baseline !== undefined
-      ) {
-        outcome = 'divergent';
-        blocked =
-          kindFamily(ref) === 'storage'
-            ? 'removed in Home Assistant; import the deletion with `hactl sync pull --accept-deletion`'
-            : 'removed in Home Assistant; sync does not import deletions';
+        await rm(join(root, itemPath(target.kind, target.id)), { recursive: true, force: true });
+        lock[target.kind] = (lock[target.kind] ?? []).filter((item) => item !== target.id);
+        removed.push(target);
       } else {
-        outcome = drift(baseline ?? null, fingerprint, live.semantic);
-        if (outcome === 'local-only') {
-          const candidate =
-            desired.type === 'absent' ? 'delete' : live.state === 'absent' ? 'create' : 'update';
-          try {
-            issues = await validateKindWrite(sync.io, ref, candidate, desired);
-            operation = candidate;
-            blocked =
-              (issues.length > 0 ? 'unknown references' : undefined) ??
-              (pruned === true && kindFamily(ref) === 'component'
-                ? await componentEntriesBlock(sync, ref.id)
-                : undefined);
-          } catch (error) {
-            outcome = error instanceof ConflictError ? 'divergent' : 'unavailable';
-            blocked = causeMessage(error);
-          }
-        } else if (outcome === 'divergent' && pruned === true) {
-          blocked = `changed in Home Assistant since the last sync: restore the entry and run \`hactl sync pull ${kind} ${id}\`, or stop managing it with \`hactl sync release ${kind} ${id}\``;
+        if (!(lock[target.kind] ?? []).includes(target.id)) {
+          lock[target.kind] = [...(lock[target.kind] ?? []), target.id];
+        }
+        pulled.push(target);
+      }
+    }
+    /* eslint-enable no-await-in-loop */
+    await writeLock(root, lock);
+  };
+  if (needsSession) {
+    await withHa(context, ({ session }) => run(session), active);
+  } else {
+    await run();
+  }
+  if (kind === undefined) {
+    printJson(context, { pulled, removed });
+  } else {
+    printJson(context, { kind, id, path: itemPath(kind, id!) });
+  }
+}
+
+/** The parsed workspace input for one op: a YAML mapping, or the component's dir + manifest. */
+async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
+  if (item.kind === 'component') {
+    try {
+      const manifest = await localManifest(item.path);
+      if (manifest.absent) {
+        throw new ConfigError(`"custom_components/${item.id}" does not exist`);
+      }
+      return { dir: item.path, manifest };
+    } catch (exc) {
+      if (exc instanceof UsageError) {
+        throw new ConfigError(exc.message);
+      }
+      throw exc;
+    }
+  }
+  let text: string;
+  try {
+    text = await readFile(item.path, 'utf8');
+  } catch (exc) {
+    throw new ConfigError(`cannot read "${itemPath(item.kind, item.id)}": ${errorMessage(exc)}`);
+  }
+  try {
+    return parseYamlMapping(text, `"${itemPath(item.kind, item.id)}"`);
+  } catch (exc) {
+    if (exc instanceof UsageError) {
+      throw new ConfigError(exc.message);
+    }
+    throw exc;
+  }
+}
+
+interface PlannedOp {
+  readonly kind: SyncKind;
+  readonly id: string;
+  readonly remove: boolean;
+  /** A delete whose live read already confirmed absence; just unlocks. */
+  readonly alreadyGone?: boolean;
+}
+
+/** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
+export async function syncPush(
+  context: HactlContext,
+  flags: { readonly dryRun?: boolean; readonly allowUnknownRefs?: boolean }
+): Promise<void> {
+  const root = context.cwd;
+  const items = await scanWorkspace(root);
+  const lock = await readLock(root);
+
+  const present = new Set(items.map((item) => `${item.kind}:${item.id}`));
+  const ops: PlannedOp[] = [];
+  /* eslint-disable no-await-in-loop -- File parse errors surface in scan order. */
+  const inputs = new Map<PlannedOp, unknown>();
+  for (const item of items) {
+    const op: PlannedOp = { kind: item.kind, id: item.id, remove: false };
+    inputs.set(op, await readSyncInput(item));
+    ops.push(op);
+  }
+  /* eslint-enable no-await-in-loop */
+  for (const kind of syncKinds) {
+    for (const id of lock[kind] ?? []) {
+      if (!present.has(`${kind}:${id}`)) {
+        ops.push({ kind, id, remove: true });
+      }
+    }
+  }
+
+  const active = await resolveActiveContext(context);
+  const needsSession = ops.some(
+    (op) =>
+      adapters[op.kind].session === 'always' ||
+      (op.remove && adapters[op.kind].session === 'delete')
+  );
+
+  const run = async (session?: HaSession): Promise<void> => {
+    const env: ApplyEnv = { context, active, ...(session === undefined ? {} : { session }) };
+    // Prefetch references once; helpers and scripts in the workspace will exist
+    // after the push, so their entity ids count as known.
+    let refSets: ReferenceSets | undefined;
+    if (session !== undefined && ops.some((op) => !op.remove)) {
+      const live = await liveReferences(session);
+      const entity = new Set(live.entity);
+      for (const op of ops) {
+        if (!op.remove && op.kind === 'helper') {
+          entity.add(op.id);
+        }
+        if (!op.remove && op.kind === 'script') {
+          entity.add(`script.${op.id}`);
         }
       }
-      const item: PlanItem = {
-        ...ref,
-        outcome,
-        expected: live.state === 'unavailable' ? 'unavailable' : live.hash,
-        desired: fingerprint,
-        ...(operation === undefined ? {} : { operation }),
-        ...(blocked === undefined ? {} : { blocked: true }),
-        ...(pruned === true ? { pruned: true } : {})
-      };
-      items.push(item);
-      review.push({
-        ...ref,
-        outcome,
-        operation,
-        blocked,
-        ...(pruned === true ? { pruned: true } : {}),
-        ...(issues.length === 0 ? {} : { issues }),
-        changes: live.state === 'unavailable' ? [] : reviewChanges(ref, live, desired)
+      refSets = { ...live, entity };
+    }
+
+    /* eslint-disable no-await-in-loop -- Preflight reads run in scan order. */
+    const planned: { op: PlannedOp; plan?: ApplyPlan }[] = [];
+    for (const op of ops) {
+      const adapter = adapters[op.kind];
+      if (op.remove) {
+        const live = await adapter.readLive(env, op.id);
+        if (live.absent) {
+          planned.push({ op: { ...op, alreadyGone: true } });
+          continue;
+        }
+      }
+      planned.push({
+        op,
+        plan: await planApply(env, adapter, op.remove, op.id, inputs.get(op), refSets)
       });
     }
     /* eslint-enable no-await-in-loop */
-    await save(planPath(folder, plan.id), { ...plan, items });
-    const outcomeCounts: Record<string, number> = {};
-    const operationCounts: Record<string, number> = {};
-    const rows = review.map((item) => {
-      outcomeCounts[item.outcome] = (outcomeCounts[item.outcome] ?? 0) + 1;
-      if (item.operation !== undefined) {
-        operationCounts[item.operation] = (operationCounts[item.operation] ?? 0) + 1;
-      }
-      const changes = item.changes as unknown;
-      const files = (changes ?? {}) as Record<'added' | 'changed' | 'removed', unknown[]>;
-      return {
-        kind: item.kind,
-        id: item.id,
-        outcome: item.outcome,
-        operation: item.operation,
-        blocked: item.blocked,
-        ...(item.pruned === true ? { pruned: true } : {}),
-        changes: Array.isArray(changes)
-          ? changes.length
-          : files.added.length + files.changed.length + files.removed.length
-      };
-    });
-    printJson(context, {
-      planId: plan.id,
-      context: plan.context,
-      url: plan.url,
-      ...(summary
-        ? { counts: { outcomes: outcomeCounts, operations: operationCounts }, outcomes: rows }
-        : { outcomes: review })
-    });
-  });
-}
 
-async function requireLive(sync: Sync, item: PlanItem) {
-  const live = await readLive(sync.io, item);
-  if (live.state === 'unavailable' || live.hash !== item.expected) {
-    throw new ConflictError(
-      `${item.kind} "${item.id}" no longer matches the reviewed live state`,
-      newPlan
-    );
-  }
-  return live;
-}
+    const rank = (kind: SyncKind) => writeOrder.indexOf(kind);
+    const ordered = [
+      ...planned
+        .filter((entry) => !entry.op.remove)
+        .sort((a, b) => rank(a.op.kind) - rank(b.op.kind)),
+      ...planned
+        .filter((entry) => entry.op.remove)
+        .sort((a, b) => rank(b.op.kind) - rank(a.op.kind))
+    ];
 
-async function recoverApply(sync: Sync, pending: Journal[]) {
-  const { folder, enrollment } = sync;
-  /* eslint-disable no-await-in-loop -- Persist verification before advancing each baseline. */
-  for (const journal of pending) {
-    for (const op of journal.operations) {
-      if (op.outcome === 'in-flight' || op.outcome === 'unknown') {
-        const live = await readLive(sync.io, op);
-        op.outcome =
-          live.state !== 'unavailable' && live.semantic === op.desired ? 'verified' : 'unknown';
-        if (op.outcome === 'verified' && kindFamily(op) === 'component') {
-          op.restartRequired = true;
+    if (flags.dryRun === true) {
+      const previews: unknown[] = [];
+      /* eslint-disable no-await-in-loop -- Previews print in write order. */
+      for (const { op, plan } of ordered) {
+        if (plan !== undefined && plan.operation !== 'noop' && op.alreadyGone !== true) {
+          previews.push(await previewPlan(env, plan));
         }
-        // Baseline advances to live so the next plan finishes the write; components only on verified.
-        if (
-          op.outcome === 'unknown' &&
-          live.state !== 'unavailable' &&
-          kindFamily(op) !== 'component'
-        ) {
-          await recordBaseline(folder, enrollment, op, live.semantic);
-        }
-        await save(journalPath(folder, journal.id), journal);
-      }
-      if (op.outcome === 'verified') await recordBaseline(folder, enrollment, op, op.desired);
-    }
-    await save(enrollmentPath(folder, enrollment.root), { ...enrollment, revision: randomUUID() });
-    journal.phase = journal.phase === 'preflight' ? 'refused' : 'halted';
-    delete journal.needsReconciliation;
-    await save(journalPath(folder, journal.id), journal);
-  }
-  /* eslint-enable no-await-in-loop */
-}
-
-async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: Journal) {
-  if (
-    plan.normalization !== 1 ||
-    plan.input !== workspace.digest ||
-    plan.baseline !== lineage(sync.enrollment)
-  ) {
-    throw new ConflictError(
-      'workspace inputs or accepted baselines changed since planning',
-      newPlan
-    );
-  }
-  const expected = expectedItems(workspace, sync.enrollment);
-  if (plan.items.length !== expected.length)
-    throw new ConflictError('plan inputs no longer match', newPlan);
-  /* eslint-disable no-await-in-loop -- Refuse on the first failed precondition, before dispatch. */
-  for (const [index, item] of plan.items.entries()) {
-    const wanted = expected[index]!;
-    const desired = wanted.desired;
-    if (keyOf(item) !== keyOf(wanted.ref) || semanticOf(wanted.ref, desired) !== item.desired) {
-      throw new ConflictError('plan inputs no longer match', newPlan);
-    }
-    if (item.blocked || item.outcome === 'divergent' || item.outcome === 'unavailable') {
-      throw new ConflictError(`the plan is blocked by ${item.kind} "${item.id}"`, newPlan);
-    }
-    await requireLive(sync, item);
-    if (item.operation === undefined) continue;
-    if (
-      item.operation === 'delete' &&
-      (wanted.pruned !== true || !Object.hasOwn(sync.enrollment.baseline, keyOf(item)))
-    ) {
-      throw new ConflictError('delete requires prior enrolled ownership', newPlan);
-    }
-    try {
-      if ((await validateKindWrite(sync.io, item, item.operation, desired)).length !== 0) {
-        throw new ConflictError(`unknown references in ${item.kind} "${item.id}"`, newPlan);
-      }
-    } catch (error) {
-      journal.operations.find((op) => keyOf(op) === keyOf(item))!.outcome = 'failed';
-      throw error;
-    }
-  }
-  /* eslint-enable no-await-in-loop */
-}
-
-async function executeWrite(
-  sync: Sync,
-  journal: Journal,
-  item: PlanItem,
-  op: JournalOperation,
-  index: number,
-  desired: Desired,
-  onDispatch: () => void
-) {
-  if (kindFamily(item) === 'component') {
-    return executeComponentWrite(sync, journal, item, op, index, desired, onDispatch);
-  }
-  const { context, active, folder, enrollment } = sync;
-  const path = journalPath(folder, journal.id);
-  const body = desired.type === 'body' ? desired.body : null;
-  let current;
-  try {
-    current = await requireLive(sync, item);
-    if (op.operation === 'create' && isConfigKind(op.kind)) {
-      const kind = op.kind;
-      await withHa(
-        sync.context,
-        ({ session }) => rejectYamlCollision(session, kind, op.id),
-        sync.active
-      );
-      current = await requireLive(sync, item);
-    }
-    if (current.body !== null) {
-      await save(preimagePath(folder, journal.id, index), {
-        version: 1,
-        kind: op.kind,
-        id: op.id,
-        config: current.body
-      });
-    }
-    await requireLive(sync, item);
-  } catch (error) {
-    op.outcome = 'failed';
-    await save(path, journal);
-    throw error;
-  }
-  op.outcome = 'in-flight';
-  await save(path, journal);
-  onDispatch();
-  let rejected: { error: unknown } | undefined;
-  const live =
-    kindFamily(item) === 'storage'
-      ? await persistStorage(
-          sync,
-          item,
-          op.operation,
-          desired,
-          current.state === 'present' ? current.item : undefined,
-          (error) => {
-            rejected = { error };
-          }
-        )
-      : await persistEditorConfig(
-          context.fetch,
-          active,
-          isConfigKind(op.kind) ? op.kind : 'script',
-          op.id,
-          body === null ? { delete: true } : { body },
-          () => readLive(sync.io, op),
-          (error) => {
-            rejected = { error };
-          }
-        );
-  if (live.state !== 'unavailable' && live.semantic === op.desired) {
-    op.outcome = 'verified';
-    await save(path, journal);
-    await recordBaseline(folder, enrollment, op, op.desired);
-    if (rejected === undefined) return;
-    journal.phase = 'halted';
-    await save(path, journal);
-    throw rejected.error;
-  }
-  const rejection: Error | undefined =
-    rejected?.error instanceof Error ? rejected.error : undefined;
-  const refused =
-    rejection instanceof AdminRequiredError ||
-    rejection instanceof UnauthorizedError ||
-    (rejection instanceof HaError &&
-      / returned HTTP (400|403|404|405|409|422)$/.test(rejection.message));
-  op.outcome =
-    refused || (live.state !== 'unavailable' && rejected === undefined) ? 'failed' : 'unknown';
-  if (op.outcome === 'unknown') journal.needsReconciliation = true;
-  if (live.state !== 'unavailable' && kindFamily(item) !== 'component') {
-    await recordBaseline(folder, enrollment, item, live.semantic);
-  }
-  await save(path, journal);
-  throw rejected?.error ?? new HaError('config persistence could not be verified');
-}
-
-async function persistStorage(
-  sync: Sync,
-  item: PlanItem,
-  operation: Operation,
-  desired: Desired,
-  stored: StoredItem | undefined,
-  onDispatchError: (error: unknown) => void
-) {
-  const adapter = storageAdapterOf(item)!;
-  try {
-    const session = await sync.io.session();
-    if (operation === 'create') {
-      await adapter.checkCollision(session, item.id);
-      await adapter.create(session, sync.active, item.id, storageDesired(item, desired));
-    } else if (operation === 'delete') {
-      await adapter.delete(session, sync.active, stored!, item.id);
-    } else {
-      await adapter.update(session, sync.active, stored!, item.id, storageDesired(item, desired));
-    }
-  } catch (error) {
-    onDispatchError(error);
-  }
-  return readLive(sync.io, item);
-}
-
-/** The plan/apply block while an integration entry still uses the component domain. */
-async function componentEntriesBlock(sync: Sync, domain: string): Promise<string | undefined> {
-  const session = await sync.io.session();
-  const using = (await readHa(session, 'configEntries'))
-    .filter((entry) => entry.domain === domain)
-    .map((entry) => entry.entry_id);
-  if (using.length === 0) return undefined;
-  const commands = using.map((id) => `\`hactl apply integration ${id} --delete\``).join(', ');
-  return `an integration entry still uses custom component "${domain}": remove it first with ${commands}`;
-}
-
-async function executeComponentWrite(
-  sync: Sync,
-  journal: Journal,
-  item: PlanItem,
-  op: JournalOperation,
-  index: number,
-  desired: Desired,
-  onDispatch: () => void
-) {
-  const { context, active, folder, enrollment } = sync;
-  const path = journalPath(folder, journal.id);
-  if (desired.type !== 'tree' && desired.type !== 'absent') {
-    throw new ConflictError('component desired state is not a tree');
-  }
-  const manifest =
-    desired.type === 'tree' ? desired.manifest : ({ absent: true } satisfies ComponentManifest);
-  const files = desired.type === 'tree' ? desired.files : new Map<string, Buffer>();
-  const scope = componentScope(active.context);
-  let liveTree: ComponentManifest;
-  try {
-    const current = await requireLive(sync, item);
-    liveTree = current.state === 'present' ? (current.body as PresentManifest) : { absent: true };
-  } catch (error) {
-    op.outcome = 'failed';
-    await save(path, journal);
-    throw error;
-  }
-  const diff = diffManifests(manifest, liveTree);
-  const written = [...diff.added, ...diff.changed];
-  const result = await pushComponent({
-    ssh: context.ssh,
-    scope,
-    domain: item.id,
-    desired: manifest,
-    bytes: async () =>
-      new Map(written.map((relpath) => [relpath, files.get(relpath)!] as [string, Buffer])),
-    live: liveTree,
-    removeOmitted: true,
-    expected: async () => {
-      const current = await requireLive(sync, item);
-      return current.state === 'absent' ? 'absent' : current.hash;
-    },
-    expectedRoot: enrollment.route?.configRoot,
-    now: context.now(),
-    saveBackup: async (backedUp, removed) => {
-      const dir = preimageDirPath(folder, journal.id, index);
-      await save(join(dir, 'manifest.json'), {
-        version: 1,
-        context: active.context.name,
-        target: scope.target,
-        install: scope.install,
-        domain: item.id,
-        manifest: liveTree,
-        createdAt: context.now().toISOString(),
-        replaced: diff.changed,
-        removed
-      });
-      for (const [relpath, body] of backedUp) {
-        const file = join(dir, 'files', ...relpath.split('/'));
-        // eslint-disable-next-line no-await-in-loop -- Private modes per file; order keeps failures simple.
-        await privateDir(dirname(file));
-        // eslint-disable-next-line no-await-in-loop
-        await replaceBytes(file, body, true);
-      }
-      return undefined;
-    },
-    beforeDispatch: async () => {
-      if (desired.type === 'absent') {
-        const inUse = await componentEntriesBlock(sync, item.id);
-        if (inUse !== undefined) throw new ConflictError(inUse, newPlan);
-      }
-      op.outcome = 'in-flight';
-      await save(path, journal);
-      onDispatch();
-    },
-    unverifiedHint:
-      'Inspect the journal with `hactl sync journal`. The component may be partially updated.'
-  });
-  if (result.type === 'verified') {
-    op.outcome = 'verified';
-    op.restartRequired = true;
-    await save(path, journal);
-    await recordBaseline(folder, enrollment, op, op.desired);
-    return;
-  }
-  op.outcome = result.type === 'refused' ? 'failed' : 'unknown';
-  if (result.type === 'unverified') journal.needsReconciliation = true;
-  await save(path, journal);
-  throw result.error;
-}
-
-class SyncApplyError extends HactlError {
-  readonly code: HactlError['code'];
-
-  constructor(error: unknown, journal: Journal) {
-    const restart = journal.operations.some((op) => op.restartRequired === true)
-      ? 'A verified custom component change requires a restart. '
-      : '';
-    super(
-      causeMessage(error),
-      `${restart}Inspect the journal with \`hactl sync journal ${journal.id}\`. ${newPlan}`
-    );
-    this.code = error instanceof HactlError ? error.code : 'ha_error';
-  }
-}
-
-export async function applySync(context: HactlContext, id: string, approval: string) {
-  if (id !== approval) throw new ConflictError('approval must match the sync plan ID');
-  privateId(id);
-  await withEnrollment(context, async (sync) => {
-    const { folder, enrollment } = sync;
-    const plan = await load<Plan>(planPath(folder, id));
-    if (plan === undefined) throw new NotFoundError('sync plan does not exist');
-    if (plan.id !== id || plan.enrollment !== enrollment.id || !sameTarget(plan, enrollment)) {
-      throw new ConflictError('plan is not bound to this workspace enrollment', newPlan);
-    }
-    const pending = await enrollmentJournals(folder, enrollment.id);
-    const journal: Journal = {
-      version: 1,
-      id: randomUUID(),
-      planId: id,
-      enrollment: enrollment.id,
-      context: enrollment.context,
-      url: enrollment.url,
-      phase: 'preflight',
-      operations: plan.items.flatMap((item) =>
-        item.operation === undefined
-          ? []
-          : [
-              {
-                kind: item.kind,
-                id: item.id,
-                operation: item.operation,
-                desired: item.desired,
-                outcome: 'unattempted'
-              }
-            ]
-      )
-    };
-    const path = journalPath(folder, journal.id);
-    await save(path, journal);
-    let dispatched = false;
-    try {
-      if (pending.length > 0) {
-        await recoverApply(sync, pending);
-        throw new ConflictError(
-          `reconciled an interrupted apply: inspect journal "${pending[0]!.id}"`
-        );
-      }
-      const workspace = await workspaceOf(sync).catch((error: unknown) => {
-        if (error instanceof ConfigError)
-          throw new ConflictError('workspace inputs changed since planning', newPlan);
-        throw error;
-      });
-      await preflight(sync, workspace, plan, journal);
-      if ((await readWorkspace(workspace.root).catch(() => undefined))?.digest !== plan.input) {
-        throw new ConflictError('workspace inputs changed during preflight', newPlan);
-      }
-      journal.phase = 'applying';
-      await save(path, journal);
-      const expected = expectedItems(workspace, enrollment);
-      let index = 0;
-      /* eslint-disable no-await-in-loop -- Verify and journal each operation before continuing. */
-      for (const [itemIndex, item] of plan.items.entries()) {
-        if (item.operation === undefined) continue;
-        const op = journal.operations[index]!;
-        try {
-          await executeWrite(sync, journal, item, op, index++, expected[itemIndex]!.desired, () => {
-            dispatched = true;
-          });
-        } catch (error) {
-          if (op.outcome === 'in-flight' || op.outcome === 'verified') throw error;
-          journal.phase = dispatched ? 'halted' : 'refused';
-          await save(path, journal);
-          throw error;
-        }
-      }
-      try {
-        for (const item of plan.items) {
-          if (item.outcome !== 'converged') continue;
-          if ((await readWorkspace(workspace.root).catch(() => undefined))?.digest !== plan.input) {
-            throw new ConflictError(
-              'workspace inputs changed before accepting convergence',
-              newPlan
-            );
-          }
-          await requireLive(sync, item);
-          await recordBaseline(folder, enrollment, item, item.desired);
-        }
-      } catch (error) {
-        journal.phase = dispatched ? 'halted' : 'refused';
-        await save(path, journal);
-        throw error;
       }
       /* eslint-enable no-await-in-loop */
-      journal.phase = 'completed';
-      await save(path, journal);
-    } catch (error) {
-      if (journal.phase === 'preflight') {
-        journal.phase = 'refused';
-        await save(path, journal);
-      }
-      throw new SyncApplyError(error, journal);
+      printJson(context, previews);
+      return;
     }
-    printJson(context, {
-      journalId: journal.id,
-      planId: id,
-      phase: journal.phase,
-      persistenceVerified: true,
-      restartRequired: journal.operations.some(
-        (op) => op.outcome === 'verified' && op.restartRequired === true
-      )
-    });
-  });
-}
 
-export async function inspectJournal(context: HactlContext, id: string) {
-  const journal = await load<Journal>(journalPath(syncFolder(context), privateId(id)));
-  if (journal === undefined) throw new NotFoundError('sync journal does not exist');
-  printJson(context, {
-    journalId: journal.id,
-    planId: journal.planId,
-    context: journal.context,
-    url: journal.url,
-    phase: journal.phase,
-    operations: journal.operations.map((op) => ({
-      kind: op.kind,
-      id: op.id,
-      operation: op.operation,
-      outcome: op.outcome === 'in-flight' ? 'unknown' : op.outcome,
-      restartRequired: op.restartRequired
-    }))
-  });
+    if (flags.allowUnknownRefs !== true) {
+      for (const { plan } of planned) {
+        const ref = plan?.issues[0];
+        if (ref !== undefined) {
+          throw new NotFoundError(
+            `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
+            'Pass --allow-unknown-refs to write it anyway.'
+          );
+        }
+      }
+    }
+
+    const operations: { kind: SyncKind; id: string; operation: string }[] = [];
+    let restartRequired = false;
+    /* eslint-disable no-await-in-loop -- Writes run one at a time in dependency order, stopping at the first failure. */
+    for (const { op, plan } of ordered) {
+      try {
+        if (op.alreadyGone === true) {
+          lock[op.kind] = (lock[op.kind] ?? []).filter((item) => item !== op.id);
+        } else if (plan !== undefined && plan.operation !== 'noop') {
+          const { id: writtenId, extras } = await commitPlan(env, plan);
+          if (extras['restartRequired'] === true) {
+            restartRequired = true;
+          }
+          operations.push({ kind: op.kind, id: writtenId, operation: plan.operation });
+          if (plan.operation === 'delete') {
+            lock[op.kind] = (lock[op.kind] ?? []).filter((item) => item !== op.id);
+          } else if (!(lock[op.kind] ?? []).includes(writtenId)) {
+            lock[op.kind] = [...(lock[op.kind] ?? []), writtenId];
+          }
+        } else if (!(lock[op.kind] ?? []).includes(op.id)) {
+          // A file matching HA exactly is a takeover even when it is a no-op.
+          lock[op.kind] = [...(lock[op.kind] ?? []), op.id];
+        }
+        await writeLock(root, lock);
+      } catch (error) {
+        if (error instanceof Error) {
+          error.message = `sync push failed at ${op.kind} "${op.id}" after ${operations.length} completed operation(s): ${error.message}`;
+        }
+        throw error;
+      }
+    }
+    /* eslint-enable no-await-in-loop */
+    printJson(context, { operations, restartRequired });
+  };
+
+  if (needsSession) {
+    await withHa(context, ({ session }) => run(session), active);
+  } else {
+    await run();
+  }
 }

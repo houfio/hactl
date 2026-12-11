@@ -190,8 +190,6 @@ exec tar -cf - --exclude=__pycache__ --exclude='*.pyc' .`;
 
 /** The write script's exit code for a live tree that no longer matches the caller's guard. */
 const guardMismatch = 20;
-/** The write script's exit code when the resolved /config root is not the enrolled one. */
-const routeMismatch = 21;
 
 /**
  * Stages an uploaded tar (`manifest` lines plus `files/<path>` payloads) and swaps
@@ -200,9 +198,8 @@ const routeMismatch = 21;
  * A `remove` entry lists live files to delete after the moves (`removed <path>` each);
  * a `purge` entry finishes by removing the whole component dir with rmdir only.
  */
-function writeScript(domain: string, expected: 'absent' | string, expectedRoot?: string): string {
+function writeScript(domain: string, expected: 'absent' | string): string {
   return `${resolveScript(domain)}
-if [ -n ${shellQuote(expectedRoot ?? '')} ] && [ "$root" != ${shellQuote(expectedRoot ?? '')} ]; then exit ${routeMismatch}; fi
 mkdir -p "$base" || exit 5
 stage=$(mktemp -d "$base/.hactl-stage-XXXXXX") || exit 5
 trap 'rm -rf "$stage"' EXIT
@@ -518,7 +515,6 @@ async function transferComponent(
   removed: readonly string[],
   purge: boolean,
   expected: 'absent' | string,
-  expectedRoot: string | undefined,
   mtimeSeconds: number
 ): Promise<TransferResult> {
   const desiredByPath = new Map(
@@ -542,11 +538,7 @@ async function transferComponent(
     ],
     mtimeSeconds
   );
-  return ssh(
-    scope.target,
-    remoteCommand(scope, writeScript(domain, expected, expectedRoot)),
-    archive
-  );
+  return ssh(scope.target, remoteCommand(scope, writeScript(domain, expected)), archive);
 }
 
 export interface ComponentPush {
@@ -555,26 +547,14 @@ export interface ComponentPush {
   readonly domain: string;
   /** `{absent: true}` purges the whole live tree. */
   readonly desired: ComponentManifest;
-  /** Read after the backup, before the guard resolves: the bytes of added + changed files. */
+  /** The bytes of added + changed files. */
   readonly bytes: () => Promise<ReadonlyMap<string, Buffer>>;
   readonly live: ComponentManifest;
   /** Without it, files live but missing from desired are left alone; an absent desired always purges. */
   readonly removeOmitted?: boolean;
-  /** The remote guard; a thunk may re-read live after the backup is saved. */
-  readonly expected: 'absent' | string | (() => Promise<'absent' | string>);
-  readonly expectedRoot?: string | undefined;
+  /** The remote guard: 'absent' or the live manifest hash the write still expects. */
+  readonly expected: 'absent' | string;
   readonly now: Date;
-  /**
-   * Called with the live bytes of replaced and removed files before the write.
-   * Returns the backup's reference for the unverified message, or undefined.
-   */
-  readonly saveBackup?:
-    | ((
-        backedUp: ReadonlyMap<string, Buffer>,
-        removed: readonly string[]
-      ) => Promise<string | undefined>)
-    | undefined;
-  readonly beforeDispatch?: (() => Promise<void>) | undefined;
   readonly unverifiedHint: string;
 }
 
@@ -586,16 +566,14 @@ export type ComponentPushResult =
       readonly added: readonly string[];
       readonly changed: readonly string[];
       readonly removed: readonly string[];
-      readonly backup?: string | undefined;
     }
-  | { readonly type: 'refused'; readonly error: unknown; readonly mismatch?: 'route' | 'guard' }
+  | { readonly type: 'refused'; readonly error: unknown; readonly mismatch?: 'guard' }
   | { readonly type: 'unverified'; readonly outcome: WriteOutcome; readonly error: HaError };
 
 /**
- * The guarded push shared by apply and sync: fetch replaced bytes for the optional
- * backup callback, then one staged remote write, read back and classify. Nothing
- * before dispatch throws: pre-dispatch failures return 'refused', post-dispatch
- * ambiguity 'unverified'.
+ * The guarded push shared by apply and sync: one staged remote write, read back
+ * and classify. Nothing before dispatch throws: pre-dispatch failures return
+ * 'refused', post-dispatch ambiguity 'unverified'.
  */
 export async function pushComponent(args: ComponentPush): Promise<ComponentPushResult> {
   const { ssh, scope, domain, desired, live } = args;
@@ -603,26 +581,9 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
   const diff = diffManifests(desired, live);
   const written = [...diff.added, ...diff.changed];
   const removed = args.removeOmitted === true || desired.absent ? diff.omitted : [];
-  let expected: 'absent' | string;
   let bytes: ReadonlyMap<string, Buffer>;
-  let backup: string | undefined;
   try {
-    const backedUp = new Map<string, Buffer>();
-    if (diff.changed.length > 0 || removed.length > 0) {
-      const entries = await fetchComponentTree(ssh, scope, domain);
-      if (manifestHash(componentBytesManifest(entries)) !== (live.absent ? '' : live.hash)) {
-        throw new ConflictError(`${describe} changed while its files were read`);
-      }
-      for (const entry of entries) {
-        if (diff.changed.includes(entry.path) || removed.includes(entry.path)) {
-          backedUp.set(entry.path, entry.bytes);
-        }
-      }
-    }
-    backup = await args.saveBackup?.(backedUp, removed);
     bytes = await args.bytes();
-    expected = typeof args.expected === 'function' ? await args.expected() : args.expected;
-    await args.beforeDispatch?.();
   } catch (error) {
     return { type: 'refused', error };
   }
@@ -634,19 +595,14 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     bytes,
     removed,
     desired.absent,
-    expected,
-    args.expectedRoot,
+    args.expected,
     Math.floor(args.now.getTime() / 1000)
   );
-  if (result.code === routeMismatch || result.code === guardMismatch) {
+  if (result.code === guardMismatch) {
     return {
       type: 'refused',
-      mismatch: result.code === routeMismatch ? 'route' : 'guard',
-      error: new ConflictError(
-        result.code === routeMismatch
-          ? 'the config route changed since enrollment. Re-enroll with `hactl sync enroll <context> <url> --replace`'
-          : `${describe} changed between the check and the write`
-      )
+      mismatch: 'guard',
+      error: new ConflictError(`${describe} changed between the check and the write`)
     };
   }
   const back = await remoteManifest(args.ssh, scope, domain).catch(() => undefined);
@@ -660,8 +616,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       hash: desired.absent ? null : desired.hash,
       added: diff.added,
       changed: diff.changed,
-      removed,
-      backup
+      removed
     };
   }
   const outcome = classifyWrite(
@@ -689,9 +644,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       `push of "${domain}" did not verify. ${list('Verified', outcome.verified)}. ${list(
         'Unknown',
         outcome.unknown
-      )}. ${list('Untouched', outcome.untouched)}.${removedPart}${
-        backup === undefined ? '' : ` Backup "${backup}"`
-      }`,
+      )}. ${list('Untouched', outcome.untouched)}.${removedPart}`,
       args.unverifiedHint
     )
   };

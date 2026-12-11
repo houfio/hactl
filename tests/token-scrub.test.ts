@@ -11,7 +11,6 @@ import {
   FakeKeychain,
   FakeSsh,
   hactl,
-  haFixtures,
   jsonResponse,
   tempDir
 } from './helpers.ts';
@@ -59,7 +58,7 @@ test('the active token inside an error message shows as REDACTED', async () => {
   assert.equal(result.stderr, 'ha_error: render_template failed: refused by REDACTED\n');
 });
 
-test('an adopted component file holds REDACTED where the active token appears', async () => {
+test('a pulled component file holds REDACTED where the active token appears', async () => {
   const { home, keychain, ha } = await setup({ install: { type: 'haos' }, ssh: 'lex@host' });
   const content = `token is ${token}`;
   const digest = createHash('sha256').update(content).digest('hex');
@@ -73,24 +72,15 @@ test('an adopted component file holds REDACTED where the active token appears', 
     stdout: tarBytes([{ path: 'a.py', bytes: Buffer.from(content) }])
   });
   const cwd = await tempDir();
-  await mkdir(join(cwd, 'custom_components', 'my_int'), { recursive: true });
-  await writeFile(
-    join(cwd, 'hactl-sync.json'),
-    JSON.stringify({
-      version: 2,
-      resources: [{ kind: 'custom-component', id: 'my_int', dir: 'custom_components/my_int' }]
-    })
-  );
-  const env = { XDG_STATE_HOME: await tempDir() };
   const fetch = new FakeFetch();
-  fetch.respond = ({ url: location }) =>
-    location.endsWith('/api/config')
-      ? jsonResponse({ version: '2026.12.0', state: 'RUNNING', components: [] })
-      : jsonResponse({ message: 'not found' }, 404);
-  const run = (args: readonly string[]) =>
-    hactl(['sync', ...args], { home, cwd, keychain, ssh, env, ha, fetch });
-  assert.equal((await run(['enroll', 'home', 'https://ha.example'])).stderr, '');
-  const result = await run(['adopt', 'custom-component', 'my_int', '--overwrite']);
+  const result = await hactl(['sync', 'pull', 'component', 'my_int'], {
+    home,
+    cwd,
+    keychain,
+    ssh,
+    ha,
+    fetch
+  });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(
     await readFile(join(cwd, 'custom_components', 'my_int', 'a.py'), 'utf8'),
@@ -98,12 +88,9 @@ test('an adopted component file holds REDACTED where the active token appears', 
   );
 });
 
-test('an adopted sync body file holds REDACTED where the active token appears', async () => {
+test('a pulled sync file holds REDACTED where the active token appears', async () => {
   const { home, keychain, ha } = await setup();
-  ha.results = await haFixtures();
   const cwd = await tempDir();
-  const state = await tempDir();
-  await writeFile(join(cwd, 'hactl-sync.json'), JSON.stringify({ version: 2, resources: [] }));
   const configs = new Map<string, unknown>([
     ['script:x', { alias: `uses ${token}`, sequence: [] }]
   ]);
@@ -118,13 +105,9 @@ test('an adopted sync body file holds REDACTED where the active token appears', 
       ? jsonResponse(configs.get(key))
       : jsonResponse({ message: 'Resource not found' }, 404);
   };
-  const env = { XDG_STATE_HOME: state };
-  const run = (args: readonly string[]) =>
-    hactl(['sync', ...args], { home, cwd, keychain, ha, fetch, env });
-  assert.equal((await run(['enroll', 'home', 'https://ha.example'])).stderr, '');
-  const adopt = await run(['adopt', 'script', 'x']);
-  assert.equal(adopt.exitCode, 0, adopt.stderr);
-  const raw = await readFile(join(cwd, 'script-x.json'), 'utf8');
+  const result = await hactl(['sync', 'pull', 'script', 'x'], { home, cwd, keychain, ha, fetch });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const raw = await readFile(join(cwd, 'scripts', 'x.yaml'), 'utf8');
   assert.match(raw, /uses REDACTED/);
   assert.doesNotMatch(raw, /lit\.eral-token/);
 });

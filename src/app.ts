@@ -86,11 +86,11 @@ profile selected for the command. Create a long-lived access token in your Home
 Assistant profile, then set up a context (see \`hactl ctx --help\`).
 
 \`hactl get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`logbook\`, \`history\`,
-\`traces\`, \`watch\`, \`template\`, \`check\` and \`sync journal\` only read.
-\`hactl call\`, \`restart\`, \`apply\` and \`sync apply\` change the instance, except
+\`traces\`, \`watch\`, \`template\` and \`check\` only read.
+\`hactl call\`, \`restart\`, \`apply\` and \`sync push\` change the instance, except
 with \`--dry-run\`; \`call\` also runs services that only return data. \`ctx\`,
-\`upgrade\`, \`sync enroll\`, \`sync adopt\`, \`sync plan\` and \`sync pull\` change
-only this machine. Every command and group has its own \`--help\`.
+\`upgrade\` and \`sync pull\` change only this machine. Every command and group
+has its own \`--help\`.
 
 Results print as JSON, except \`logs\` (plain text), \`watch\` (one JSON object per
 line) and \`template\` (string results as text). A failure prints nothing on

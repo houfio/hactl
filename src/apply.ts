@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { resolveActiveContext, type ActiveContext } from './active.ts';
-import { liveReferences, unknownRefs } from './commands/config-refs.ts';
+import { liveReferences, unknownRefs, type ReferenceSets } from './commands/config-refs.ts';
 import { componentApplyAdapter, localManifest } from './components.ts';
 import { configDiff, configHash, configKinds, type Reference } from './config-store.ts';
 import { printJson, type HactlContext } from './context.ts';
@@ -187,6 +187,92 @@ async function verifyWrite(
   return back.hash;
 }
 
+export type ApplyOperation = 'create' | 'update' | 'delete' | 'noop';
+
+/** The planned outcome of one apply, before any write. `sync push` reuses this in-process. */
+export interface ApplyPlan {
+  readonly adapter: KindAdapter;
+  readonly id: string;
+  readonly live: LiveRead;
+  readonly desired: Desired | undefined;
+  readonly operation: ApplyOperation;
+  readonly issues: readonly Reference[];
+}
+
+/** Plans one apply without writing; `sync push` passes `refSets` that include its own creates. */
+export async function planApply(
+  env: ApplyEnv,
+  adapter: KindAdapter,
+  remove: boolean,
+  id: string,
+  input: unknown,
+  refSets?: ReferenceSets
+): Promise<ApplyPlan> {
+  const { kind } = adapter;
+  const live = await adapter.readLive(env, id);
+  const absentError = () =>
+    adapter.absentError?.(id) ?? new NotFoundError(`${kind} "${id}" does not exist`);
+  if (remove && live.absent) {
+    throw absentError();
+  }
+  if (!live.absent && live.readOnly !== undefined) {
+    throw new ConflictError(
+      `${kind} "${id}" is ${live.readOnly} and cannot be written with hactl apply`
+    );
+  }
+  if (live.absent && !remove && !adapter.canCreate) {
+    throw absentError();
+  }
+  const desired = remove ? undefined : await adapter.prepare(env, id, input, live);
+  const issues =
+    desired === undefined || desired.refs.length === 0 || env.session === undefined
+      ? []
+      : unknownRefs(desired.refs, refSets ?? (await liveReferences(env.session)));
+  const same = adapter.same ?? sameForm;
+  const operation: ApplyOperation = remove
+    ? 'delete'
+    : live.absent
+      ? 'create'
+      : same(live.form, desired!.form) && desired!.changed !== true
+        ? 'noop'
+        : 'update';
+  await adapter.check?.(env, id, operation === 'noop' ? 'update' : operation, live, desired);
+  return { adapter, id, live, desired, operation, issues };
+}
+
+/** The dry-run preview object for a plan, as `apply --dry-run` prints it. */
+export async function previewPlan(
+  env: ApplyEnv,
+  plan: ApplyPlan
+): Promise<Record<string, unknown>> {
+  const { adapter, id, live, desired, operation, issues } = plan;
+  return compact({
+    operation,
+    kind: adapter.kind,
+    id,
+    hash: live.absent ? undefined : live.hash,
+    diff:
+      adapter.diff === undefined
+        ? diffForms(adapter, live, desired)
+        : await adapter.diff(env, live, desired),
+    issues: issueList(issues),
+    ...(desired?.preview ??
+      (operation === 'delete' ? ((await adapter.deletePreview?.(env, live, id)) ?? {}) : {}))
+  });
+}
+
+/** Executes a planned write and verifies the read-back; returns the resulting hash and extras. */
+export async function commitPlan(
+  env: ApplyEnv,
+  plan: ApplyPlan
+): Promise<{ id: string; hash: string | undefined; extras: Record<string, unknown> }> {
+  const { adapter, id, live, desired } = plan;
+  const result = await adapter.write(env, id, desired, live);
+  const writtenId = result.id ?? id;
+  const hash = await verifyWrite(env, adapter, writtenId, desired, result);
+  return { id: writtenId, hash, extras: { ...(result.extras ?? {}) } };
+}
+
 /** The full apply pipeline once flags, input and environment are set. */
 async function applyItem(
   env: ApplyEnv,
@@ -197,52 +283,10 @@ async function applyItem(
 ): Promise<void> {
   const { context } = env;
   const { kind } = adapter;
-  const live = await adapter.readLive(env, id);
-  const absentError = () =>
-    adapter.absentError?.(id) ?? new NotFoundError(`${kind} "${id}" does not exist`);
-  if (flags.delete === true && live.absent) {
-    throw absentError();
-  }
-  if (!live.absent && live.readOnly !== undefined) {
-    throw new ConflictError(
-      `${kind} "${id}" is ${live.readOnly} and cannot be written with hactl apply`
-    );
-  }
-  if (live.absent && flags.delete !== true && !adapter.canCreate) {
-    throw absentError();
-  }
-  const desired = flags.delete === true ? undefined : await adapter.prepare(env, id, input, live);
-  const issues =
-    desired === undefined || desired.refs.length === 0 || env.session === undefined
-      ? []
-      : unknownRefs(desired.refs, await liveReferences(env.session));
-  const same = adapter.same ?? sameForm;
-  const operation =
-    flags.delete === true
-      ? 'delete'
-      : live.absent
-        ? 'create'
-        : same(live.form, desired!.form) && desired!.changed !== true
-          ? 'noop'
-          : 'update';
-  await adapter.check?.(env, id, operation === 'noop' ? 'update' : operation, live, desired);
+  const plan = await planApply(env, adapter, flags.delete === true, id, input);
+  const { live, operation, issues } = plan;
   if (flags.dryRun === true) {
-    printJson(
-      context,
-      compact({
-        operation,
-        kind,
-        id,
-        hash: live.absent ? undefined : live.hash,
-        diff:
-          adapter.diff === undefined
-            ? diffForms(adapter, live, desired)
-            : await adapter.diff(env, live, desired),
-        issues: issueList(issues),
-        ...(desired?.preview ??
-          (flags.delete === true ? ((await adapter.deletePreview?.(env, live, id)) ?? {}) : {}))
-      })
-    );
+    printJson(context, await previewPlan(env, plan));
     return;
   }
   if (issues.length > 0 && flags.allowUnknownRefs !== true) {
@@ -269,13 +313,8 @@ async function applyItem(
     );
     return;
   }
-  const result = await adapter.write(env, id, desired, live);
-  const writtenId = result.id ?? id;
-  const hash = await verifyWrite(env, adapter, writtenId, desired, result);
-  printJson(
-    context,
-    compact({ operation, kind, id: writtenId, hash, verified: true, ...(result.extras ?? {}) })
-  );
+  const { id: writtenId, hash, extras } = await commitPlan(env, plan);
+  printJson(context, compact({ operation, kind, id: writtenId, hash, verified: true, ...extras }));
 }
 
 export const applyKinds = [
@@ -292,7 +331,7 @@ export const applyKinds = [
 ] as const;
 export type ApplyKind = (typeof applyKinds)[number];
 
-const adapters: Record<ApplyKind, KindAdapter> = {
+export const adapters: Record<ApplyKind, KindAdapter> = {
   automation: editorApplyAdapter('automation'),
   script: editorApplyAdapter('script'),
   scene: editorApplyAdapter('scene'),
