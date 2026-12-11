@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { parse } from 'yaml';
 import { parseTar } from '../src/ha/tar.ts';
 import type { FakeSsh } from './helpers.ts';
 import { jsonResponse, remoteComponent, saveAsHa, setup as baseSetup, tempDir } from './helpers.ts';
@@ -136,6 +137,72 @@ test('sync pull component mirrors the live tree', async () => {
     'beta'
   );
   assert.deepEqual(await readLock(cwd), { component: ['my_int'] });
+});
+
+test('sync pull quotes a string a YAML 1.1 parser reads as a sexagesimal number', async () => {
+  const form = saveAsHa('automation', 'evening', {
+    ...automationConfig,
+    trigger: [{ platform: 'sun', event: 'sunset', offset: '0:00:00' }]
+  });
+  const { run, cwd } = await setup(new Map([['automation:evening', form]]));
+  const result = await run(['sync', 'pull', 'automation', 'evening']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const text = await readFile(join(cwd, 'automations', 'evening.yaml'), 'utf8');
+  assert.match(text, /offset: "0:00:00"\n/);
+  assert.deepEqual(parse(text), form);
+  assert.deepEqual(parse(text, { version: '1.1' }), form);
+});
+
+test('sync pull quotes a string a YAML 1.1 parser reads as a boolean', async () => {
+  const form = saveAsHa('automation', 'evening', {
+    ...automationConfig,
+    condition: [{ condition: 'state', entity_id: 'light.kitchen', state: 'on' }]
+  });
+  const { run, cwd } = await setup(new Map([['automation:evening', form]]));
+  const result = await run(['sync', 'pull', 'automation', 'evening']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const text = await readFile(join(cwd, 'automations', 'evening.yaml'), 'utf8');
+  assert.match(text, /state: "on"\n/);
+  assert.deepEqual(parse(text), form);
+  assert.deepEqual(parse(text, { version: '1.1' }), form);
+});
+
+test('sync pull quotes a string only a YAML 1.2 parser reads as a number', async () => {
+  const { run, cwd, store } = await setup();
+  const form = { name: 'Code', initial: '0o12' };
+  store.helpers.set('input_text.code', {
+    id: 'code',
+    domain: 'input_text',
+    settings: { id: 'code', ...form }
+  });
+  const result = await run(['sync', 'pull', 'helper', 'input_text.code']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const text = await readFile(join(cwd, 'helpers', 'input_text.code.yaml'), 'utf8');
+  assert.match(text, /initial: "0o12"\n/);
+  assert.deepEqual(parse(text), form);
+  assert.deepEqual(parse(text, { version: '1.1' }), form);
+});
+
+test('sync pull writes unambiguous strings, numbers and booleans plain', async () => {
+  const form = saveAsHa('script', 'wake_up', {
+    ...scriptConfig,
+    sequence: [
+      {
+        action: 'light.turn_on',
+        target: { entity_id: 'light.kitchen' },
+        data: { name: 'kitchen', count: 12, flag: true }
+      }
+    ]
+  });
+  const { run, cwd } = await setup(new Map([['script:wake_up', form]]));
+  const result = await run(['sync', 'pull', 'script', 'wake_up']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const text = await readFile(join(cwd, 'scripts', 'wake_up.yaml'), 'utf8');
+  assert.match(text, /name: kitchen\n/);
+  assert.match(text, /count: 12\n/);
+  assert.match(text, /flag: true\n/);
+  assert.deepEqual(parse(text), form);
+  assert.deepEqual(parse(text, { version: '1.1' }), form);
 });
 
 // --- pull all ---

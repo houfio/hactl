@@ -1,7 +1,7 @@
 import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
-import { stringify } from 'yaml';
+import { Document, Scalar, parse, visit } from 'yaml';
 import {
   commitPlan,
   planApply,
@@ -69,6 +69,8 @@ With <kind> <id>, writes the live item's file form to its workspace path
 (replacing an existing file, or mirroring the live tree for a component) and
 adds the ID to hactl-lock.json. An item \`hactl get\` cannot read in file form,
 such as a YAML-defined automation, fails as \`get\` does and writes nothing.
+Every string scalar a YAML 1.1 or 1.2 parser would resolve to anything but
+that string — a number, boolean, null or date — is written double-quoted.
 Without arguments, refreshes every locked ID and removes the file and lock
 entry of any ID HA no longer has. Pull changes only this machine — it never
 writes to Home Assistant and never invokes Git.
@@ -341,8 +343,37 @@ async function pullItem(
   const dir = await assertFolder(root, kind);
   const file = join(dir, `${id}.yaml`);
   await mkdir(dir, { recursive: true });
-  await writeFile(file, scrubText(stringify(live.form, { lineWidth: 0 }), active.token));
+  await writeFile(file, scrubText(serializeForm(live.form), active.token));
   return 'pull';
+}
+
+/** Whether YAML 1.1 or 1.2 reads the string as another value; silent as `parse` warns on `!foo`. */
+function ambiguousString(value: string): boolean {
+  try {
+    return (
+      parse(value, { version: '1.1', logLevel: 'silent' }) !== value ||
+      parse(value, { logLevel: 'silent' }) !== value
+    );
+  } catch {
+    return true;
+  }
+}
+
+/** File text with ambiguous single-line strings double-quoted. */
+function serializeForm(form: unknown): string {
+  const doc = new Document(form);
+  visit(doc, {
+    Scalar: (_key, node) => {
+      if (
+        typeof node.value === 'string' &&
+        !node.value.includes('\n') &&
+        ambiguousString(node.value)
+      ) {
+        node.type = Scalar.QUOTE_DOUBLE;
+      }
+    }
+  });
+  return doc.toString({ lineWidth: 0 });
 }
 
 /** The kind folder, refusing a symlink or file that would redirect writes outside it. */
