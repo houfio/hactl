@@ -228,8 +228,11 @@ function prepareRegistry(kind: RegistryKind, id: string, input: unknown, live: L
     }
   }
   const params: Record<string, unknown> = {};
+  // HA fills omitted list fields with []; seed them so a create verifies.
   const merged: Record<string, unknown> = live.absent
-    ? {}
+    ? Object.fromEntries(
+        fields.filter((field) => field.type === 'list').map((field) => [field.file, []])
+      )
     : { ...(live.form as Record<string, unknown>) };
   let newEntityId: string | undefined;
   for (const field of fields) {

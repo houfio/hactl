@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import {} from 'node:fs/promises';
+import {} from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, haFixtures, hactl, tempDir } from './helpers.ts';
+import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
 
@@ -67,19 +67,10 @@ const hallTrace = {
 
 /** A home whose active context `home` has a token the fake HA accepts, with the standard registries. */
 async function setup() {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const ha = new FakeHa();
-  keychain.tokens.set('home', ha.token);
+  const env = await baseSetup();
+  const { ha } = env;
+  const { keychain } = env;
+  const { home } = env;
   ha.results = { ...fixtures, 'trace/list': [], 'trace/contexts': {} };
   const traces = (...args: string[]) => hactl(['traces', ...args], { home, keychain, ha });
   return { traces, ha };

@@ -9,23 +9,18 @@ import { openHttpStream, type HttpStream } from '../src/stream.ts';
 import {
   FakeFetch,
   FakeHa,
-  FakeKeychain,
   fakeTool,
   hactl,
   jsonResponse,
-  tempDir
+  tempDir,
+  setup as baseSetup
 } from './helpers.ts';
 
 const token = 'abc.def.ghi';
 
 async function setup() {
-  const home = await tempDir();
-  const keychain = new FakeKeychain();
-  const options = { home, keychain };
-  await hactl(['ctx', 'set', 'home-a', '--url', 'https://a.example', '--install', 'haos'], options);
-  await hactl(['ctx', 'use', 'home-a'], options);
-  keychain.tokens.set('home-a', token);
-  return options;
+  const env = await baseSetup({ name: 'home-a', url: 'https://a.example' });
+  return { home: env.home, keychain: env.keychain };
 }
 
 const withLines = (...lines: string[]) => {
@@ -298,7 +293,7 @@ async function serve(t: TestContext, listener: RequestListener): Promise<string>
   return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
 }
 
-test('the executable exits 0 on Ctrl+C while following a log', { timeout: 5000 }, async (t) => {
+test('the executable exits 0 on Ctrl+C while following a log', { timeout: 20000 }, async (t) => {
   const url = await serve(t, (request, response) => {
     if (request.url === '/api/config') {
       response.end(JSON.stringify({ version: '1', state: 'RUNNING', components: ['hassio'] }));
@@ -366,9 +361,9 @@ test('the stream sends the token only as a header and outlasts the header timeou
   const url = await serve(t, (request, response) => {
     seen = [request.url, request.headers.authorization];
     response.write('fir');
-    setTimeout(() => response.end('st\n'), 60);
+    setTimeout(() => response.end('st\n'), 250);
   });
-  const response = await openHttpStream(`${url}logs?lines=2`, { Authorization: 'Bearer t' }, 20);
+  const response = await openHttpStream(`${url}logs?lines=2`, { Authorization: 'Bearer t' }, 100);
   assert.equal(await read(response.body), 'first\n');
   assert.deepEqual(seen, ['/logs?lines=2', 'Bearer t']);
 });

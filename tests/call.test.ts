@@ -1,17 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
 import { buildServiceData } from '../src/commands/service.ts';
-import {
-  FakeFetch,
-  FakeHa,
-  FakeKeychain,
-  FakeSsh,
-  hactl,
-  jsonResponse,
-  tempDir
-} from './helpers.ts';
+import { jsonResponse, setup as baseSetup } from './helpers.ts';
 
 const state = (entity_id: string, value: string, attributes: Record<string, unknown> = {}) => ({
   entity_id,
@@ -23,20 +13,10 @@ const state = (entity_id: string, value: string, attributes: Record<string, unkn
 });
 
 async function setup() {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const ha = new FakeHa();
-  const fetch = new FakeFetch();
-  keychain.tokens.set('home', ha.token);
+  const env = await baseSetup();
+  const ha = env.ha;
+  const fetch = env.fetch;
+  const ssh = env.ssh;
   ha.results = {
     get_services: {
       homeassistant: { turn_off: {}, restart: {} },
@@ -51,8 +31,7 @@ async function setup() {
     'config/device_registry/list': [{ id: 'dev' }]
   };
   fetch.respond = () => jsonResponse([]);
-  const ssh = new FakeSsh();
-  const call = (...args: string[]) => hactl(['call', ...args], { home, keychain, ha, ssh, fetch });
+  const call = (...args: string[]) => env.run(['call', ...args]);
   const post = () => fetch.requests.find((request) => request.init?.method === 'POST');
   const sent = (type: string) => ha.sent.find((message) => message['type'] === type);
   return { call, ha, fetch, ssh, post, sent };

@@ -1,39 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, FakeSsh, hactl, tempDir } from './helpers.ts';
+import { setup as baseSetup } from './helpers.ts';
 
 const result = (value: unknown) => ({ result: value });
 const warning = (error: string) => ({ error, level: 'WARNING' });
 const failure = (error: string) => ({ error, level: 'ERROR' });
 
 async function setup(token?: string) {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const ha = new FakeHa();
+  const env = await baseSetup();
+  const ha = env.ha;
+  const ssh = env.ssh;
   if (token !== undefined) {
     ha.token = token;
+    env.keychain.tokens.set('home', token);
   }
-  keychain.tokens.set('home', ha.token);
-  const ssh = new FakeSsh();
-  const run = (args: readonly string[], stdin?: string) =>
-    hactl(['template', ...args], {
-      home,
-      keychain,
-      ha,
-      ssh,
-      ...(stdin === undefined ? {} : { stdin })
-    });
+  const run = (args: readonly string[], stdin?: string) => env.run(['template', ...args], stdin);
   const sent = (type: string) => ha.sent.find((message) => message['type'] === type);
   /** Runs a template that HA answers with `events`. */
   const renders = (...events: unknown[]) => {

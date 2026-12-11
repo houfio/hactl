@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import {} from 'node:fs/promises';
+import {} from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, haFixtures, hactl, tempDir } from './helpers.ts';
+import { FakeHa, haFixtures, hactl, setup as baseSetup } from './helpers.ts';
 
 const TIME = '2026-12-02T10:00:00.000000+00:00';
 
@@ -42,19 +42,10 @@ const alarm = (state: string) => ({
 });
 
 async function setup() {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const ha = new FakeHa();
-  keychain.tokens.set('home', ha.token);
+  const env = await baseSetup();
+  const { ha } = env;
+  const { keychain } = env;
+  const { home } = env;
   ha.results = { ...(await haFixtures()), extract_from_target: { referenced_entities: [] } };
   const watch = (...args: string[]) => hactl(['watch', ...args], { home, keychain, ha });
   const lines = (result: { stdout: string }) =>

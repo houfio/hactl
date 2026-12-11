@@ -30,7 +30,6 @@ export type LiveRead =
       readonly hash: string;
       /** Set when the item exists but hactl cannot write it (YAML-defined). */
       readonly readOnly?: string | undefined;
-      /** Adapter-private live state carried to check/diff/write. */
       readonly raw?: unknown;
     };
 

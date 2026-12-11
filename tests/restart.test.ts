@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, hactl, tempDir } from './helpers.ts';
+import { FakeHa, hactl, setup as baseSetup } from './helpers.ts';
 
 interface Outcome {
   readonly restarted?: boolean;
@@ -12,19 +10,10 @@ interface Outcome {
 
 /** A home whose active context `home` has a token the fake HA accepts and a RUNNING get_config. */
 async function setup() {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const ha = new FakeHa();
-  keychain.tokens.set('home', ha.token);
+  const env = await baseSetup();
+  const { ha } = env;
+  const { keychain } = env;
+  const { home } = env;
   ha.results['get_config'] = { version: '2026.12.0', state: 'RUNNING' };
   const restart = (...args: string[]) => hactl(['restart', ...args], { home, keychain, ha });
   return { restart, ha };
