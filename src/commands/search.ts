@@ -3,7 +3,6 @@ import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { UsageError } from '../errors.ts';
 import { withHa, type HaReader } from '../ha.ts';
-import { redactData } from '../redact.ts';
 import {
   toDevices,
   toEntities,
@@ -13,7 +12,6 @@ import {
   toServices,
   type ReadName
 } from '../resources.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 import { listFlags } from './get/read.ts';
 import { serviceTexts } from './get/services.ts';
@@ -69,7 +67,6 @@ function lower(values: readonly (string | undefined)[]): string[] {
 async function collect(
   session: HaSession,
   read: HaReader,
-  token: Secret,
   wanted: ReadonlySet<Kind>,
   all: boolean
 ): Promise<Item[]> {
@@ -88,7 +85,7 @@ async function collect(
   if (needsAreas) {
     names.add('areaRegistry');
   }
-  const textsP = wanted.has('service') ? serviceTexts(session, token) : Promise.resolve({});
+  const textsP = wanted.has('service') ? serviceTexts(session) : Promise.resolve({});
   await Promise.all([...names].map((name) => read(name)));
   const texts = await textsP;
   const areas = needsAreas
@@ -179,8 +176,6 @@ area ID. The entity set matches \`hactl get entities\` (entities with a state,
 hidden included). --all adds registry-only entities and disabled devices.
 --type narrows the kinds searched (repeatable).
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl search kitchen
   hactl search "kitchen ceiling" --type entity
   hactl search sensor --type entity --type service --limit 5`
@@ -217,8 +212,8 @@ Recognizable secrets print as REDACTED. Others may not.
     const tokens = trimmed.toLowerCase().split(/\s+/);
     const wanted = new Set<Kind>(flags.type ?? kinds);
     const limit = flags.limit ?? defaultLimit;
-    await withHa(this, async ({ session, token, read }) => {
-      const items = await collect(session, read, token, wanted, flags.all === true);
+    await withHa(this, async ({ session, read }) => {
+      const items = await collect(session, read, wanted, flags.all === true);
       const hits = items
         .filter((item) => tokens.every((word) => item.fields.some((f) => f.includes(word))))
         .map((item) => ({
@@ -231,7 +226,7 @@ Recognizable secrets print as REDACTED. Others may not.
         }))
         .sort((a, b) => b.score - a.score || a.id.localeCompare(b.id))
         .slice(0, limit);
-      printJson(this, redactData(hits, token));
+      printJson(this, hits);
     });
   }
 });

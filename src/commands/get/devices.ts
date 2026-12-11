@@ -33,8 +33,6 @@ bridge) and "entryType" (e.g. "service"). Unavailable fields are omitted. An ID 
 --limit caps the list. --count prints {"count": n} for all matches. Neither can be used
 with an ID, and they cannot be combined.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl get devices --area kitchen`
   },
   parameters: {
@@ -43,7 +41,7 @@ Recognizable secrets print as REDACTED. Others may not.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ read, token }) => {
+    await withHa(this, async ({ read }) => {
       const [registry, areas] = await Promise.all([read('deviceRegistry'), read('areaRegistry')]);
       if (flags.area !== undefined) {
         findById(toAreas(areas), flags.area, 'area');
@@ -67,7 +65,6 @@ Recognizable secrets print as REDACTED. Others may not.
             'via',
             'entryType'
           ]),
-        token,
         flags
       );
     });

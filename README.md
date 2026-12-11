@@ -76,11 +76,13 @@ The example URL and entity IDs are fictional. `call --dry-run` previews targets
 without calling. `query` runs only services Home Assistant marks as requiring a
 response. Results print as JSON, except `logs` and string `template` results
 (plain text) and `watch` (one JSON object per line). Run `hactl <command> --help`
-for output fields and limits.
+for output fields and limits. hactl prints instance data as it is; only the
+active context's own token prints as `REDACTED`, and exports written by `sync`
+and `components pull` may contain credentials such as webhook IDs.
 
 ### Compare instance state and edit stored configuration
 
-Capture a redacted baseline with `hactl snapshot`, then compare the live instance
+Capture a baseline with `hactl snapshot`, then compare the live instance
 with `hactl diff` (`--exit-code` gives status 2 on drift). A snapshot records
 selected state and registry fields, not editor configs. Review it for secrets
 before sharing.
@@ -93,7 +95,7 @@ hactl diff before.json
 With an admin token, `hactl get automations` (or `scripts` or `scenes`) finds an
 editor config ID and its hash, and `hactl apply` previews changes with `--dry-run`
 and guards them with `--if-hash`. Before an update or delete, apply saves an
-unredacted local backup that `hactl rollback` restores. YAML-defined configuration
+local backup that `hactl rollback` restores. YAML-defined configuration
 cannot be edited this way. See `hactl apply --help` and `hactl rollback --help`.
 
 With an admin token, `hactl integration` reloads or removes config entries, and

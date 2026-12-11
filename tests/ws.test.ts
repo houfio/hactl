@@ -230,10 +230,3 @@ test('keep-alive fails the session when a pong is missing', async () => {
   ha.pong = false;
   await assert.rejects(session.lost(), /no answer to ping/);
 });
-
-test("HA's error message is redacted", async () => {
-  const ha = new FakeHa();
-  ha.failures['x'] = `bad https://u:p@host/ and ${token.reveal()}`;
-  const session = await openHa(ha.connect, active());
-  await assert.rejects(session.send('x'), /x failed: bad https:\/\/REDACTED@host\/ and REDACTED$/);
-});

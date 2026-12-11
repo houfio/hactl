@@ -34,10 +34,10 @@ const withLines = (...lines: string[]) => {
   return ha;
 };
 
-test('the Core log is printed as redacted plain lines', async () => {
-  const ha = withLines('\x1b[33mone password=hunter2\x1b[0m', `two ${token}`);
+test('the Core log is printed as plain lines', async () => {
+  const ha = withLines('\x1b[33mone\x1b[0m', 'two');
   const result = await hactl(['logs'], { ...(await setup()), ha });
-  assert.equal(result.stdout, 'one password=REDACTED\ntwo REDACTED\n');
+  assert.equal(result.stdout, 'one\ntwo\n');
   assert.equal(result.exitCode, 0);
   assert.equal(ha.closes, 1);
 });
@@ -100,11 +100,11 @@ test('a refused non-admin fails with ha_error naming the admin token', async () 
 test('--follow prints new records and fails with unreachable when the connection drops', async () => {
   const ha = withLines('old');
   ha.onLogs = () => {
-    ha.emit(['new token=abc']);
+    ha.emit(['new line']);
     ha.drop();
   };
   const result = await hactl(['logs', '--follow', '--lines', '1'], { ...(await setup()), ha });
-  assert.equal(result.stdout, 'old\nnew token=REDACTED\n');
+  assert.equal(result.stdout, 'old\nnew line\n');
   assert.match(result.stderr, /^unreachable: /);
   assert.equal(result.exitCode, 1);
 });
@@ -129,34 +129,6 @@ const supervised = () => {
   ha.results['supervisor/api'] = { addons: [{ slug: 'example_app' }] };
   return { fetch, ha };
 };
-
-test('Supervisor log connection errors redact the active token', async () => {
-  const options = { ...(await setup()), ...supervised() };
-  const rejected = await hactl(['logs', 'supervisor'], {
-    ...options,
-    httpStream: async () => {
-      throw new Error(`connection refused: ${token}`);
-    }
-  });
-  assert.match(rejected.stderr, /^unreachable: .*connection refused: REDACTED/);
-});
-
-test('Supervisor log stream errors redact the active token', async () => {
-  const options = { ...(await setup()), ...supervised() };
-  const interrupted = await hactl(['logs', 'supervisor', '--follow'], {
-    ...options,
-    httpStream: async () => ({
-      status: 200,
-      body: (async function* () {
-        yield 'first\n';
-        throw new Error(`stream reset: ${token}`);
-      })(),
-      close() {}
-    })
-  });
-  assert.equal(interrupted.stdout, 'first\n');
-  assert.match(interrupted.stderr, /^unreachable: .*stream reset: REDACTED/);
-});
 
 test(
   'Ctrl+C during Supervisor log startup ignores late errors and closes the stream',
@@ -230,9 +202,9 @@ test('supervisor and app logs print 100 lines by default, joining split lines', 
         ['example_app', 'addons/example_app']
       ] as const
     ).map(async ([source, root]) => {
-      const stream = fakeStream(['\x1b[32mfir', 'st\x1b[0m\npassword=x\nla', 'st\n']);
+      const stream = fakeStream(['\x1b[32mfir', 'st\x1b[0m\nmid\nla', 'st\n']);
       const result = await hactl(['logs', source], { ...options, ...supervised(), ...stream });
-      assert.equal(result.stdout, 'first\npassword=REDACTED\nlast\n');
+      assert.equal(result.stdout, 'first\nmid\nlast\n');
       assert.deepEqual(stream.requests, [
         {
           url: `https://a.example/api/hassio/${root}/logs?lines=100`,

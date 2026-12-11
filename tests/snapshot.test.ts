@@ -184,14 +184,14 @@ test('snapshot --area records the scope and keeps transitively referenced record
   );
 });
 
-test('snapshot --attributes --out writes a redacted file and prints counts', async () => {
+test('snapshot --attributes --out writes the file and prints counts', async () => {
   const { home, ha, run } = await setup();
   ha.results['get_states'] = [
     ...states,
     {
       entity_id: 'camera.door',
-      state: 'https://x/p?token=abc',
-      attributes: { access_token: 'secret123', friendly_name: 'Door' },
+      state: 'idle',
+      attributes: { brand: 'demo', friendly_name: 'Door' },
       last_changed: 'x'
     }
   ];
@@ -212,8 +212,8 @@ test('snapshot --attributes --out writes a redacted file and prints counts', asy
   assert.equal(snap.targetFingerprint, homeFingerprint);
   assert.deepEqual(snap.scope, { attributes: true });
   const door = snap.entities.find((item) => item.id === 'camera.door')!;
-  assert.deepEqual(door['attributes'], { access_token: 'REDACTED', friendly_name: 'Door' });
-  assert.equal(door['state'], 'https://x/p?token=REDACTED');
+  assert.deepEqual(door['attributes'], { brand: 'demo', friendly_name: 'Door' });
+  assert.equal(door['state'], 'idle');
 });
 
 test('snapshot fails not_found on an unknown area', async () => {

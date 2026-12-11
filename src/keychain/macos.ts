@@ -57,7 +57,7 @@ export function macosKeychain(
       const command = `add-generic-password -U -s hactl -a ${context} -w ${value}\n`;
       const result = await runTool(path, ['-i'], env, command);
       if (result.code !== 0 || result.stderr.trim() !== '') {
-        throw toolFailed('security', 'store the token', result, token);
+        throw toolFailed('security', 'store the token', result);
       }
     },
 

@@ -5,7 +5,6 @@ import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { AdminRequiredError, ConfigInvalidError, HaError, UnauthorizedError } from '../errors.ts';
 import { getConfig, getJson } from '../ha.ts';
-import { redactText } from '../redact.ts';
 
 const checkTimeoutMs = 60_000;
 
@@ -34,16 +33,12 @@ Reload one integration's YAML with its reload service, such as \`hactl call
 automation.reload\`. For changes that require a restart, \`hactl call
 homeassistant.restart\` sends one and \`hactl restart\` waits it out.
 
-Secrets in Home Assistant's error and warning text print as REDACTED. Others
-may not be caught.
-
   hactl check
   hactl check && hactl call homeassistant.reload_all --wait 0`
   },
   parameters: {},
   async func() {
     const active = await resolveActiveContext(this);
-    const { token } = active;
     const config = await getConfig(this.fetch, active);
     if (!config.components.includes('config')) {
       throw new HaError('the instance has no `config` integration, so it cannot check its YAML');
@@ -73,14 +68,14 @@ may not be caught.
     if (result.result === 'invalid') {
       throw new ConfigInvalidError(
         result.errors
-          ? `the configuration is not valid: ${redactText(result.errors, token)}`
+          ? `the configuration is not valid: ${result.errors}`
           : 'the configuration is not valid',
         'Fix the YAML configuration and run `hactl check` again.'
       );
     }
     printJson(this, {
       valid: true,
-      ...(result.warnings ? { warnings: redactText(result.warnings, token) } : {})
+      ...(result.warnings ? { warnings: result.warnings } : {})
     });
   }
 });

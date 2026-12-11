@@ -10,7 +10,6 @@ import {
 } from './errors.ts';
 import { parseResult } from './ha.ts';
 import { entityRegistry, states } from './resources.ts';
-import type { Secret } from './secret.ts';
 import { partialWrite, type ItemInspection, type StorageAdapter } from './storage-items.ts';
 import { isObject } from './util.ts';
 import type { HaSession } from './ws.ts';
@@ -252,12 +251,12 @@ export interface HelperEntry {
 }
 
 /** Storage items plus registry entries: YAML-defined helpers only appear in the registry. */
-export async function listHelpers(session: HaSession, token: Secret): Promise<HelperEntry[]> {
+export async function listHelpers(session: HaSession): Promise<HelperEntry[]> {
   const [registry, live] = await Promise.all([
     session
       .send('config/entity_registry/list')
-      .then((data) => parseResult(entityRegistry, data, 'config/entity_registry/list', token)),
-    liveEntities(session, token)
+      .then((data) => parseResult(entityRegistry, data, 'config/entity_registry/list')),
+    liveEntities(session)
   ]);
   const byUnique = new Map(
     registry
@@ -268,12 +267,7 @@ export async function listHelpers(session: HaSession, token: Secret): Promise<He
   const entries: HelperEntry[] = [];
   /* eslint-disable no-await-in-loop -- Sequential per-domain lists; stop at the first refusal. */
   for (const domain of helperDomains) {
-    const items = parseResult(
-      itemList,
-      await session.send(`${domain}/list`),
-      `${domain}/list`,
-      token
-    );
+    const items = parseResult(itemList, await session.send(`${domain}/list`), `${domain}/list`);
     for (const item of items) {
       const key = `${domain}.${item.id}` as const;
       storageIds.add(key);
@@ -310,42 +304,36 @@ export async function listHelpers(session: HaSession, token: Secret): Promise<He
 }
 
 /** A removed helper's registry entry survives as a restored:true placeholder; only a live state is a helper. */
-async function liveEntities(session: HaSession, token: Secret): Promise<ReadonlySet<string>> {
-  const current = parseResult(states, await session.send('get_states'), 'get_states', token);
+async function liveEntities(session: HaSession): Promise<ReadonlySet<string>> {
+  const current = parseResult(states, await session.send('get_states'), 'get_states');
   return new Set(
     current.filter((state) => state.attributes['restored'] !== true).map((state) => state.entity_id)
   );
 }
 
 /** YAML helpers register the same unique_id, so the registry finds them too. */
-async function helperRegistryEntry(session: HaSession, token: Secret, target: HelperTarget) {
+async function helperRegistryEntry(session: HaSession, target: HelperTarget) {
   const registry = parseResult(
     entityRegistry,
     await session.send('config/entity_registry/list'),
-    'config/entity_registry/list',
-    token
+    'config/entity_registry/list'
   );
   return registry.find(
     (entry) => entry.platform === target.domain && entry.unique_id === target.itemId
   );
 }
 
-async function inspectHelper(
-  session: HaSession,
-  token: Secret,
-  target: HelperTarget
-): Promise<ItemInspection> {
+async function inspectHelper(session: HaSession, target: HelperTarget): Promise<ItemInspection> {
   const items = parseResult(
     itemList,
     await session.send(`${target.domain}/list`),
-    `${target.domain}/list`,
-    token
+    `${target.domain}/list`
   );
   const item = items.find((entry) => entry.id === target.itemId);
   if (item === undefined) {
-    const registered = await helperRegistryEntry(session, token, target);
+    const registered = await helperRegistryEntry(session, target);
     const yaml =
-      registered !== undefined && (await liveEntities(session, token)).has(registered.entity_id);
+      registered !== undefined && (await liveEntities(session)).has(registered.entity_id);
     return { absent: !yaml, readOnly: yaml ? 'defined in YAML' : undefined };
   }
   const { id: _id, ...data } = item;
@@ -353,8 +341,7 @@ async function inspectHelper(
     absent: false,
     item: { itemId: item.id, data, hash: configHash(data) },
     removes:
-      (await helperRegistryEntry(session, token, target))?.entity_id ??
-      `${target.domain}.${target.itemId}`
+      (await helperRegistryEntry(session, target))?.entity_id ?? `${target.domain}.${target.itemId}`
   };
 }
 
@@ -375,17 +362,14 @@ export const helperAdapter: StorageAdapter = {
     );
   },
 
-  async inspect(session, token, id) {
-    return inspectHelper(session, token, parseHelperId(id)!);
+  async inspect(session, id) {
+    return inspectHelper(session, parseHelperId(id)!);
   },
 
-  async checkCollision(session, token, id) {
+  async checkCollision(session, id) {
     const target = parseHelperId(id)!;
-    const registered = await helperRegistryEntry(session, token, target);
-    if (
-      registered !== undefined &&
-      (await liveEntities(session, token)).has(registered.entity_id)
-    ) {
+    const registered = await helperRegistryEntry(session, target);
+    if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
       throw new ConflictError(
         `${registered.entity_id} already exists and does not belong to a stored helper`,
         'Choose another id, or remove the YAML definition.'
@@ -403,11 +387,10 @@ export const helperAdapter: StorageAdapter = {
         ...body,
         name: target.itemId
       }),
-      `${target.domain}/create`,
-      active.token
+      `${target.domain}/create`
     );
     if (created.id !== target.itemId) {
-      const live = await inspectHelper(session, active.token, {
+      const live = await inspectHelper(session, {
         domain: target.domain,
         itemId: created.id
       });
@@ -426,7 +409,6 @@ export const helperAdapter: StorageAdapter = {
         await partialWrite(
           helperAdapter,
           session,
-          active.token,
           id,
           'created',
           error as {

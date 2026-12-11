@@ -11,14 +11,6 @@ import {
   UsageError
 } from '../errors.ts';
 import { haReader, parseResult } from '../ha.ts';
-import {
-  collectSecrets,
-  hideSecrets,
-  hideStates,
-  redactData,
-  redactKnownError,
-  redactState
-} from '../redact.ts';
 import { compact } from '../resources.ts';
 import { parseDuration, startDurationTimer } from '../window.ts';
 import { openHa } from '../ws.ts';
@@ -120,16 +112,13 @@ The stream ends on Ctrl+C, a closed stdout, or the first bound: --count <n>
 after n printed lines, --timeout <duration> after that long (measured from
 subscribing, any length), and --until <state> when a covered entity's printed
 state equals it, checked once against the current state and then per line.
---until needs a target filter and matches redacted states such as REDACTED for
-a password helper. An already-satisfied --until prints one line and exits 0.
---timeout without --until exits 0 on expiry, with --until it fails timeout.
-Printed lines are kept.
+--until needs a target filter. An already-satisfied --until prints one line and
+exits 0. --timeout without --until exits 0 on expiry, with --until it fails
+timeout. Printed lines are kept.
 
 A lost connection fails with unreachable. Watch does not reconnect. A line's
 "context" can be passed to \`hactl logbook --context\` or
 \`hactl traces --context\`.
-
-Recognizable secrets print as REDACTED. Others may not.
 
   hactl watch
   hactl watch --entity light.kitchen --until on
@@ -192,7 +181,6 @@ Recognizable secrets print as REDACTED. Others may not.
       throw new UsageError('--until needs a target filter such as --entity');
     }
     const active = await resolveActiveContext(this);
-    const { token } = active;
     let ended = false;
     let lines = 0;
     const done = Promise.withResolvers<void>();
@@ -222,11 +210,9 @@ Recognizable secrets print as REDACTED. Others may not.
       return;
     }
     let cancelTimer: (() => void) | undefined;
-    let secrets: ReadonlySet<string> = new Set();
     try {
-      const read = haReader(session, token);
+      const read = haReader(session);
       const current = await read('states');
-      secrets = collectSecrets(current);
       const targets: ServiceFlags = Object.fromEntries(
         targetKeys.flatMap(([flag]) => {
           const given = flags[flag];
@@ -242,7 +228,7 @@ Recognizable secrets print as REDACTED. Others may not.
             return given === undefined ? [] : [[key, given]];
           })
         );
-        covered = await targetedEntities(session, read, 'homeassistant', data, token);
+        covered = await targetedEntities(session, read, 'homeassistant', data);
         for (const domain of flags.domain ?? []) {
           const ids = current
             .map((state) => state.entity_id)
@@ -255,8 +241,6 @@ Recognizable secrets print as REDACTED. Others may not.
           }
         }
       }
-      const renderLine = (line: Record<string, unknown>) =>
-        redactData(hideSecrets(hideStates(line), secrets, token), token) as Record<string, unknown>;
       const emitLine = (printed: Record<string, unknown>) => {
         if (ended) {
           return;
@@ -282,15 +266,13 @@ Recognizable secrets print as REDACTED. Others may not.
             return;
           }
           emitLine(
-            renderLine(
-              compact({
-                time: e['time_fired'],
-                event: e['event_type'] ?? flags.event,
-                data: e['data'],
-                context: e.context?.id,
-                parentContext: e.context?.parent_id ?? undefined
-              })
-            )
+            compact({
+              time: e['time_fired'],
+              event: e['event_type'] ?? flags.event,
+              data: e['data'],
+              context: e.context?.id,
+              parentContext: e.context?.parent_id ?? undefined
+            })
           );
           return;
         }
@@ -309,23 +291,15 @@ Recognizable secrets print as REDACTED. Others may not.
             ? changedAttributes(oldState.attributes ?? {}, newState.attributes ?? {})
             : undefined;
         emitLine(
-          renderLine(
-            compact({
-              time: e.time_fired ?? newState?.['last_updated'],
-              id,
-              from:
-                oldState === null
-                  ? undefined
-                  : redactState(id, oldState.state, oldState.attributes),
-              state:
-                newState === null
-                  ? undefined
-                  : redactState(id, newState.state, newState.attributes),
-              attributes: diff !== undefined && Object.keys(diff).length > 0 ? diff : undefined,
-              context: e.context?.id,
-              parentContext: e.context?.parent_id ?? undefined
-            })
-          )
+          compact({
+            time: e.time_fired ?? newState?.['last_updated'],
+            id,
+            from: oldState?.state,
+            state: newState?.state,
+            attributes: diff !== undefined && Object.keys(diff).length > 0 ? diff : undefined,
+            context: e.context?.id,
+            parentContext: e.context?.parent_id ?? undefined
+          })
         );
       };
       const buffered: unknown[] = [];
@@ -369,24 +343,17 @@ Recognizable secrets print as REDACTED. Others may not.
       }
       // Buffer events until the initial state check completes.
       if (flags.until !== undefined) {
-        const fresh = parseResult(
-          currentStates,
-          await session.send('get_states'),
-          'get_states',
-          token
-        );
+        const fresh = parseResult(currentStates, await session.send('get_states'), 'get_states');
         for (const state of fresh) {
           if (covered === undefined || !covered.has(state.entity_id)) {
             continue;
           }
-          const printed = renderLine(
-            compact({
-              time: state.last_changed,
-              id: state.entity_id,
-              state: redactState(state.entity_id, state.state, state.attributes),
-              context: state.context?.['id']
-            })
-          );
+          const printed = compact({
+            time: state.last_changed,
+            id: state.entity_id,
+            state: state.state,
+            context: state.context?.['id']
+          });
           if (printed['state'] === flags.until) {
             emitLine(printed);
             break;
@@ -399,8 +366,6 @@ Recognizable secrets print as REDACTED. Others may not.
       }
       buffered.length = 0;
       await Promise.race([done.promise, closed, session.lost()]);
-    } catch (error) {
-      throw redactKnownError(error, secrets, token);
     } finally {
       cancelTimer?.();
       ended = true;

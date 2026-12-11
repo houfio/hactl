@@ -26,7 +26,6 @@ import {
   UsageError
 } from './errors.ts';
 import { readHa, withHa } from './ha.ts';
-import { hasRedactionPlaceholder, redactData, redactKnownError, redactText } from './redact.ts';
 import { locked, privateDir, remove, replaceBytes, save } from './state-files.ts';
 import type { StoredItem } from './storage-items.ts';
 import {
@@ -82,7 +81,6 @@ import {
   type SyncKind,
   type Workspace
 } from './sync-workspace.ts';
-import { isObject } from './util.ts';
 
 const newPlan = 'Run `hactl sync plan` and review its output before approving another apply.';
 const repair =
@@ -149,27 +147,23 @@ async function withEnrollment(context: HactlContext, run: (sync: Sync) => Promis
   const active = await resolveActiveContext(context);
   const target = targetOf(active);
   const folder = syncFolder(context);
-  try {
-    await locked(folder, workspaceLock(root), async () => {
-      const enrollment = await load<Enrollment>(enrollmentPath(folder, root));
-      if (enrollment?.root !== root || !sameTarget(enrollment, target)) {
-        throw new ConflictError(
-          'workspace is not enrolled for the selected context and URL',
-          'Confirm the target with `hactl sync enroll <context> <url>`. Use --replace to change enrollment.'
-        );
-      }
-      const io = liveIO(context, active, folder, enrollment);
-      try {
-        await locked(folder, targetLock(target), () =>
-          run({ context, active, folder, enrollment, io })
-        );
-      } finally {
-        io.close();
-      }
-    });
-  } catch (error) {
-    throw redactKnownError(error, new Set(), active.token);
-  }
+  await locked(folder, workspaceLock(root), async () => {
+    const enrollment = await load<Enrollment>(enrollmentPath(folder, root));
+    if (enrollment?.root !== root || !sameTarget(enrollment, target)) {
+      throw new ConflictError(
+        'workspace is not enrolled for the selected context and URL',
+        'Confirm the target with `hactl sync enroll <context> <url>`. Use --replace to change enrollment.'
+      );
+    }
+    const io = liveIO(context, active, folder, enrollment);
+    try {
+      await locked(folder, targetLock(target), () =>
+        run({ context, active, folder, enrollment, io })
+      );
+    } finally {
+      io.close();
+    }
+  });
 }
 
 export async function enroll(context: HactlContext, name: string, url: string, replace: boolean) {
@@ -187,34 +181,30 @@ export async function enroll(context: HactlContext, name: string, url: string, r
     );
   }
   const folder = syncFolder(context);
-  try {
-    const root = await realpath(context.cwd);
-    await locked(folder, workspaceLock(root), async () => {
-      await readWorkspace(root);
-      const path = enrollmentPath(folder, root);
-      let enrollment = await load<Enrollment>(path);
-      if (enrollment !== undefined && !replace && !sameTarget(enrollment, selected)) {
-        throw new ConflictError(
-          'workspace is already enrolled for a different target: use --replace'
-        );
-      }
-      if (enrollment === undefined || replace) {
-        enrollment = {
-          version: 1,
-          root,
-          id: randomUUID(),
-          revision: randomUUID(),
-          ...selected,
-          baseline: {},
-          route: { ssh: active.context.ssh ?? null, install: active.context.install }
-        };
-        await save(path, enrollment);
-      }
-      printJson(context, redactData({ enrollmentId: enrollment.id, ...selected }, active.token));
-    });
-  } catch (error) {
-    throw redactKnownError(error, new Set(), active.token);
-  }
+  const root = await realpath(context.cwd);
+  await locked(folder, workspaceLock(root), async () => {
+    await readWorkspace(root);
+    const path = enrollmentPath(folder, root);
+    let enrollment = await load<Enrollment>(path);
+    if (enrollment !== undefined && !replace && !sameTarget(enrollment, selected)) {
+      throw new ConflictError(
+        'workspace is already enrolled for a different target: use --replace'
+      );
+    }
+    if (enrollment === undefined || replace) {
+      enrollment = {
+        version: 1,
+        root,
+        id: randomUUID(),
+        revision: randomUUID(),
+        ...selected,
+        baseline: {},
+        route: { ssh: active.context.ssh ?? null, install: active.context.install }
+      };
+      await save(path, enrollment);
+    }
+    printJson(context, { enrollmentId: enrollment.id, ...selected });
+  });
 }
 
 async function workspaceOf(sync: Sync): Promise<Workspace> {
@@ -226,10 +216,6 @@ async function workspaceOf(sync: Sync): Promise<Workspace> {
       throw new ConflictError('an interrupted sync export needs local repair', repair);
     }
     throw error;
-  }
-  const token = sync.active.token.reveal();
-  if (token !== '' && workspace.entries.some(({ id }) => id.includes(token))) {
-    throw new ConfigError('a sync resource ID contains the active token');
   }
   await recoverLocal(sync.folder, sync.enrollment, workspace);
   return workspace;
@@ -340,7 +326,7 @@ export async function exportConfig(
         throw new UsageError(causeMessage(error));
       }
     }
-    const { active, enrollment, folder, io } = sync;
+    const { enrollment, folder, io } = sync;
     const workspace = await workspaceOf(sync);
     const key = keyOf(ref);
     const original = workspace.entries.find((entry) => keyOf(entry) === key);
@@ -423,7 +409,7 @@ export async function exportConfig(
             : undefined;
     if (live.state === 'absent') {
       await removeOwnedEntry(sync, workspace, ref, original!, source!);
-      printJson(context, redactData({ ...ref, operation: mode, deleted: true }, active.token));
+      printJson(context, { ...ref, operation: mode, deleted: true });
       return;
     }
     const payload = await exportLive(io, ref, live, source);
@@ -491,24 +477,18 @@ export async function exportConfig(
       await replaceBytes(join(workspace.root, manifestName), manifest);
     }
     await recoverLocal(folder, enrollment, await readWorkspace(workspace.root));
-    printJson(
-      context,
-      redactData(
-        {
-          ...ref,
-          operation: mode,
-          ...(payload.type === 'dir' ? { dir: payload.dir } : { file: payload.file }),
-          ...(overwrite ? { overwritten: true } : {})
-        },
-        active.token
-      )
-    );
+    printJson(context, {
+      ...ref,
+      operation: mode,
+      ...(payload.type === 'dir' ? { dir: payload.dir } : { file: payload.file }),
+      ...(overwrite ? { overwritten: true } : {})
+    });
   });
 }
 
 export async function releaseConfig(context: HactlContext, ref: Resource) {
   await withEnrollment(context, async (sync) => {
-    const { active, enrollment, folder } = sync;
+    const { enrollment, folder } = sync;
     const workspace = await workspaceOf(sync);
     const key = keyOf(ref);
     const original = workspace.entries.find((entry) => keyOf(entry) === key);
@@ -520,7 +500,7 @@ export async function releaseConfig(context: HactlContext, ref: Resource) {
         );
       }
       await forgetBaseline(folder, enrollment, ref);
-      printJson(context, redactData({ ...ref, operation: 'release' }, active.token));
+      printJson(context, { ...ref, operation: 'release' });
       return;
     }
     if (baseline !== undefined && semanticOf(ref, desiredOf(workspace, original)) !== baseline) {
@@ -530,17 +510,11 @@ export async function releaseConfig(context: HactlContext, ref: Resource) {
     }
     const removedPath = 'file' in original ? original.file : original.dir;
     await removeOwnedEntry(sync, workspace, ref, original, removedPath);
-    printJson(
-      context,
-      redactData(
-        {
-          ...ref,
-          operation: 'release',
-          ...('file' in original ? { file: original.file } : { dir: original.dir })
-        },
-        active.token
-      )
-    );
+    printJson(context, {
+      ...ref,
+      operation: 'release',
+      ...('file' in original ? { file: original.file } : { dir: original.dir })
+    });
   });
 }
 
@@ -552,7 +526,7 @@ function drift(baseline: Fingerprint, local: Fingerprint, live: Fingerprint): Ou
 
 export async function planSync(context: HactlContext, summary = false) {
   await withEnrollment(context, async (sync) => {
-    const { active, enrollment, folder } = sync;
+    const { enrollment, folder } = sync;
     const workspace = await workspaceOf(sync);
     const plan: Plan = {
       version: 1,
@@ -638,7 +612,7 @@ export async function planSync(context: HactlContext, summary = false) {
         blocked,
         ...(pruned === true ? { pruned: true } : {}),
         ...(issues.length === 0 ? {} : { issues }),
-        changes: live.state === 'unavailable' ? [] : reviewChanges(ref, live, desired, active.token)
+        changes: live.state === 'unavailable' ? [] : reviewChanges(ref, live, desired)
       });
     }
     /* eslint-enable no-await-in-loop */
@@ -664,21 +638,14 @@ export async function planSync(context: HactlContext, summary = false) {
           : files.added.length + files.changed.length + files.removed.length
       };
     });
-    printJson(
-      context,
-      redactData(
-        {
-          planId: plan.id,
-          context: plan.context,
-          url: plan.url,
-          note: 'Redacted review, not a deployable export.',
-          ...(summary
-            ? { counts: { outcomes: outcomeCounts, operations: operationCounts }, outcomes: rows }
-            : { outcomes: review })
-        },
-        active.token
-      )
-    );
+    printJson(context, {
+      planId: plan.id,
+      context: plan.context,
+      url: plan.url,
+      ...(summary
+        ? { counts: { outcomes: outcomeCounts, operations: operationCounts }, outcomes: rows }
+        : { outcomes: review })
+    });
   });
 }
 
@@ -691,26 +658,6 @@ async function requireLive(sync: Sync, item: PlanItem) {
     );
   }
   return live;
-}
-
-function containsLiteral(value: unknown, literal: string): boolean {
-  if (typeof value === 'string') return value.includes(literal);
-  if (Array.isArray(value)) return value.some((item: unknown) => containsLiteral(item, literal));
-  return (
-    isObject(value) &&
-    Object.entries(value).some(
-      ([key, item]) => key.includes(literal) || containsLiteral(item, literal)
-    )
-  );
-}
-
-function checkPreimage(sync: Sync, live: unknown) {
-  const token = sync.active.token.reveal();
-  if (live !== null && live !== undefined && token !== '' && containsLiteral(live, token)) {
-    throw new HaError(
-      'stored config contains the active token. No preimage or HA write is allowed'
-    );
-  }
 }
 
 async function recoverApply(sync: Sync, pending: Journal[]) {
@@ -769,10 +716,7 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
     if (item.blocked || item.outcome === 'divergent' || item.outcome === 'unavailable') {
       throw new ConflictError(`the plan is blocked by ${item.kind} "${item.id}"`, newPlan);
     }
-    if (desired.type === 'body' && hasRedactionPlaceholder(desired.body)) {
-      throw new ConflictError('desired body contains a redaction placeholder', newPlan);
-    }
-    const live = await requireLive(sync, item);
+    await requireLive(sync, item);
     if (item.operation === undefined) continue;
     if (
       item.operation === 'delete' &&
@@ -781,7 +725,6 @@ async function preflight(sync: Sync, workspace: Workspace, plan: Plan, journal: 
       throw new ConflictError('delete requires prior enrolled ownership', newPlan);
     }
     try {
-      checkPreimage(sync, live.body);
       if ((await validateKindWrite(sync.io, item, item.operation, desired)).length !== 0) {
         throw new ConflictError(`unknown references in ${item.kind} "${item.id}"`, newPlan);
       }
@@ -815,12 +758,11 @@ async function executeWrite(
       const kind = op.kind;
       await withHa(
         sync.context,
-        ({ session }) => rejectYamlCollision(session, active.token, kind, op.id),
+        ({ session }) => rejectYamlCollision(session, kind, op.id),
         sync.active
       );
       current = await requireLive(sync, item);
     }
-    checkPreimage(sync, current.body);
     if (current.body !== null) {
       await save(preimagePath(folder, journal.id, index), {
         version: 1,
@@ -900,7 +842,7 @@ async function persistStorage(
   try {
     const session = await sync.io.session();
     if (operation === 'create') {
-      await adapter.checkCollision(session, sync.active.token, item.id);
+      await adapter.checkCollision(session, item.id);
       await adapter.create(session, sync.active, item.id, storageDesired(item, desired));
     } else if (operation === 'delete') {
       await adapter.delete(session, sync.active, stored!, item.id);
@@ -916,7 +858,7 @@ async function persistStorage(
 /** The plan/apply block while an integration entry still uses the component domain. */
 async function componentEntriesBlock(sync: Sync, domain: string): Promise<string | undefined> {
   const session = await sync.io.session();
-  const using = (await readHa(session, sync.active.token, 'configEntries'))
+  const using = (await readHa(session, 'configEntries'))
     .filter((entry) => entry.domain === domain)
     .map((entry) => entry.entry_id);
   if (using.length === 0) return undefined;
@@ -935,7 +877,6 @@ async function executeComponentWrite(
 ) {
   const { context, active, folder, enrollment } = sync;
   const path = journalPath(folder, journal.id);
-  const { token } = active;
   if (desired.type !== 'tree' && desired.type !== 'absent') {
     throw new ConflictError('component desired state is not a tree');
   }
@@ -958,7 +899,6 @@ async function executeComponentWrite(
     ssh: context.ssh,
     scope,
     domain: item.id,
-    token,
     desired: manifest,
     bytes: async () =>
       new Map(written.map((relpath) => [relpath, files.get(relpath)!] as [string, Buffer])),
@@ -1020,12 +960,12 @@ async function executeComponentWrite(
 class SyncApplyError extends HactlError {
   readonly code: HactlError['code'];
 
-  constructor(error: unknown, journal: Journal, active: ActiveContext) {
+  constructor(error: unknown, journal: Journal) {
     const restart = journal.operations.some((op) => op.restartRequired === true)
       ? 'A verified custom component change requires a restart. '
       : '';
     super(
-      redactText(causeMessage(error), active.token),
+      causeMessage(error),
       `${restart}Inspect the journal with \`hactl sync journal ${journal.id}\`. ${newPlan}`
     );
     this.code = error instanceof HactlError ? error.code : 'ha_error';
@@ -1036,7 +976,7 @@ export async function applySync(context: HactlContext, id: string, approval: str
   if (id !== approval) throw new ConflictError('approval must match the sync plan ID');
   privateId(id);
   await withEnrollment(context, async (sync) => {
-    const { folder, enrollment, active } = sync;
+    const { folder, enrollment } = sync;
     const plan = await load<Plan>(planPath(folder, id));
     if (plan === undefined) throw new NotFoundError('sync plan does not exist');
     if (plan.id !== id || plan.enrollment !== enrollment.id || !sameTarget(plan, enrollment)) {
@@ -1128,44 +1068,35 @@ export async function applySync(context: HactlContext, id: string, approval: str
         journal.phase = 'refused';
         await save(path, journal);
       }
-      throw new SyncApplyError(error, journal, active);
+      throw new SyncApplyError(error, journal);
     }
-    printJson(
-      context,
-      redactData(
-        {
-          journalId: journal.id,
-          planId: id,
-          phase: journal.phase,
-          persistenceVerified: true,
-          restartRequired: journal.operations.some(
-            (op) => op.outcome === 'verified' && op.restartRequired === true
-          )
-        },
-        active.token
+    printJson(context, {
+      journalId: journal.id,
+      planId: id,
+      phase: journal.phase,
+      persistenceVerified: true,
+      restartRequired: journal.operations.some(
+        (op) => op.outcome === 'verified' && op.restartRequired === true
       )
-    );
+    });
   });
 }
 
 export async function inspectJournal(context: HactlContext, id: string) {
   const journal = await load<Journal>(journalPath(syncFolder(context), privateId(id)));
   if (journal === undefined) throw new NotFoundError('sync journal does not exist');
-  printJson(
-    context,
-    redactData({
-      journalId: journal.id,
-      planId: journal.planId,
-      context: journal.context,
-      url: journal.url,
-      phase: journal.phase,
-      operations: journal.operations.map((op) => ({
-        kind: op.kind,
-        id: op.id,
-        operation: op.operation,
-        outcome: op.outcome === 'in-flight' ? 'unknown' : op.outcome,
-        restartRequired: op.restartRequired
-      }))
-    })
-  );
+  printJson(context, {
+    journalId: journal.id,
+    planId: journal.planId,
+    context: journal.context,
+    url: journal.url,
+    phase: journal.phase,
+    operations: journal.operations.map((op) => ({
+      kind: op.kind,
+      id: op.id,
+      operation: op.operation,
+      outcome: op.outcome === 'in-flight' ? 'unknown' : op.outcome,
+      restartRequired: op.restartRequired
+    }))
+  });
 }

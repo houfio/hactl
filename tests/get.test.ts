@@ -265,32 +265,6 @@ test('an unexpected registry shape fails with ha_error', async () => {
   );
 });
 
-test('a schema error redacts the active token quoted in the invalid field path', async () => {
-  const { get, ha } = await setup();
-  ha.results['get_services'] = { test: { [ha.token]: { description: 1 } } };
-  const result = await get('services');
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^ha_error: .*test\["REDACTED"\]\.description/);
-});
-
-test('get entities redacts credentials in attributes', async () => {
-  const { get, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'camera.door',
-      state: 'idle',
-      attributes: { access_token: 'abc', entity_picture: '/p?token=abc', has_password: true },
-      last_changed: '2026-01-01T00:00:00Z'
-    }
-  ];
-  const entity = (await get('entities', 'camera.door')).json() as { attributes: object };
-  assert.deepEqual(entity.attributes, {
-    access_token: 'REDACTED',
-    entity_picture: '/p?token=REDACTED',
-    has_password: true
-  });
-});
-
 test('get services takes missing names and descriptions from the translations', async () => {
   const { get, ha } = await setup();
   const key = 'component.light.services.turn_on';
@@ -333,37 +307,6 @@ test('get services <domain> points to --domain', async () => {
     (await get('services', 'light')).stderr,
     'not_found: service "light" does not exist\nhint: List this domain with `hactl get services --domain light`.\n'
   );
-});
-
-test('names, labels, states and descriptions are redacted, ids are not', async () => {
-  const { get, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'lock.secret_door',
-      state: 'https://x/p?token=abc',
-      attributes: { friendly_name: 'rtsp://u:p@cam' },
-      last_changed: '2026-01-01T00:00:00Z'
-    },
-    {
-      entity_id: 'input_text.alarm',
-      state: '1234',
-      attributes: { mode: 'password' },
-      last_changed: '2026-01-01T00:00:00Z'
-    }
-  ];
-  ha.results['config/entity_registry/list'] = [
-    { entity_id: 'lock.secret_door', labels: [`label ${ha.token}`] }
-  ];
-  const door = (await get('entities', 'lock.secret_door')).json() as Record<string, unknown>;
-  assert.equal(door['id'], 'lock.secret_door');
-  assert.equal(door['name'], 'rtsp://REDACTED@cam');
-  assert.equal(door['state'], 'https://x/p?token=REDACTED');
-  assert.deepEqual(door['labels'], ['label REDACTED']);
-  const alarm = (await get('entities', 'input_text.alarm')).json() as { state: string };
-  assert.equal(alarm.state, 'REDACTED');
-
-  ha.results['config/area_registry/list'] = [{ area_id: 'a', name: 'Bearer abc.def' }];
-  assert.equal(((await get('areas', 'a')).json() as { name: string }).name, 'Bearer REDACTED');
 });
 
 test('get floors and labels list summaries and show one in full', async () => {
@@ -437,7 +380,7 @@ test('get entities filters by --state and --search, combined with other filters'
   );
 });
 
-test('--state matches the printed state without matching raw credential values', async () => {
+test('--state filters by the printed state', async () => {
   const { get, ha } = await setup();
   const state = 'https://example.test/feed?token=fixture';
   ha.results['get_states'] = [
@@ -450,19 +393,13 @@ test('--state matches the printed state without matching raw credential values',
     {
       entity_id: 'input_text.demo',
       state: 'synthetic-example',
-      attributes: { mode: 'password' },
+      attributes: { mode: 'text' },
       last_changed: '2026-01-01T00:00:00Z'
     }
   ];
-  assert.deepEqual((await get('entities', '--state', state, '--count')).json(), { count: 0 });
-  assert.deepEqual(
-    ids(await get('entities', '--state', 'https://example.test/feed?token=REDACTED')),
-    ['camera.feed']
-  );
-  assert.deepEqual((await get('entities', '--state', 'synthetic-example', '--count')).json(), {
-    count: 0
-  });
-  assert.deepEqual(ids(await get('entities', '--state', 'REDACTED')), ['input_text.demo']);
+  assert.deepEqual(ids(await get('entities', '--state', state)), ['camera.feed']);
+  assert.deepEqual(ids(await get('entities', '--state', 'synthetic-example')), ['input_text.demo']);
+  assert.deepEqual((await get('entities', '--state', 'off', '--count')).json(), { count: 0 });
 });
 
 test('--limit truncates and --count counts the filtered list', async () => {

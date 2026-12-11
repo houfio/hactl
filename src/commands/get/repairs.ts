@@ -30,8 +30,6 @@ and "translationPlaceholders". Absent fields are omitted.
 not_found. --limit caps the sorted list. --count prints {"count": n}. Neither works
 with an ID, and they cannot be combined.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl get repairs --severity critical
   hactl get repairs mqtt/broker_deprecated`
   },
@@ -50,13 +48,13 @@ Recognizable secrets print as REDACTED. Others may not.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ read, token }) => {
+    await withHa(this, async ({ read }) => {
       const issues = toRepairs(await read('repairIssues')).filter(
         (issue) =>
           (flags.domain === undefined || issue.domain === flags.domain) &&
           (flags.severity === undefined || issue.severity === flags.severity)
       );
-      printItems(this, issues, id, 'repairs issue', (issue) => issue, token, flags);
+      printItems(this, issues, id, 'repairs issue', (issue) => issue, flags);
     });
   }
 });

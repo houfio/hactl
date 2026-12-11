@@ -93,13 +93,13 @@ test('nothing is called when the service list cannot be read', async () => {
   assert.equal(sent('call_service'), undefined);
 });
 
-test("responses and HA's errors are redacted and explained", async () => {
+test("responses print and HA's errors are explained", async () => {
   const { query, ha } = await setup();
-  ha.results['call_service'] = { context: { id: 'call' }, response: { password: 'x' } };
-  assert.deepEqual((await query('weather.get_forecasts')).json(), { password: 'REDACTED' });
-  ha.failures['call_service'] = { code: 'invalid_format', message: 'bad https://u:p@host/' };
+  ha.results['call_service'] = { context: { id: 'call' }, response: { forecast: 'x' } };
+  assert.deepEqual((await query('weather.get_forecasts')).json(), { forecast: 'x' });
+  ha.failures['call_service'] = { code: 'invalid_format', message: 'bad format' };
   assert.equal(
     (await query('weather.get_forecasts')).stderr,
-    'ha_error: call_service failed: bad https://REDACTED@host/\nhint: See `hactl get services weather.get_forecasts` for its fields.\n'
+    'ha_error: call_service failed: bad format\nhint: See `hactl get services weather.get_forecasts` for its fields.\n'
   );
 });

@@ -1,8 +1,6 @@
 import type { ContextDefinition } from './contexts.ts';
 import { SshFailedError, SshNotConfiguredError } from './errors.ts';
-import { redactText } from './redact.ts';
 import { findOnPath, runTool, type ToolResult } from './run.ts';
-import type { Secret } from './secret.ts';
 
 /** Runs one remote command; any exit code comes back as is, so callers can tell ssh's own 255 apart. */
 export type SshRunner = (
@@ -56,13 +54,12 @@ export function requireSshTarget(context: ContextDefinition): string {
 /** Turns ssh's own failure (exit 255) into `ssh_failed`; other codes are the remote command's. */
 function checkSshResult(
   result: { readonly code: number; readonly stderr: string },
-  target: string,
-  token?: Secret
+  target: string
 ): void {
   if (result.code !== sshFailure) {
     return;
   }
-  const reason = redactText(result.stderr.trim().split('\n').at(-1) ?? '', token);
+  const reason = result.stderr.trim().split('\n').at(-1) ?? '';
   const hostKey = /Host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED/.test(
     result.stderr
   );
@@ -79,9 +76,9 @@ export async function runRemote(
   ssh: SshRunner,
   target: string,
   command: string,
-  options: { readonly input?: Uint8Array; readonly token?: Secret | undefined } = {}
+  input?: Uint8Array
 ): Promise<ToolResult> {
-  const result = await ssh(target, command, options.input);
-  checkSshResult(result, target, options.token);
+  const result = await ssh(target, command, input);
+  checkSshResult(result, target);
   return result;
 }

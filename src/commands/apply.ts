@@ -20,9 +20,7 @@ import { dashboardAdapter, type DashboardData, type DashboardMeta } from '../das
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { withHa } from '../ha.ts';
 import { helperAdapter, normalizeHelper, parseHelperId } from '../helpers.ts';
-import { hasRedactionPlaceholder, redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
-import type { Secret } from '../secret.ts';
 import { applyStorage } from '../storage-items.ts';
 import { isObject } from '../util.ts';
 import { liveReferences, rejectYamlCollision, unknownRefs } from './config-refs.ts';
@@ -61,28 +59,8 @@ async function readConfigInput(context: HactlContext, file: string): Promise<unk
       `${source} must contain a JSON object, the kind HA stores for this config`
     );
   }
-  if (hasRedactionPlaceholder(body)) {
-    throw new UsageError(
-      `${source} contains a "REDACTED" placeholder. Replace redacted values before applying`
-    );
-  }
   return body;
 }
-
-/** No backup is written when it would embed the token; the live target stays untouched. */
-const refuseTokenBackup = (
-  name: string,
-  noun: 'config' | 'dashboard',
-  body: unknown,
-  token: Secret
-): void => {
-  if (JSON.stringify(body).includes(token.reveal())) {
-    throw new HaError(
-      `the stored ${name} contains the active token, so no backup was written`,
-      `Remove the token from the ${noun} before applying.`
-    );
-  }
-};
 
 const hasMetaFlag = (flags: ApplyFlags): boolean =>
   flags.title !== undefined ||
@@ -153,46 +131,39 @@ async function applyDashboard(
   const parsedPatch =
     flags.patch === undefined ? undefined : await readDashboardPatch(context, flags.patch);
   const active = await resolveActiveContext(context);
-  await applyStorage(
-    context,
-    active,
-    flags,
-    dashboardAdapter,
-    urlPath,
-    async (read, session, token) => {
-      const live = read.item?.data as DashboardData | undefined;
-      const meta: DashboardMeta = {
-        title: flags.title ?? live?.meta.title ?? null,
-        icon: flags.clearIcon === true ? null : (flags.icon ?? live?.meta.icon ?? null),
-        sidebar: flags.sidebar ?? live?.meta.sidebar ?? true,
-        requireAdmin: flags.requireAdmin ?? live?.meta.requireAdmin ?? false
-      };
-      let body: unknown = live?.body ?? null;
-      if (parsedFile !== undefined) {
-        body = parsedFile;
-      } else if (parsedPatch !== undefined) {
-        if (live === undefined || live.body === null) {
-          throw new ConflictError(
-            `dashboard "${urlPath}" has no saved body to patch`,
-            'Pass --file to save a body instead.'
-          );
-        }
-        if (typeof live.body === 'string' || !isObject(live.body)) {
-          throw new ConflictError(
-            `dashboard "${urlPath}" has a string body and cannot be patched`,
-            'Replace it with --file and --if-hash instead.'
-          );
-        }
-        body = applyDashboardPatch(live.body, parsedPatch);
+  await applyStorage(context, active, flags, dashboardAdapter, urlPath, async (read, session) => {
+    const live = read.item?.data as DashboardData | undefined;
+    const meta: DashboardMeta = {
+      title: flags.title ?? live?.meta.title ?? null,
+      icon: flags.clearIcon === true ? null : (flags.icon ?? live?.meta.icon ?? null),
+      sidebar: flags.sidebar ?? live?.meta.sidebar ?? true,
+      requireAdmin: flags.requireAdmin ?? live?.meta.requireAdmin ?? false
+    };
+    let body: unknown = live?.body ?? null;
+    if (parsedFile !== undefined) {
+      body = parsedFile;
+    } else if (parsedPatch !== undefined) {
+      if (live === undefined || live.body === null) {
+        throw new ConflictError(
+          `dashboard "${urlPath}" has no saved body to patch`,
+          'Pass --file to save a body instead.'
+        );
       }
-      const desired: DashboardData = { meta, body };
-      const issues = isObject(body)
-        ? unknownRefs(referencesOfDashboard(body), await liveReferences(session, token))
-        : [];
-      requireKnownRefs(issues, flags);
-      return { desired, extra: { issues: issueList(issues) } };
+      if (typeof live.body === 'string' || !isObject(live.body)) {
+        throw new ConflictError(
+          `dashboard "${urlPath}" has a string body and cannot be patched`,
+          'Replace it with --file and --if-hash instead.'
+        );
+      }
+      body = applyDashboardPatch(live.body, parsedPatch);
     }
-  );
+    const desired: DashboardData = { meta, body };
+    const issues = isObject(body)
+      ? unknownRefs(referencesOfDashboard(body), await liveReferences(session))
+      : [];
+    requireKnownRefs(issues, flags);
+    return { desired, extra: { issues: issueList(issues) } };
+  });
 }
 
 async function applyHelper(context: HactlContext, flags: ApplyFlags, id: string): Promise<void> {
@@ -235,7 +206,7 @@ conflict when a live entity already has the same config ID without an editor
 config. Exactly one of --file or --delete is required. --file <path|-> gives
 the config as a JSON object of the kind HA stores, e.g. {"trigger": ...,
 "action": ...} for an automation, or - for standard input. Anything but a JSON
-object, or an object holding a REDACTED placeholder, is a usage_error before
+object is a usage_error before
 connecting. YAML is not accepted. --delete on a missing editor config fails
 with not_found.
 
@@ -260,7 +231,7 @@ Body: pass at most one of:
   --patch <path|->  one RFC 6902 JSON Patch array applied to the live object
 Duplicate keys, custom tags (such as !include or !secret), non-JSON values,
 alias bombs, oversized or deeply nested inputs, invalid patch operations,
-non-mapping results and REDACTED placeholders are usage_error before connecting
+and non-mapping results are usage_error before connecting
 or saving. A stored string body cannot be patched. Replace it with --file.
 
 Deleting: --delete --if-hash <sha256> backs up the metadata and body, removes
@@ -308,13 +279,12 @@ Preconditions:
 Checks are client-side and cannot prevent writes racing after the check.
 
 Before replacing or deleting an existing config or dashboard, apply writes
-its raw, unredacted contents to ~/.local/state/hactl/backups/<backupId>.json
+its raw contents to ~/.local/state/hactl/backups/<backupId>.json
 (or under $XDG_STATE_HOME/hactl/backups). A dashboard backup holds its
 metadata and body, null when none is saved. Folders use mode 0700. Files are
 written atomically with mode 0600 (subject to the umask) and never pruned. A
-create with nothing live to keep writes no backup. If a backup would contain
-the active token, apply fails with ha_error without writing the backup or
-changing HA. Backups may contain other secrets.
+create with nothing live to keep writes no backup. Backups contain the
+instance's raw data, credentials included.
 
 After a write, the body is read back and must match the input. After a delete,
 the config must be gone. For automations, scripts and scenes, comparisons
@@ -327,13 +297,12 @@ rendering. A mismatch fails with ha_error after the write, with a rollback
 hint if a backup exists.
 
 --dry-run writes nothing and still checks --if-hash and --if-absent. It
-prints redacted JSON {operation, kind, id, currentHash, absent, nextHash,
+prints JSON {operation, kind, id, currentHash, absent, nextHash,
 diff, issues}. "currentHash" is omitted when the target does not exist;
 "absent": true appears for an unlisted dashboard. "nextHash" hashes the
 desired form and is omitted for a delete. "diff" lists {path, before, after}
 with an absent side omitted. "issues" lists unknown references as {path,
-kind, reference}. Empty lists are []. Recognizable secrets print as REDACTED.
-Others may not.
+kind, reference}. Empty lists are [].
 
 Success prints JSON {operation, kind, id, hash, backupId, verified: true}.
 "operation" is create, update, delete or noop. "hash" is the read-back hash,
@@ -465,7 +434,6 @@ when a backup was written. For a dashboard it protects the metadata and body.
     }
     const body = flags.file === undefined ? undefined : await readConfigInput(this, flags.file);
     const active = await resolveActiveContext(this);
-    const { token } = active;
     const current = await fetchConfig(this.fetch, active, kind, id);
     if (deleting && current === null) {
       throw new NotFoundError(`${kind} "${id}" does not exist`);
@@ -483,9 +451,9 @@ when a backup was written. For a dashboard it protects the metadata and body.
         this,
         async ({ session }) => {
           if (current === null) {
-            await rejectYamlCollision(session, token, kind, id);
+            await rejectYamlCollision(session, kind, id);
           }
-          issues = unknownRefs(referencesOf(body), await liveReferences(session, token));
+          issues = unknownRefs(referencesOf(body), await liveReferences(session));
         },
         active
       );
@@ -501,18 +469,15 @@ when a backup was written. For a dashboard it protects the metadata and body.
     if (flags.dryRun === true) {
       printJson(
         this,
-        redactData(
-          compact({
-            operation,
-            kind,
-            id,
-            currentHash: current === null ? undefined : configHash(current),
-            nextHash: body === undefined ? undefined : configHash(body),
-            diff: configDiff(...comparableConfigs(kind, current ?? {}, deleting ? {} : body)),
-            issues: issueList(issues)
-          }),
-          token
-        )
+        compact({
+          operation,
+          kind,
+          id,
+          currentHash: current === null ? undefined : configHash(current),
+          nextHash: body === undefined ? undefined : configHash(body),
+          diff: configDiff(...comparableConfigs(kind, current ?? {}, deleting ? {} : body)),
+          issues: issueList(issues)
+        })
       );
       return;
     }
@@ -531,7 +496,6 @@ when a backup was written. For a dashboard it protects the metadata and body.
     }
     let backupId: string | undefined;
     if (current !== null) {
-      refuseTokenBackup(`${kind} "${id}"`, 'config', current, token);
       backupId = await backUp(this, active, { kind, id, config: current });
     }
     const saved = await persistEditorConfig(

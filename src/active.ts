@@ -29,7 +29,10 @@ export function unauthorizedHint(active: ActiveContext): string {
     : `Store a new token with \`hactl ctx token-set ${active.context.name}\`.`;
 }
 
-type Environment = SettingsEnvironment & { readonly keychain: Keychain };
+type Environment = SettingsEnvironment & {
+  readonly keychain: Keychain;
+  readonly process: { readonly scrubToken: (token: Secret) => void };
+};
 
 /** Fails before any network or SSH call when the context or its token is missing. */
 export async function resolveActiveContext(environment: Environment): Promise<ActiveContext> {
@@ -52,9 +55,13 @@ export async function resolveActiveContext(environment: Environment): Promise<Ac
   }
   const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
   const definition = requireContext(contexts, selection.name, selectionSource(selection));
+  const resolved = (token: Secret, source: ActiveContext['source']): ActiveContext => {
+    environment.process.scrubToken(token);
+    return { context: definition, token, source };
+  };
   const fromEnv = envToken(environment.env, definition.name);
   if (fromEnv !== undefined) {
-    return { context: definition, token: fromEnv, source: 'env' };
+    return resolved(fromEnv, 'env');
   }
   const token = await environment.keychain.get(definition.name);
   if (token === undefined) {
@@ -63,5 +70,5 @@ export async function resolveActiveContext(environment: Environment): Promise<Ac
       `Store one with \`hactl ctx token-set ${definition.name}\`, or set HACTL_TOKEN with HACTL_CONTEXT.`
     );
   }
-  return { context: definition, token, source: 'keychain' };
+  return resolved(token, 'keychain');
 }

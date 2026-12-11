@@ -4,11 +4,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { FakeHa, FakeKeychain, FakeSsh, hactl, tempDir } from './helpers.ts';
 
-const states = [
-  { entity_id: 'input_text.alarm', state: 'hunter2', attributes: { mode: 'password' } },
-  { entity_id: 'camera.door', state: 'idle', attributes: { access_token: 'abc123' } }
-].map((state) => Object.assign(state, { last_changed: '2026-01-01T00:00:00+00:00' }));
-
 const result = (value: unknown) => ({ result: value });
 const warning = (error: string) => ({ error, level: 'WARNING' });
 const failure = (error: string) => ({ error, level: 'ERROR' });
@@ -30,7 +25,6 @@ async function setup(token?: string) {
     ha.token = token;
   }
   keychain.tokens.set('home', ha.token);
-  ha.results = { get_states: states };
   const ssh = new FakeSsh();
   const run = (args: readonly string[], stdin?: string) =>
     hactl(['template', ...args], {
@@ -94,39 +88,6 @@ test('an error fails with its first message and no output', async () => {
   );
   assert.equal(output.stdout, '');
   assert.equal(output.stderr, "ha_error: 'trigger' is undefined\n");
-});
-
-test('a render error redacts the literal active token', async () => {
-  const { renders, ha } = await setup();
-  const output = await renders(failure(`invalid input '${ha.token}'`));
-  assert.equal(output.exitCode, 1);
-  assert.equal(output.stdout, '');
-  assert.equal(output.stderr, "ha_error: invalid input 'REDACTED'\n");
-});
-
-test('known secrets are hidden in text, structures, warnings and errors', async () => {
-  const text = await (
-    await setup()
-  ).renders(warning('got hunter2'), result('code is hunter2, abc123'));
-  assert.equal(text.stdout, 'code is REDACTED, REDACTED\n');
-  assert.equal(text.stderr, 'warning: got REDACTED\n');
-  const data = await (await setup()).renders(result({ password: 'x1', codes: ['hunter2'] }));
-  assert.deepEqual(data.json(), { password: 'REDACTED', codes: ['REDACTED'] });
-  const error = await (await setup()).renders(failure("int got invalid input 'hunter2'"));
-  assert.equal(error.stderr, "ha_error: int got invalid input 'REDACTED'\n");
-  const refused = await setup();
-  refused.ha.failures['render_template'] = 'bad hunter2';
-  assert.equal(
-    (await refused.run(['{{ x }}'])).stderr,
-    'ha_error: render_template failed: bad REDACTED\n'
-  );
-});
-
-test('nothing is rendered when the states cannot be read', async () => {
-  const { run, ha, sent } = await setup();
-  ha.failures['get_states'] = 'boom';
-  assert.equal((await run(['{{ x }}'])).stderr, 'ha_error: get_states failed: boom\n');
-  assert.equal(sent('render_template'), undefined);
 });
 
 test('HA giving up on a slow template is a timeout', async () => {

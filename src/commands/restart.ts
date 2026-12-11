@@ -35,7 +35,6 @@ async function restartAndWait(
   active: ActiveContext,
   seconds: number
 ): Promise<{ seconds: number; version: string }> {
-  const { token } = active;
   const deadline = Date.now() + seconds * 1000;
   // Racing timers can outlive the command, so every delay is tracked and cleared.
   const timers = new Set<ReturnType<typeof setTimeout>>();
@@ -103,7 +102,7 @@ async function restartAndWait(
       try {
         const probe = await openHa(connect, active, Math.min(remaining, connectTimeoutMs));
         try {
-          const config = await readHa(probe, token, 'coreConfig');
+          const config = await readHa(probe, 'coreConfig');
           if (config.state === 'RUNNING') {
             return { seconds: Math.round((Date.now() - sent) / 100) / 10, version: config.version };
           }

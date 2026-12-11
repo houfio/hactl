@@ -24,7 +24,7 @@ Reading the exposure list needs an admin token.
   parameters: { flags: { ...listFlags } },
   async func(this: HactlContext, flags) {
     checkListFlags(flags, undefined);
-    await withHa(this, async ({ session, token, active }) => {
+    await withHa(this, async ({ session, active }) => {
       let data: unknown;
       try {
         data = await session.send('homeassistant/expose_entity/list');
@@ -38,9 +38,9 @@ Reading the exposure list needs an admin token.
         throw error;
       }
       const items = toExposedEntities(
-        parseResult(exposedEntities, data, 'homeassistant/expose_entity/list', token)
+        parseResult(exposedEntities, data, 'homeassistant/expose_entity/list')
       );
-      printItems(this, items, undefined, 'exposed entity', (item) => item, token, flags);
+      printItems(this, items, undefined, 'exposed entity', (item) => item, flags);
     });
   }
 });

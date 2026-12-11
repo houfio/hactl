@@ -6,11 +6,9 @@ import {
   findDashboard,
   listDashboards,
   metaOf,
-  readDashboardBody,
-  redactDashboardBody
+  readDashboardBody
 } from '../../dashboards.ts';
 import { withHa } from '../../ha.ts';
-import { redactData } from '../../redact.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, listFlags, type ListFlags } from './read.ts';
 
@@ -32,7 +30,7 @@ targeted. For a listed dashboard, prints { "id", "title", "icon", "sidebar",
 "requireAdmin", "mode", "hash", "config" }: "icon" is omitted when unset, "hash" is
 the SHA-256 of the canonical JSON of { "meta": { title, icon, sidebar, requireAdmin },
 "body" } — the value "verified" hashes in apply and rollback — and "config" the
-redacted body (a mapping, or a raw string if HA stored one). If HA confirms a storage
+body (a mapping, or a raw string if HA stored one). If HA confirms a storage
 dashboard has no saved body, prints "bodyAbsent": true instead of "config" and the
 hash covers a null body. Any other read error fails.
 
@@ -43,8 +41,7 @@ hides stored bodies. YAML-mode dashboards are readable here but cannot be edited
 Pass "hash" as --if-hash <sha256> (or --if-absent when "bodyAbsent" is true) to
 \`hactl apply dashboard <url-path>\`.
 
-Recognizable secrets print as REDACTED. Others may not, so review the output
-before sharing it.
+Review the output before sharing it.
 
   hactl get dashboards
   hactl get dashboards --limit 5
@@ -66,11 +63,11 @@ before sharing it.
   },
   async func(this: HactlContext, flags, urlPath) {
     checkListFlags(flags, urlPath);
-    await withHa(this, async ({ session, token }) => {
+    await withHa(this, async ({ session }) => {
       const value = await (async () => {
         if (urlPath === undefined) {
-          await assertNotRecoveryMode(session, token);
-          const dashboards = await listDashboards(session, token);
+          await assertNotRecoveryMode(session);
+          const dashboards = await listDashboards(session);
           if (flags.count === true) {
             return { count: dashboards.length };
           }
@@ -79,9 +76,9 @@ before sharing it.
           );
           return flags.limit === undefined ? items : items.slice(0, flags.limit);
         }
-        await assertNotRecoveryMode(session, token);
-        const dashboard = await findDashboard(session, token, urlPath);
-        const body = await readDashboardBody(session, token, dashboard, false);
+        await assertNotRecoveryMode(session);
+        const dashboard = await findDashboard(session, urlPath);
+        const body = await readDashboardBody(session, dashboard, false);
         const meta = metaOf(dashboard);
         const data = { meta, body: body.absent ? null : body.body };
         if (body.absent) {
@@ -104,10 +101,10 @@ before sharing it.
           requireAdmin: meta.requireAdmin,
           mode: dashboard.mode,
           hash: configHash(data),
-          config: redactDashboardBody(body.body, token)
+          config: body.body
         });
       })();
-      printJson(this, redactData(value, token));
+      printJson(this, value);
     });
   }
 });

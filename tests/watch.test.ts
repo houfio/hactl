@@ -33,10 +33,10 @@ const change = (
   context: { id: 'ctx-change', parent_id: 'ctx-parent', user_id: 'u1' }
 });
 
-const password = (state: string) => ({
+const alarm = (state: string) => ({
   entity_id: 'input_text.alarm',
   state,
-  attributes: { mode: 'password', friendly_name: 'Alarm' },
+  attributes: { mode: 'text', friendly_name: 'Alarm' },
   last_changed: TIME,
   context: { id: 'ctx-set' }
 });
@@ -210,36 +210,6 @@ test('a refused event subscription names the admin token requirement', async () 
   assert.match(result.stderr, /\nhint: /);
 });
 
-test('--event hides state objects inside the event data', async () => {
-  const { watch, ha, lines, afterSubscribe } = await setup();
-  ha.results['get_states'] = [password('hunter2')];
-  afterSubscribe({
-    event_type: 'state_changed',
-    data: {
-      entity_id: 'input_text.alarm',
-      old_state: {
-        entity_id: 'input_text.alarm',
-        state: 'older-secret',
-        attributes: { mode: 'password' }
-      },
-      new_state: {
-        entity_id: 'input_text.alarm',
-        state: 'brand-new-secret',
-        attributes: { mode: 'password' }
-      }
-    },
-    time_fired: TIME,
-    context: { id: 'e1' }
-  });
-  const result = await watch('--event', 'state_changed', '--count', '1');
-  assert.equal(result.exitCode, 0, result.stderr);
-  const data = lines(result)[0]?.['data'] as Record<string, Record<string, unknown>>;
-  assert.equal(data['new_state']?.['state'], 'REDACTED');
-  assert.match(result.stdout, /REDACTED/);
-  assert.doesNotMatch(result.stdout, /brand-new-secret/);
-  assert.doesNotMatch(result.stdout, /older-secret/);
-});
-
 test('target filters or --until combined with --event fail usage_error without connecting', async () => {
   const { watch, ha } = await setup();
   const cases = [
@@ -352,23 +322,23 @@ test('--until fails with timeout when the state never arrives', async () => {
   );
 });
 
-test('--until matches the redacted state, initially and for events', async () => {
+test('--until matches the current state, initially and for events', async () => {
   const { watch, ha, lines } = await setup();
-  ha.results['get_states'] = [password('hunter2')];
-  const initial = await watch('--entity', 'input_text.alarm', '--until', 'REDACTED');
+  ha.results['get_states'] = [alarm('armed')];
+  const initial = await watch('--entity', 'input_text.alarm', '--until', 'armed');
   assert.equal(initial.exitCode, 0, initial.stderr);
   assert.deepEqual(lines(initial), [
-    { time: TIME, id: 'input_text.alarm', state: 'REDACTED', context: 'ctx-set' }
+    { time: TIME, id: 'input_text.alarm', state: 'armed', context: 'ctx-set' }
   ]);
-  ha.results['get_states'] = [password('')];
+  ha.results['get_states'] = [alarm('')];
   const ha2 = ha;
   ha2.onCommand = (command) => {
     if (command === 'subscribe_events') {
       setTimeout(
         () =>
           ha2.emit(
-            change('input_text.alarm', 'hunter2', '', {
-              mode: 'password',
+            change('input_text.alarm', 'armed', '', {
+              mode: 'text',
               friendly_name: 'Alarm'
             })
           ),
@@ -376,27 +346,26 @@ test('--until matches the redacted state, initially and for events', async () =>
       );
     }
   };
-  const streamed = await watch('--entity', 'input_text.alarm', '--until', 'REDACTED');
+  const streamed = await watch('--entity', 'input_text.alarm', '--until', 'armed');
   assert.equal(streamed.exitCode, 0, streamed.stderr);
-  assert.equal(lines(streamed)[0]?.['state'], 'REDACTED');
+  assert.equal(lines(streamed)[0]?.['state'], 'armed');
   assert.equal(lines(streamed)[0]?.['from'], '');
 });
 
-test('--until uses URL redaction in the initial and event checks', async () => {
+test('--until compares URL-shaped states in the initial and event checks', async () => {
   const key = 'https://example.test/?token=sample';
-  const redacted = 'https://example.test/?token=REDACTED';
   const initial = await setup();
   initial.ha.results['get_states'] = [stateBody('light.kitchen', key)];
-  const flags = ['--entity', 'light.kitchen', '--until', redacted, '--timeout', '1s'];
+  const flags = ['--entity', 'light.kitchen', '--until', key, '--timeout', '1s'];
   const result = await initial.watch(...flags);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(initial.lines(result)[0]?.['state'], redacted);
+  assert.equal(initial.lines(result)[0]?.['state'], key);
 
   const live = await setup();
   live.afterSubscribe(change('light.kitchen', key));
   const streamed = await live.watch(...flags);
   assert.equal(streamed.exitCode, 0, streamed.stderr);
-  assert.equal(live.lines(streamed)[0]?.['state'], redacted);
+  assert.equal(live.lines(streamed)[0]?.['state'], key);
 });
 
 test('the first of --count and --until ends the stream', async () => {

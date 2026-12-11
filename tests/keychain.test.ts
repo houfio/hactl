@@ -106,7 +106,7 @@ for (const [platform, tool] of [
   ['darwin', 'security'],
   ['linux', 'secret-tool']
 ] as const) {
-  test(`${tool} failures redact the token even when it has no recognizable shape`, async () => {
+  test(`${tool} failures surface the tool's stderr`, async () => {
     const { keychain } = await setup(
       platform,
       tool,
@@ -114,7 +114,7 @@ for (const [platform, tool] of [
     );
     await assert.rejects(keychain.set('home', new Secret('fictional-token-value')), {
       code: 'keychain_unavailable',
-      message: /cannot store value REDACTED/
+      message: /cannot store value fictional-token-value/
     });
   });
 }

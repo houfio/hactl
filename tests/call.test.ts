@@ -286,7 +286,7 @@ test('a target flag naming nothing fails with not_found without calling', async 
   );
 });
 
-test('changes carry only the attributes that differ, with credentials redacted', async () => {
+test('changes carry only the attributes that differ', async () => {
   const { call, after } = await setup();
   const changed = (before: object, now: object) => ({
     data: {
@@ -309,31 +309,9 @@ test('changes carry only the attributes that differ, with credentials redacted',
     {
       id: 'light.a',
       state: 'on',
-      attributes: { brightness: 20, gone: null, entity_picture: '/p?token=REDACTED&v=1' }
+      attributes: { brightness: 20, gone: null, entity_picture: '/p?token=abc&v=1' }
     }
   ]);
-});
-
-test('states, responses and HA errors are redacted', async () => {
-  const { call, ha, after } = await setup();
-  after(5, change('sensor.guest_wifi_password', 'hunter2', 'call'));
-  const changed = await call('light.turn_on', '--wait', '0.05');
-  assert.deepEqual(changed.json(), [{ id: 'sensor.guest_wifi_password', state: 'REDACTED' }]);
-
-  ha.results['call_service'] = {
-    context: { id: 'call' },
-    response: { secrets: { a: 1 }, url: 'https://u:p@host/', 'todo.password_resets': { n: 1 } }
-  };
-  const response = await call('script.report', '--response');
-  assert.deepEqual(response.json(), {
-    secrets: 'REDACTED',
-    url: 'https://REDACTED@host/',
-    'todo.password_resets': { n: 1 }
-  });
-
-  ha.failures['call_service'] = 'cannot reach https://u:p@host/';
-  const failed = await call('light.turn_on');
-  assert.match(failed.stderr, /^ha_error: .*https:\/\/REDACTED@host\//);
 });
 
 test('--floor and --label are sent as targets, and unknown ones call nothing', async () => {
@@ -429,16 +407,6 @@ test('a dry run fails like a call on unknown targets and services', async () => 
   );
   assert.equal(sent('call_service'), undefined);
   assert.equal(sent('subscribe_events'), undefined);
-});
-
-test('a dry run redacts credentials in the data it prints', async () => {
-  const { call } = await setup();
-  const result = await call('light.turn_on', '--data', '{"password":"hunter2"}', '--dry-run');
-  assert.deepEqual(result.json(), {
-    service: 'light.turn_on',
-    data: { password: 'REDACTED' },
-    entities: []
-  });
 });
 
 test('a service that requires a response is refused with a pointer to query', async () => {

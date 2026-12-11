@@ -4,8 +4,6 @@ import { basename, dirname, join } from 'node:path';
 import type { ContextDefinition } from './contexts.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from './errors.ts';
 import { pathExists } from './json-file.ts';
-import { hasRedactionPlaceholder, redactionBlockerLines, redactText } from './redact.ts';
-import type { Secret } from './secret.ts';
 import { requireSshTarget, runRemote, shellQuote, type SshRunner } from './ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from './tar.ts';
 import { errorMessage, sha256 } from './util.ts';
@@ -261,12 +259,9 @@ exit 0`;
 export async function remoteManifest(
   ssh: SshRunner,
   scope: ComponentScope,
-  domain: string,
-  token?: Secret
+  domain: string
 ): Promise<ComponentManifest> {
-  const result = await runRemote(ssh, scope.target, remoteCommand(scope, manifestScript(domain)), {
-    token
-  });
+  const result = await runRemote(ssh, scope.target, remoteCommand(scope, manifestScript(domain)));
   const describe = `custom_components/${domain} on ${scope.target}`;
   const stdout = result.stdout.toString('utf8');
   if (result.code === absent) {
@@ -278,7 +273,7 @@ export async function remoteManifest(
     throw new HaError(`${describe} ${refusal}`);
   }
   if (result.code !== 0) {
-    const detail = redactText(result.stderr.trim(), token);
+    const detail = result.stderr.trim();
     throw new HaError(
       `could not inspect ${describe}${detail === '' ? '' : `: ${detail}`}`,
       'Check that the SSH route can read the Home Assistant configuration folder.'
@@ -383,17 +378,14 @@ export const sameComponentFiles = (
 export async function fetchComponentTree(
   ssh: SshRunner,
   scope: ComponentScope,
-  domain: string,
-  token?: Secret
+  domain: string
 ): Promise<TarEntry[]> {
-  const result = await runRemote(ssh, scope.target, remoteCommand(scope, exportScript(domain)), {
-    token
-  });
+  const result = await runRemote(ssh, scope.target, remoteCommand(scope, exportScript(domain)));
   if (result.code !== 0) {
     if (result.code === absent) {
       throw new NotFoundError(`${describeComponent(scope, domain)} is not present`);
     }
-    const detail = redactText(result.stderr.trim(), token);
+    const detail = result.stderr.trim();
     throw new HaError(
       `could not export ${describeComponent(scope, domain)}${detail === '' ? '' : `: ${detail}`}`
     );
@@ -408,34 +400,6 @@ export async function fetchComponentTree(
     }
     throw exc;
   }
-}
-
-export function requireShareableText(what: string, text: string, token: Secret): void {
-  if (redactText(text, token) === text && !hasRedactionPlaceholder(text)) return;
-  const blockers = redactionBlockerLines(text, token);
-  const first = blockers[0];
-  const at =
-    first === undefined
-      ? 'an undetermined location'
-      : first.line === undefined
-        ? 'the file'
-        : `line ${first.line}`;
-  const more = blockers.length > 1 ? `, and ${blockers.length - 1} more` : '';
-  throw new ConflictError(
-    `shared redaction would prevent a deployable export of ${what}: ${at} (${first?.reason ?? 'credential-like text'})${more}. No files were written`,
-    `Remove credentials or redaction placeholders from the ${what} before exporting.`
-  );
-}
-
-/** A path need only survive the token's own redaction; placeholder words in names are inert. */
-export function requireShareablePath(what: string, path: string, token: Secret): void {
-  const shown = redactText(path, token);
-  if (shown === path) return;
-  const reason = redactionBlockerLines(path, token)[0]?.reason ?? 'credential-like text';
-  throw new ConflictError(
-    `shared redaction would prevent a deployable export of ${what}: path "${shown}" (${reason}). No files were written`,
-    'Rename the component file or folder that contains credential-like text.'
-  );
 }
 
 export interface ComponentDiff {
@@ -593,7 +557,6 @@ export interface ComponentPush {
   readonly ssh: SshRunner;
   readonly scope: ComponentScope;
   readonly domain: string;
-  readonly token: Secret;
   /** `{absent: true}` purges the whole live tree. */
   readonly desired: ComponentManifest;
   /** Read after the backup, before the guard resolves: the bytes of added + changed files. */
@@ -606,8 +569,8 @@ export interface ComponentPush {
   readonly expectedRoot?: string | undefined;
   readonly now: Date;
   /**
-   * Called with the live bytes of replaced and removed files after the token check,
-   * before the write. Returns the backup's reference for the unverified message, or undefined.
+   * Called with the live bytes of replaced and removed files before the write.
+   * Returns the backup's reference for the unverified message, or undefined.
    */
   readonly saveBackup?:
     | ((
@@ -639,7 +602,7 @@ export type ComponentPushResult =
  * 'unverified'.
  */
 export async function pushComponent(args: ComponentPush): Promise<ComponentPushResult> {
-  const { ssh, scope, domain, token, desired, live } = args;
+  const { ssh, scope, domain, desired, live } = args;
   const describe = describeComponent(scope, domain);
   const diff = diffManifests(desired, live);
   const written = [...diff.added, ...diff.changed];
@@ -650,7 +613,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
   try {
     const backedUp = new Map<string, Buffer>();
     if (diff.changed.length > 0 || removed.length > 0) {
-      const entries = await fetchComponentTree(ssh, scope, domain, token);
+      const entries = await fetchComponentTree(ssh, scope, domain);
       if (manifestHash(componentBytesManifest(entries)) !== (live.absent ? '' : live.hash)) {
         throw new ConflictError(`${describe} changed while its files were read`);
       }
@@ -658,12 +621,6 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
         if (diff.changed.includes(entry.path) || removed.includes(entry.path)) {
           backedUp.set(entry.path, entry.bytes);
         }
-      }
-      const secret = Buffer.from(token.reveal(), 'utf8');
-      if (secret.length > 0 && [...backedUp.values()].some((body) => body.includes(secret))) {
-        throw new HaError(
-          `${describe} contains the active token, so no backup was written and the live files were not changed`
-        );
       }
     }
     backup = await args.saveBackup?.(backedUp, removed);
@@ -696,7 +653,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
       )
     };
   }
-  const back = await remoteManifest(args.ssh, scope, domain, token).catch(() => undefined);
+  const back = await remoteManifest(args.ssh, scope, domain).catch(() => undefined);
   const verified =
     result.code === 0 &&
     back !== undefined &&
@@ -721,7 +678,7 @@ export async function pushComponent(args: ComponentPush): Promise<ComponentPushR
     back
   );
   const list = (name: string, paths: readonly string[]) =>
-    `${name}: ${paths.length === 0 ? 'none' : paths.map((it) => redactText(it, token)).join(', ')}`;
+    `${name}: ${paths.length === 0 ? 'none' : paths.join(', ')}`;
   const removedPart =
     removed.length === 0
       ? ''

@@ -35,8 +35,6 @@ available. With an entry ID, prints one object plus "source", "supportsUnload" a
 caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
 cannot be combined.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl get integrations --status setup_error
   hactl get integrations --domain mqtt --count`
   },
@@ -50,7 +48,7 @@ Recognizable secrets print as REDACTED. Others may not.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ read, token }) => {
+    await withHa(this, async ({ read }) => {
       const entries = toIntegrations(await read('configEntries')).filter(
         (entry) =>
           (flags.domain === undefined || entry.domain === flags.domain) &&
@@ -62,7 +60,6 @@ Recognizable secrets print as REDACTED. Others may not.
         id,
         'integration',
         (entry) => pick(entry, ['id', 'domain', 'title', 'state', 'reason', 'disabled']),
-        token,
         flags
       );
     });

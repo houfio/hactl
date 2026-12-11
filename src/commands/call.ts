@@ -5,8 +5,6 @@ import { changedAttributes, type Attributes } from '../attributes.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
 import { parseResult, withHa } from '../ha.ts';
-import { redactData, redactState } from '../redact.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 import {
   buildServiceData,
@@ -89,12 +87,11 @@ async function callAndWatch(
   data: Readonly<Record<string, unknown>>,
   seconds: number,
   targeted: ReadonlySet<string>,
-  log: StateLog,
-  token: Secret
+  log: StateLog
 ): Promise<Change[]> {
   log.start();
   const reply = await session.send('call_service', { domain, service, service_data: data });
-  const { context } = parseResult(callResult, reply, 'call_service', token);
+  const { context } = parseResult(callResult, reply, 'call_service');
   if (seconds > 0) {
     await session.wait(Math.min(seconds * 1000, maxDelayMs));
   }
@@ -109,7 +106,7 @@ async function callAndWatch(
   return [...changed]
     .map(([id, { before, after }]): Change => {
       const attributes = changedAttributes(before, after.attributes ?? {});
-      const summary = { id, state: redactState(id, after.state, after.attributes) };
+      const summary = { id, state: after.state };
       return Object.keys(attributes).length === 0
         ? summary
         : Object.assign(summary, { attributes });
@@ -151,8 +148,6 @@ Home Assistant answers when the service is done. After 10 seconds without an
 answer the command fails with timeout and the call may still succeed, as with
 homeassistant.restart or a long script. For a restart, \`hactl restart\` waits
 until Home Assistant runs again.
-
-Recognizable secrets print as REDACTED. Others may not.
 
   hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
   hactl call cover.open_cover --entity cover.garage --wait 30
@@ -200,7 +195,7 @@ Recognizable secrets print as REDACTED. Others may not.
     const id = `${service.domain}.${service.service}`;
     await withHa(
       this,
-      async ({ session, token, read }) => {
+      async ({ session, read }) => {
         try {
           const seconds = flags.wait ?? defaultWaitSeconds;
           const watching = flags.response !== true && flags.dryRun !== true;
@@ -220,7 +215,7 @@ Recognizable secrets print as REDACTED. Others may not.
             checkTargets(read, flags),
             flags.dryRun === true || (watching && seconds > 0)
               ? // Targeted entities' changes count even without the call's context, which HA drops after 5 seconds.
-                targetedEntities(session, read, service.domain, data, token)
+                targetedEntities(session, read, service.domain, data)
               : Promise.resolve(new Set(strings(data['entity_id']))),
             watching ? logStateChanges(session) : Promise.resolve(undefined)
           ]);
@@ -229,19 +224,11 @@ Recognizable secrets print as REDACTED. Others may not.
             const entities = [...targeted].sort();
             output = { service: id, ...(Object.keys(data).length === 0 ? {} : { data }), entities };
           } else if (flags.response === true) {
-            output = await callForResponse(session, service, data, token);
+            output = await callForResponse(session, service, data);
           } else {
-            output = await callAndWatch(
-              session,
-              service,
-              data,
-              seconds,
-              targeted,
-              log as StateLog,
-              token
-            );
+            output = await callAndWatch(session, service, data, seconds, targeted, log as StateLog);
           }
-          printJson(this, redactData(output, token));
+          printJson(this, output);
         } catch (error) {
           throw explain(service, error as Error);
         }

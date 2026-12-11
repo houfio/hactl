@@ -4,7 +4,6 @@ import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
 import { getJson, parseResult, withHa, type Ha } from '../ha.ts';
-import { redactData } from '../redact.ts';
 import {
   compact,
   toDevices,
@@ -85,7 +84,7 @@ function diagnosticsWanted(
 }
 
 async function collectDiagnostics(
-  { active, read, token }: Ha,
+  { active, read }: Ha,
   fetchFn: typeof fetch,
   target: Target,
   entries: ConfigEntries | undefined,
@@ -106,7 +105,7 @@ async function collectDiagnostics(
         unavailable.add('diagnostics');
         return undefined;
       }
-      const { data, issues } = parseResult(diagnosticsDownload, payload, `GET ${path}`, token);
+      const { data, issues } = parseResult(diagnosticsDownload, payload, `GET ${path}`);
       return compact({ entry: want.entry, domain: want.domain, data, issues });
     })
   );
@@ -116,7 +115,7 @@ async function collectDiagnostics(
 }
 
 async function diagnoseTarget(
-  { session, token, read, active }: Ha,
+  { session, read, active }: Ha,
   fetchFn: typeof fetch,
   target: Target,
   limit: number,
@@ -171,15 +170,13 @@ async function diagnoseTarget(
 
   const related = await optional('related', async () => {
     if (entity !== undefined) {
-      return relatedOf(session, token, 'entity', entity.id);
+      return relatedOf(session, 'entity', entity.id);
     }
     if (device !== undefined) {
-      return relatedOf(session, token, 'device', device.id);
+      return relatedOf(session, 'device', device.id);
     }
     const perEntry = await Promise.all(
-      (integration?.entries ?? []).map((entry) =>
-        relatedOf(session, token, 'config_entry', entry.id)
-      )
+      (integration?.entries ?? []).map((entry) => relatedOf(session, 'config_entry', entry.id))
     );
     const merged = new Map<string, Set<string>>();
     for (const each of perEntry) {
@@ -199,16 +196,14 @@ async function diagnoseTarget(
   const logs =
     domain === undefined
       ? undefined
-      : await optional('logs', async () =>
-          (await coreLogTail(session, domain, token)).slice(-limit)
-        );
+      : await optional('logs', async () => (await coreLogTail(session, domain)).slice(-limit));
 
   const diagnostics =
     !wantDiagnostics || target.kind === 'entity'
       ? undefined
       : await optional('diagnostics', () =>
           collectDiagnostics(
-            { session, token, read, active },
+            { session, read, active },
             fetchFn,
             target,
             entries,
@@ -262,8 +257,6 @@ or Home Assistant reports it missing or unsupported, its output is omitted and
 "repairs", "related" or "logs". Other errors fail the command. Use
 \`hactl check\` to validate YAML, \`hactl related\` to see what refers to a
 resource, \`hactl traces\` for stored runs.
-
-Recognizable secrets print as REDACTED. Others may not.
 
   hactl diagnose sensor.kitchen_temp
   hactl diagnose --device 3b85b62854284a0891d755d769367098
@@ -322,10 +315,7 @@ Recognizable secrets print as REDACTED. Others may not.
       );
       printJson(
         this,
-        redactData(
-          unavailable.size === 0 ? bundle : { ...bundle, unavailable: [...unavailable].sort() },
-          ha.token
-        )
+        unavailable.size === 0 ? bundle : { ...bundle, unavailable: [...unavailable].sort() }
       );
     });
   }

@@ -80,7 +80,7 @@ async function setup() {
     'repairs/list_issues': issues,
     'search/related': {}
   };
-  ha.logs = ['INFO boot done', 'WARNING hue bridge slow', 'ERROR mqtt failed password=hunter2'];
+  ha.logs = ['INFO boot done', 'WARNING hue bridge slow', 'ERROR mqtt failed'];
   const fetch = new FakeFetch();
   const diagnose = (...args: string[]) =>
     hactl(['diagnose', ...args], { home, keychain, ha, fetch });
@@ -114,11 +114,7 @@ test('diagnose <entity> prints the entity bundle', async () => {
     device: ['dev-kitchen'],
     integration: ['hue']
   });
-  assert.deepEqual(bundle.logs, [
-    'INFO boot done',
-    'WARNING hue bridge slow',
-    'ERROR mqtt failed password=REDACTED'
-  ]);
+  assert.deepEqual(bundle.logs, ['INFO boot done', 'WARNING hue bridge slow', 'ERROR mqtt failed']);
   assert.equal('unavailable' in bundle, false);
   assert.ok(
     ha.sent.some(
@@ -181,7 +177,7 @@ test('diagnose with no target fails with usage_error pointing to overview', asyn
 test('--limit caps the log lines', async () => {
   const { diagnose } = await setup();
   const entity = (await diagnose('light.kitchen', '--limit', '2')).json() as Bundle;
-  assert.deepEqual(entity.logs, ['WARNING hue bridge slow', 'ERROR mqtt failed password=REDACTED']);
+  assert.deepEqual(entity.logs, ['WARNING hue bridge slow', 'ERROR mqtt failed']);
 });
 
 test('a non-admin token gets logs omitted with "unavailable": ["logs"]', async () => {
@@ -226,9 +222,7 @@ test("diagnose --integration --diagnostics adds each entry's diagnostics", async
   fetch.respond = ({ url }) =>
     url.endsWith('/api/diagnostics/config_entry/e-hue')
       ? jsonResponse(
-          download({ bridge: { api_key: 'hue-secret', model: 'BSB002' } }, [
-            { issue_id: 'bulb_gone' }
-          ])
+          download({ bridge: { ip: '10.0.0.9', model: 'BSB002' } }, [{ issue_id: 'bulb_gone' }])
         )
       : url.endsWith('/api/diagnostics/config_entry/e-hue2')
         ? jsonResponse(download({ empty: true }))
@@ -238,7 +232,7 @@ test("diagnose --integration --diagnostics adds each entry's diagnostics", async
     {
       entry: 'e-hue',
       domain: 'hue',
-      data: { bridge: { api_key: 'REDACTED', model: 'BSB002' } },
+      data: { bridge: { ip: '10.0.0.9', model: 'BSB002' } },
       issues: [{ issue_id: 'bulb_gone' }]
     },
     { entry: 'e-hue2', domain: 'hue', data: { empty: true } }

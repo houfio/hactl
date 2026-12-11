@@ -124,19 +124,3 @@ test('invalid queries and flags are usage_error without connecting', async () =>
   );
   assert.deepEqual(ha.urls, []);
 });
-
-test('a state holding a credential is printed redacted', async () => {
-  const { search, ha } = await setup();
-  ha.results['get_states'] = [
-    ...((fixtures['get_states'] as unknown[]) ?? []),
-    {
-      entity_id: 'camera.feed',
-      state: 'https://u:p@host/feed',
-      attributes: { friendly_name: 'Feed' },
-      last_changed: '2026'
-    }
-  ];
-  const hits = (await search('feed')).json() as Hit[];
-  assert.equal(hits[0]?.id, 'camera.feed');
-  assert.equal(hits[0]?.state, 'https://REDACTED@host/feed');
-});

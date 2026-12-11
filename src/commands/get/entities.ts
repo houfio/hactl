@@ -1,6 +1,5 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../context.ts';
-import { redactData } from '../../redact.ts';
 import type { Entity } from '../../resources.ts';
 import { checkScope, entitiesInScope, readInstance } from '../instance.ts';
 import {
@@ -47,15 +46,15 @@ even with an exact ID. An unknown --area, --device, --floor or --label is not_fo
 the label themselves. A \`hactl call\` on a floor or label can reach entities these
 filters do not list.
 
---state matches the printed (redacted) state exactly. --search matches ID, name, area
+--state matches the entity state exactly. --search matches ID, name, area
 ID and integration, ignoring case. --limit caps the sorted list. --count prints
 {"count": n}. Neither works with an ID, and they cannot be combined.
 
 Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
 "disabled". Absent fields are omitted. An ID adds "labels", "aliases", "icon",
 "entityCategory", "attributes", "lastChanged" and "hidden" when set — "icon" and
-"entityCategory" are the registry values, not state attributes. Recognizable
-secrets print as REDACTED. Others may not. "area" is the entity's own area or
+"entityCategory" are the registry values, not state attributes. "area" is
+the entity's own area or
 its device's. "areaFrom" says which.
 
   hactl get entities --domain light --area kitchen
@@ -82,11 +81,7 @@ its device's. "areaFrom" says which.
   async func(flags, id) {
     checkListFlags(flags, id);
     // The registry list omits aliases; a single ID needs its extended entry too.
-    const { data, token } = await readInstance(
-      this,
-      undefined,
-      id === undefined ? undefined : () => [id]
-    );
+    const { data } = await readInstance(this, undefined, id === undefined ? undefined : () => [id]);
     const { device } = flags;
     if (device !== undefined) {
       findById(data.devices, device, 'device');
@@ -102,7 +97,7 @@ its device's. "areaFrom" says which.
     }).filter(
       (entity) =>
         (device === undefined || entity.device === device) &&
-        (flags.state === undefined || redactData(entity.state, token) === flags.state) &&
+        (flags.state === undefined || entity.state === flags.state) &&
         (flags.search === undefined || matchesSearch(entity, flags.search))
     );
     printItems(
@@ -121,7 +116,6 @@ its device's. "areaFrom" says which.
           'integration',
           'disabled'
         ]),
-      token,
       flags
     );
   }

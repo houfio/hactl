@@ -5,7 +5,6 @@ import type { HactlContext } from './context.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { HaError, TimeoutError, UnauthorizedError, UnreachableError } from './errors.ts';
 import type { Schema } from './json-file.ts';
-import { redactText } from './redact.ts';
 import {
   areaRegistry,
   configEntries,
@@ -21,7 +20,6 @@ import {
   type ReadName,
   type ReadResults
 } from './resources.ts';
-import type { Secret } from './secret.ts';
 import { openHa, type HaSession } from './ws.ts';
 
 const timeoutMs = 10_000;
@@ -61,7 +59,7 @@ function transportError(
     return new TimeoutError(`${method} ${path} gave no answer within ${ms / 1000} seconds`);
   }
   return new UnreachableError(
-    `cannot reach ${url}: ${redactText(cause, active.token)}`,
+    `cannot reach ${url}: ${cause}`,
     /redirect/i.test(cause)
       ? `Set the final URL with \`hactl ctx set ${active.context.name} --url <url>\`.`
       : undefined
@@ -133,17 +131,10 @@ export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): P
   return body;
 }
 
-export function parseResult<T>(
-  schema: Schema<T>,
-  data: unknown,
-  command: string,
-  token: Secret
-): T {
+export function parseResult<T>(schema: Schema<T>, data: unknown, command: string): T {
   const result = schema(data);
   if (result instanceof type.errors) {
-    throw new HaError(
-      `${command} returned an unexpected result: ${redactText(result.summary, token)}`
-    );
+    throw new HaError(`${command} returned an unexpected result: ${result.summary}`);
   }
   return result;
 }
@@ -153,13 +144,9 @@ export type { ReadName };
 export type ReadResult<N extends ReadName> = ReadResults[N];
 
 /** Sends `name`'s command once and returns its parsed result. */
-export function readHa<N extends ReadName>(
-  session: HaSession,
-  token: Secret,
-  name: N
-): Promise<ReadResult<N>> {
+export function readHa<N extends ReadName>(session: HaSession, name: N): Promise<ReadResult<N>> {
   const send = <T>(command: string, schema: Schema<T>) =>
-    session.send(command).then((data) => parseResult(schema, data, command, token));
+    session.send(command).then((data) => parseResult(schema, data, command));
   const result: Promise<unknown> = (() => {
     switch (name) {
       case 'states':
@@ -192,12 +179,12 @@ export function readHa<N extends ReadName>(
 export type HaReader = <N extends ReadName>(name: N) => Promise<ReadResult<N>>;
 
 /** Each read is sent once per session, so parallel callers share its result. */
-export function haReader(session: HaSession, token: Secret): HaReader {
+export function haReader(session: HaSession): HaReader {
   const sent = new Map<ReadName, Promise<unknown>>();
   return <N extends ReadName>(name: N): Promise<ReadResult<N>> => {
     let result = sent.get(name);
     if (result === undefined) {
-      result = readHa(session, token, name);
+      result = readHa(session, name);
       sent.set(name, result);
     }
     return result as Promise<ReadResult<N>>;
@@ -206,7 +193,6 @@ export function haReader(session: HaSession, token: Secret): HaReader {
 
 export interface Ha {
   readonly session: HaSession;
-  readonly token: Secret;
   readonly active: ActiveContext;
   readonly read: HaReader;
 }
@@ -222,9 +208,8 @@ export async function withHa<T>(
   try {
     return await use({
       session,
-      token: resolved.token,
       active: resolved,
-      read: haReader(session, resolved.token)
+      read: haReader(session)
     });
   } finally {
     session.close();

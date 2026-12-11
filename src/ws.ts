@@ -8,7 +8,6 @@ import {
   UnauthorizedError,
   UnreachableError
 } from './errors.ts';
-import { redactText } from './redact.ts';
 import type { Connect, Socket } from './socket.ts';
 
 const message = type({ type: 'string' });
@@ -232,7 +231,7 @@ export function openHa(
       fail(unreachable(`no answer within ${timeoutMs / 1000} seconds`))
     );
     socket = connect(url, {
-      closed: (reason) => fail(unreachable(redactText(reason, token))),
+      closed: (reason) => fail(unreachable(reason)),
       received: (data) => {
         let parsed: unknown;
         try {
@@ -280,9 +279,8 @@ export function openHa(
             } else if (reply.success) {
               request.resolve(reply.result);
             } else {
-              const reason = redactText(reply.error.message, token);
               const error = new HaCommandError(
-                `${request.command} failed: ${reason}`,
+                `${request.command} failed: ${reply.error.message}`,
                 reply.error.code,
                 reply.error.translation_key ?? undefined
               );

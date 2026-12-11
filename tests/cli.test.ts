@@ -27,16 +27,6 @@ test('--version prints the package.json version and exits 0', async () => {
   assert.equal(result.stderr, '');
 });
 
-test('a parsing error redacts recognizable credentials in invalid input', async () => {
-  const result = await hactl(['ctx', 'delete', 'eyJmock.token.signature'], {
-    home: await tempDir()
-  });
-  assert.equal(result.exitCode, -4);
-  assert.match(result.stderr, /^usage_error: invalid context name "REDACTED"/);
-  assert.match(result.stderr, /\nhint: Start with a lowercase letter or digit/);
-  assert.doesNotMatch(result.stderr, /eyJmock/);
-});
-
 test('a credential-like context name does not hide the field that failed validation', async () => {
   const result = await hactl(
     ['ctx', 'set', 'secret-lab', '--url', 'invalid', '--install', 'haos'],

@@ -4,7 +4,6 @@ import { configHash, entityConfigId, fetchConfig, type ConfigKind } from '../../
 import { printJson, type HactlContext } from '../../context.ts';
 import { NotFoundError } from '../../errors.ts';
 import { withHa } from '../../ha.ts';
-import { redactData } from '../../redact.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, idParameter, listFlags, type ListFlags } from './read.ts';
 
@@ -74,7 +73,7 @@ entity with no config ID appears without "id" too.
 without fetching configs. Neither works with an ID, and they cannot be combined.
 
 With a config ID, prints { "id", "entity", "name", "state", "lastTriggered",
-"hash", "config" }: the ${kind}'s stored configuration, redacted, plus the
+"hash", "config" }: the ${kind}'s stored configuration plus the
 matching live entity's fields. All entity fields are omitted if no live entity
 matches. An ID with no editor config fails with not_found, including
 YAML-defined ${plural}. Use \`hactl check\` to validate YAML. \`hactl apply\`
@@ -85,8 +84,7 @@ fails with ha_error. --count does not call that API.
 
 ${resource.followUp}
 
-Recognizable secrets print as REDACTED. Others may not. Review the output before
-sharing it.
+Review the output before sharing it.
 
   hactl get ${plural}
   hactl get ${plural} --limit 5
@@ -101,7 +99,7 @@ sharing it.
       const active = await resolveActiveContext(this);
       await withHa(
         this,
-        async ({ token, read }) => {
+        async ({ read }) => {
           const current = await read('states');
           const entities = current.filter((state) => state.entity_id.startsWith(`${kind}.`));
           const text = (value: unknown): string | undefined =>
@@ -119,18 +117,15 @@ sharing it.
             );
             printJson(
               this,
-              redactData(
-                compact({
-                  id,
-                  entity: entity?.entity_id,
-                  name: text(entity?.attributes['friendly_name']),
-                  state: entity?.state,
-                  lastTriggered: text(entity?.attributes['last_triggered']),
-                  hash: configHash(config),
-                  config
-                }),
-                token
-              )
+              compact({
+                id,
+                entity: entity?.entity_id,
+                name: text(entity?.attributes['friendly_name']),
+                state: entity?.state,
+                lastTriggered: text(entity?.attributes['last_triggered']),
+                hash: configHash(config),
+                config
+              })
             );
             return;
           }
@@ -155,7 +150,7 @@ sharing it.
               item.id === undefined ? null : await fetchConfig(this.fetch, active, kind, item.id);
             return Object.assign(item, config === null ? {} : { hash: configHash(config) });
           });
-          printJson(this, redactData(summaries, token));
+          printJson(this, summaries);
         },
         active
       );

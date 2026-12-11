@@ -1,7 +1,6 @@
 import { entityConfigId, type ConfigKind, type Reference } from '../config-store.ts';
 import { ConflictError } from '../errors.ts';
 import { haReader, readHa } from '../ha.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 
 interface ReferenceSets {
@@ -15,11 +14,10 @@ interface ReferenceSets {
 
 export async function rejectYamlCollision(
   session: HaSession,
-  token: Secret,
   kind: ConfigKind,
   id: string
 ): Promise<void> {
-  const states = await readHa(session, token, 'states');
+  const states = await readHa(session, 'states');
   const matchingState = states.find(
     (state) =>
       state.entity_id.startsWith(`${kind}.`) &&
@@ -31,7 +29,7 @@ export async function rejectYamlCollision(
     kind === 'script' &&
     states.some((state) => state.entity_id.startsWith('script.'))
   ) {
-    const entries = await readHa(session, token, 'entityRegistry');
+    const entries = await readHa(session, 'entityRegistry');
     const entry = entries.find(
       (item) =>
         item.entity_id.startsWith('script.') && item.platform === 'script' && item.unique_id === id
@@ -49,8 +47,8 @@ export async function rejectYamlCollision(
 }
 
 /** The ids a config may refer to: live entities and registry entries, plus `domain.service` names. */
-export async function liveReferences(session: HaSession, token: Secret): Promise<ReferenceSets> {
-  const read = haReader(session, token);
+export async function liveReferences(session: HaSession): Promise<ReferenceSets> {
+  const read = haReader(session);
   const [current, entities, devices, areas, floors, labels, services] = await Promise.all([
     read('states'),
     read('entityRegistry'),

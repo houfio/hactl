@@ -234,49 +234,6 @@ test('--limit larger than the count returns all entries, and no --limit keeps al
   );
 });
 
-test('secrets and password-helper states are redacted, including in causes', async () => {
-  const { logbook, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'input_text.alarm',
-      state: 'hunter2',
-      attributes: { mode: 'password' },
-      last_changed: '2026'
-    },
-    ...((fixtures['get_states'] as unknown[]) ?? [])
-  ];
-  ha.results['logbook/get_events'] = [
-    {
-      when: 1_767_261_100,
-      message: 'alarm set to hunter2',
-      entity_id: 'input_text.alarm',
-      state: 'hunter2',
-      context_state: 'hunter2',
-      context_entity_id: 'input_text.alarm'
-    }
-  ];
-  const result = (await logbook()).json() as {
-    state: string;
-    message: string;
-    cause: { state: string };
-  }[];
-  assert.deepEqual(result[0]?.state, 'REDACTED');
-  assert.deepEqual(result[0]?.cause.state, 'REDACTED');
-  assert.deepEqual(result[0]?.message, 'alarm set to REDACTED');
-});
-
-test('a states read failure aborts before the logbook is queried', async () => {
-  const { logbook, ha } = await setup();
-  ha.failures['get_states'] = 'broken';
-  const result = await logbook();
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^ha_error: get_states failed/);
-  assert.equal(
-    ha.sent.some((message) => message['type'] === 'logbook/get_events'),
-    false
-  );
-});
-
 test('a missing reply to the logbook query fails with timeout and a hint', async () => {
   const home = await tempDir();
   const folder = join(home, '.config', 'hactl');

@@ -9,8 +9,6 @@ import {
   InstallMismatchError
 } from '../../errors.ts';
 import { getConfig, type HaConfig } from '../../ha.ts';
-import { redactText } from '../../redact.ts';
-import type { Secret } from '../../secret.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ssh.ts';
 import { openHa } from '../../ws.ts';
 
@@ -32,22 +30,16 @@ function checkInstall(context: ContextDefinition, config: HaConfig): void {
 
 const versionFile = '/config/.HA_VERSION';
 
-async function checkSsh(
-  ssh: SshRunner,
-  context: ContextDefinition,
-  target: string,
-  token: Secret
-): Promise<void> {
+async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: string): Promise<void> {
   const { install } = context;
   if (install.type === 'docker') {
     const inspect = await runRemote(
       ssh,
       target,
-      `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`,
-      { token }
+      `docker inspect -f '{{.State.Running}}' ${shellQuote(install.container)}`
     );
     if (inspect.code !== 0 || inspect.stdout.toString('utf8').trim() !== 'true') {
-      const detail = redactText(inspect.stderr.trim(), token);
+      const detail = inspect.stderr.trim();
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
         `Check that the container is running and your SSH login can run Docker, or correct the name with \`hactl ctx set ${context.name} --container <name>\`.`
@@ -56,8 +48,7 @@ async function checkSsh(
     const read = await runRemote(
       ssh,
       target,
-      `docker exec ${shellQuote(install.container)} test -r ${versionFile}`,
-      { token }
+      `docker exec ${shellQuote(install.container)} test -r ${versionFile}`
     );
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
@@ -67,7 +58,7 @@ async function checkSsh(
     }
     return;
   }
-  const read = await runRemote(ssh, target, `test -r ${versionFile}`, { token });
+  const read = await runRemote(ssh, target, `test -r ${versionFile}`);
   if (read.code !== 0) {
     throw new ConfigDirMissingError(
       `${target} has no readable ${versionFile}`,
@@ -94,13 +85,13 @@ configured. \`hactl overview\` reports the instance's state.`
   parameters: {},
   async func() {
     const active = await resolveActiveContext(this);
-    const { context, token } = active;
+    const { context } = active;
 
     const config = await getConfig(this.fetch, active);
     checkInstall(context, config);
     (await openHa(this.connect, active)).close();
     if (context.ssh !== undefined) {
-      await checkSsh(this.ssh, context, context.ssh, token);
+      await checkSsh(this.ssh, context, context.ssh);
     }
 
     printJson(this, {

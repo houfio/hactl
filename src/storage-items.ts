@@ -12,9 +12,7 @@ import {
 import { printJson, type HactlContext } from './context.ts';
 import { ConflictError, HaError, NotFoundError } from './errors.ts';
 import { withHa } from './ha.ts';
-import { redactData } from './redact.ts';
 import { compact } from './resources.ts';
-import type { Secret } from './secret.ts';
 import type { HaSession } from './ws.ts';
 
 export interface StoredItem {
@@ -34,8 +32,8 @@ export interface ItemInspection {
 export interface StorageAdapter {
   readonly kind: 'dashboard' | 'helper';
   checkId(id: string): void;
-  inspect(session: HaSession, token: Secret, id: string): Promise<ItemInspection>;
-  checkCollision(session: HaSession, token: Secret, id: string): Promise<void>;
+  inspect(session: HaSession, id: string): Promise<ItemInspection>;
+  checkCollision(session: HaSession, id: string): Promise<void>;
   create(session: HaSession, active: ActiveContext, id: string, desired: unknown): Promise<void>;
   update(
     session: HaSession,
@@ -58,25 +56,14 @@ export interface PreparedWrite {
   readonly extra?: Readonly<Record<string, unknown>>;
 }
 
-/** No backup is written when it would embed the token; the live target stays untouched. */
-const refuseTokenBackup = (kind: string, id: string, data: unknown, token: Secret): void => {
-  if (JSON.stringify(data).includes(token.reveal())) {
-    throw new HaError(
-      `the stored ${kind} "${id}" contains the active token, so no backup was written`,
-      `Remove the token from the ${kind} before applying.`
-    );
-  }
-};
-
 export async function partialWrite(
   adapter: StorageAdapter,
   session: HaSession,
-  token: Secret,
   id: string,
   completed: string,
   cause: { readonly message?: unknown }
 ): Promise<never> {
-  const read = await adapter.inspect(session, token, id).catch(() => undefined);
+  const read = await adapter.inspect(session, id).catch(() => undefined);
   const liveHash = read?.item?.hash;
   const hint =
     liveHash === undefined
@@ -98,7 +85,7 @@ export async function applyStorage(
   flags: StorageFlags & { readonly delete?: boolean },
   adapter: StorageAdapter,
   id: string,
-  prepare: (read: ItemInspection, session: HaSession, token: Secret) => Promise<PreparedWrite>
+  prepare: (read: ItemInspection, session: HaSession) => Promise<PreparedWrite>
 ): Promise<void> {
   adapter.checkId(id);
   const reviewHint = `Review the ${adapter.kind} with \`hactl get ${getCommand(adapter)} ${id}\` before retrying.`;
@@ -114,8 +101,8 @@ export async function applyStorage(
   });
   await withHa(
     context,
-    async ({ session, token }) => {
-      const read = await adapter.inspect(session, token, id);
+    async ({ session }) => {
+      const read = await adapter.inspect(session, id);
       if (read.readOnly !== undefined) {
         throw new ConflictError(
           `${adapter.kind} "${id}" is ${read.readOnly} and cannot be written with hactl apply`,
@@ -131,7 +118,7 @@ export async function applyStorage(
         guardText(flags.delete === true)
       );
       const prepared =
-        flags.delete === true ? { desired: undefined } : await prepare(read, session, token);
+        flags.delete === true ? { desired: undefined } : await prepare(read, session);
       const desiredHash = prepared.desired === undefined ? undefined : configHash(prepared.desired);
       const operation =
         flags.delete === true
@@ -142,29 +129,25 @@ export async function applyStorage(
               ? 'noop'
               : 'update';
       if (operation === 'create') {
-        await adapter.checkCollision(session, token, id);
+        await adapter.checkCollision(session, id);
       }
       if (flags.dryRun === true) {
         printJson(
           context,
-          redactData(
-            compact({
-              operation,
-              kind: adapter.kind,
-              id,
-              currentHash: read.item?.hash,
-              absent: read.absent ? true : undefined,
-              nextHash: desiredHash,
-              diff: configDiff(
-                (read.item?.data as Record<string, unknown> | undefined) ?? {},
-                (prepared.desired as Record<string, unknown> | undefined) ?? {},
-                token
-              ),
-              removes: operation === 'delete' ? read.removes : undefined,
-              ...(prepared.extra ?? {})
-            }),
-            token
-          )
+          compact({
+            operation,
+            kind: adapter.kind,
+            id,
+            currentHash: read.item?.hash,
+            absent: read.absent ? true : undefined,
+            nextHash: desiredHash,
+            diff: configDiff(
+              (read.item?.data as Record<string, unknown> | undefined) ?? {},
+              (prepared.desired as Record<string, unknown> | undefined) ?? {}
+            ),
+            removes: operation === 'delete' ? read.removes : undefined,
+            ...(prepared.extra ?? {})
+          })
         );
         return;
       }
@@ -181,7 +164,7 @@ export async function applyStorage(
         );
         return;
       }
-      const rechecked = await adapter.inspect(session, token, id);
+      const rechecked = await adapter.inspect(session, id);
       if (rechecked.readOnly !== undefined) {
         throw new ConflictError(
           `${adapter.kind} "${id}" is ${rechecked.readOnly} and cannot be written with hactl apply`,
@@ -197,11 +180,10 @@ export async function applyStorage(
         guardText(flags.delete === true)
       );
       if (operation === 'create') {
-        await adapter.checkCollision(session, token, id);
+        await adapter.checkCollision(session, id);
       }
       let backupId: string | undefined;
       if (rechecked.item !== undefined) {
-        refuseTokenBackup(adapter.kind, id, rechecked.item.data, token);
         backupId = await backUp(context, active, {
           kind: adapter.kind,
           version: 2,
@@ -211,7 +193,7 @@ export async function applyStorage(
       }
       if (operation === 'delete') {
         await adapter.delete(session, active, rechecked.item!, id);
-        const gone = await adapter.inspect(session, token, id);
+        const gone = await adapter.inspect(session, id);
         if (!gone.absent) {
           throw new HaError(
             `${adapter.kind} "${id}" is still listed after the delete`,
@@ -225,7 +207,7 @@ export async function applyStorage(
       }
       let hash: string | undefined;
       if (operation !== 'delete') {
-        const saved = await adapter.inspect(session, token, id);
+        const saved = await adapter.inspect(session, id);
         if (saved.absent || saved.item === undefined || saved.item.hash !== desiredHash) {
           throw new HaError(
             `the written ${adapter.kind} "${id}" does not match what was sent`,
@@ -263,8 +245,8 @@ export async function rollbackStorage(
   const desiredHash = configHash(config);
   await withHa(
     context,
-    async ({ session, token }) => {
-      const read = await adapter.inspect(session, token, id);
+    async ({ session }) => {
+      const read = await adapter.inspect(session, id);
       if (read.readOnly !== undefined) {
         throw new ConflictError(
           `${adapter.kind} "${id}" is ${read.readOnly} and cannot be restored with hactl rollback`,
@@ -275,27 +257,22 @@ export async function rollbackStorage(
         const refBody = adapter.kind === 'dashboard' ? (config as { body?: unknown }).body : config;
         const collect = adapter.kind === 'dashboard' ? referencesOfDashboard : referencesOf;
         const refs = collect(refBody);
-        const issues =
-          refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session, token));
+        const issues = refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session));
         printJson(
           context,
-          redactData(
-            compact({
-              operation: 'rollback',
-              kind: adapter.kind,
-              id,
-              currentHash: read.item?.hash,
-              currentAbsent: read.absent ? true : undefined,
-              nextHash: desiredHash,
-              diff: configDiff(
-                (read.item?.data as Record<string, unknown> | undefined) ?? {},
-                (config as Record<string, unknown> | undefined) ?? {},
-                token
-              ),
-              issues: issueList(issues)
-            }),
-            token
-          )
+          compact({
+            operation: 'rollback',
+            kind: adapter.kind,
+            id,
+            currentHash: read.item?.hash,
+            currentAbsent: read.absent ? true : undefined,
+            nextHash: desiredHash,
+            diff: configDiff(
+              (read.item?.data as Record<string, unknown> | undefined) ?? {},
+              (config as Record<string, unknown> | undefined) ?? {}
+            ),
+            issues: issueList(issues)
+          })
         );
         return;
       }
@@ -308,12 +285,12 @@ export async function rollbackStorage(
         presentHint: `Recreate a deleted ${adapter.kind} with --if-absent, or review the live hash.`
       });
       if (read.absent) {
-        await adapter.checkCollision(session, token, id);
+        await adapter.checkCollision(session, id);
         await adapter.create(session, active, id, config);
       } else {
         await adapter.update(session, active, read.item!, id, config);
       }
-      const saved = await adapter.inspect(session, token, id);
+      const saved = await adapter.inspect(session, id);
       if (saved.absent || saved.item === undefined || saved.item.hash !== desiredHash) {
         throw new HaError(
           `the restored ${adapter.kind} "${id}" does not match the backup`,

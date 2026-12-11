@@ -3,9 +3,7 @@ import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
 import { parseResult, withHa, type HaReader } from '../ha.ts';
-import { redactData } from '../redact.ts';
 import { relatedResult, toRelated } from '../resources.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 
 const entityKinds = ['automation', 'script', 'scene'] as const;
@@ -53,7 +51,6 @@ async function existing(read: HaReader, kind: Kind): Promise<Set<string>> {
 
 export async function relatedOf(
   session: HaSession,
-  token: Secret,
   itemType: Kind | 'config_entry',
   itemId: string
 ): Promise<Record<string, readonly string[]>> {
@@ -62,7 +59,7 @@ export async function relatedOf(
     item_type: itemType,
     item_id: itemId
   });
-  return toRelated(parseResult(relatedResult, result, command, token));
+  return toRelated(parseResult(relatedResult, result, command));
 }
 
 const outputKind: Readonly<Record<string, string>> = {
@@ -95,8 +92,6 @@ automation.evening_lights. For integration give a config entry ID from
 and "domain" lists integration domains such as "hue". An unsupported kind or a
 mismatched domain fails usage_error. An unknown ID fails not_found.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl related entity light.kitchen
   hactl related device 3b85b62854284a0891d755d769367098
   hactl related automation automation.evening_lights`
@@ -119,19 +114,16 @@ Recognizable secrets print as REDACTED. Others may not.
     if ((entityKinds as readonly string[]).includes(kind) && !id.startsWith(`${kind}.`)) {
       throw new UsageError(`the ID for ${kind} must be an entity ID such as ${kind}.name`);
     }
-    await withHa(this, async ({ session, token, read }) => {
+    await withHa(this, async ({ session, read }) => {
       if (!(await existing(read, kind)).has(id)) {
         throw new NotFoundError(`${kind} "${id}" does not exist`);
       }
       const related = renameKinds(
-        await relatedOf(session, token, kind === 'integration' ? 'config_entry' : kind, id)
+        await relatedOf(session, kind === 'integration' ? 'config_entry' : kind, id)
       );
       printJson(
         this,
-        redactData(
-          Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0)),
-          token
-        )
+        Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0))
       );
     });
   }

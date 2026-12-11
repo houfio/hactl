@@ -2,12 +2,10 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { TimeoutError } from '../errors.ts';
-import { parseResult } from '../ha.ts';
-import { hideSecrets, redactData, redactFields, redactState } from '../redact.ts';
+import { parseResult, withHa } from '../ha.ts';
 import { compact, nullableText } from '../resources.ts';
 import { iso, parseWindow, windowHelp } from '../window.ts';
 import { listFlags } from './get/read.ts';
-import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
 
 const logbookEntry = type({
@@ -42,27 +40,13 @@ interface LogbookFlags {
   readonly limit?: number;
 }
 
-type Attributes = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
-
 /** HA's context_* fields become "cause"; context_user_id is the causing user. */
-function causeOf(
-  entry: typeof logbookEntry.infer,
-  attributes: Attributes
-): Record<string, unknown> | undefined {
+function causeOf(entry: typeof logbookEntry.infer): Record<string, unknown> | undefined {
   const service =
     entry.context_service === undefined
       ? undefined
       : `${entry.context_domain ?? ''}.${entry.context_service}`;
-  const state =
-    entry.context_state === undefined || entry.context_state === null
-      ? undefined
-      : redactState(
-          entry.context_entity_id ?? '',
-          entry.context_state,
-          entry.context_entity_id === undefined
-            ? undefined
-            : attributes.get(entry.context_entity_id)
-        );
+  const state = entry.context_state ?? undefined;
   const cause = compact({
     event: entry.context_event_type,
     service,
@@ -76,15 +60,9 @@ function causeOf(
   return Object.keys(cause).length === 0 ? undefined : cause;
 }
 
-function mapEntry(
-  entry: typeof logbookEntry.infer,
-  attributes: Attributes
-): Record<string, unknown> {
+function mapEntry(entry: typeof logbookEntry.infer): Record<string, unknown> {
   const entity = entry.entity_id;
-  const state =
-    entry.state === undefined || entry.state === null || entity === undefined
-      ? (entry.state ?? undefined)
-      : redactState(entity, entry.state, attributes.get(entity));
+  const state = entry.state ?? undefined;
   return compact({
     time: iso(entry.when),
     name: entry.name ?? undefined,
@@ -95,7 +73,7 @@ function mapEntry(
     source: entry.source ?? undefined,
     context: entry.context_id,
     run: entry.run_id,
-    cause: causeOf(entry, attributes)
+    cause: causeOf(entry)
   });
 }
 
@@ -129,9 +107,6 @@ Sensors with a unit of measurement do not appear in the logbook. Read them with
 \`hactl history\`. How far back the logbook reaches depends on the recorder
 (purge_keep_days, 10 days by default). A window Home Assistant cannot answer
 within 10 seconds fails timeout.
-
-Recognizable secrets print as REDACTED, states of password helpers included.
-Others may not.
 
   hactl logbook
   hactl logbook --entity light.kitchen --since 24h
@@ -186,10 +161,7 @@ Others may not.
   },
   async func(flags) {
     const window = parseWindow(this.now(), flags);
-    await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
-      const attributes: Attributes = new Map(
-        current.map((state) => [state.entity_id, state.attributes])
-      );
+    await withHa(this, async ({ session, read }) => {
       await checkTargets(read, {
         ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
         ...(flags.device !== undefined ? { device: flags.device } : {})
@@ -218,17 +190,11 @@ Others may not.
             )
           : error;
       }
-      const output = parseResult(logbookEvents, result, 'logbook/get_events', token)
-        .map((entry) => mapEntry(entry, attributes))
+      const output = parseResult(logbookEvents, result, 'logbook/get_events')
+        .map((entry) => mapEntry(entry))
         .sort((a, b) => String(a['time']).localeCompare(String(b['time'])))
         .slice(flags.limit === undefined ? 0 : -flags.limit);
-      printJson(
-        this,
-        redactData(
-          redactFields(hideSecrets(output, secrets, token), new Set(['message']), token),
-          token
-        )
-      );
+      printJson(this, output);
     });
   }
 });

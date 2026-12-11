@@ -34,7 +34,6 @@ import { upgradeCommand } from './commands/upgrade.ts';
 import { watchCommand } from './commands/watch.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, HactlError, UsageError } from './errors.ts';
-import { redactText } from './redact.ts';
 import { errorMessage } from './util.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
@@ -44,10 +43,10 @@ function formatFailure(exc: unknown): string {
     return exc.format();
   }
   if (exc instanceof HactlError) {
-    return redactText(exc.format());
+    return exc.format();
   }
   const message = errorMessage(exc);
-  return `internal_error: ${redactText(message)}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
+  return `internal_error: ${message}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
 }
 
 /** Every failure starts with a stable code: hactl's own errors as is, stricli's parse errors as `usage_error`. */
@@ -55,12 +54,12 @@ const text: ApplicationText = {
   ...text_en,
   exceptionWhileParsingArguments(exc, ansiColor) {
     if (exc instanceof ArgumentParseError && exc.exception instanceof HactlError) {
-      return redactText(exc.exception.format());
+      return exc.exception.format();
     }
-    return `usage_error: ${redactText(text_en.exceptionWhileParsingArguments.call(this, exc, ansiColor))}\n${usageHint}`;
+    return `usage_error: ${text_en.exceptionWhileParsingArguments.call(this, exc, ansiColor)}\n${usageHint}`;
   },
   noCommandRegisteredForInput(args) {
-    return `usage_error: ${redactText(text_en.noCommandRegisteredForInput(args))}\n${usageHint}`;
+    return `usage_error: ${text_en.noCommandRegisteredForInput(args)}\n${usageHint}`;
   },
   exceptionWhileRunningCommand: (exc) => formatFailure(exc),
   commandErrorResult: (err) => formatFailure(err)
@@ -114,9 +113,11 @@ Every command and group has its own \`--help\`.
 Results print as JSON, except \`logs\` (plain text), \`watch\` (one JSON object per
 line) and \`template\` (string results as text). A failure prints nothing on
 standard output, except a broken \`logs --follow\` or \`watch\` stream keeps the
-lines it already printed. Standard error starts with a stable code and a message,
-sometimes a \`hint:\` line. Exit status: 252 for bad flags or arguments, 251 for an
-unknown command, 1 for other failures. \`hactl diff --exit-code\` returns 2 on drift.
+lines it already printed. hactl prints instance data as is; only occurrences of
+the active context's own token print as REDACTED. Standard error starts with a
+stable code and a message, sometimes a \`hint:\` line. Exit status: 252 for bad
+flags or arguments, 251 for an unknown command, 1 for other failures.
+\`hactl diff --exit-code\` returns 2 on drift.
 
 For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN
 then replaces the keychain token for that context only (see \`hactl ctx --help\`).

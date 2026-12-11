@@ -187,7 +187,7 @@ test('traces <id> <run> prints the steps in time order with mapped fields', asyn
           params: {
             domain: 'script',
             service: 'notify_all',
-            service_data: { code: 'REDACTED', message: 'light on' }
+            service_data: { code: '1234', message: 'light on' }
           }
         },
         child: { id: 'script.notify_all', run: 'run-child' }
@@ -227,16 +227,16 @@ test('--summary keeps the errored and final steps without variables', async () =
   const { traces, ha } = await setup();
   const failed = {
     ...hallTrace,
-    error: 'Error rendering template: boom password=hunter2',
+    error: 'Error rendering template: boom',
     trace: {
       trigger: hallTrace.trace['trigger'],
       'action/0': [
         {
           path: 'action/0',
           timestamp: '2026-01-01T08:00:01.000000+00:00',
-          error: 'boom password=hunter2',
-          template_errors: ['bad api_key=xyz789'],
-          changed_variables: { secret: 'x' }
+          error: 'boom',
+          template_errors: ['bad template input'],
+          changed_variables: { mode: 'x' }
         }
       ]
     }
@@ -252,14 +252,14 @@ test('--summary keeps the errored and final steps without variables', async () =
     execution: 'finished',
     trigger: 'state of binary_sensor.hall_motion',
     lastStep: 'action/1',
-    error: 'Error rendering template: boom password=REDACTED',
+    error: 'Error rendering template: boom',
     context: '01CTXHALL',
     steps: [
       {
         path: 'action/0',
         time: '2026-01-01T08:00:01.000000+00:00',
-        error: 'boom password=REDACTED',
-        templateErrors: ['bad api_key=REDACTED']
+        error: 'boom',
+        templateErrors: ['bad template input']
       }
     ]
   });
@@ -337,53 +337,6 @@ test('a token refused for traces fails with ha_error asking for an admin token',
   assert.equal(
     result.stderr,
     'ha_error: Home Assistant refused access to traces: they need an admin token\n'
-  );
-});
-
-test('secrets, states and codes are redacted; a states read failure aborts', async () => {
-  const { traces, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'input_text.alarm',
-      state: 'hunter2',
-      attributes: { mode: 'password' },
-      last_changed: '2026'
-    }
-  ];
-  const leaky = {
-    ...hallTrace,
-    context: { id: '01CTXLEAK', parent_id: null, user_id: null },
-    trace: {
-      trigger: [
-        {
-          path: 'trigger',
-          timestamp: '2026-01-01T08:00:00.500000+00:00',
-          changed_variables: {
-            code_value: 'hunter2',
-            helper: {
-              entity_id: 'input_text.alarm',
-              state: 'hunter2',
-              attributes: { mode: 'password' }
-            }
-          }
-        }
-      ]
-    }
-  };
-  ha.results['trace/list'] = [leaky];
-  ha.results['trace/get'] = leaky;
-  const result = await traces('automation.hall_light', 'last');
-  assert.equal(result.stdout.includes('hunter2'), false);
-  assert.equal(result.stdout.includes('code_value'), true);
-
-  ha.failures['get_states'] = 'broken';
-  ha.sent.length = 0;
-  const aborted = await traces('automation.hall_light');
-  assert.equal(aborted.stdout, '');
-  assert.match(aborted.stderr, /^ha_error: get_states failed/);
-  assert.equal(
-    ha.sent.some((message) => message['type'] === 'trace/list'),
-    false
   );
 });
 

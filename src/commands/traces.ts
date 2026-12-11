@@ -2,12 +2,9 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { AdminRequiredError, HaCommandError, NotFoundError, UsageError } from '../errors.ts';
-import { parseResult } from '../ha.ts';
-import { hideSecrets, hideServiceCodes, hideStates, redactData, redactFields } from '../redact.ts';
+import { parseResult, withHa } from '../ha.ts';
 import { compact, entityRegistry, nullableText, type states as stateList } from '../resources.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
-import { withRecordedSession } from './recorded.ts';
 
 const traceItem = type({
   run_id: 'string',
@@ -196,26 +193,12 @@ function fullRun(
   };
 }
 
-/** Ordered redaction for trace output: codes, state objects, known secrets, text fields, then token. */
-function redactTrace(output: unknown, secrets: ReadonlySet<string>, token: Secret): unknown {
-  return redactData(
-    redactFields(
-      hideSecrets(hideStates(hideServiceCodes(output)), secrets, token),
-      new Set(['error', 'templateErrors']),
-      token
-    ),
-    token
-  );
-}
-
 async function showRun(
   session: HaSession,
   target: Target,
   runId: string,
   flags: TraceFlags,
-  entityOf: (domain: string, itemId: string) => string,
-  secrets: ReadonlySet<string>,
-  token: Secret
+  entityOf: (domain: string, itemId: string) => string
 ): Promise<unknown> {
   let result: unknown;
   try {
@@ -227,8 +210,8 @@ async function showRun(
   } catch (error) {
     throw explainTrace(error, runId);
   }
-  const trace = parseResult(storedTrace, result, 'trace/get', token);
-  return redactTrace(fullRun(trace, entityOf, flags.summary === true), secrets, token);
+  const trace = parseResult(storedTrace, result, 'trace/get');
+  return fullRun(trace, entityOf, flags.summary === true);
 }
 
 export const tracesCommand = buildCommand<
@@ -265,10 +248,8 @@ has no registry entry and no traces, failing not_found. An entity in another
 domain is a usage_error. An unknown entity, run or context is not_found.
 
 Traces need an admin token: a valid token denied access fails ha_error. A
-request unanswered within 10 seconds fails timeout.
-
-Recognizable secrets print as REDACTED, service-call "code" values and states
-of password helpers in recorded variables included. Others may not.
+request unanswered within 10 seconds fails timeout. Recorded variables print as
+stored, credentials included.
 
   hactl traces automation.evening_lights
   hactl traces automation.evening_lights last
@@ -323,8 +304,8 @@ of password helpers in recorded variables included. Others may not.
         `"${id}" is not an automation or script entity ID such as automation.evening_lights`
       );
     }
-    await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
-      const registry = await read('entityRegistry');
+    await withHa(this, async ({ session, read }) => {
+      const [current, registry] = await Promise.all([read('states'), read('entityRegistry')]);
       const entityOf = entityNames(registry);
 
       if (flags.context !== undefined) {
@@ -333,8 +314,7 @@ of password helpers in recorded variables included. Others may not.
           const contexts = parseResult(
             traceContexts,
             await session.send('trace/contexts'),
-            'trace/contexts',
-            token
+            'trace/contexts'
           );
           found = contexts[flags.context];
         } catch (error) {
@@ -348,10 +328,7 @@ of password helpers in recorded variables included. Others may not.
           itemId: found.item_id,
           entityId: entityOf(found.domain, found.item_id)
         };
-        printJson(
-          this,
-          await showRun(session, target, found.run_id, flags, entityOf, secrets, token)
-        );
+        printJson(this, await showRun(session, target, found.run_id, flags, entityOf));
         return;
       }
 
@@ -364,15 +341,14 @@ of password helpers in recorded variables included. Others may not.
             domain: target.domain,
             item_id: target.itemId
           }),
-          'trace/list',
-          token
+          'trace/list'
         ).sort(byStart);
       } catch (error) {
         throw explainTrace(error, undefined);
       }
 
       if (run === undefined) {
-        printJson(this, redactTrace(items.map(runOf), secrets, token));
+        printJson(this, items.map(runOf));
         return;
       }
       const runId = run === 'last' ? items.at(-1)?.run_id : run;
@@ -381,7 +357,7 @@ of password helpers in recorded variables included. Others may not.
           run === 'last' ? `no stored runs for "${target.entityId}"` : `run "${run}" does not exist`
         );
       }
-      printJson(this, await showRun(session, target, runId, flags, entityOf, secrets, token));
+      printJson(this, await showRun(session, target, runId, flags, entityOf));
     });
   }
 });

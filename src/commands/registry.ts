@@ -12,7 +12,6 @@ import {
   UsageError
 } from '../errors.ts';
 import { parseResult, readHa, withHa } from '../ha.ts';
-import { redactData } from '../redact.ts';
 import { compact, type ReadName } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
 import type { HaSession } from '../ws.ts';
@@ -90,8 +89,8 @@ const listRead: Record<Kind, ReadName> = {
 };
 
 /** One fresh list read: callers also use it to verify a write, so it is never cached. */
-const listOf = (session: HaSession, active: ActiveContext, kind: Kind) =>
-  readHa(session, active.token, listRead[kind]) as Promise<readonly RawRecord[]>;
+const listOf = (session: HaSession, kind: Kind) =>
+  readHa(session, listRead[kind]) as Promise<readonly RawRecord[]>;
 
 /** Compare a requested value against a stored one; lists ignore HA's null alias markers. */
 const sameField = (requested: unknown, current: unknown): boolean => {
@@ -238,7 +237,7 @@ async function verifyListRecord(
   storedFields: (record: RawRecord) => Record<string, unknown>,
   recordOf: (record: RawRecord) => RawRecord
 ): Promise<Verification> {
-  const records = await listOf(session, active, kind);
+  const records = await listOf(session, kind);
   const record = requireRecord(records, idField[kind], kind, id);
   const current = storedFields(record);
   return {
@@ -513,7 +512,7 @@ async function planSimple(
     }
   }
   const registries = new Map(
-    await Promise.all([...needed].map(async (k) => [k, await listOf(session, active, k)] as const))
+    await Promise.all([...needed].map(async (k) => [k, await listOf(session, k)] as const))
   );
   const records = registries.get(kind) ?? [];
 
@@ -577,7 +576,7 @@ async function planSimple(
       hash: hashOf(active, kind, operation, id, {}, targetModifiedAt, triples),
       write: { command: `config/${kind}_registry/delete`, params: { [`${kind}_id`]: id } },
       verify: async () => {
-        const remaining = await listOf(session, active, kind);
+        const remaining = await listOf(session, kind);
         return {
           after: null,
           differing: [],
@@ -672,8 +671,7 @@ async function getEntity(
     return parseResult(
       entityExtended,
       await session.send(command, { entity_id: id }),
-      command,
-      active.token
+      command
     ) as RawRecord;
   } catch (error) {
     if (error instanceof HaCommandError && error.haCode === 'not_found') {
@@ -709,12 +707,12 @@ async function planEntityUpdate(
 
   const [target, entities, areas, labels, stateList] = await Promise.all([
     getEntity(session, active, id),
-    listOf(session, active, 'entity'),
+    listOf(session, 'entity'),
     'area_id' in request && request['area_id'] !== null
-      ? listOf(session, active, 'area')
+      ? listOf(session, 'area')
       : Promise.resolve(undefined),
-    given(flags.label) ? listOf(session, active, 'label') : Promise.resolve(undefined),
-    wantsRename ? readHa(session, active.token, 'states') : Promise.resolve(undefined)
+    given(flags.label) ? listOf(session, 'label') : Promise.resolve(undefined),
+    wantsRename ? readHa(session, 'states') : Promise.resolve(undefined)
   ]);
 
   checkRefs(
@@ -748,8 +746,7 @@ async function planEntityUpdate(
           entity_ids: [id],
           ...(Object.keys(overrides).length > 0 ? { overrides: { [id]: overrides } } : {})
         }),
-        command,
-        active.token
+        command
       );
       const proposed = result[id];
       if (proposed === null || proposed === undefined) {
@@ -813,7 +810,7 @@ async function planEntityUpdate(
         ? { command: 'config/entity_registry/update', params: { entity_id: id, ...write } }
         : undefined,
     verify: async () => {
-      const records = await listOf(session, active, 'entity');
+      const records = await listOf(session, 'entity');
       const renamed = records.find((r) => r['id'] === target['id']);
       if (renamed === undefined) {
         throw new HaError(`cannot verify the update of "${id}": the entity no longer exists`);
@@ -838,14 +835,14 @@ async function planEntityDelete(
   id: string
 ): Promise<Plan> {
   const target = await getEntity(session, active, id);
-  const states = await readHa(session, active.token, 'states');
+  const states = await readHa(session, 'states');
   const live = states.find((s) => s['entity_id'] === id);
   let orphan = live !== undefined && live['attributes']['restored'] === true;
   let uncertain = false;
   if (live === undefined) {
     const configEntryId = target['config_entry_id'];
     if (typeof configEntryId === 'string' && configEntryId !== '') {
-      const entries = await readHa(session, active.token, 'configEntries');
+      const entries = await readHa(session, 'configEntries');
       const providing = entries.find((e) => e.entry_id === configEntryId);
       orphan = providing === undefined || providing.state !== 'loaded';
     } else if (target['disabled_by'] == null) {
@@ -867,7 +864,7 @@ async function planEntityDelete(
       `entity "${id}" is still provided: Home Assistant could register it again, and removing the entry would only reset its settings`
     );
   }
-  const related = renameKinds(await relatedOf(session, active.token, 'entity', id));
+  const related = renameKinds(await relatedOf(session, 'entity', id));
   const affected = Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0));
   const triples: Triple[] = Object.entries(affected).flatMap(([kind, ids]) =>
     ids.map((relatedId) => [kind, relatedId, null] as const)
@@ -904,11 +901,11 @@ async function planDeviceUpdate(
 ): Promise<Plan> {
   const request = requestOf(fields.device, flags);
   const [devices, areas, labels] = await Promise.all([
-    listOf(session, active, 'device'),
+    listOf(session, 'device'),
     'area_id' in request && request['area_id'] !== null
-      ? listOf(session, active, 'area')
+      ? listOf(session, 'area')
       : Promise.resolve(undefined),
-    given(flags.label) ? listOf(session, active, 'label') : Promise.resolve(undefined)
+    given(flags.label) ? listOf(session, 'label') : Promise.resolve(undefined)
   ]);
   checkRefs(
     refsOf(request),
@@ -959,25 +956,22 @@ async function runPlan(
       if (flags.dryRun === true) {
         printJson(
           ctx,
-          redactData(
-            compact({
-              operation: planned.operation,
-              kind: planned.kind,
-              id: planned.id,
-              before: planned.before,
-              after: planned.after,
-              affected: planned.operation === 'delete' ? planned.affected : undefined,
-              entityId:
-                planned.entityId === undefined
-                  ? undefined
-                  : { ...planned.entityId, referencesNotUpdated: true },
-              problem: planned.problem,
-              changed: planned.changed,
-              hash: planned.hash,
-              unavailable: planned.unavailable.length === 0 ? undefined : planned.unavailable
-            }),
-            active.token
-          )
+          compact({
+            operation: planned.operation,
+            kind: planned.kind,
+            id: planned.id,
+            before: planned.before,
+            after: planned.after,
+            affected: planned.operation === 'delete' ? planned.affected : undefined,
+            entityId:
+              planned.entityId === undefined
+                ? undefined
+                : { ...planned.entityId, referencesNotUpdated: true },
+            problem: planned.problem,
+            changed: planned.changed,
+            hash: planned.hash,
+            unavailable: planned.unavailable.length === 0 ? undefined : planned.unavailable
+          })
         );
         return;
       }
@@ -1013,31 +1007,28 @@ async function runPlan(
       const writeResult = result as Record<string, unknown> | undefined;
       printJson(
         ctx,
-        redactData(
-          compact({
-            operation: planned.operation,
-            kind: planned.kind,
-            id:
-              planned.operation === 'create' && writeResult !== undefined
-                ? ((writeResult[`${planned.kind}_id`] ?? writeResult['entity_id'] ?? planned.id) as
-                    | string
-                    | null)
-                : planned.id,
-            before: planned.before,
-            after: planned.operation === 'delete' ? null : (check.after ?? planned.after),
-            affected: planned.affected,
-            requireRestart:
-              typeof writeResult?.['require_restart'] === 'boolean'
-                ? (writeResult['require_restart'] as boolean)
-                : undefined,
-            reloadDelay:
-              typeof writeResult?.['reload_delay'] === 'number'
-                ? (writeResult['reload_delay'] as number)
-                : undefined,
-            verified: true
-          }),
-          active.token
-        )
+        compact({
+          operation: planned.operation,
+          kind: planned.kind,
+          id:
+            planned.operation === 'create' && writeResult !== undefined
+              ? ((writeResult[`${planned.kind}_id`] ?? writeResult['entity_id'] ?? planned.id) as
+                  | string
+                  | null)
+              : planned.id,
+          before: planned.before,
+          after: planned.operation === 'delete' ? null : (check.after ?? planned.after),
+          affected: planned.affected,
+          requireRestart:
+            typeof writeResult?.['require_restart'] === 'boolean'
+              ? (writeResult['require_restart'] as boolean)
+              : undefined,
+          reloadDelay:
+            typeof writeResult?.['reload_delay'] === 'number'
+              ? (writeResult['reload_delay'] as number)
+              : undefined,
+          verified: true
+        })
       );
     },
     active
@@ -1188,16 +1179,13 @@ const idPositional = (placeholder: string, brief: string) =>
     parameters: [{ brief, placeholder, parse: String }]
   }) as const;
 
-const redactionHelp = `Recognizable secrets print as REDACTED. Others may not.`;
-
 const createApprovalHelp = `Exactly one of --dry-run or --if-hash <sha256> is required. --dry-run only reads
 and prints { "operation", "kind", "id", "before", "after", "problem", "changed",
 "hash" } (absent fields omitted). --if-hash needs an admin token, rechecks the
 hash immediately before writing, fails with conflict on mismatch or a name
 clash, and prints { "operation", "kind", "id", "before", "after", "affected",
 "verified": true } after reading the created record back.
-
-${redactionHelp}`;
+`;
 
 const updateApprovalHelp = `At least one field flag is required. Combining a flag with its --clear-*
 counterpart or opposing toggle fails usage_error. An unknown ID fails
@@ -1209,8 +1197,7 @@ writing, fails conflict on mismatch, writes nothing when stored values already
 match, and prints { "operation", "kind", "id", "before", "after", "affected",
 "verified": true } after reading back. The output is the only record of the
 previous state.
-
-${redactionHelp}`;
+`;
 
 const deleteApprovalHelp = `An unknown ID fails not_found. Exactly one of --dry-run or --if-hash <sha256>
 is required. --dry-run only reads and prints { "operation", "kind", "id",
@@ -1221,8 +1208,7 @@ prints { "operation", "kind", "id", "before", "after", "affected",
 "verified": true } after confirming the record is gone. The output is the only
 record of the previous state. A deleted record cannot be recreated with the
 same ID.
-
-${redactionHelp}`;
+`;
 
 function deleteCommand(kind: SimpleKind, impact: string, example: string) {
   const target = `${kind === 'area' ? 'an' : 'a'} ${kind}`;
@@ -1650,8 +1636,8 @@ Creates, updates and deletes areas, floors and labels, deletes orphaned entity
 entries, and updates entity and device metadata, the organization \`hactl get\`
 and \`hactl search\` report.
 Exact IDs come from \`hactl get\`. Every command requires --dry-run or --if-hash
-<sha256>: the dry run prints the redacted before/after state, the records a
-delete clears, and a hash the approval rechecks immediately before writing.
+<sha256>: the dry run prints the before/after state, the records a delete
+clears, and a hash the approval rechecks immediately before writing.
 All writes need an admin token. See each command's --help.`
   }
 });

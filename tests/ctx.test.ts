@@ -443,7 +443,6 @@ test('ctx list with an env token shows env for it, and unknown without a keychai
     ['home-a', 'unknown'],
     ['home-b', 'env']
   ]);
-  assert.equal(result.stdout.includes('env-secret'), false);
 });
 
 test('bare `ctx <name>` fails with usage_error and switches nothing', async () => {
@@ -628,7 +627,6 @@ test('ctx token-set stores in the keychain while the entry shows the env token',
   assert.equal(keychain.tokens.get('home-b'), 'abc.def');
   assert.equal((result.json() as { token: string }).token, 'env');
   assert.equal(result.stdout.includes('abc.def'), false);
-  assert.equal(result.stdout.includes('env-secret'), false);
 });
 
 test('ctx token-set rejects --token with a targeted usage_error', async () => {

@@ -201,33 +201,33 @@ test('bad list flag combinations are a usage_error without connecting', async ()
   assert.equal(ha.urls.length, 0);
 });
 
-test('integrations and repairs redact credentials, ids stay readable', async () => {
+test('integrations and repairs print details, ids stay readable', async () => {
   const { get, ha } = await setup();
   ha.results['config_entries/get'] = [
-    { entry_id: 'e-x', domain: 'mqtt', title: `Bearer ${ha.token}`, state: 'loaded' },
+    { entry_id: 'e-x', domain: 'mqtt', title: 'Broker one', state: 'loaded' },
     {
       entry_id: 'e-y',
       domain: 'mqtt',
       title: 'Plain',
       state: 'setup_error',
-      reason: 'password=hunter2'
+      reason: 'cannot connect'
     }
   ];
   const listed = (await get('integrations')).json() as { title: string; reason?: string }[];
-  assert.equal(listed[0]?.title, 'Bearer REDACTED');
-  assert.equal(listed[1]?.reason, 'password=hunter2');
+  assert.equal(listed[0]?.title, 'Broker one');
+  assert.equal(listed[1]?.reason, 'cannot connect');
   ha.results['repairs/list_issues'] = {
     issues: [
       {
         domain: 'mqtt',
         issue_id: 'x',
-        translation_placeholders: { password: 'hunter2', url: 'https://u:p@x' }
+        translation_placeholders: { device: 'kitchen', url: 'https://ha.example/x' }
       }
     ]
   };
   const issue = (await get('repairs', 'mqtt/x')).json() as {
     translationPlaceholders: Record<string, string>;
   };
-  assert.equal(issue.translationPlaceholders['password'], 'REDACTED');
-  assert.equal(issue.translationPlaceholders['url'], 'https://REDACTED@x');
+  assert.equal(issue.translationPlaceholders['device'], 'kitchen');
+  assert.equal(issue.translationPlaceholders['url'], 'https://ha.example/x');
 });

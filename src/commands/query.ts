@@ -3,7 +3,6 @@ import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { NotFoundError, UsageError } from '../errors.ts';
 import { withHa } from '../ha.ts';
-import { redactData } from '../redact.ts';
 import {
   buildServiceData,
   callForResponse,
@@ -37,8 +36,7 @@ all selector as a string (not every service accepts it).
 If Home Assistant does not answer within 10 seconds, the command fails with
 timeout and the service may still finish.
 
-The response can hold private data. Recognizable secrets print as REDACTED.
-Others may not.
+The response can hold private data.
 
   hactl query weather.get_forecasts --entity weather.home --data '{"type": "daily"}'
   hactl query todo.get_items --entity todo.shopping
@@ -54,7 +52,7 @@ Others may not.
     const id = `${service.domain}.${service.service}`;
     await withHa(
       this,
-      async ({ session, token, read }) => {
+      async ({ session, read }) => {
         try {
           await inOrder([
             responseSupport(read, service).then((support) => {
@@ -70,7 +68,7 @@ Others may not.
             }),
             checkTargets(read, flags)
           ]);
-          printJson(this, redactData(await callForResponse(session, service, data, token), token));
+          printJson(this, await callForResponse(session, service, data));
         } catch (error) {
           throw explain(service, error as Error);
         }

@@ -3,7 +3,6 @@ import { type } from 'arktype';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { ConflictError, UsageError } from '../errors.ts';
-import { redactData, redactText } from '../redact.ts';
 import { diffSnapshots, snapshotFile, targetFingerprint, type SnapshotFile } from '../snapshot.ts';
 import { isObject } from '../util.ts';
 import { buildSnapshot, entitiesInScope, readInstance } from './instance.ts';
@@ -30,7 +29,7 @@ async function readSnapshot(context: HactlContext, path: string): Promise<Snapsh
       );
     }
     throw new UsageError(
-      `${source} is not a snapshot \`hactl snapshot\` wrote: ${redactText(snapshot.summary)}`
+      `${source} is not a snapshot \`hactl snapshot\` wrote: ${snapshot.summary}`
     );
   }
   return snapshot;
@@ -65,9 +64,6 @@ compared. Any other recorded field that differs counts as drift.
 
 Either result exits 0. --exit-code gives 2 on drift (diff still printed) and 0
 when identical. Failures keep their normal exit status and write no diff.
-
-Values that redact to the same REDACTED are not reported. Recognizable secrets
-print as REDACTED. Others may not, so review output before sharing it.
 
   hactl diff /tmp/before.json
   hactl snapshot | hactl diff -
@@ -105,24 +101,21 @@ print as REDACTED. Others may not, so review output before sharing it.
         'Run diff with the context the snapshot was captured from, e.g. via HACTL_CONTEXT, or pass --cross-instance to compare anyway.'
       );
     }
-    const { data, token } = await readInstance(this, active, (read) =>
+    const { data } = await readInstance(this, active, (read) =>
       entitiesInScope(read, snapshot.scope).map((entity) => entity.id)
     );
-    const live = redactData(
-      buildSnapshot(
-        data,
-        snapshot.scope,
-        this.now().toISOString(),
-        targetFingerprint(active.context)
-      ),
-      token
-    ) as SnapshotFile;
+    const live = buildSnapshot(
+      data,
+      snapshot.scope,
+      this.now().toISOString(),
+      targetFingerprint(active.context)
+    );
     const diff = diffSnapshots(snapshot, live);
     if (diff === undefined) {
       printJson(this, { changed: false });
       return;
     }
-    printJson(this, redactData(diff, token));
+    printJson(this, diff);
     if (flags.exitCode === true) {
       this.process.exitCode = 2;
     }

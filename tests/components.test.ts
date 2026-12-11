@@ -505,58 +505,6 @@ test('pull refuses when the live tree changed during export', async () => {
   await assert.rejects(lstat(out));
 });
 
-test('pull refuses bytes that contain the context token', async () => {
-  const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'a.py': 'x = 1\nconst t = "token-value"' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
-  const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(
-    result.stderr,
-    /^conflict.*deployable export of custom_components\/my_int\/a\.py: line 2 \(the context token\)/
-  );
-  assert.doesNotMatch(result.stderr, /token-value/);
-  await assert.rejects(lstat(join(home, 'exported')));
-});
-
-test('pull refuses bytes that contain a redaction placeholder', async () => {
-  const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'a.py': 'password: REDACTED' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
-  const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(
-    result.stderr,
-    /deployable export of custom_components\/my_int\/a\.py: line 1 \(redaction placeholder\)/
-  );
-});
-
-test('pull refuses a path that redaction would change on a real export', async () => {
-  const { run, ssh, home } = await setup();
-  const live = remoteComponent({ 'token-value/x.py': 'x' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['components', 'pull', 'my_int', '--out', join(home, 'exported')]);
-  assert.match(
-    result.stderr,
-    /deployable export of custom_components\/my_int: path "REDACTED\/x\.py" \(the context token\)/
-  );
-  assert.doesNotMatch(result.stderr, /token-value/);
-  assert.equal(ssh.calls.length, 1);
-});
-
-test('pull --dry-run prints token-bearing paths redacted', async () => {
-  const { run, ssh } = await setup();
-  const live = remoteComponent({ 'token-value/x.py': 'x', 'a.py': 'y' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  const result = await run(['components', 'pull', 'my_int', '--dry-run']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const json = result.json() as { files: { path: string }[] };
-  assert.deepEqual(
-    json.files.map((file) => file.path),
-    ['a.py', 'REDACTED/x.py']
-  );
-});
-
 test('push --dry-run shows the diff and transfers nothing', async () => {
   const { run, ssh } = await setup();
   const source = await tree({
@@ -741,31 +689,6 @@ test('push --remove-missing removes omitted files after writing and backs them u
   assert.deepEqual(saved.files.map((file) => file.path).sort(), ['a.py', 'legacy.py']);
 });
 
-test('push --remove-missing fails before writing when a removed file contains the token', async () => {
-  const { run, ssh, state } = await setup();
-  const source = await tree({ 'a.py': 'x' });
-  const live = remoteComponent({ 'a.py': 'x', 'legacy.py': 'secret token-value inside' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--remove-missing',
-    '--if-hash',
-    live.hash
-  ]);
-  assert.match(result.stderr, /^ha_error.*active token/);
-  assert.equal(
-    ssh.calls.filter((call) => call.input !== undefined).length,
-    0,
-    'no write was dispatched'
-  );
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
-});
-
 test('an interrupted removal classifies each removed file', async () => {
   const { run, ssh } = await setup();
   const source = await tree({ 'a.py': 'x' });
@@ -942,26 +865,6 @@ test('push writes a 0600 backup of the replaced files and prints its backupId', 
   assert.equal(saved.manifest.hash, live.hash);
   assert.deepEqual(saved.files, [{ path: 'a.py', base64: Buffer.from('old').toString('base64') }]);
   assert.equal(((await stat(backupPath)).mode & 0o777).toString(8), '600');
-});
-
-test('push fails before writing when a replaced file contains the token', async () => {
-  const { run, ssh, state } = await setup();
-  const source = await tree({ 'a.py': 'new' });
-  const live = remoteComponent({ 'a.py': 'secret token-value here' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
-  const result = await run([
-    'components',
-    'push',
-    'my_int',
-    '--from',
-    source,
-    '--if-hash',
-    live.hash
-  ]);
-  assert.match(result.stderr, /^ha_error.*active token/);
-  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
 });
 
 test('an interrupted write classifies verified, unknown and untouched files', async () => {
@@ -1179,18 +1082,5 @@ test('a backup whose files already match live restores nothing', async () => {
     restored: [],
     restartRequired: false
   });
-  assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
-});
-
-test('rollback fails ha_error when a file it would overwrite contains the token', async () => {
-  const { run, ssh, state } = await setup();
-  const live = remoteComponent({ 'a.py': 'secret token-value here' });
-  const backup = await componentBackup(state, {
-    files: [{ path: 'a.py', base64: b64('old') }]
-  });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
-  ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
-  const result = await run(['rollback', backup, '--if-hash', live.hash]);
-  assert.match(result.stderr, /^ha_error.*active token/);
   assert.equal(ssh.calls.filter((call) => call.input !== undefined).length, 0);
 });

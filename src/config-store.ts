@@ -9,8 +9,6 @@ import { AdminRequiredError, HaError, UnauthorizedError } from './errors.ts';
 import { getConfig, getJson } from './ha.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { stateFolder } from './paths.ts';
-import { redactData, redactField, redactText } from './redact.ts';
-import type { Secret } from './secret.ts';
 import { isObject, sha256 } from './util.ts';
 
 const strings = (value: unknown): string[] =>
@@ -210,7 +208,6 @@ interface DiffEntry {
 export function configDiff(
   before: unknown,
   after: unknown,
-  token?: Secret,
   project?: (value: unknown) => unknown
 ): DiffEntry[] {
   const walk = (
@@ -218,58 +215,44 @@ export function configDiff(
     next: unknown,
     shownPrevious: unknown,
     shownNext: unknown,
-    path: string,
-    field?: string
+    path: string
   ): DiffEntry[] => {
     if (isDeepStrictEqual(previous, next)) {
       return [];
     }
-    const beforeValue =
-      token === undefined || field === undefined
-        ? shownPrevious
-        : redactField(field, shownPrevious);
-    const afterValue =
-      token === undefined || field === undefined ? shownNext : redactField(field, shownNext);
-    if (isObject(beforeValue) && isObject(afterValue) && isObject(previous) && isObject(next)) {
-      return [...new Set([...Object.keys(beforeValue), ...Object.keys(afterValue)])].flatMap(
+    if (isObject(shownPrevious) && isObject(shownNext) && isObject(previous) && isObject(next)) {
+      return [...new Set([...Object.keys(shownPrevious), ...Object.keys(shownNext)])].flatMap(
         (key) =>
           walk(
             previous[key],
             next[key],
-            beforeValue[key],
-            afterValue[key],
-            path === '' ? key : `${path}.${key}`,
-            key
+            shownPrevious[key],
+            shownNext[key],
+            path === '' ? key : `${path}.${key}`
           )
       );
     }
     if (
-      Array.isArray(beforeValue) &&
-      Array.isArray(afterValue) &&
+      Array.isArray(shownPrevious) &&
+      Array.isArray(shownNext) &&
       Array.isArray(previous) &&
       Array.isArray(next)
     ) {
-      return Array.from({ length: Math.max(beforeValue.length, afterValue.length) }, (_, index) =>
+      return Array.from({ length: Math.max(shownPrevious.length, shownNext.length) }, (_, index) =>
         walk(
           previous[index],
           next[index],
-          beforeValue[index],
-          afterValue[index],
+          shownPrevious[index],
+          shownNext[index],
           `${path}[${index}]`
         )
       ).flat();
     }
-    const present = (value: unknown) =>
-      token === undefined
-        ? value
-        : path === '' && typeof value === 'string'
-          ? redactText(value, token)
-          : redactData(value, token);
     return [
       {
-        path: token === undefined ? path : redactText(path, token),
-        ...(beforeValue === undefined ? {} : { before: present(beforeValue) }),
-        ...(afterValue === undefined ? {} : { after: present(afterValue) })
+        path,
+        ...(shownPrevious === undefined ? {} : { before: shownPrevious }),
+        ...(shownNext === undefined ? {} : { after: shownNext })
       }
     ];
   };
@@ -377,17 +360,8 @@ const elementPairCap = 10000;
 export function configDiffByElement(
   before: unknown,
   after: unknown,
-  token?: Secret,
   project?: (value: unknown) => unknown
 ): ElementDiffEntry[] {
-  const shownPath = (path: string) => (token === undefined ? path : redactText(path, token));
-  const present = (value: unknown, path: string) =>
-    token === undefined
-      ? value
-      : path === '' && typeof value === 'string'
-        ? redactText(value, token)
-        : redactData(value, token);
-
   const listEdits = (
     previous: readonly unknown[],
     next: readonly unknown[],
@@ -442,8 +416,8 @@ export function configDiffByElement(
             key: [j, 1, i],
             entries: [
               {
-                path: shownPath(`${path}[${j}]`),
-                livePath: shownPath(`${livePath}[${i}]`),
+                path: `${path}[${j}]`,
+                livePath: `${livePath}[${i}]`,
                 change: 'moved'
               }
             ]
@@ -483,8 +457,8 @@ export function configDiffByElement(
           key: [s.j, 1, r.i],
           entries: [
             {
-              path: shownPath(`${path}[${s.j}]`),
-              livePath: shownPath(`${livePath}[${r.i}]`),
+              path: `${path}[${s.j}]`,
+              livePath: `${livePath}[${r.i}]`,
               change: 'moved'
             }
           ]
@@ -498,9 +472,9 @@ export function configDiffByElement(
         key: [localSort, 0, r.i],
         entries: [
           {
-            livePath: shownPath(`${livePath}[${r.i}]`),
+            livePath: `${livePath}[${r.i}]`,
             change: 'removed',
-            before: present(shownPrevious[r.i], `${livePath}[${r.i}]`)
+            before: shownPrevious[r.i]
           }
         ]
       });
@@ -510,9 +484,9 @@ export function configDiffByElement(
         key: [s.j, 1, s.j],
         entries: [
           {
-            path: shownPath(`${path}[${s.j}]`),
+            path: `${path}[${s.j}]`,
             change: 'inserted',
-            after: present(shownNext[s.j], `${path}[${s.j}]`)
+            after: shownNext[s.j]
           }
         ]
       });
@@ -527,46 +501,38 @@ export function configDiffByElement(
     shownPrevious: unknown,
     shownNext: unknown,
     path: string,
-    livePath: string,
-    field?: string
+    livePath: string
   ): ElementDiffEntry[] => {
     if (isDeepStrictEqual(previous, next)) {
       return [];
     }
-    const beforeValue =
-      token === undefined || field === undefined
-        ? shownPrevious
-        : redactField(field, shownPrevious);
-    const afterValue =
-      token === undefined || field === undefined ? shownNext : redactField(field, shownNext);
-    if (isObject(beforeValue) && isObject(afterValue) && isObject(previous) && isObject(next)) {
-      return [...new Set([...Object.keys(beforeValue), ...Object.keys(afterValue)])].flatMap(
+    if (isObject(shownPrevious) && isObject(shownNext) && isObject(previous) && isObject(next)) {
+      return [...new Set([...Object.keys(shownPrevious), ...Object.keys(shownNext)])].flatMap(
         (key) =>
           walk(
             previous[key],
             next[key],
-            beforeValue[key],
-            afterValue[key],
+            shownPrevious[key],
+            shownNext[key],
             path === '' ? key : `${path}.${key}`,
-            livePath === '' ? key : `${livePath}.${key}`,
-            key
+            livePath === '' ? key : `${livePath}.${key}`
           )
       );
     }
     if (
-      Array.isArray(beforeValue) &&
-      Array.isArray(afterValue) &&
+      Array.isArray(shownPrevious) &&
+      Array.isArray(shownNext) &&
       Array.isArray(previous) &&
       Array.isArray(next)
     ) {
-      return listEdits(previous, next, beforeValue, afterValue, path, livePath);
+      return listEdits(previous, next, shownPrevious, shownNext, path, livePath);
     }
     return [
       {
-        path: shownPath(path),
-        ...(livePath === path ? {} : { livePath: shownPath(livePath) }),
-        ...(beforeValue === undefined ? {} : { before: present(beforeValue, path) }),
-        ...(afterValue === undefined ? {} : { after: present(afterValue, path) })
+        path,
+        ...(livePath === path ? {} : { livePath }),
+        ...(shownPrevious === undefined ? {} : { before: shownPrevious }),
+        ...(shownNext === undefined ? {} : { after: shownNext })
       }
     ];
   };

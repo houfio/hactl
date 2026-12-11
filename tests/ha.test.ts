@@ -89,24 +89,6 @@ test('a response body timeout with onTimeout=timeout throws TimeoutError', async
   );
 });
 
-test('a response body error redacts the active token', async () => {
-  const fake = new FakeFetch();
-  fake.respond = () =>
-    new Response(
-      new ReadableStream({
-        start(controller) {
-          controller.error(new Error('reset after Bearer abc.def.ghi'));
-        }
-      })
-    );
-  await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
-    assert.ok(error instanceof UnreachableError);
-    assert.equal(error.message.includes('abc.def.ghi'), false);
-    assert.match(error.message, /REDACTED/);
-    return true;
-  });
-});
-
 const failures: readonly (readonly [string, () => Response, unknown, RegExp])[] = [
   [
     'a timeout',

@@ -3,6 +3,7 @@ import { isSea } from 'node:sea';
 import { text } from 'node:stream/consumers';
 import type { CommandContext } from '@stricli/core';
 import { createKeychain, type Keychain } from './keychain/index.ts';
+import { hidden, type Secret } from './secret.ts';
 import { connectWebSocket, type Connect } from './socket.ts';
 import { createSshRunner, type SshRunner } from './ssh.ts';
 import { openHttpStream, type HttpStream } from './stream.ts';
@@ -11,16 +12,39 @@ import { jsonText } from './util.ts';
 
 interface Output {
   readonly write: (text: string) => void;
+  readonly getColorDepth?: (env?: Readonly<Partial<Record<string, string>>>) => number;
+}
+
+interface ProcessOutput {
+  readonly stdout: Output;
+  readonly stderr: Output;
+  /** Stricli only assigns this when unset, so a command's success code (e.g. drift) survives. */
+  exitCode?: number | string | null;
+  /** Replaces the token's value with `REDACTED` in everything written afterwards. */
+  readonly scrubToken: (token: Secret) => void;
+}
+
+/** Output streams that scrub the active token once `resolveActiveContext` arms them. */
+export function tokenScrubbedOutput(streams: {
+  readonly stdout: Output;
+  readonly stderr: Output;
+}): ProcessOutput {
+  let literal = '';
+  const wrap = (output: Output): Output => ({
+    write: (line) => output.write(literal === '' ? line : line.replaceAll(literal, hidden))
+  });
+  return {
+    stdout: wrap(streams.stdout),
+    stderr: wrap(streams.stderr),
+    scrubToken: (token) => {
+      literal = token.reveal();
+    }
+  };
 }
 
 /** Injected so tests can fake everything outside a command's arguments. */
 export interface HactlContext extends CommandContext {
-  readonly process: {
-    readonly stdout: Output;
-    readonly stderr: Output;
-    /** Stricli only assigns this when unset, so a command's success code (e.g. drift) survives. */
-    exitCode?: number | string | null;
-  };
+  readonly process: ProcessOutput;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly homedir: string;
@@ -44,8 +68,31 @@ export interface HactlContext extends CommandContext {
 }
 
 export function buildProcessContext(): HactlContext {
+  const scrubbed = tokenScrubbedOutput({ stdout: process.stdout, stderr: process.stderr });
+  const stricliProcess = {
+    // Only TTY streams have getColorDepth; depth 1 keeps colors off when piped.
+    stdout: {
+      ...scrubbed.stdout,
+      getColorDepth: (env?: Readonly<Partial<Record<string, string>>>) =>
+        process.stdout.getColorDepth?.(env) ?? 1
+    },
+    stderr: {
+      ...scrubbed.stderr,
+      getColorDepth: (env?: Readonly<Partial<Record<string, string>>>) =>
+        process.stderr.getColorDepth?.(env) ?? 1
+    },
+    env: process.env,
+    scrubToken: scrubbed.scrubToken,
+    // Lets stricli set the real process exit code.
+    get exitCode() {
+      return process.exitCode ?? null;
+    },
+    set exitCode(code: number | string | null) {
+      process.exitCode = code;
+    }
+  };
   return {
-    process: { stdout: process.stdout, stderr: process.stderr },
+    process: stricliProcess,
     env: process.env,
     cwd: process.cwd(),
     homedir: homedir(),

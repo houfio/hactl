@@ -28,7 +28,6 @@ import { dashboardAdapter } from '../dashboards.ts';
 import { HaError, NotFoundError, UsageError } from '../errors.ts';
 import { withHa } from '../ha.ts';
 import { helperAdapter } from '../helpers.ts';
-import { redactData } from '../redact.ts';
 import { compact } from '../resources.ts';
 import { rollbackStorage } from '../storage-items.ts';
 import { sha256 } from '../util.ts';
@@ -53,7 +52,6 @@ async function rollbackComponent(
     );
   }
   const domain = backup.id;
-  const { token } = active;
   const scope = componentScope(active.context, domain);
   if (backup.ssh !== scope.target || !isDeepStrictEqual(backup.install, scope.install)) {
     throw new UsageError(
@@ -65,7 +63,7 @@ async function rollbackComponent(
     path: file.path,
     bytes: Buffer.from(file.base64, 'base64')
   }));
-  const live = await remoteManifest(context.ssh, scope, domain, token);
+  const live = await remoteManifest(context.ssh, scope, domain);
   const desiredFiles = new Map<string, ComponentFile>(
     (live.absent ? [] : live.files).map((file) => [file.path, file] as [string, ComponentFile])
   );
@@ -89,17 +87,14 @@ async function rollbackComponent(
   if (flags.dryRun === true) {
     printJson(
       context,
-      redactData(
-        compact({
-          kind: 'custom-component',
-          id: domain,
-          currentHash: live.absent ? undefined : live.hash,
-          currentAbsent: live.absent ? true : undefined,
-          restore,
-          unchanged
-        }),
-        token
-      )
+      compact({
+        kind: 'custom-component',
+        id: domain,
+        currentHash: live.absent ? undefined : live.hash,
+        currentAbsent: live.absent ? true : undefined,
+        restore,
+        unchanged
+      })
     );
     return;
   }
@@ -126,7 +121,6 @@ async function rollbackComponent(
     ssh: context.ssh,
     scope,
     domain,
-    token,
     desired,
     bytes: async () =>
       new Map(restore.map((path) => [path, backupBytes.get(path)!] as [string, Buffer])),
@@ -136,19 +130,13 @@ async function rollbackComponent(
     unverifiedHint: 'Inspect the live component before retrying. It may be partially updated.'
   });
   const verified = requireVerified(result, previewHint);
-  printJson(
-    context,
-    redactData(
-      {
-        kind: 'custom-component',
-        id: domain,
-        hash: verified.hash,
-        restored: [...verified.added, ...verified.changed],
-        restartRequired: true
-      },
-      token
-    )
-  );
+  printJson(context, {
+    kind: 'custom-component',
+    id: domain,
+    hash: verified.hash,
+    restored: [...verified.added, ...verified.changed],
+    restartRequired: true
+  });
 }
 
 const storageAdapters = {
@@ -197,7 +185,7 @@ frontend renders). A mismatch fails ha_error after the write. Success prints
 {operation: "rollback", kind, id, hash, verified: true} with the read-back
 hash.
 
---dry-run writes nothing. For a component backup it prints redacted JSON
+--dry-run writes nothing. For a component backup it prints JSON
 {kind, id, currentHash | currentAbsent: true, restore, unchanged}: the live
 manifest hash, the backup paths differing from live, and the count matching.
 For other backups it prints
@@ -208,8 +196,6 @@ unavailable read fails rather than previewing absence. "nextHash" hashes the
 backup config. "diff" lists changes as {path, before, after} with an absent
 side omitted. "issues" lists unknown references as {path, kind, reference}
 for editor configs; dashboards and helpers omit it. Empty lists are [].
-
-Recognizable secrets print as REDACTED. Others may not.
 
   hactl rollback 20260101T120000Z-a1b2c3 --dry-run
   hactl rollback 20260101T120000Z-a1b2c3 --if-hash 9f86d081884c7d659a2feaa0c55ad015
@@ -298,24 +284,21 @@ Recognizable secrets print as REDACTED. Others may not.
       const current = await readCurrent();
       await withHa(
         this,
-        async ({ session, token }) => {
-          const issues = unknownRefs(referencesOf(config), await liveReferences(session, token));
+        async ({ session }) => {
+          const issues = unknownRefs(referencesOf(config), await liveReferences(session));
           const [before, after] = comparableConfigs(kind, current ?? {}, config);
           printJson(
             this,
-            redactData(
-              compact({
-                operation: 'rollback',
-                kind,
-                id,
-                currentHash: current === null ? undefined : configHash(current),
-                currentAbsent: current === null ? true : undefined,
-                nextHash: configHash(config),
-                diff: configDiff(before, after, token),
-                issues: issueList(issues)
-              }),
-              token
-            )
+            compact({
+              operation: 'rollback',
+              kind,
+              id,
+              currentHash: current === null ? undefined : configHash(current),
+              currentAbsent: current === null ? true : undefined,
+              nextHash: configHash(config),
+              diff: configDiff(before, after),
+              issues: issueList(issues)
+            })
           );
         },
         active
@@ -339,8 +322,8 @@ Recognizable secrets print as REDACTED. Others may not.
       await requireAbsent();
       await withHa(
         this,
-        async ({ session, token }) => {
-          await rejectYamlCollision(session, token, kind, id);
+        async ({ session }) => {
+          await rejectYamlCollision(session, kind, id);
         },
         active
       );

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { run } from '@stricli/core';
 import { app } from '../src/app.ts';
-import type { HactlContext } from '../src/context.ts';
+import { tokenScrubbedOutput, type HactlContext } from '../src/context.ts';
 import type { Keychain } from '../src/keychain/index.ts';
 import type { ToolResult } from '../src/run.ts';
 import { Secret } from '../src/secret.ts';
@@ -200,14 +200,10 @@ export class FakeHa {
 export async function hactl(args: readonly string[], options: RunOptions): Promise<RunResult> {
   let stdout = '';
   let stderr = '';
-  const proc: {
-    stdout: { write: (s: string) => void };
-    stderr: { write: (s: string) => void };
-    exitCode?: number | string | null;
-  } = {
-    stdout: { write: (text) => (stdout += text) },
-    stderr: { write: (text) => (stderr += text) }
-  };
+  const proc = tokenScrubbedOutput({
+    stdout: { write: (text: string) => (stdout += text) },
+    stderr: { write: (text: string) => (stderr += text) }
+  });
   const context: HactlContext = {
     process: proc,
     env: options.env ?? {},

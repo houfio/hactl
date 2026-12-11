@@ -90,10 +90,9 @@ and unlisted ones are unavailable, as are YAML-defined helpers.
 Components use the enrolled SSH route and require the domain in the context's
 allowlist. Never overwrites a local entry or file without --overwrite and does
 not change HA. On
-success prints kind, ID, operation and local file or dir as JSON. Refuses to
-export a body shared redaction would change, naming the resource and the first
-offending JSON path or file line with its reason. A successful export is not a
-guarantee that it is safe to commit.
+success prints kind, ID, operation and local file or dir as JSON. A successful export is not a
+guarantee that it is safe to commit: the file may contain credentials such as
+webhook IDs.
 
 --path writes a new entry's file or component directory at the given
 workspace-relative path instead of the kind default; missing parent folders
@@ -158,9 +157,8 @@ baseline; component deletions are never imported. A listed dashboard whose
 body disappeared keeps its entry and is not pulled.
 A component pull replaces the owned directory only after writing and verifying
 a temporary sibling. Prints kind, ID, operation and local file, dir or deleted
-as JSON. Refuses to export a body shared redaction would change, naming the
-resource and the first offending JSON path or file line with its reason. A
-successful export is not a guarantee that it is safe to commit.`
+as JSON. A successful export is not a guarantee that it is safe to commit: the
+file may contain credentials such as webhook IDs.`
   },
   parameters: {
     flags: {
@@ -212,7 +210,7 @@ const planCommand = buildCommand<{ summary?: boolean }, [], HactlContext>({
     brief: 'Review three-way drift without writing to HA',
     fullDescription: `Review three-way drift without writing to HA
 
-Prints redacted JSON with the planId, context, URL and outcomes in manifest
+Prints JSON with the planId, context, URL and outcomes in manifest
 order. Each outcome is unchanged, local-only, HA-only, converged, divergent or
 unavailable, showing the candidate operations, changed fields and blocking
 issues. Field changes print as {path, live, local} with an absent side omitted:
@@ -314,7 +312,7 @@ const journalCommand = buildCommand<{}, [string], HactlContext>({
     brief: 'Inspect a local apply journal without contacting HA',
     fullDescription: `Inspect a local apply journal without contacting HA
 
-Prints redacted JSON with journalId, planId, target context and URL, phase and
+Prints JSON with journalId, planId, target context and URL, phase and
 operations (kind, ID, operation and a verified, failed, unknown or unattempted
 outcome). Reveals no preimages and changes nothing. After an interruption, the
 next approved apply reconciles verifiable results and refuses further writes.
@@ -362,11 +360,11 @@ stays a manual rename plus a manifest edit.
   enroll <context> <url>  Confirm the selected local target. --replace resets its baseline.
   adopt <kind> <id>       Export one live config. --path places a new entry;
                           --overwrite re-adopts an unbaselined entry.
-  plan                    Read HA and save a private plan. Print redacted review JSON.
+  plan                    Read HA and save a private plan. Print review JSON.
   pull <kind> <id>        Import selected HA-only drift. --accept-deletion imports absence.
   apply <id> --approve <id>
                           Approve and apply exactly the reviewed plan, with private journaling.
-  journal <id>            Read a redacted journal locally without contacting HA.
+  journal <id>            Read a journal locally without contacting HA.
   release <kind> <id>     Stop managing an ID without contacting HA:
                           removes the entry, its file or dir and its baseline.
 

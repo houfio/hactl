@@ -9,9 +9,7 @@ import {
   NotFoundError
 } from './errors.ts';
 import { parseResult } from './ha.ts';
-import { redactData, redactText } from './redact.ts';
 import { compact } from './resources.ts';
-import type { Secret } from './secret.ts';
 import { partialWrite, type StorageAdapter } from './storage-items.ts';
 import { isObject } from './util.ts';
 import type { HaSession } from './ws.ts';
@@ -65,11 +63,6 @@ export const metaOf = (dashboard: DashboardSummary): DashboardMeta => ({
 
 export type DashboardBody = Readonly<Record<string, unknown>> | string;
 
-/** Raw string bodies redact as free text so YAML credential fields are hidden. */
-export function redactDashboardBody(body: DashboardBody, token: Secret): unknown {
-  return typeof body === 'string' ? redactText(body, token) : redactData(body, token);
-}
-
 export type DashboardReadResult =
   | { readonly absent: true }
   | {
@@ -78,12 +71,9 @@ export type DashboardReadResult =
       readonly hash: string;
     };
 
-export async function listDashboards(
-  session: HaSession,
-  token: Secret
-): Promise<DashboardSummary[]> {
+export async function listDashboards(session: HaSession): Promise<DashboardSummary[]> {
   const raw = await session.send('lovelace/dashboards/list');
-  const entries = parseResult(dashboardListSchema, raw, 'lovelace/dashboards/list', token);
+  const entries = parseResult(dashboardListSchema, raw, 'lovelace/dashboards/list');
   return entries
     .map((entry) =>
       compact({
@@ -101,10 +91,9 @@ export async function listDashboards(
 
 export async function findDashboard(
   session: HaSession,
-  token: Secret,
   urlPath: string
 ): Promise<DashboardSummary> {
-  const dashboards = await listDashboards(session, token);
+  const dashboards = await listDashboards(session);
   const found = dashboards.find((item) => item.id === urlPath);
   if (found === undefined) {
     throw new NotFoundError(
@@ -116,13 +105,8 @@ export async function findDashboard(
 }
 
 /** HA hides stored dashboard bodies in recovery mode. */
-export async function assertNotRecoveryMode(session: HaSession, token: Secret): Promise<void> {
-  const config = parseResult(
-    recoveryConfigSchema,
-    await session.send('get_config'),
-    'get_config',
-    token
-  );
+export async function assertNotRecoveryMode(session: HaSession): Promise<void> {
+  const config = parseResult(recoveryConfigSchema, await session.send('get_config'), 'get_config');
   if (config.recovery_mode === true) {
     throw new HaError(
       'Home Assistant is in recovery mode, where stored dashboard bodies are hidden',
@@ -134,12 +118,11 @@ export async function assertNotRecoveryMode(session: HaSession, token: Secret): 
 /** Only HA's exact `config_not_found` on a storage dashboard establishes a missing body. */
 export async function readDashboardBody(
   session: HaSession,
-  token: Secret,
   dashboard: DashboardSummary,
   checkRecovery = true
 ): Promise<DashboardReadResult> {
   if (checkRecovery) {
-    await assertNotRecoveryMode(session, token);
+    await assertNotRecoveryMode(session);
   }
   try {
     // force: true bypasses HA's root-mtime YAML cache so edits to !include'd files are read.
@@ -204,9 +187,9 @@ export async function saveDashboardBody(
 }
 
 /** get_panels covers every served URL path, including built-in panels and YAML-mode dashboards. */
-async function panels(session: HaSession, token: Secret): Promise<ReadonlySet<string>> {
+async function panels(session: HaSession): Promise<ReadonlySet<string>> {
   const raw = await session.send('get_panels');
-  return new Set(Object.keys(parseResult(panelsSchema, raw, 'get_panels', token)));
+  return new Set(Object.keys(parseResult(panelsSchema, raw, 'get_panels')));
 }
 
 export const dashboardAdapter: StorageAdapter = {
@@ -215,14 +198,14 @@ export const dashboardAdapter: StorageAdapter = {
   // HA only requires a hyphen on create, which the apply caller enforces.
   checkId() {},
 
-  async inspect(session, token, urlPath) {
-    await assertNotRecoveryMode(session, token);
-    const dashboards = await listDashboards(session, token);
+  async inspect(session, urlPath) {
+    await assertNotRecoveryMode(session);
+    const dashboards = await listDashboards(session);
     const dashboard = dashboards.find((item) => item.id === urlPath);
     if (dashboard === undefined) {
       return { absent: true };
     }
-    const read = await readDashboardBody(session, token, dashboard, false);
+    const read = await readDashboardBody(session, dashboard, false);
     const data: DashboardData = {
       meta: metaOf(dashboard),
       body: read.absent ? null : read.body
@@ -238,8 +221,8 @@ export const dashboardAdapter: StorageAdapter = {
     };
   },
 
-  async checkCollision(session, token, urlPath) {
-    if ((await panels(session, token)).has(urlPath)) {
+  async checkCollision(session, urlPath) {
+    if ((await panels(session)).has(urlPath)) {
       throw new ConflictError(
         `Home Assistant already serves a panel at "${urlPath}"`,
         'Choose a different URL path, or remove the panel that owns it.'
@@ -264,7 +247,6 @@ export const dashboardAdapter: StorageAdapter = {
         await partialWrite(
           dashboardAdapter,
           session,
-          active.token,
           urlPath,
           'created',
           error as {

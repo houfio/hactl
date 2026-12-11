@@ -104,11 +104,11 @@ test('a child process does not inherit HACTL_TOKEN', async () => {
   assert.equal((await readFile(log, 'utf8')).includes('HACTL_TOKEN'), false);
 });
 
-test("ssh's own error text is redacted", async () => {
+test("ssh's own error text reaches the caller", async () => {
   const ssh = async () => ({
     code: 255,
     stdout: Buffer.alloc(0),
-    stderr: 'denied password=hunter2\n'
+    stderr: 'denied: wrong key\n'
   });
-  await assert.rejects(runRemote(ssh, 'host', 'true'), /denied password=REDACTED/);
+  await assert.rejects(runRemote(ssh, 'host', 'true'), /denied: wrong key/);
 });

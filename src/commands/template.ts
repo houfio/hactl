@@ -4,8 +4,6 @@ import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { HaError, TimeoutError, UsageError } from '../errors.ts';
 import { withHa } from '../ha.ts';
-import { collectSecrets, hideSecrets, redactData, redactText } from '../redact.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 
 // Below the reply timeout, so HA gets to report that it gave up.
@@ -53,10 +51,7 @@ async function render(session: HaSession, template: string): Promise<Rendering> 
   ]);
 }
 
-/** HA's messages can quote values from the instance. */
-function explain(error: Error, secrets: ReadonlySet<string>, token: Secret): Error {
-  const clean = (message: string) =>
-    redactText(String(hideSecrets(message, secrets, token)), token);
+function explain(error: Error): Error {
   if (
     error instanceof HaError &&
     /^(?:render_template failed: )?Exceeded maximum execution time of \d+(?:\.\d+)?s\.?$/.test(
@@ -65,9 +60,7 @@ function explain(error: Error, secrets: ReadonlySet<string>, token: Secret): Err
   ) {
     return new TimeoutError(`the template did not finish within ${renderSeconds} seconds`);
   }
-  return error instanceof HaError
-    ? new HaError(clean(error.message), error.hint === undefined ? undefined : clean(error.hint))
-    : error;
+  return error;
 }
 
 export const templateCommand = buildCommand<{}, [string], HactlContext>({
@@ -94,10 +87,8 @@ render timeout, no reply within ${answerMs / 1000} seconds, or no result within
 ${answerMs / 1000} seconds of acknowledgement fails timeout. An expensive
 template slows Home Assistant while it runs.
 
-Values hactl hides elsewhere, such as password states and camera tokens, print
-as REDACTED when their full value appears, even inside other words. This guards
-against accidents, not intent: a template that cuts up or encodes a secret can
-get past it. Other secrets may not be caught.
+Results print as Home Assistant renders them; a template that reads states can
+print their values, credentials included.
 
   hactl template "{{ states('sensor.outside_temperature') }}"
   hactl template "{{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"
@@ -118,27 +109,21 @@ get past it. Other secrets may not be caught.
       throw new UsageError('the template is empty');
     }
     const active = await resolveActiveContext(this);
-    let secrets: ReadonlySet<string> = new Set();
     await withHa(
       this,
-      async ({ session, token, read }) => {
+      async ({ session }) => {
         try {
-          // Rendered text no longer says where a value came from, so the secrets are looked up first.
-          secrets = collectSecrets(await read('states'));
           const { result, warnings } = await render(session, template);
           for (const warning of warnings) {
-            const text = redactText(String(hideSecrets(warning, secrets, token)), token);
-            this.process.stderr.write(`warning: ${text}\n`);
+            this.process.stderr.write(`warning: ${warning}\n`);
           }
-          const safe = hideSecrets(result, secrets, token);
-          if (typeof safe !== 'string') {
-            printJson(this, redactData(safe, token));
-          } else if (safe !== '') {
-            const text = redactText(safe, token);
-            this.process.stdout.write(text.endsWith('\n') ? text : `${text}\n`);
+          if (typeof result !== 'string') {
+            printJson(this, result);
+          } else if (result !== '') {
+            this.process.stdout.write(result.endsWith('\n') ? result : `${result}\n`);
           }
         } catch (error) {
-          throw explain(error as Error, secrets, token);
+          throw explain(error as Error);
         }
       },
       active

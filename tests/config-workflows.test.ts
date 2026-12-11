@@ -11,7 +11,6 @@ import {
   writeBackup,
   type EditorBackup
 } from '../src/config-store.ts';
-import { Secret } from '../src/secret.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -181,7 +180,7 @@ test('get automations --count and --limit bound the list', async () => {
   assert.match(rejected.stderr, /usage_error/);
 });
 
-test('get automations <id> prints the redacted config and its entity', async () => {
+test('get automations <id> prints the config and its entity', async () => {
   const config = {
     id: 'a1',
     alias: 'Evening',
@@ -215,8 +214,7 @@ test('get automations <id> prints the redacted config and its entity', async () 
   assert.equal(detail['state'], 'on');
   assert.equal(detail['lastTriggered'], '2026-01-01T08:00:00.000000+00:00');
   assert.equal(detail['hash'], configHash(config));
-  assert.match(result.stdout, /token=REDACTED/);
-  assert.doesNotMatch(result.stdout, /abc123/);
+  assert.match(result.stdout, /token=abc123/);
 });
 
 test('get automations <id> fails not_found for a missing or YAML-defined config', async () => {
@@ -272,10 +270,6 @@ test('apply rejects a file that is not a JSON object, before connecting', async 
   const array = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
   assert.equal(array.exitCode, -4);
   assert.match(array.stderr, /must contain a JSON object/);
-  await writeFile(join(home, 'cfg.json'), JSON.stringify({ alias: 'REDACTED' }));
-  const placeholder = await run(['apply', 'automation', 'a1', '--file', 'cfg.json']);
-  assert.equal(placeholder.exitCode, -4);
-  assert.match(placeholder.stderr, /"REDACTED" placeholder/);
   const missing = await run(['apply', 'automation', 'a1', '--file', 'gone.json']);
   assert.equal(missing.exitCode, -4);
   assert.match(missing.stderr, /does not exist/);
@@ -550,19 +544,6 @@ test('guarded delete reports an absent config as not_found and a stale hash as c
   await assert.rejects(readdir(join(state, 'hactl', 'backups')));
 });
 
-test('apply refuses to back up a config containing the active token', async () => {
-  const existing = { ...saveAsHa('automation', 'a1', automationConfig), note: 'abc.def.ghi' };
-  const { run, fetch, state } = await setup(new Map([['automation:a1', existing]]));
-  const result = await run(
-    ['apply', 'automation', 'a1', '--file', '-'],
-    JSON.stringify(automationConfig)
-  );
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /ha_error.*contains the active token/);
-  assert.ok(fetch.requests.every((request) => request.init?.method !== 'POST'));
-  await assert.rejects(readdir(join(state, 'hactl', 'backups')));
-});
-
 test('a refused write fails ha_error hinting at YAML-managed configs', async () => {
   const { run, fetch } = await setup();
   fetch.respond = ({ init }) =>
@@ -733,7 +714,7 @@ test('rollback --dry-run previews the restore without writing', async () => {
   const configs = new Map<string, unknown>([['automation:a1', existing]]);
   const { run, state, fetch } = await setup(configs);
   const backup = await backupForRollback(state, {
-    config: { ...automationConfig, alias: 'Backup', password: 'a-private-value' }
+    config: { ...automationConfig, alias: 'Backup', notes: 'backup note' }
   });
   const result = await run(['rollback', backup, '--dry-run']);
   assert.equal(result.exitCode, 0, result.stderr);
@@ -741,8 +722,6 @@ test('rollback --dry-run previews the restore without writing', async () => {
   assert.equal(output['operation'], 'rollback');
   assert.equal(output['currentHash'], configHash(existing));
   assert.equal(output['currentAbsent'], undefined);
-  assert.match(result.stdout, /REDACTED/);
-  assert.doesNotMatch(result.stdout, /a-private-value/);
   assert.deepEqual(configs.get('automation:a1'), existing);
   assert.ok(fetch.requests.every((request) => request.init?.method === 'GET'));
 });
@@ -766,23 +745,26 @@ test('rollback refuses to overwrite an edit newer than the preview', async () =>
   assert.ok(fetch.requests.every(({ init }) => init?.method === 'GET'));
 });
 
-test('rollback preview shows webhook ID changes without exposing either ID', async () => {
+test('rollback preview shows webhook ID changes', async () => {
   const withWebhook = (webhookId: string) => ({
     ...automationConfig,
     trigger: [{ trigger: 'webhook', webhook_id: webhookId }]
   });
-  const current = withWebhook('private-current-webhook');
+  const current = withWebhook('hook-current');
   const configs = new Map<string, unknown>([['automation:a1', current]]);
   const { run, state } = await setup(configs);
   const backup = await backupForRollback(state, {
-    config: withWebhook('private-backup-webhook')
+    config: withWebhook('hook-backup')
   });
   const result = await run(['rollback', backup, '--dry-run']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((result.json() as { diff: unknown }).diff, [
-    { path: 'triggers[0].webhook_id', before: 'REDACTED', after: 'REDACTED' }
+    {
+      path: 'triggers[0].webhook_id',
+      before: 'hook-current',
+      after: 'hook-backup'
+    }
   ]);
-  assert.doesNotMatch(result.stdout, /private-(current|backup)-webhook/);
 });
 
 test('rollback previews confirmed absence and restores only with --if-absent', async () => {
@@ -1081,27 +1063,6 @@ test('configDiffByElement matches elements inside nested lists', () => {
       after: { action: 'notify.notify' }
     }
   ]);
-});
-
-test('configDiffByElement redacts values inside inserted elements', () => {
-  const diff = configDiffByElement(
-    { sequence: [{ action: 'light.turn_on' }] },
-    {
-      sequence: [
-        { action: 'light.turn_on' },
-        { action: 'shell_command.run', data: { password: 's3cret', note: 'zz-tok-own' } }
-      ]
-    },
-    new Secret('tok-own')
-  );
-  assert.deepEqual(diff, [
-    {
-      path: 'sequence[1]',
-      change: 'inserted',
-      after: { action: 'shell_command.run', data: { password: 'REDACTED', note: 'zz-REDACTED' } }
-    }
-  ]);
-  assert.doesNotMatch(JSON.stringify(diff), /s3cret|tok-own/);
 });
 
 test('configDiffByElement falls back to positional pairing beyond the element cap', () => {

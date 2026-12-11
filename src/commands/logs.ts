@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { resolveActiveContext, type ActiveContext } from '../active.ts';
@@ -14,8 +15,6 @@ import {
 } from '../errors.ts';
 import { getConfig } from '../ha.ts';
 import { parseResult, withHa } from '../ha.ts';
-import { createLineRedactor, redactText } from '../redact.ts';
-import type { Secret } from '../secret.ts';
 import type { HttpResponse } from '../stream.ts';
 import { openHaUnlessClosed, type HaSession } from '../ws.ts';
 
@@ -48,10 +47,16 @@ function print(context: HactlContext, lines: readonly string[]): void {
   }
 }
 
+const logLines = (records: readonly string[]): string[] =>
+  records.flatMap((record) =>
+    stripVTControlCharacters(record)
+      .replace(/\r?\n$/, '')
+      .split(/\r?\n/)
+  );
+
 function subscribeCoreLog(
   session: HaSession,
   integration: string | undefined,
-  token: Secret,
   listen: (lines: string[]) => void,
   onError: (error: Error) => void
 ): Promise<unknown> {
@@ -60,7 +65,7 @@ function subscribeCoreLog(
     integration === undefined ? {} : { integration },
     (event) => {
       try {
-        listen(parseResult(logRecords, event, 'system_log/subscribe_raw', token));
+        listen(logLines(parseResult(logRecords, event, 'system_log/subscribe_raw')));
       } catch (error) {
         onError(error as Error);
       }
@@ -68,21 +73,16 @@ function subscribeCoreLog(
   );
 }
 
-/** The redacted tail, filtered to `integration`; fails after `firstEventMs` without an event. */
+/** The tail, filtered to `integration`; fails after `firstEventMs` without an event. */
 export async function coreLogTail(
   session: HaSession,
-  integration: string | undefined,
-  token: Secret
+  integration: string | undefined
 ): Promise<string[]> {
-  const redact = createLineRedactor(token);
   const first = Promise.withResolvers<string[]>();
-  void subscribeCoreLog(
-    session,
-    integration,
-    token,
-    (lines) => first.resolve(redact(lines)),
+  void subscribeCoreLog(session, integration, first.resolve, first.reject).then(
+    undefined,
     first.reject
-  ).then(undefined, first.reject);
+  );
   return await Promise.race([
     first.promise,
     session.wait(firstEventMs).then(() => {
@@ -97,29 +97,26 @@ async function coreLog(
   flags: LogFlags,
   closed: Promise<void>
 ): Promise<void> {
-  const { token } = active;
   const session = await openHaUnlessClosed(context.connect, active, closed);
   if (session === undefined) {
     return;
   }
-  const redact = createLineRedactor(token);
   let first = true;
   const tail = Promise.withResolvers<void>();
   // Only awaited once the subscription is accepted.
   tail.promise.catch(() => undefined);
   const listen = (lines: string[]) => {
-    const text = redact(lines);
     if (first) {
       first = false;
-      print(context, flags.lines === undefined ? text : text.slice(-flags.lines));
+      print(context, flags.lines === undefined ? lines : lines.slice(-flags.lines));
       tail.resolve();
     } else if (flags.follow === true) {
-      print(context, text);
+      print(context, lines);
     }
   };
   try {
     const { integration } = flags;
-    const subscribed = subscribeCoreLog(session, integration, token, listen, tail.reject);
+    const subscribed = subscribeCoreLog(session, integration, listen, tail.reject);
     await Promise.race([subscribed, closed]);
     const receivedTail = await Promise.race([
       closed,
@@ -152,9 +149,9 @@ function explain(error: unknown, integration: string | undefined): unknown {
   return error;
 }
 
-async function checkApp(session: HaSession, slug: string, token: Secret): Promise<void> {
+async function checkApp(session: HaSession, slug: string): Promise<void> {
   const result = await session.send('supervisor/api', { endpoint: '/addons', method: 'get' });
-  const { addons } = parseResult(apps, result, 'supervisor/api /addons', token);
+  const { addons } = parseResult(apps, result, 'supervisor/api /addons');
   if (!addons.some((app) => app.slug === slug)) {
     throw new NotFoundError(`app "${slug}" is not installed`);
   }
@@ -171,7 +168,7 @@ async function openLog(
   try {
     response = await context.httpStream(url, { Authorization: `Bearer ${token.reveal()}` });
   } catch (error) {
-    throw new UnreachableError(`cannot reach ${url}: ${redactText(causeMessage(error), token)}`);
+    throw new UnreachableError(`cannot reach ${url}: ${causeMessage(error)}`);
   }
   const { status } = response;
   if (status >= 200 && status < 300) {
@@ -209,7 +206,7 @@ async function sourceLog(
   flags: LogFlags,
   closed: Promise<void>
 ): Promise<void> {
-  const { context: target, token } = active;
+  const { context: target } = active;
   const follow = flags.follow === true;
   const wanted = flags.lines ?? sourceLines;
   const root = source === 'supervisor' ? 'supervisor' : `addons/${encodeURIComponent(source)}`;
@@ -223,7 +220,7 @@ async function sourceLog(
       : withHa(
           context,
           ({ session }) =>
-            checkApp(session, source, token).catch((error: unknown) => {
+            checkApp(session, source).catch((error: unknown) => {
               throw explain(error, flags.integration);
             }),
           active
@@ -251,7 +248,6 @@ async function sourceLog(
     throw opened.reason;
   }
   const response = opened.value;
-  const redact = createLineRedactor(token);
   let stopped = false;
   void closed.then(() => {
     stopped = true;
@@ -275,15 +271,15 @@ async function sourceLog(
       const lines = `${partial}${chunk}`.split('\n');
       partial = lines.pop() ?? '';
       if (lines.length > 0) {
-        take(redact(lines));
+        take(logLines(lines));
       }
     }
     if (partial !== '') {
-      take(redact([partial]));
+      take(logLines([partial]));
     }
   } catch (error) {
     if (!stopped) {
-      throw lost(redactText(causeMessage(error), token));
+      throw lost(causeMessage(error));
     }
   } finally {
     response.close();
@@ -325,10 +321,8 @@ Assistant restarting, fails unreachable after the printed lines. It does not
 reconnect.
 
 --integration limits the Core log to one integration and its libraries. It
-cannot combine with a source. An unknown integration is not_found.
-
-Recognizable secrets print as REDACTED. Free text can hold other secrets, so
-review output before sharing it.
+cannot combine with a source. An unknown integration is not_found. Free text can
+hold secrets, so review output before sharing it.
 
   hactl logs --lines 20
   hactl logs --integration zha --follow

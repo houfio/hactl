@@ -2,12 +2,10 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../context.ts';
 import { TimeoutError } from '../errors.ts';
-import { parseResult } from '../ha.ts';
-import { hideSecrets, redactData, redactState } from '../redact.ts';
+import { parseResult, withHa } from '../ha.ts';
 import { compact } from '../resources.ts';
 import { iso, parseWindow, windowHelp } from '../window.ts';
 import { listFlags } from './get/read.ts';
-import { withRecordedSession } from './recorded.ts';
 import { checkTargets } from './service.ts';
 
 // history/history_during_period always answers with the compressed state keys.
@@ -50,9 +48,6 @@ ${windowHelp}
 An unknown <entity-id> fails not_found before the history is read. How far back
 history reaches depends on the recorder (purge_keep_days, 10 days by default).
 A window Home Assistant cannot answer within 10 seconds fails timeout.
-
-Recognizable secrets print as REDACTED, states of password helpers included.
-Others may not.
 
   hactl history sensor.kitchen_temp
   hactl history sensor.kitchen_temp --since 7d --attributes
@@ -102,8 +97,7 @@ Others may not.
   },
   async func(flags, ...entityIds) {
     const window = parseWindow(this.now(), flags);
-    await withRecordedSession(this, async ({ session, token, read, current, secrets }) => {
-      const attributes = new Map(current.map((state) => [state.entity_id, state.attributes]));
+    await withHa(this, async ({ session, read }) => {
       await checkTargets(read, { entity: entityIds });
       const parameters: Record<string, unknown> = {
         start_time: window.start.toISOString(),
@@ -125,20 +119,20 @@ Others may not.
           : error;
       }
       const output = Object.entries(
-        parseResult(historyResult, result, 'history/history_during_period', token)
+        parseResult(historyResult, result, 'history/history_during_period')
       ).map(([id, states]) => ({
         id,
         changes: states
           .map((change) =>
             compact({
               time: iso(change.lu),
-              state: redactState(id, change.s, attributes.get(id)),
+              state: change.s,
               attributes: flags.attributes === true ? change.a : undefined
             })
           )
           .slice(flags.limit === undefined ? 0 : -flags.limit)
       }));
-      printJson(this, redactData(hideSecrets(output, secrets, token), token));
+      printJson(this, output);
     });
   }
 });

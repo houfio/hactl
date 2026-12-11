@@ -255,79 +255,37 @@ test('absence, storage normalization, YAML collisions, and explicit ownership', 
   assert.equal(f.writes().length, 0);
 });
 
-test('plans store no raw bodies; redacted exports, placeholders and token-bearing preimages are refused', async () => {
+test('an automation with a webhook trigger adopts, plans and applies', async () => {
   const f = await setup();
   await f.enroll();
-  f.configs.set('script:secret', { ...script('secret'), password: 'recognized-secret' });
-  const refused = await f.run(['adopt', 'script', 'secret']);
-  // A credential-looking key name prints redacted, like every path segment does.
-  assert.match(
-    refused.stderr,
-    /deployable export of script "secret": REDACTED \(credential field\)/
-  );
-  assert.doesNotMatch(refused.stderr + refused.stdout, /recognized-secret/);
-  await assert.rejects(readFile(join(f.cwd, 'script-secret.json')), /ENOENT/);
-  f.configs.set('script:item', script('item', f.ha.token));
-  {
-    const path = join(f.privateRoot, 'workspaces');
-    const [record] = await readdir(path);
-    const file = join(path, record!);
-    const enrollment = JSON.parse(await readFile(file, 'utf8'));
-    enrollment.baseline['script:item'] = configHash(script('item', f.ha.token));
-    await writeFile(file, JSON.stringify(enrollment));
-  }
-  await f.manifest(entry('item'));
-  await f.body('item.json', { ...script('item'), password: 'new-credential' });
-  const review = await f.plan();
-  assert.match(JSON.stringify(review), /REDACTED/);
-  assert.doesNotMatch(JSON.stringify(review), /new-credential|abc\.def\.ghi/);
-  assert.doesNotMatch(
-    await readFile(join(f.privateRoot, 'plans', review.planId + '.json'), 'utf8'),
-    /new-credential|abc\.def\.ghi|password/
-  );
-  const apply = await f.apply(review.planId);
-  assert.match(apply.stderr, /ha_error.*active token/);
-  assert.doesNotMatch(apply.stderr, /abc\.def\.ghi/);
-  assert.equal((await f.inspect(journalId(apply.stderr))).operations[0].outcome, 'failed');
-  await assert.rejects(readdir(join(f.privateRoot, 'preimages')), /ENOENT/);
-  await f.body('item.json', { ...script('item'), password: 'REDACTED' });
-  assert.match((await f.plan()).outcomes[0].blocked, /redaction placeholder/);
-  assert.equal(f.writes().length, 0);
-});
-
-test('sync refuses to export alarm and lock codes and redacts them in plan changes', async () => {
-  const f = await setup();
-  await f.enroll();
-  const unconfigured = { sequence: [{ action: 'lock.unlock', data: {} }] };
-  const lock = (code: string) => ({ sequence: [{ action: 'lock.unlock', data: { code } }] });
-  const alarm = {
-    sequence: [{ service: 'alarm_control_panel.alarm_disarm', data_template: { code: 7312 } }]
+  const automation = {
+    id: 'hooked',
+    alias: 'hooked',
+    triggers: [{ trigger: 'webhook', webhook_id: 'some-hook-id', allowed_methods: ['POST'] }],
+    actions: []
   };
-  f.configs.set('script:alarm', alarm);
-  assert.match(
-    (await f.run(['adopt', 'script', 'alarm'])).stderr,
-    /deployable export of script "alarm": sequence\[0\]\.data_template\.code \(redaction placeholder\)/
-  );
-  await assert.rejects(readFile(join(f.cwd, 'script-alarm.json')), /ENOENT/);
-  f.configs.set('script:lock', unconfigured);
-  assert.equal((await f.run(['adopt', 'script', 'lock'])).stderr, '');
-  f.configs.set('script:lock', lock('7392'));
-  const refused = await f.run(['pull', 'script', 'lock']);
-  assert.match(
-    refused.stderr,
-    /deployable export of script "lock": sequence\[0\]\.data\.code \(redaction placeholder\)/
-  );
-  assert.doesNotMatch(refused.stderr, /7392/);
-  assert.deepEqual(
-    JSON.parse(await readFile(join(f.cwd, 'script-lock.json'), 'utf8')),
-    unconfigured
-  );
-  await f.body('script-lock.json', lock('8536'));
+  f.configs.set('automation:hooked', automation);
+  const adopt = await f.run(['adopt', 'automation', 'hooked']);
+  assert.equal(adopt.exitCode, 0, adopt.stderr);
+  const file = JSON.parse(await readFile(join(f.cwd, 'automation-hooked.json'), 'utf8')) as {
+    triggers?: { webhook_id: string }[];
+    trigger?: { webhook_id: string }[];
+  };
+  assert.equal((file.triggers ?? file.trigger)?.[0]?.webhook_id, 'some-hook-id');
+
+  const edited = {
+    alias: 'renamed',
+    trigger: [{ trigger: 'webhook', webhook_id: 'some-hook-id', allowed_methods: ['POST'] }],
+    action: []
+  };
+  await f.body('automation-hooked.json', edited);
   const review = await f.plan();
-  assert.deepEqual(review.outcomes[0].changes, [
-    { path: 'sequence[0].data.code', live: 'REDACTED', local: 'REDACTED' }
-  ]);
-  assert.doesNotMatch(JSON.stringify(review.outcomes), /7392|8536|7312/);
+  assert.equal(review.outcomes[0].outcome, 'local-only');
+  assert.equal(review.outcomes[0].operation, 'update');
+  const applied = await f.apply(review.planId);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  const live = f.configs.get('automation:hooked') as { alias: string; trigger: unknown[] };
+  assert.equal(live.alias, 'renamed');
 });
 
 test('stale input and create collision refuse before writes; late conflict preserves verified results', async () => {
@@ -708,7 +666,7 @@ test('plan review reports list edits by element and --summary counts them', asyn
     sequence: [
       { alias: 'start', action: 'light.turn_on', target: { entity_id: 'light.kitchen' } },
       { alias: 'vars', variables: { a: 1 } },
-      { alias: 'vars-2', variables: { b: 2, password: 'sup3r-s3cret' } },
+      { alias: 'vars-2', variables: { b: 2, tag: 'evening' } },
       { alias: 'middle', action: 'light.turn_off', target: { entity_id: 'light.kitchen' } }
     ]
   });
@@ -720,7 +678,7 @@ test('plan review reports list edits by element and --summary counts them', asyn
     {
       path: 'sequence[2]',
       change: 'inserted',
-      local: { alias: 'vars-2', variables: { b: 2, password: 'REDACTED' } }
+      local: { alias: 'vars-2', variables: { b: 2, tag: 'evening' } }
     },
     {
       path: 'sequence[3].alias',
@@ -729,7 +687,6 @@ test('plan review reports list edits by element and --summary counts them', asyn
       local: 'middle'
     }
   ]);
-  assert.doesNotMatch(JSON.stringify(review), /sup3r-s3cret/);
 
   const summaryResult = await f.run(['plan', '--summary']);
   assert.equal(summaryResult.exitCode, 0, summaryResult.stderr);
@@ -747,7 +704,6 @@ test('plan review reports list edits by element and --summary counts them', asyn
       changes: 3
     }
   ]);
-  assert.doesNotMatch(JSON.stringify(summary), /sup3r-s3cret/);
   const readPlan = (id: string) =>
     readFile(join(f.privateRoot, 'plans', id + '.json'), 'utf8').then(JSON.parse);
   const saved = await readPlan(summary.planId);

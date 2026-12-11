@@ -2,7 +2,6 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../context.ts';
 import { printJson } from '../context.ts';
 import { withHa } from '../ha.ts';
-import { redactData } from '../redact.ts';
 import { isUnhealthyEntry, toIntegrations, toServices } from '../resources.ts';
 import { listFlags, optionalRead, pick } from './get/read.ts';
 import { coreLogTail } from './logs.ts';
@@ -34,9 +33,7 @@ If Home Assistant refuses a read or reports it missing or unsupported, that
 section is omitted and "unavailable" lists "integrations", "repairs" and/or
 "logs". The Core log needs an admin token. Any other read error stops the
 command. Use \`hactl diagnose\` for details of one entity, device
-or integration.
-
-Recognizable secrets print as REDACTED. Others may not.`
+or integration.`
   },
   parameters: {
     flags: {
@@ -48,11 +45,9 @@ Recognizable secrets print as REDACTED. Others may not.`
   },
   async func(flags) {
     const limit = flags.limit ?? defaultLimit;
-    await withHa(this, async ({ session, token, read }) => {
+    await withHa(this, async ({ session, read }) => {
       const unavailable = new Set<string>();
-      const logLines = optionalRead(unavailable, 'logs', () =>
-        coreLogTail(session, undefined, token)
-      );
+      const logLines = optionalRead(unavailable, 'logs', () => coreLogTail(session, undefined));
       const [config, current, devices, areas, floors, labels, svcs, entries, issues] =
         await Promise.all([
           read('coreConfig'),
@@ -143,7 +138,7 @@ Recognizable secrets print as REDACTED. Others may not.`
           : { recentErrors: log.filter((line) => errorLines.test(line)).slice(-limit) }),
         ...(unavailable.size === 0 ? {} : { unavailable: [...unavailable].sort() })
       };
-      printJson(this, redactData(overview, token));
+      printJson(this, overview);
     });
   }
 });

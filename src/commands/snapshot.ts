@@ -4,10 +4,10 @@ import { buildCommand } from '@stricli/core';
 import { resolveActiveContext } from '../active.ts';
 import { printJson, type HactlContext } from '../context.ts';
 import { UsageError } from '../errors.ts';
-import { writeJsonFile } from '../json-file.ts';
-import { redactData } from '../redact.ts';
+import { writeTextFile } from '../json-file.ts';
+import { scrubText } from '../secret.ts';
 import { targetFingerprint } from '../snapshot.ts';
-import { errorMessage } from '../util.ts';
+import { errorMessage, jsonText } from '../util.ts';
 import { filterFlag } from './get/read.ts';
 import { buildSnapshot, entitiesInScope, readInstance } from './instance.ts';
 
@@ -23,8 +23,8 @@ interface SnapshotFlags {
 
 export const snapshotCommand = buildCommand<SnapshotFlags, [], HactlContext>({
   docs: {
-    brief: 'Capture a redacted point-in-time snapshot of the instance',
-    fullDescription: `Capture a redacted point-in-time snapshot of the instance
+    brief: 'Capture a point-in-time snapshot of the instance',
+    fullDescription: `Capture a point-in-time snapshot of the instance
 
 Prints a JSON snapshot, or writes it with --out:
 { "schemaVersion": 3, "capturedAt", "targetFingerprint", "scope", "entities",
@@ -62,8 +62,9 @@ umask) and prints { "path", "counts" } instead: the path as supplied and a count
 per item section.
 
 The reads are not atomic. This is not a backup for rollback: editor configs are
-not captured. Recognizable secrets print as REDACTED. Others may not, so review
-a file before sharing it.
+not captured. Occurrences of the active token are written as REDACTED; other
+credentials such as webhook IDs appear as stored, so review a file before
+sharing it.
 
   hactl snapshot
   hactl snapshot --area kitchen --out /tmp/before.json
@@ -80,7 +81,7 @@ a file before sharing it.
       attributes: {
         kind: 'boolean',
         optional: true,
-        brief: "Capture each entity's attributes (redacted) for attribute-level diffs"
+        brief: "Capture each entity's attributes for attribute-level diffs"
       },
       out: {
         kind: 'parsed',
@@ -101,7 +102,8 @@ a file before sharing it.
       all: flags.all,
       attributes: flags.attributes
     };
-    const { data, token } = await readInstance(this, active, (read) =>
+    const { token } = active;
+    const { data } = await readInstance(this, active, (read) =>
       entitiesInScope(read, scope).map((entity) => entity.id)
     );
     const snapshot = buildSnapshot(
@@ -110,9 +112,8 @@ a file before sharing it.
       this.now().toISOString(),
       targetFingerprint(active.context)
     );
-    const safe = redactData(snapshot, token);
     if (flags.out === undefined) {
-      printJson(this, safe);
+      printJson(this, snapshot);
       return;
     }
     const path = resolve(this.cwd, flags.out);
@@ -120,7 +121,7 @@ a file before sharing it.
       throw new UsageError(`--out "${flags.out}" is a directory`);
     }
     try {
-      await writeJsonFile(path, safe);
+      await writeTextFile(path, scrubText(jsonText(snapshot), token));
     } catch (exc) {
       throw new UsageError(`cannot write --out "${flags.out}": ${errorMessage(exc)}`);
     }

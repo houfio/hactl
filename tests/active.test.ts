@@ -45,10 +45,13 @@ async function setup(context?: string) {
 }
 
 async function useHa(
-  environment: Parameters<typeof resolveActiveContext>[0],
+  environment: Omit<Parameters<typeof resolveActiveContext>[0], 'process'>,
   transport: StubTransport
 ) {
-  const active = await resolveActiveContext(environment);
+  const active = await resolveActiveContext({
+    ...environment,
+    process: { scrubToken: () => {} }
+  });
   await transport.send();
   return active;
 }

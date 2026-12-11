@@ -3,7 +3,6 @@ import type { HactlContext } from '../../context.ts';
 import { HaCommandError, NotFoundError } from '../../errors.ts';
 import { parseResult, withHa } from '../../ha.ts';
 import { toServices, translations } from '../../resources.ts';
-import type { Secret } from '../../secret.ts';
 import type { HaSession } from '../../ws.ts';
 import {
   checkListFlags,
@@ -18,13 +17,10 @@ import {
 const translationCommand = 'frontend/get_translations';
 
 /** Empty when HA runs without the frontend. */
-export async function serviceTexts(
-  session: HaSession,
-  token: Secret
-): Promise<Record<string, string>> {
+export async function serviceTexts(session: HaSession): Promise<Record<string, string>> {
   try {
     const result = await session.send(translationCommand, { language: 'en', category: 'services' });
-    return parseResult(translations, result, translationCommand, token).resources;
+    return parseResult(translations, result, translationCommand).resources;
   } catch (error) {
     if (error instanceof HaCommandError) {
       return {};
@@ -58,8 +54,6 @@ A service ID adds:
 --limit caps the sorted list. --count prints {"count": n} for all matches. Neither can be
 used with an ID, and they cannot be combined.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl get services --domain light
   hactl get services light.turn_on`
   },
@@ -75,8 +69,8 @@ Recognizable secrets print as REDACTED. Others may not.
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ session, token, read }) => {
-      const [result, texts] = await Promise.all([read('services'), serviceTexts(session, token)]);
+    await withHa(this, async ({ session, read }) => {
+      const [result, texts] = await Promise.all([read('services'), serviceTexts(session)]);
       const all = toServices(result, texts);
       if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
         throw new NotFoundError(
@@ -93,7 +87,6 @@ Recognizable secrets print as REDACTED. Others may not.
         id,
         'service',
         (service) => pick(service, ['id', 'name', 'description']),
-        token,
         flags
       );
     });

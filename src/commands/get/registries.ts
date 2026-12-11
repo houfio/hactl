@@ -33,8 +33,7 @@ Fields: ${fields.map((field) => `"${String(field)}"`).join(', ')}. An ID adds ${
 Absent fields are omitted.
 
 --limit caps the list. --count prints {"count": n}. Neither can be used with an ID,
-and they cannot be combined.
-Recognizable secrets print as REDACTED. Others may not.`
+and they cannot be combined.`
     },
     parameters: {
       flags: { ...listFlags },
@@ -42,9 +41,9 @@ Recognizable secrets print as REDACTED. Others may not.`
     },
     async func(flags, id) {
       checkListFlags(flags, id);
-      await withHa(this, async ({ read, token }) => {
+      await withHa(this, async ({ read }) => {
         const items = convert(await read(name));
-        printItems(this, items, id, kind, (item) => pick(item, fields), token, flags);
+        printItems(this, items, id, kind, (item) => pick(item, fields), flags);
       });
     }
   });

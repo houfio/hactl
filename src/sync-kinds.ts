@@ -10,8 +10,6 @@ import {
   manifestHash,
   fetchComponentTree,
   remoteManifest,
-  requireShareablePath,
-  requireShareableText,
   type ComponentManifest,
   type PresentManifest
 } from './components.ts';
@@ -30,13 +28,7 @@ import { parseDashboardYaml } from './dashboard-body.ts';
 import { dashboardAdapter, type DashboardData, type DashboardMeta } from './dashboards.ts';
 import { ConfigError, ConflictError, HaError } from './errors.ts';
 import { helperAdapter, normalizeHelper, parseHelperId } from './helpers.ts';
-import {
-  hasRedactionPlaceholder,
-  hideEditorServiceCodes,
-  redactionBlockers,
-  redactText
-} from './redact.ts';
-import type { Secret } from './secret.ts';
+import { scrubBytes, scrubText } from './secret.ts';
 import { jsonBytes, save } from './state-files.ts';
 import type { StorageAdapter, StoredItem } from './storage-items.ts';
 import { enrollmentPath, type Enrollment, type Operation } from './sync-state.ts';
@@ -184,7 +176,7 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
     }
     const adapter = storageAdapterOf(ref);
     if (adapter !== undefined) {
-      const read = await adapter.inspect(await io.session(), active.token, ref.id);
+      const read = await adapter.inspect(await io.session(), ref.id);
       if (read.absent) {
         return { state: 'absent', body: null, hash: null, semantic: null };
       }
@@ -201,7 +193,7 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
     }
     const scope = componentScope(active.context, ref.id);
     await checkComponentRoute(io, undefined);
-    const manifest = await remoteManifest(context.ssh, scope, ref.id, active.token);
+    const manifest = await remoteManifest(context.ssh, scope, ref.id);
     await checkComponentRoute(io, manifest.root);
     return manifest.absent
       ? { state: 'absent', body: null, hash: null, semantic: null }
@@ -216,7 +208,7 @@ export async function readLive(io: LiveIO, ref: Resource): Promise<Live> {
   }
 }
 
-export function reviewChanges(ref: Resource, live: Live, desired: Desired, token: Secret): unknown {
+export function reviewChanges(ref: Resource, live: Live, desired: Desired): unknown {
   if (desired.type === 'tree' || (live.state === 'present' && 'files' in (live.body ?? {}))) {
     const desiredManifest =
       desired.type === 'tree' ? desired.manifest : ({ absent: true } satisfies ComponentManifest);
@@ -226,9 +218,9 @@ export function reviewChanges(ref: Resource, live: Live, desired: Desired, token
         : ({ absent: true } satisfies ComponentManifest);
     const diff = diffManifests(desiredManifest, liveManifest);
     return {
-      added: diff.added.map((path) => redactText(path, token)),
-      changed: diff.changed.map((path) => redactText(path, token)),
-      removed: diff.omitted.map((path) => redactText(path, token))
+      added: diff.added,
+      changed: diff.changed,
+      removed: diff.omitted
     };
   }
   const before =
@@ -254,17 +246,10 @@ export function reviewChanges(ref: Resource, live: Live, desired: Desired, token
     });
   if (storageAdapterOf(ref) !== undefined) {
     const after = desired.type === 'body' ? (storageDesired(ref, desired) as Body) : {};
-    return sides(configDiffByElement(before, after, token, undefined));
+    return sides(configDiffByElement(before, after));
   }
   const after = desired.type === 'body' ? desired.body : {};
-  return sides(
-    configDiffByElement(
-      normalized(ref, before),
-      normalized(ref, after),
-      token,
-      hideEditorServiceCodes
-    )
-  );
+  return sides(configDiffByElement(normalized(ref, before), normalized(ref, after)));
 }
 
 export async function validateWrite(
@@ -275,21 +260,17 @@ export async function validateWrite(
 ): Promise<Reference[]> {
   if (desired.type !== 'body') return [];
   const { body } = desired;
-  if (hasRedactionPlaceholder(body)) {
-    throw new ConflictError('desired body contains a redaction placeholder');
-  }
   const refs = ref.kind === 'dashboard' ? referencesOfDashboard(body) : referencesOf(body);
   if (operation !== 'create' && refs.length === 0) return [];
   const session = await io.session();
-  const { token } = io.active;
   if (operation === 'create' && isConfigKind(ref.kind)) {
-    await rejectYamlCollision(session, token, ref.kind, ref.id);
+    await rejectYamlCollision(session, ref.kind, ref.id);
   }
   const adapter = storageAdapterOf(ref);
   if (operation === 'create' && adapter !== undefined) {
-    await adapter.checkCollision(session, token, ref.id);
+    await adapter.checkCollision(session, ref.id);
   }
-  return refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session, token));
+  return refs.length === 0 ? [] : unknownRefs(refs, await liveReferences(session));
 }
 
 export type ExportPayload =
@@ -315,33 +296,16 @@ export async function exportLive(
   file: string | undefined
 ): Promise<ExportPayload> {
   const { token } = io.active;
-  const requireDeployable = (body: unknown): void => {
-    const blockers = redactionBlockers(body, token);
-    if (blockers.length === 0) return;
-    const first = blockers[0]!;
-    const more = blockers.length > 1 ? `, and ${blockers.length - 1} more` : '';
-    const what = redactText(`${ref.kind} "${ref.id}"`, token);
-    throw new ConflictError(
-      `shared redaction would prevent a deployable export of ${what}: ${redactText(first.path, token)} (${first.reason})${more}. No local body or baseline was written`,
-      'Remove credentials or redaction placeholders from the HA config before exporting.'
-    );
-  };
   if (kindFamily(ref) === 'component') {
     const scope = componentScope(io.active.context, ref.id);
-    const entries = await fetchComponentTree(io.context.ssh, scope, ref.id, token);
+    const entries = await fetchComponentTree(io.context.ssh, scope, ref.id);
     const tree = componentBytesManifest(entries);
     if (manifestHash(tree) !== (live.body as PresentManifest).hash) {
       throw new ConflictError(`${describeComponent(scope, ref.id)} changed during export`);
     }
     const files = new Map<string, Buffer>();
     for (const entry of entries) {
-      requireShareablePath(`custom_components/${redactText(ref.id, token)}`, entry.path, token);
-      requireShareableText(
-        `custom_components/${redactText(ref.id, token)}/${redactText(entry.path, token)}`,
-        entry.bytes.toString('utf8'),
-        token
-      );
-      files.set(entry.path, entry.bytes);
+      files.set(entry.path, scrubBytes(entry.bytes, token));
     }
     return {
       type: 'dir',
@@ -352,7 +316,6 @@ export async function exportLive(
   }
   if (ref.kind === 'dashboard') {
     const data = live.body as unknown as DashboardData;
-    requireDeployable(live.body);
     // A listed dashboard without a body exports {} so the entry plans its first save.
     const body = data.body === null ? {} : data.body;
     if (!isObject(body)) {
@@ -366,17 +329,16 @@ export async function exportLive(
     return {
       type: 'file',
       file: file ?? `dashboard-${ref.id}.yaml`,
-      bytes: Buffer.from(yamlText, 'utf8'),
+      bytes: Buffer.from(scrubText(yamlText, token), 'utf8'),
       body: reparsed as Body,
       meta: data.meta
     };
   }
-  requireDeployable(hideEditorServiceCodes(live.body));
   const body = live.body as Body;
   return {
     type: 'file',
     file: file ?? `${ref.kind}-${ref.id}.json`,
-    bytes: jsonBytes(body),
+    bytes: scrubBytes(jsonBytes(body), token),
     body
   };
 }

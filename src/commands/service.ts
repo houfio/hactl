@@ -2,7 +2,6 @@ import { type } from 'arktype';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { parseResult, type HaReader } from '../ha.ts';
 import type { services } from '../resources.ts';
-import type { Secret } from '../secret.ts';
 import type { HaSession } from '../ws.ts';
 
 const responseResult = type({ response: 'unknown' });
@@ -124,8 +123,7 @@ export async function targetedEntities(
   session: HaSession,
   read: HaReader,
   domain: string,
-  data: Readonly<Record<string, unknown>>,
-  token: Secret
+  data: Readonly<Record<string, unknown>>
 ): Promise<Set<string>> {
   const named = strings(data['entity_id']);
   const everything = named.includes('all');
@@ -150,12 +148,9 @@ export async function targetedEntities(
   const inDomain = (id: string) => domain === 'homeassistant' || id.startsWith(`${domain}.`);
   const targeted = new Set([
     ...ids,
-    ...parseResult(
-      extractResult,
-      extracted,
-      'extract_from_target',
-      token
-    ).referenced_entities.filter(inDomain),
+    ...parseResult(extractResult, extracted, 'extract_from_target').referenced_entities.filter(
+      inDomain
+    ),
     ...(everything ? [...members.keys()].filter(inDomain) : [])
   ]);
   // A set visits what is added while iterating, and adds nothing twice, so nesting and cycles end.
@@ -168,8 +163,7 @@ export async function targetedEntities(
 export async function callForResponse(
   session: HaSession,
   { domain, service }: ServiceId,
-  data: Readonly<Record<string, unknown>>,
-  token: Secret
+  data: Readonly<Record<string, unknown>>
 ): Promise<unknown> {
   const reply = await session.send('call_service', {
     domain,
@@ -177,7 +171,7 @@ export async function callForResponse(
     service_data: data,
     return_response: true
   });
-  return parseResult(responseResult, reply, 'call_service', token).response;
+  return parseResult(responseResult, reply, 'call_service').response;
 }
 
 /** What HA says a service returns, or undefined when it does not list the service. */

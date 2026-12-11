@@ -14,7 +14,6 @@ import {
   UnreachableError
 } from '../errors.ts';
 import { getConfig, getJson, parseResult, readHa, withHa } from '../ha.ts';
-import { redactData, redactText } from '../redact.ts';
 import { compact, nullableText } from '../resources.ts';
 import { targetFingerprint } from '../snapshot.ts';
 import type { HaSession } from '../ws.ts';
@@ -66,7 +65,7 @@ async function readConfigEntry(
     }
     throw error;
   }
-  return parseResult(singleEntry, result, command, active.token).config_entry;
+  return parseResult(singleEntry, result, command).config_entry;
 }
 
 const entryApi = (id: string, suffix = ''): string =>
@@ -131,8 +130,8 @@ interface Impact {
 async function impactOf(session: HaSession, active: ActiveContext, id: string): Promise<Impact> {
   const entry = await readConfigEntry(session, active, id);
   const [entities, devices] = await Promise.all([
-    readHa(session, active.token, 'entityRegistry'),
-    readHa(session, active.token, 'deviceRegistry')
+    readHa(session, 'entityRegistry'),
+    readHa(session, 'deviceRegistry')
   ]);
   const removedEntities = entities
     .filter((entity) => entity.config_entry_id === id)
@@ -193,7 +192,6 @@ landed.
   },
   async func(this: HactlContext, _flags, id) {
     const active = await resolveActiveContext(this);
-    const { token } = active;
     await withHa(
       this,
       async ({ session }) => {
@@ -222,12 +220,7 @@ landed.
           }
           throw error;
         }
-        const { require_restart: requireRestart } = parseResult(
-          restartBody,
-          result,
-          command,
-          token
-        );
+        const { require_restart: requireRestart } = parseResult(restartBody, result, command);
         const after = await readConfigEntry(session, active, id);
         if (after.state !== 'loaded') {
           throw new HaError(`the reload of "${id}" left the entry in state ${stateReason(after)}`);
@@ -257,7 +250,7 @@ not_found.
 guards the entry read too. It prints
 { "entry": { "id", "domain", "title", "state", "disabledBy", "source" },
 "subentries", "entities": { "removed": [...] }, "devices": { "removed": [...],
-"unlinked": [...] }, "hash" }: the redacted entry metadata, its subentry count,
+"unlinked": [...] }, "hash" }: the entry metadata, its subentry count,
 and the impact predicted from the registries. Entities the entry owns are
 removed. A device it is the only entry of is removed, a shared device only
 unlinked.
@@ -272,8 +265,7 @@ the entry is reread and the outcome reported as unknown, never resent.
 The preview covers only the registries: references to the entry's entities in
 automations, scripts and dashboards are neither listed nor updated. A removed
 entry cannot be restored: \`hactl rollback\` covers only apply backups. The
-removal needs an admin token. Recognizable secrets print as REDACTED. Others
-may not.
+removal needs an admin token.
 
   hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --dry-run
   hactl integration delete 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --if-hash 9f86d081884c7d659a2feaa0c55ad015`
@@ -301,7 +293,6 @@ may not.
   async func(this: HactlContext, flags, id) {
     requireDryRunOrHash(flags);
     const active = await resolveActiveContext(this);
-    const { token } = active;
     await withHa(
       this,
       async ({ session }) => {
@@ -310,26 +301,23 @@ may not.
           const { entry } = impact;
           printJson(
             this,
-            redactData(
-              compact({
-                entry: compact({
-                  id: entry.entry_id,
-                  domain: entry.domain,
-                  title: entry.title,
-                  state: entry.state,
-                  disabledBy: entry.disabled_by ?? undefined,
-                  source: entry.source
-                }),
-                subentries: entry.num_subentries ?? 0,
-                entities: { removed: impact.removedEntities },
-                devices: {
-                  removed: impact.removedDevices,
-                  unlinked: impact.unlinkedDevices
-                },
-                hash: impact.hash
+            compact({
+              entry: compact({
+                id: entry.entry_id,
+                domain: entry.domain,
+                title: entry.title,
+                state: entry.state,
+                disabledBy: entry.disabled_by ?? undefined,
+                source: entry.source
               }),
-              token
-            )
+              subentries: entry.num_subentries ?? 0,
+              entities: { removed: impact.removedEntities },
+              devices: {
+                removed: impact.removedDevices,
+                unlinked: impact.unlinkedDevices
+              },
+              hash: impact.hash
+            })
           );
           return;
         }
@@ -353,8 +341,7 @@ may not.
         const { require_restart: requireRestart } = parseResult(
           restartBody,
           result,
-          `DELETE ${entryApi(id)}`,
-          token
+          `DELETE ${entryApi(id)}`
         );
         const stillThere = await readConfigEntry(session, active, id).then(
           () => true,
@@ -364,7 +351,7 @@ may not.
             }
             throw new HaError(
               `cannot verify the removal of "${id}": ${
-                error instanceof Error ? redactText(error.message, token) : String(error)
+                error instanceof Error ? error.message : String(error)
               }`
             );
           }

@@ -13,8 +13,6 @@ const MAX_DASHBOARD_NODES = 50_000;
 export const MAX_DASHBOARD_PATCH_OPS = 500;
 const MAX_DASHBOARD_ALIASES = 50;
 
-const redactionPlaceholder = 'REDACTED';
-
 const allowedYamlTags = new Set([
   'tag:yaml.org,2002:null',
   'tag:yaml.org,2002:bool',
@@ -57,8 +55,8 @@ async function readBoundedText(
   return { source, text };
 }
 
-/** Validates JSON-compatibility, nesting depth, total node count, and absence of redaction placeholders. */
-function validateJsonValue(value: unknown, source: string, rejectRedacted: boolean): void {
+/** Validates JSON-compatibility, nesting depth, and total node count. */
+function validateJsonValue(value: unknown, source: string): void {
   let nodes = 0;
   const walk = (item: unknown, depth: number): void => {
     nodes++;
@@ -80,11 +78,6 @@ function validateJsonValue(value: unknown, source: string, rejectRedacted: boole
       return;
     }
     if (typeof item === 'string') {
-      if (rejectRedacted && item.includes(redactionPlaceholder)) {
-        throw new UsageError(
-          `${source} contains a "${redactionPlaceholder}" placeholder. Replace redacted values before applying`
-        );
-      }
       return;
     }
     if (Array.isArray(item)) {
@@ -94,12 +87,7 @@ function validateJsonValue(value: unknown, source: string, rejectRedacted: boole
       return;
     }
     if (isPlainObject(item)) {
-      for (const [key, child] of Object.entries(item)) {
-        if (rejectRedacted && key.includes(redactionPlaceholder)) {
-          throw new UsageError(
-            `${source} contains a "${redactionPlaceholder}" placeholder in key "${key}"`
-          );
-        }
+      for (const child of Object.values(item)) {
         walk(child, depth + 1);
       }
       return;
@@ -157,7 +145,7 @@ export function parseDashboardYaml(text: string, source: string): Record<string,
   if (!isPlainObject(value)) {
     throw new UsageError(`${source} must contain a YAML mapping, not a scalar or list`);
   }
-  validateJsonValue(value, source, true);
+  validateJsonValue(value, source);
   return value;
 }
 
@@ -253,7 +241,7 @@ export function parseDashboardPatch(text: string, source: string): JsonPatchOp[]
         if (!Object.hasOwn(entry, 'value')) {
           throw new UsageError(`${at} ("${op}") requires a "value" field`);
         }
-        validateJsonValue(entry['value'], at, true);
+        validateJsonValue(entry['value'], at);
         ops.push({ op, path, value: entry['value'] });
         break;
       }
@@ -448,6 +436,6 @@ export function applyDashboardPatch(
   if (!isPlainObject(doc)) {
     throw new UsageError('patched dashboard body must be a mapping (object)');
   }
-  validateJsonValue(doc, 'patched dashboard body', true);
+  validateJsonValue(doc, 'patched dashboard body');
   return doc;
 }

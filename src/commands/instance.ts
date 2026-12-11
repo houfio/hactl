@@ -17,7 +17,6 @@ import {
   type Integration,
   type Label
 } from '../resources.ts';
-import type { Secret } from '../secret.ts';
 import type { SnapshotFile } from '../snapshot.ts';
 import { findById, pick } from './get/read.ts';
 
@@ -39,10 +38,10 @@ export async function readInstance(
   context: HactlContext,
   active?: ActiveContext,
   aliasIds?: (data: InstanceData) => readonly string[]
-): Promise<{ readonly data: InstanceData; readonly token: Secret }> {
+): Promise<{ readonly data: InstanceData }> {
   return withHa(
     context,
-    async ({ session, read, token }) => {
+    async ({ session, read }) => {
       const [current, registry, deviceRegistry, areas, floors, labels, entries] = await Promise.all(
         [
           read('states'),
@@ -66,14 +65,13 @@ export async function readInstance(
       };
       const ids = aliasIds?.(data) ?? [];
       if (ids.length === 0) {
-        return { data, token };
+        return { data };
       }
       const command = 'config/entity_registry/get_entries';
       const details = parseResult(
         entityEntries,
         await session.send(command, { entity_ids: ids }),
-        command,
-        token
+        command
       );
       const aliases = new Map<string, readonly string[]>();
       for (const id of ids) {
@@ -85,7 +83,7 @@ export async function readInstance(
             : (entry.aliases ?? []).filter((alias): alias is string => alias !== null)
         );
       }
-      return { data: { ...data, aliases }, token };
+      return { data: { ...data, aliases } };
     },
     active
   );

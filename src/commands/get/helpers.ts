@@ -3,7 +3,6 @@ import { printJson, type HactlContext } from '../../context.ts';
 import { NotFoundError } from '../../errors.ts';
 import { withHa } from '../../ha.ts';
 import { helperDomains, listHelpers, parseHelperId } from '../../helpers.ts';
-import { redactData } from '../../redact.ts';
 import { compact } from '../../resources.ts';
 import { checkListFlags, listFlags, type ListFlags } from './read.ts';
 
@@ -28,8 +27,7 @@ YAML-defined id fails with not_found.
 
 Pass "hash" as --if-hash <sha256> to \`hactl apply helper <domain>.<id>\`.
 
-Recognizable secrets print as REDACTED. Others may not, so review the output
-before sharing it.
+Review the output before sharing it.
 
   hactl get helpers
   hactl get helpers input_number.target_temp`
@@ -50,9 +48,9 @@ before sharing it.
   },
   async func(this: HactlContext, flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ session, token }) => {
+    await withHa(this, async ({ session }) => {
       const value = await (async () => {
-        const helpers = await listHelpers(session, token);
+        const helpers = await listHelpers(session);
         if (id === undefined) {
           if (flags.count === true) {
             return { count: helpers.length };
@@ -81,7 +79,7 @@ before sharing it.
           config: entry.settings
         });
       })();
-      printJson(this, redactData(value, token));
+      printJson(this, value);
     });
   }
 });

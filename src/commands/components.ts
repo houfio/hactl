@@ -9,14 +9,13 @@ import {
   diffManifests,
   fetchComponentTree,
   localManifest,
+  manifestHash,
   maxComponentBytes,
   maxComponentDepth,
   maxComponentFiles,
   pushComponent,
   remoteManifest,
   requireVerified,
-  requireShareablePath,
-  requireShareableText,
   sameComponentFiles,
   writeComponentTree,
   type ComponentDiff,
@@ -29,7 +28,7 @@ import { printJson, type HactlContext } from '../context.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../errors.ts';
 import { pathExists } from '../json-file.ts';
 import { stateFolder } from '../paths.ts';
-import { redactText } from '../redact.ts';
+import { scrubBytes } from '../secret.ts';
 import { locked } from '../state-files.ts';
 import { sha256 } from '../util.ts';
 import { checkLiveGuard, parseHash } from './guard.ts';
@@ -51,9 +50,8 @@ be in the context's component allowlist (see \`hactl ctx set <name> --component
 never exported. Trees are limited to ${maxComponentFiles} files,
 ${maxComponentBytes / 1024 / 1024} MiB total and paths ${maxComponentDepth}
 levels deep. After the transfer, the received files
-are compared to the manifest and verified again on disk. An export containing
-the context token or a redaction placeholder is refused with nothing written,
-naming the offending file and the first redacted line or path.
+are compared to the manifest and verified again on disk. Occurrences of the
+active token are written to the files as REDACTED.
 
 --out <directory> is required unless --dry-run. The path must not exist: files
 are written to a hidden sibling directory first and renamed into place, so a
@@ -61,8 +59,7 @@ failed export leaves nothing behind.
 
 Success prints {domain, out, hash, files}. --dry-run prints
 {domain, hash, files: [{path, size, sha256}]} and transfers no bytes.
-
-Recognizable secrets print as REDACTED. Others may not.
+Exported files may contain credentials such as webhook IDs.
 
   hactl components pull my_integration --out integrations/my_integration
   hactl components pull my_integration --dry-run`
@@ -89,8 +86,8 @@ Recognizable secrets print as REDACTED. Others may not.
   },
   async func(this: HactlContext, flags, domain) {
     const active = await resolveActiveContext(this);
-    const scope = componentScope(active.context, domain);
     const { token } = active;
+    const scope = componentScope(active.context, domain);
     let out: string | undefined;
     if (flags.dryRun !== true) {
       if (flags.out === undefined) {
@@ -103,7 +100,7 @@ Recognizable secrets print as REDACTED. Others may not.
         throw new UsageError(`--out ${flags.out} already exists`);
       }
     }
-    const manifest = await remoteManifest(this.ssh, scope, domain, token);
+    const manifest = await remoteManifest(this.ssh, scope, domain);
     if (manifest.absent) {
       throw new NotFoundError(`${describeComponent(scope, domain)} is not present`);
     }
@@ -111,35 +108,28 @@ Recognizable secrets print as REDACTED. Others may not.
       printJson(this, {
         domain,
         hash: manifest.hash,
-        files: manifest.files.map((file) => ({
-          path: redactText(file.path, token),
-          size: file.size,
-          sha256: file.sha256
-        }))
+        files: manifest.files
       });
       return;
     }
-    for (const file of manifest.files) {
-      requireShareablePath(`custom_components/${redactText(domain, token)}`, file.path, token);
-    }
     const outDir = out as string;
-    const entries = await fetchComponentTree(this.ssh, scope, domain, token);
+    const entries = await fetchComponentTree(this.ssh, scope, domain);
     if (!sameComponentFiles(componentBytesManifest(entries), manifest.files)) {
       throw new HaError(
         `${describeComponent(scope, domain)} changed during export. Nothing was written`
       );
     }
-    for (const entry of entries) {
-      requireShareableText(
-        `custom_components/${redactText(domain, token)}/${redactText(entry.path, token)}`,
-        entry.bytes.toString('utf8'),
-        token
-      );
-    }
+    const files = new Map(entries.map((entry) => [entry.path, scrubBytes(entry.bytes, token)]));
     await writeComponentTree(
       outDir,
-      new Map(entries.map((entry) => [entry.path, entry.bytes])),
-      manifest.hash,
+      files,
+      manifestHash(
+        [...files.entries()].map(([path, bytes]) => ({
+          path,
+          size: bytes.length,
+          sha256: sha256(bytes)
+        }))
+      ),
       new ConflictError(`--out ${flags.out as string} appeared during export`)
     );
     printJson(this, {
@@ -186,7 +176,6 @@ async function pushLocked(
   diff: ComponentDiff,
   active: ActiveContext
 ): Promise<void> {
-  const { token } = active;
   const state = join(stateFolder(context.env, context.homedir), 'components');
   const lock = sha256(JSON.stringify([scope.target, scope.install, domain]));
   await locked(state, lock, async () => {
@@ -195,7 +184,6 @@ async function pushLocked(
       ssh: context.ssh,
       scope,
       domain,
-      token,
       desired,
       bytes: async () =>
         new Map(
@@ -233,9 +221,9 @@ async function pushLocked(
     printJson(context, {
       domain,
       hash: desired.hash,
-      added: diff.added.map((path) => redactText(path, token)),
-      changed: diff.changed.map((path) => redactText(path, token)),
-      removed: verified.removed.map((path) => redactText(path, token)),
+      added: diff.added,
+      changed: diff.changed,
+      removed: verified.removed,
       restartRequired: true,
       ...(verified.backup === undefined ? {} : { backupId: verified.backup })
     });
@@ -282,8 +270,6 @@ is a separate manual action.
 only reads. Success prints {domain, hash, added, changed, removed,
 restartRequired, backupId}.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl components push my_integration --from integrations/my_integration --if-absent
   hactl components push my_integration --from integrations/my_integration --if-hash 9f86d081884c7d659a2feaa0c55ad015
   hactl components push my_integration --from integrations/my_integration --remove-missing --if-hash 9f86d081884c7d659a2feaa0c55ad015
@@ -329,7 +315,6 @@ Recognizable secrets print as REDACTED. Others may not.
   async func(this: HactlContext, flags, domain) {
     const active = await resolveActiveContext(this);
     const scope = componentScope(active.context, domain);
-    const { token } = active;
     if (flags.from === undefined) {
       throw new UsageError('hactl components push requires --from <directory>');
     }
@@ -354,13 +339,11 @@ Recognizable secrets print as REDACTED. Others may not.
     if (flags.removeMissing === true && desired.files.length === 0) {
       throw new UsageError('--remove-missing requires a source with files');
     }
-    const live = await remoteManifest(this.ssh, scope, domain, token);
+    const live = await remoteManifest(this.ssh, scope, domain);
     const diff = diffManifests(desired, live);
     if (diff.omitted.length > 0 && flags.removeMissing !== true) {
       throw new ConflictError(
-        `${describeComponent(scope, domain)} has files missing from --from: ${diff.omitted
-          .map((path) => redactText(path, token))
-          .join(', ')}`,
+        `${describeComponent(scope, domain)} has files missing from --from: ${diff.omitted.join(', ')}`,
         'Add them to the source or remove them on the instance with --remove-missing.'
       );
     }
@@ -371,9 +354,9 @@ Recognizable secrets print as REDACTED. Others may not.
         domain,
         live: live.absent ? { absent: true } : { absent: false, hash: live.hash },
         hash: desired.hash,
-        added: diff.added.map((path) => redactText(path, token)),
-        changed: diff.changed.map((path) => redactText(path, token)),
-        removed: removed.map((path) => redactText(path, token)),
+        added: diff.added,
+        changed: diff.changed,
+        removed,
         unchanged: diff.unchanged
       });
       return;

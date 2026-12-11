@@ -159,65 +159,6 @@ test('a past window with a future end is accepted and sent as UTC', async () => 
   assert.equal(sent?.['end_time'], '2026-01-01T10:00:00.000Z');
 });
 
-test('password-helper states and attribute secrets are redacted', async () => {
-  const { history, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'input_text.alarm',
-      state: 'hunter2',
-      attributes: { mode: 'password' },
-      last_changed: '2026'
-    },
-    ...((fixtures['get_states'] as unknown[]) ?? [])
-  ];
-  ha.results['history/history_during_period'] = {
-    'input_text.alarm': [
-      { s: 'hunter2', a: { mode: 'password' }, lu: 1_767_260_000 },
-      { s: 'secret2', a: { mode: 'password' }, lu: 1_767_260_500 }
-    ]
-  };
-  const result = await history('input_text.alarm', '--attributes');
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), [
-    {
-      id: 'input_text.alarm',
-      changes: [
-        { time: '2026-01-01T09:33:20.000Z', state: 'REDACTED', attributes: { mode: 'password' } },
-        { time: '2026-01-01T09:41:40.000Z', state: 'REDACTED', attributes: { mode: 'password' } }
-      ]
-    }
-  ]);
-});
-
-test('a history request error redacts secrets from current states', async () => {
-  const { history, ha } = await setup();
-  ha.results['get_states'] = [
-    {
-      entity_id: 'input_text.alarm',
-      state: 'synthetic-marker',
-      attributes: { mode: 'password' },
-      last_changed: '2026'
-    }
-  ];
-  ha.failures['history/history_during_period'] = 'unexpected value synthetic-marker';
-  const result = await history('input_text.alarm');
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^ha_error: .*unexpected value REDACTED/);
-  assert.doesNotMatch(result.stderr, /synthetic-marker/);
-});
-
-test('a states read failure aborts before history is queried', async () => {
-  const { history, ha } = await setup();
-  ha.failures['get_states'] = 'broken';
-  const result = await history('sensor.hall_temp');
-  assert.equal(result.stdout, '');
-  assert.match(result.stderr, /^ha_error: get_states failed/);
-  assert.equal(
-    ha.sent.some((message) => message['type'] === 'history/history_during_period'),
-    false
-  );
-});
-
 test('a missing reply to the history query fails with timeout and a hint', async () => {
   const home = await tempDir();
   const folder = join(home, '.config', 'hactl');

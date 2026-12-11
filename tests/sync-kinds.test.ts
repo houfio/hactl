@@ -262,22 +262,6 @@ test('adopt exports a listed storage dashboard as YAML', async () => {
   ]);
 });
 
-test('adopting a dashboard with token-bearing content is refused', async () => {
-  const f = await setup();
-  f.dashboards([{ url_path: 'main' }]);
-  f.bodies.set('main', { token: 'abc.def.ghi', note: 'abc.def.ghi and a REDACTED mark' });
-  await f.manifest();
-  await f.enroll();
-  const adopt = await f.run(['adopt', 'dashboard', 'main']);
-  assert.notEqual(adopt.exitCode, 0);
-  assert.match(
-    adopt.stderr,
-    /shared redaction would prevent a deployable export of dashboard "main": body\.token \(the context token\), and 1 more/
-  );
-  assert.doesNotMatch(adopt.stderr, /abc\.def\.ghi/);
-  await assert.rejects(stat(join(f.cwd, 'dashboard-main.yaml')));
-});
-
 test('unlisted dashboards plan a create; yaml-mode and recovery ones are unavailable', async () => {
   const f = await setup();
   f.dashboards([{ url_path: 'yml', mode: 'yaml' }]);

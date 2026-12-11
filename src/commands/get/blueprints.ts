@@ -38,8 +38,6 @@ metadata — name, description, selector and default.
 Listing blueprints needs an admin token. --limit caps the list. --count prints
 {"count": n}. Neither works with an ID, and they cannot be combined.
 
-Recognizable secrets print as REDACTED. Others may not.
-
   hactl get blueprints
   hactl get blueprints --domain automation
   hactl get blueprints automation/homeassistant/motion_light.yaml`
@@ -55,7 +53,7 @@ Recognizable secrets print as REDACTED. Others may not.
     checkListFlags(flags, id);
     const domains: readonly string[] =
       flags.domain === undefined ? blueprintDomains : [flags.domain];
-    await withHa(this, async ({ session, token, active }) => {
+    await withHa(this, async ({ session, active }) => {
       const items = (
         await Promise.all(
           domains.map(async (domain): Promise<readonly Blueprint[]> => {
@@ -71,10 +69,7 @@ Recognizable secrets print as REDACTED. Others may not.
               }
               throw error;
             }
-            return toBlueprints(
-              domain,
-              parseResult(blueprints, data, `blueprint/list ${domain}`, token)
-            );
+            return toBlueprints(domain, parseResult(blueprints, data, `blueprint/list ${domain}`));
           })
         )
       )
@@ -86,7 +81,6 @@ Recognizable secrets print as REDACTED. Others may not.
         id,
         'blueprint',
         (item) => pick(item, ['id', 'name', 'domain', 'error']),
-        token,
         flags
       );
     });

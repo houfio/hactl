@@ -7,17 +7,13 @@ import {
   UnauthorizedError,
   UsageError
 } from '../../errors.ts';
-import { redactData } from '../../redact.ts';
-import type { Secret } from '../../secret.ts';
 
-/** Prints one item by id, or the count or redacted summaries of a list. */
 export function printItems<T extends { readonly id: string }>(
   context: HactlContext,
   items: readonly T[],
   id: string | undefined,
   kind: string,
   summary: (item: T) => Partial<T>,
-  token: Secret,
   { count, limit }: ListFlags
 ): void {
   if (count === true) {
@@ -26,7 +22,7 @@ export function printItems<T extends { readonly id: string }>(
   }
   const list = limit === undefined ? items : items.slice(0, limit);
   const found = id === undefined ? list.map(summary) : findById(items, id, kind);
-  printJson(context, redactData(found, token));
+  printJson(context, found);
 }
 
 export function findById<T extends { readonly id: string }>(

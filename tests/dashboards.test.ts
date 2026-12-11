@@ -11,7 +11,6 @@ import {
   parseDashboardPatch,
   parseDashboardYaml
 } from '../src/dashboard-body.ts';
-import { Secret } from '../src/secret.ts';
 import { FakeHa, FakeKeychain, FakeSsh, haFixtures, hactl, tempDir } from './helpers.ts';
 
 const fixtures = await haFixtures();
@@ -245,9 +244,9 @@ test('get dashboards lists named dashboards sorted by id without SSH, with --lim
 });
 
 test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-body dashboards', async () => {
-  const secretBody = {
+  const energyBody = {
     title: 'Energy',
-    views: [{ cards: [{ type: 'markdown', content: 'https://user:hunter2@example.com/' }] }]
+    views: [{ cards: [{ type: 'markdown', content: 'Daily energy summary' }] }]
   };
   const { run, store } = await setup({
     dashboards: [
@@ -257,9 +256,9 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
       { url_path: 'string-board', title: 'Raw', mode: 'storage' }
     ],
     bodies: new Map<string, unknown>([
-      ['energy-overview', secretBody],
+      ['energy-overview', energyBody],
       ['alpha-yaml', { title: 'Alpha', views: [] }],
-      ['string-board', 'title: raw string body\npassword: supersecret']
+      ['string-board', 'title: raw string body\nrows: []']
     ])
   });
 
@@ -271,13 +270,12 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
     sidebar: true,
     requireAdmin: false,
     mode: 'storage',
-    hash: dashboardHash(store.dashboards[0]!, secretBody),
+    hash: dashboardHash(store.dashboards[0]!, energyBody),
     config: {
       title: 'Energy',
-      views: [{ cards: [{ type: 'markdown', content: 'https://REDACTED@example.com/' }] }]
+      views: [{ cards: [{ type: 'markdown', content: 'Daily energy summary' }] }]
     }
   });
-  assert.ok(!storage.stdout.includes('hunter2'));
 
   const yamlMode = await run(['get', 'dashboards', 'alpha-yaml']);
   assert.equal(yamlMode.exitCode, 0, yamlMode.stderr);
@@ -312,23 +310,8 @@ test('get dashboards <url-path> reads storage, YAML-mode, no-body and string-bod
     requireAdmin: false,
     mode: 'storage',
     hash: dashboardHash(store.dashboards[3]!, store.bodies.get('string-board')),
-    config: 'title: raw string body\npassword: REDACTED'
+    config: 'title: raw string body\nrows: []'
   });
-  assert.ok(!rawString.stdout.includes('supersecret'));
-
-  // Diffing two string bodies that differ only in credentials still reports a redacted change
-  const secretDiff = configDiff(
-    'title: Raw\npassword: oldsecret',
-    'title: Raw\npassword: newsecret',
-    new Secret('tok')
-  );
-  assert.deepEqual(secretDiff, [
-    {
-      path: '',
-      before: 'title: Raw\npassword: REDACTED',
-      after: 'title: Raw\npassword: REDACTED'
-    }
-  ]);
 });
 
 test('get dashboards <url-path> fails not_found for unlisted paths and never reads the default dashboard', async () => {
@@ -411,8 +394,6 @@ test('parseDashboardYaml rejects duplicate keys, custom tags, alias bombs, non-J
   assert.throws(() => parseDashboardYaml('1: value\n', 'test'), /non-string YAML mapping key/);
   assert.throws(() => parseDashboardYaml('a: 1\n---\nb: 2\n', 'test'), /exactly one YAML document/);
   assert.throws(() => parseDashboardYaml('- a\n- b\n', 'test'), /YAML mapping/);
-  assert.throws(() => parseDashboardYaml('title: REDACTED\n', 'test'), /REDACTED/);
-
   const bomb = [
     'a: &a [1, 2, 3, 4]',
     'b: &b [*a, *a, *a, *a]',
@@ -462,14 +443,6 @@ test('parseDashboardPatch and applyDashboardPatch validate paths, ops, moves and
         'p'
       ),
     /own child/
-  );
-  assert.throws(
-    () =>
-      parseDashboardPatch(
-        JSON.stringify([{ op: 'replace', path: '/title', value: 'REDACTED' }]),
-        'p'
-      ),
-    /REDACTED/
   );
   assert.throws(
     () =>
@@ -668,7 +641,7 @@ test('apply dashboard patches a card move with --if-hash, writes 0600 backup and
   assert.equal(saved.views[0]!.cards[0]!.type, 'custom:my-card');
 });
 
-test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispatch, no-op, first save, placeholders and read-back mismatch', async () => {
+test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispatch, no-op, first save and read-back mismatch', async () => {
   const { run, ha, store, stateDir } = await setup();
   const delRes = await run(['apply', 'dashboard', 'energy-overview', '--delete']);
   assert.equal(delRes.exitCode, -4);
@@ -678,22 +651,6 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
   const noGuard = await run(['apply', 'dashboard', 'energy-overview', '--file', '-'], 'title: A\n');
   assert.equal(noGuard.exitCode, -4);
   assert.match(noGuard.stderr, /^usage_error:/);
-  assert.equal(ha.sent.length, 0);
-
-  const redacted = await run(
-    [
-      'apply',
-      'dashboard',
-      'energy-overview',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, sampleDashboard)
-    ],
-    'title: REDACTED\n'
-  );
-  assert.equal(redacted.exitCode, -4);
-  assert.match(redacted.stderr, /^usage_error:/);
   assert.equal(ha.sent.length, 0);
 
   const includeTag = await run(
@@ -848,36 +805,11 @@ test('apply dashboard enforces guards: stale hash, YAML-mode, recovery at dispat
   assert.match(mismatch.stderr, /hactl rollback \S+ --dry-run/);
 });
 
-test('apply dashboard refuses to back up a body containing the active token, and refuses patching a string body', async () => {
-  const { run, ha, store } = await setup({
-    dashboards: [
-      { url_path: 'token-board', title: 'Token', mode: 'storage' },
-      { url_path: 'string-board', title: 'String', mode: 'storage' }
-    ],
-    bodies: new Map<string, unknown>([
-      ['token-board', { title: 'Has abc.def.ghi inside', views: [] }],
-      ['string-board', 'raw string body']
-    ])
+test('apply dashboard refuses patching a string body', async () => {
+  const { run, store } = await setup({
+    dashboards: [{ url_path: 'string-board', title: 'String', mode: 'storage' }],
+    bodies: new Map<string, unknown>([['string-board', 'raw string body']])
   });
-
-  const tokenRes = await run(
-    [
-      'apply',
-      'dashboard',
-      'token-board',
-      '--file',
-      '-',
-      '--if-hash',
-      dashboardHash(store.dashboards[0]!, { title: 'Has abc.def.ghi inside', views: [] })
-    ],
-    'title: Clean\nviews: []\n'
-  );
-  assert.equal(tokenRes.exitCode, 1);
-  assert.match(tokenRes.stderr, /^ha_error:.*active token/);
-  assert.equal(
-    ha.sent.some((m) => m['type'] === 'lovelace/config/save'),
-    false
-  );
 
   const patchString = await run(
     [
@@ -887,7 +819,7 @@ test('apply dashboard refuses to back up a body containing the active token, and
       '--patch',
       '-',
       '--if-hash',
-      dashboardHash(store.dashboards[1]!, 'raw string body')
+      dashboardHash(store.dashboards[0]!, 'raw string body')
     ],
     JSON.stringify([{ op: 'replace', path: '/title', value: 'New' }])
   );
