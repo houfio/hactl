@@ -1,6 +1,6 @@
 {
   "name": "hactl",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "description": "Manage Home Assistant instances from the command line",
   "license": "MIT",
   "repository": {
