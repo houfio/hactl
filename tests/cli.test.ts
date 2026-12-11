@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pkg from '../package.json' with { type: 'json' };
-import { capabilityTable } from '../src/concepts/index.ts';
 import { hactl, tempDir } from './helpers.ts';
 
 test('a reader closing standard output early does not crash the process', async () => {
@@ -153,9 +152,4 @@ test('an exception no command maps fails as internal_error with the issue-tracke
   const result = await hactl(['check'], { home, keychain });
   assert.match(result.stderr, /^internal_error: /);
   assert.match(result.stderr, /github\.com\/houfio\/hactl\/issues/);
-});
-
-test('the README capability table equals the generated one', async () => {
-  const readme = await readFile(join(import.meta.dirname, '..', 'README.md'), 'utf8');
-  assert.ok(readme.includes(capabilityTable()), 'README.md capability table is stale');
 });
