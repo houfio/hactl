@@ -251,3 +251,98 @@ test('check --help names the follow-on commands', async () => {
     assert.match(result.stdout, new RegExp(next.replaceAll('.', '\\.')));
   }
 });
+
+test('get integrations <id> --diagnostics prints the entry download unchanged', async () => {
+  const download = {
+    data: {
+      node_1: { available: true, attributes: { '0/40/6': 'Bedroom light' } },
+      node_7: { available: false, attributes: { '1/89/0': 'Thermostat' } }
+    },
+    issues: []
+  };
+  const { run, ha, store } = await baseSetup();
+  ha.results = {
+    'config_entries/get': [
+      { entry_id: 'e-matter', domain: 'matter', title: 'Matter', state: 'loaded' }
+    ]
+  };
+  store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
+  store.diagnostics['e-matter'] = download;
+  const result = await run(['get', 'integrations', 'e-matter', '--diagnostics']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), download);
+});
+
+test('an entry whose integration offers no diagnostics fails not_found', async () => {
+  const { run, ha, store } = await baseSetup();
+  ha.results = {
+    'config_entries/get': [{ entry_id: 'e-hue', domain: 'hue', title: 'Hue', state: 'loaded' }]
+  };
+  store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
+  const result = await run(['get', 'integrations', 'e-hue', '--diagnostics']);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'not_found: integration "e-hue" offers no diagnostics\n');
+});
+
+test('get devices <id> --diagnostics prints one item per offering entry', async () => {
+  const download = { data: { node: { attributes: { '0/40/6': 'Bedroom light' } } } };
+  const { run, ha, store } = await baseSetup();
+  ha.results = {
+    'config/device_registry/list': [
+      { id: 'd-matter', name: 'Bedroom light', config_entries: ['e-matter'] }
+    ],
+    'config_entries/get': [
+      { entry_id: 'e-matter', domain: 'matter', title: 'Matter', state: 'loaded' }
+    ]
+  };
+  store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
+  store.diagnostics['e-matter/d-matter'] = download;
+  const result = await run(['get', 'devices', 'd-matter', '--diagnostics']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), [{ entry: 'e-matter', domain: 'matter', diagnostics: download }]);
+});
+
+test('a device with no entry offering device diagnostics fails not_found', async () => {
+  const { run, ha, store } = await baseSetup();
+  ha.results = {
+    'config/device_registry/list': [{ id: 'd-hue', name: 'Hue lamp', config_entries: ['e-hue'] }],
+    'config_entries/get': [{ entry_id: 'e-hue', domain: 'hue', title: 'Hue', state: 'loaded' }]
+  };
+  store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
+  const result = await run(['get', 'devices', 'd-hue', '--diagnostics']);
+  assert.equal(result.stdout, '');
+  assert.equal(result.stderr, 'not_found: device "d-hue" offers no diagnostics\n');
+});
+
+test('--diagnostics without an ID is a usage_error without connecting', async () => {
+  const { run, ha } = await baseSetup();
+  const cases = [
+    ['get', 'integrations', '--diagnostics'],
+    ['get', 'devices', '--diagnostics']
+  ] as const;
+  await Promise.all(
+    cases.map(async (args) => {
+      const result = await run(args);
+      assert.match(result.stderr, /^usage_error: /, args.join(' '));
+      assert.equal(result.stdout, '', args.join(' '));
+    })
+  );
+  assert.equal(ha.urls.length, 0);
+});
+
+test('--diagnostics combined with a filter is a usage_error without connecting', async () => {
+  const { run, ha } = await baseSetup();
+  const cases = [
+    ['get', 'devices', 'd1', '--diagnostics', '--area', 'kitchen'],
+    ['get', 'integrations', 'e1', '--diagnostics', '--domain', 'mqtt'],
+    ['get', 'integrations', 'e1', '--diagnostics', '--limit', '1']
+  ] as const;
+  await Promise.all(
+    cases.map(async (args) => {
+      const result = await run(args);
+      assert.match(result.stderr, /^usage_error: /, args.join(' '));
+      assert.equal(result.stdout, '', args.join(' '));
+    })
+  );
+  assert.equal(ha.urls.length, 0);
+});

@@ -251,6 +251,10 @@ export class HaStore {
   logbook: unknown = [];
   addons: { slug: string }[] = [];
   translations: Record<string, unknown> = { resources: {} };
+  diagnosticsSupport: { domain: string; handlers: { config_entry: boolean; device: boolean } }[] =
+    [];
+  /** Diagnostics downloads keyed by `<entry-id>` or `<entry-id>/<device-id>`. */
+  diagnostics: Record<string, unknown> = {};
 
   /** Pushes a state with the bookkeeping fields HA always sends. */
   pushState(entityId: string, state: string, attributes: Record<string, unknown> = {}): void {
@@ -316,6 +320,7 @@ export class HaStore {
     if (type === 'history/history_during_period') return this.history;
     if (type === 'logbook/get_events') return this.logbook;
     if (type === 'frontend/get_translations') return this.translations;
+    if (type === 'diagnostics/list') return this.diagnosticsSupport;
     if (type === 'supervisor/api') {
       if ((message['endpoint'] as string) === '/addons') {
         return { addons: this.addons };
@@ -667,6 +672,14 @@ export class HaStore {
     }
     if (path === '/api/config/core/check_config' && method === 'POST') {
       return jsonResponse({ result: 'valid', errors: null, warnings: null });
+    }
+    const diag = /^\/api\/diagnostics\/config_entry\/([^/]+?)(?:\/device\/([^/]+))?$/.exec(path);
+    if (diag) {
+      const key = diag[2] === undefined ? diag[1]! : `${diag[1]}/${diag[2]}`;
+      const payload = this.diagnostics[key];
+      return payload === undefined
+        ? jsonResponse({ message: 'not found' }, 404)
+        : jsonResponse(payload);
     }
     return undefined;
   }

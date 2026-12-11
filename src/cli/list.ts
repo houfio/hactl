@@ -83,6 +83,27 @@ export function checkListFlags(flags: ListFlags, id: string | undefined): void {
   }
 }
 
+/** Call before connecting: `--diagnostics` applies to one item, not to a list. */
+export function checkDiagnosticsFlags(
+  flags: ListFlags & { readonly diagnostics?: boolean },
+  id: string | undefined,
+  filters: readonly (string | undefined)[]
+): void {
+  if (flags.diagnostics !== true) {
+    return;
+  }
+  if (id === undefined) {
+    throw new UsageError('--diagnostics requires an ID');
+  }
+  if (
+    flags.limit !== undefined ||
+    flags.count === true ||
+    filters.some((filter) => filter !== undefined)
+  ) {
+    throw new UsageError('--diagnostics cannot be combined with --limit, --count or filters');
+  }
+}
+
 /** A sub-read HA refused or does not support: the section is omitted, not fatal. */
 function refused(error: unknown): boolean {
   return (

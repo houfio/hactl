@@ -4,6 +4,7 @@ import { causeMessage } from '../cli/errors.ts';
 import {
   AdminRequiredError,
   HaError,
+  NotFoundError,
   TimeoutError,
   UnauthorizedError,
   UnreachableError
@@ -21,6 +22,7 @@ import {
   configEntries,
   coreConfig,
   deviceRegistry,
+  diagnosticsList,
   entityRegistry,
   floorRegistry,
   labelRegistry,
@@ -150,6 +152,25 @@ async function tokenAccepted(fetchFn: typeof fetch, active: ActiveContext): Prom
   }
 }
 
+const noDownload = Symbol('no diagnostics download');
+
+/** The diagnostics download for an entry, or for one of its devices; a 404 is not_found. */
+export async function getDiagnostics(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  entry: string,
+  device?: string
+): Promise<unknown> {
+  const path =
+    `/api/diagnostics/config_entry/${encodeURIComponent(entry)}` +
+    (device === undefined ? '' : `/device/${encodeURIComponent(device)}`);
+  const result = await getJson(fetchFn, active, path, { onNotFound: () => noDownload });
+  if (result === noDownload) {
+    throw new NotFoundError(`diagnostics for "${device ?? entry}" do not exist`);
+  }
+  return result;
+}
+
 export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): Promise<HaConfig> {
   const body = haConfig(await getJson(fetchFn, active, '/api/config'));
   if (body instanceof type.errors) {
@@ -194,6 +215,8 @@ export function readHa<N extends ReadName>(session: HaSession, name: N): Promise
         return send('config_entries/get', configEntries);
       case 'repairIssues':
         return send('repairs/list_issues', repairIssues);
+      case 'diagnostics':
+        return send('diagnostics/list', diagnosticsList);
       case 'coreConfig':
         return send('get_config', coreConfig);
     }

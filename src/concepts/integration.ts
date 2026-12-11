@@ -2,7 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { configHash } from '../apply/store.ts';
 import type { ApplyEnv, KindAdapter } from '../apply/types.ts';
-import type { HactlContext } from '../cli/context.ts';
+import { type HactlContext, printJson } from '../cli/context.ts';
 import {
   HaCommandError,
   HaError,
@@ -12,8 +12,10 @@ import {
   UsageError
 } from '../cli/errors.ts';
 import {
+  checkDiagnosticsFlags,
   checkListFlags,
   filterFlag,
+  findById,
   idParameter,
   type ListFlags,
   listFlags,
@@ -21,7 +23,7 @@ import {
   printItems
 } from '../cli/list.ts';
 import { byId, compact, flag } from '../cli/util.ts';
-import { getJson, parseResult, readHa, withHa } from '../ha/http.ts';
+import { getDiagnostics, getJson, parseResult, readHa, withHa } from '../ha/http.ts';
 import type { configEntries } from '../ha/schemas.ts';
 import { nullableText } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
@@ -212,6 +214,7 @@ export const integrationAdapter: KindAdapter = {
 interface IntegrationFlags extends ListFlags {
   readonly domain?: string;
   readonly status?: string;
+  readonly diagnostics?: boolean;
 }
 
 export const integrationsCommand = buildCommand<
@@ -232,20 +235,44 @@ available. With an entry ID, prints one object plus "source", "supportsUnload" a
 caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
 cannot be combined.
 
+--diagnostics needs an entry ID and prints that entry's diagnostics download as
+Home Assistant returns it — the same JSON the UI downloads, unredacted beyond
+what the integration itself redacts. The read needs an admin token, can be
+several megabytes, and fails with not_found when the entry's integration offers
+no config entry diagnostics.
+
   hactl get integrations --status setup_error
-  hactl get integrations --domain mqtt --count`
+  hactl get integrations --domain mqtt --count
+  hactl get integrations 01Jexample --diagnostics`
   },
   parameters: {
     flags: {
       domain: filterFlag('Only entries of this integration domain, e.g. mqtt', 'domain'),
       status: filterFlag('Only entries in this state, e.g. loaded, setup_error', 'state'),
+      diagnostics: {
+        kind: 'boolean',
+        optional: true,
+        brief: "Print the entry's diagnostics download (admin token, needs an ID)"
+      },
       ...listFlags
     },
     positional: { kind: 'tuple', parameters: [idParameter('Config entry ID')] }
   },
   async func(flags, id) {
     checkListFlags(flags, id);
-    await withHa(this, async ({ read }) => {
+    checkDiagnosticsFlags(flags, id, [flags.domain, flags.status]);
+    await withHa(this, async ({ read, active }) => {
+      if (flags.diagnostics === true) {
+        const entry = findById(toIntegrations(await read('configEntries')), id!, 'integration');
+        const handlers = new Map(
+          (await read('diagnostics')).map((item) => [item.domain, item.handlers])
+        );
+        if (handlers.get(entry.domain)?.config_entry !== true) {
+          throw new NotFoundError(`integration "${id}" offers no diagnostics`);
+        }
+        printJson(this, await getDiagnostics(this.fetch, active, id!));
+        return;
+      }
       const entries = toIntegrations(await read('configEntries')).filter(
         (entry) =>
           (flags.domain === undefined || entry.domain === flags.domain) &&
