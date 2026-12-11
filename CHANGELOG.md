@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.16.0](https://github.com/houfio/hactl/compare/v0.15.0...v0.16.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **call:** print the changed states Home Assistant reports and drop --wait
+* **sync:** rebuild sync as pull and push over get and apply
+* remove diagnose, snapshot, diff and rarely needed reads
+* make apply the single write command for every editable kind
+* stop redacting instance data and only scrub the active token
+
+### Features
+
+* **call:** print the changed states Home Assistant reports and drop --wait ([dda5156](https://github.com/houfio/hactl/commit/dda51564153469169c3052be33dad734d4fdf14b))
+* make apply the single write command for every editable kind ([95f89fe](https://github.com/houfio/hactl/commit/95f89febf5f810db7e487447e558afd289f996a5))
+* remove diagnose, snapshot, diff and rarely needed reads ([1b1b1a0](https://github.com/houfio/hactl/commit/1b1b1a0efb32c871452798e3f8d0a70769021b5d))
+* stop redacting instance data and only scrub the active token ([8f4703e](https://github.com/houfio/hactl/commit/8f4703ea9a153a68844076d4928142e0094d5eb3))
+* **sync:** rebuild sync as pull and push over get and apply ([b5d52fc](https://github.com/houfio/hactl/commit/b5d52fc0b4136431525ad57d0f478ac06211bd1d))
+
 ## [0.15.0](https://github.com/houfio/hactl/compare/v0.14.0...v0.15.0) (2026-12-10)
 
 
