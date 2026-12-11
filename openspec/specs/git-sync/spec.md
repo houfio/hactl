@@ -18,7 +18,7 @@ The current directory SHALL be the workspace; sync does not search parents. Item
 - **THEN** sync ignores them
 
 ### Requirement: Lock file
-`hactl-lock.json` in the workspace SHALL map the kinds `automation`, `script`, `scene`, `helper`, `dashboard` and `component` to objects from each managed ID to its lock hash: the SHA-256 of the item's canonical file form (for a component, its sorted file manifest) as last pulled or verified by push. A missing file means nothing is managed; an invalid lock SHALL fail with `config_error`. hactl SHALL rewrite it after pulls and verified push operations; removing an ID by hand stops managing it.
+`hactl-lock.json` in the workspace SHALL map the kinds `automation`, `script`, `scene`, `helper`, `dashboard` and `component` to objects from each managed ID to its lock hash: the SHA-256 of the item's canonical file form (for a component, its sorted file manifest) as last pulled or verified by push. An invalid lock SHALL fail with `config_error`. hactl SHALL rewrite it after pulls and verified push operations; removing an ID by hand stops managing it.
 
 #### Scenario: Stop managing an automation
 - **GIVEN** `evening_lights` is in the lock and its file exists
@@ -29,6 +29,19 @@ The current directory SHALL be the workspace; sync does not search parents. Item
 - **GIVEN** `hactl-lock.json` maps `automation` to an array of IDs
 - **WHEN** the user runs any sync command
 - **THEN** it fails with `config_error` naming the lock, without contacting HA
+
+### Requirement: Workspace without a lock
+A directory without `hactl-lock.json` SHALL NOT count as a workspace: `hactl sync pull` without arguments, and `hactl sync push` when no kind folder holds an item either, SHALL fail with `config_error` and a hint to start one with `hactl sync pull <kind> <id>`, without contacting HA or writing anything. A targeted pull or a push with item files SHALL start the workspace and create the lock.
+
+#### Scenario: Bare pull outside a workspace
+- **GIVEN** the current directory has no `hactl-lock.json`
+- **WHEN** the user runs `hactl sync pull`
+- **THEN** it fails with `config_error` and a hint to start a workspace with `hactl sync pull <kind> <id>`, without contacting HA, and no lock is created
+
+#### Scenario: Push outside a workspace
+- **GIVEN** the current directory has no `hactl-lock.json` and no item files
+- **WHEN** the user runs `hactl sync push`
+- **THEN** it fails with `config_error` and the same hint, without contacting HA
 
 ### Requirement: Pull one item
 `hactl sync pull <kind> <id>` SHALL write the live item in its file form to its workspace path (for a component, mirroring the live tree) and record its lock hash. It SHALL NOT change HA or invoke Git. An item `hactl get` cannot read in file form, such as a YAML-defined automation, SHALL fail as `get` does and write nothing. An existing file with local edits SHALL fail with `conflict` and stay unchanged unless `--force` is given.

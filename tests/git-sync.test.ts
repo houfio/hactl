@@ -92,6 +92,7 @@ test('files outside the kind folders are ignored', async () => {
   await writeFile(join(cwd, 'README.md'), '# notes\n');
   await mkdir(join(cwd, '.git'));
   await writeFile(join(cwd, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  await writeLock(cwd, {});
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), { operations: [], restartRequired: false });
@@ -99,11 +100,26 @@ test('files outside the kind folders are ignored', async () => {
 
 // --- lock file ---
 
-test('a missing lock means nothing is managed', async () => {
-  const { run } = await setup();
+test('a bare pull without a lock fails config_error without contacting HA', async () => {
+  const { run, cwd, ha, fetch } = await setup();
+  const result = await run(['sync', 'pull']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^config_error: no hactl-lock\.json here/);
+  assert.match(result.stderr, /hactl sync pull <kind> <id>/);
+  await assert.rejects(readFile(lockPath(cwd), 'utf8'), { code: 'ENOENT' });
+  assert.equal(ha.urls.length, 0);
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('a push without a lock or item files fails config_error without contacting HA', async () => {
+  const { run, cwd, ha, fetch } = await setup();
   const result = await run(['sync', 'push']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^config_error: no hactl-lock\.json here/);
+  assert.match(result.stderr, /hactl sync pull <kind> <id>/);
+  await assert.rejects(readFile(lockPath(cwd), 'utf8'), { code: 'ENOENT' });
+  assert.equal(ha.urls.length, 0);
+  assert.equal(fetch.requests.length, 0);
 });
 
 test('a malformed lock fails config_error without contacting HA', async () => {

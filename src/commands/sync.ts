@@ -58,8 +58,10 @@ storage configs cannot use \`!secret\`, so pulled files may hold credentials
 such as webhook IDs. \`hactl-lock.json\` records the sha256 hash of each managed
 item's file form as last pulled or pushed — it is how sync sees edits made on the
 other side. Remove an ID from the lock by hand to stop managing it; every other
-file is ignored. Committing a \`.hactl.json\` ("context") in the workspace pins
-the target context for every clone.`;
+file is ignored. Without \`hactl-lock.json\` the directory is not a workspace:
+a bare pull, or a push with no item files, fails with config_error —
+\`hactl sync pull <kind> <id>\` starts one. Committing a \`.hactl.json\`
+("context") in the workspace pins the target context for every clone.`;
 
 const pullCommand = buildCommand<{ force?: boolean }, [SyncKind?, string?], HactlContext>({
   docs: {
@@ -210,19 +212,25 @@ workspace's \`.hactl.json\` committed so every clone targets the same context.
 
 const lockName = 'hactl-lock.json';
 
+const notAWorkspace = (): ConfigError =>
+  new ConfigError(
+    `no ${lockName} here: this directory is not a sync workspace`,
+    'Run sync in the workspace, or start one with `hactl sync pull <kind> <id>`.'
+  );
+
 type SyncLock = Partial<Record<SyncKind, Record<string, string>>>;
 
 const itemPath = (kind: SyncKind, id: string): string =>
   kind === 'component' ? `${syncFolders['component']!}/${id}` : `${syncFolders[kind]!}/${id}.yaml`;
 
-/** Reads `hactl-lock.json`; a missing file means nothing is managed. */
-async function readLock(root: string): Promise<SyncLock> {
+/** Reads `hactl-lock.json`; undefined when the file does not exist. */
+async function readLock(root: string): Promise<SyncLock | undefined> {
   let raw: string;
   try {
     raw = await readFile(join(root, lockName), 'utf8');
   } catch (exc) {
     if (isNotFound(exc)) {
-      return {};
+      return undefined;
     }
     throw exc;
   }
@@ -507,7 +515,11 @@ export async function syncPull(
   force: boolean
 ): Promise<void> {
   const root = context.cwd;
-  const lock = await readLock(root);
+  const stored = await readLock(root);
+  if (kind === undefined && stored === undefined) {
+    throw notAWorkspace();
+  }
+  const lock = stored ?? {};
   const targets =
     kind === undefined
       ? syncKinds.flatMap((k) => Object.keys(lock[k] ?? {}).map((item) => ({ kind: k, id: item })))
@@ -623,7 +635,11 @@ export async function syncPush(
 ): Promise<void> {
   const root = context.cwd;
   const items = await scanWorkspace(root);
-  const lock = await readLock(root);
+  const stored = await readLock(root);
+  if (stored === undefined && items.length === 0) {
+    throw notAWorkspace();
+  }
+  const lock = stored ?? {};
 
   const present = new Set(items.map((item) => `${item.kind}:${item.id}`));
   const ops: PlannedOp[] = [];
