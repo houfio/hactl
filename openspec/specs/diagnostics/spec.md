@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or AI agent inspect integration health, Repairs issues, YAML configuration validity, and one-shot runtime diagnostic bundles as redacted JSON without changing the instance.
+Lets a person or AI agent inspect integration health, Repairs issues and YAML configuration validity as JSON without changing the instance.
 
 ## Requirements
 
@@ -25,18 +25,6 @@ Lets a person or AI agent inspect integration health, Repairs issues, YAML confi
 - **GIVEN** a `critical` repair issue `mqtt/broker_deprecated` exists
 - **WHEN** the user runs `hactl get repairs --severity critical`
 - **THEN** it prints `mqtt/broker_deprecated` with `severity: "critical"`
-
-### Requirement: Bounded diagnostic lists
-`hactl get integrations` and `hactl get repairs` SHALL follow the shared [Bounded lists and counts](../resources/spec.md#requirement-bounded-lists-and-counts) requirement for `--limit` and `--count`.
-
-#### Scenario: Count filtered repairs
-- **GIVEN** two `critical` repairs and one `warning` repair exist
-- **WHEN** the user runs `hactl get repairs --severity critical --count`
-- **THEN** it prints `{ "count": 2 }`
-
-#### Scenario: Conflicting list flags
-- **WHEN** the user runs `hactl get integrations --limit 5 --count`
-- **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Check the configuration
 `hactl check` SHALL have the active context's HA check its YAML configuration as it would load it on restart and print `{ "valid": true }` (adding `warnings` holding HA's warning text when non-empty; warnings SHALL NOT change the exit code). It SHALL NOT change configuration, reload, restart, call a service, use SSH or accept arguments/flags (extra args fail with `usage_error` without connecting).
@@ -76,57 +64,3 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 - **GIVEN** HA does not answer the check within 60 seconds
 - **WHEN** the user runs `hactl check`
 - **THEN** it fails with `timeout` naming 60 seconds
-
-### Requirement: One-shot diagnostic bundle
-`hactl diagnose` SHALL collect a read-only, redacted triage bundle without SSH for exactly one of `<entity-id>`, `--device` or `--integration`, printing `{ entity, device, integration, repairs, related, logs }` with `--limit` (default 25) capping `logs`. Without a target it SHALL fail with `usage_error` before connecting, hinting `hactl overview`. A refused or unsupported sub-read is omitted and named in `unavailable`.
-
-#### Scenario: Diagnose one entity
-- **GIVEN** `sensor.kitchen_temp` is `unavailable` on integration `zigbee` with a `setup_retry` config entry
-- **WHEN** the user runs `hactl diagnose sensor.kitchen_temp`
-- **THEN** it prints the entity state, its device, the `zigbee` config entry with `setup_retry`, matching repairs, related resources, and recent `zigbee` log lines
-
-#### Scenario: Non-admin token still gets diagnostics
-- **GIVEN** the active token is not an admin and HA refuses Core logs
-- **WHEN** the user runs `hactl diagnose sensor.kitchen_temp`
-- **THEN** it succeeds with entity, device, integration, repairs and related data, omits `logs`, and lists `"logs"` in `unavailable`
-
-#### Scenario: Integration target when config entries are refused
-- **GIVEN** HA refuses `config_entries/get`
-- **WHEN** the user runs `hactl diagnose --integration mqtt`
-- **THEN** it succeeds without failing `not_found`, omits `integration`, and lists `"integrations"` in `unavailable`
-
-#### Scenario: Conflicting targets
-- **WHEN** the user runs `hactl diagnose sensor.kitchen_temp --device 8f3c`
-- **THEN** it fails with `usage_error` and opens no connection
-
-#### Scenario: No target
-- **WHEN** the user runs `hactl diagnose`
-- **THEN** it fails with `usage_error`, opens no connection, and the hint names `hactl overview`
-
-### Requirement: Integration diagnostics in the bundle
-With `--diagnostics`, `hactl diagnose` SHALL add `diagnostics`: for `--integration`, each matching config entry's diagnostics; for `--device`, the device diagnostics of each of its config entries that supports them. Each item SHALL be `{ entry, domain, data }` plus `issues` when HA returns them, redacted. HA's system information, custom components, manifest and setup times SHALL be left out.
-
-#### Scenario: Matter integration diagnostics
-- **WHEN** the user runs `hactl diagnose --integration matter --diagnostics`
-- **THEN** the bundle holds `diagnostics` with the Matter config entry's ID, domain and data
-
-#### Scenario: Device diagnostics
-- **WHEN** the user runs `hactl diagnose --device 8f3c --diagnostics`
-- **THEN** `diagnostics` holds that device's diagnostics from each config entry that supports them
-
-#### Scenario: Entity target
-- **WHEN** the user runs `hactl diagnose sensor.kitchen_temp --diagnostics`
-- **THEN** it fails with `usage_error`, opens no connection, and the hint names `--device`
-
-### Requirement: Missing diagnostics
-An integration or config entry without diagnostics support, or a diagnostics read HA refuses, SHALL be left out and `"diagnostics"` named in `unavailable` without failing the bundle. Without `--diagnostics`, the bundle SHALL NOT read diagnostics.
-
-#### Scenario: Integration without diagnostics
-- **GIVEN** an integration offers no diagnostics
-- **WHEN** the user runs `hactl diagnose --integration <domain> --diagnostics`
-- **THEN** the bundle succeeds without `diagnostics` and lists `"diagnostics"` in `unavailable`
-
-#### Scenario: Non-admin token
-- **GIVEN** HA refuses diagnostics to the active token
-- **WHEN** the user runs `hactl diagnose --integration matter --diagnostics`
-- **THEN** the bundle succeeds without `diagnostics` and lists `"diagnostics"` in `unavailable`

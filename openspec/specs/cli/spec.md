@@ -14,7 +14,7 @@ Command results SHALL be JSON on standard output except `logs` (plain lines), `w
 - **THEN** it prints one JSON document on standard output
 
 ### Requirement: Failure output and exit status
-Failures SHALL exit with status 251 for an unknown command, 252 for bad flags or arguments, and 1 otherwise. Standard error SHALL begin with a stable code and message, optionally followed by a `hint:` line. Standard output SHALL be empty except lines already printed by `logs --follow` or `watch`, including `watch --until` unmet at `--timeout` expiry. `diff --exit-code` status 2 is not a failure.
+Failures SHALL exit with status 251 for an unknown command, 252 for bad flags or arguments, and 1 otherwise. Standard error SHALL begin with a stable code and message, optionally followed by a `hint:` line. Standard output SHALL be empty except lines already printed by `logs --follow` or `watch`, including `watch --until` unmet at `--timeout` expiry.
 
 #### Scenario: Failed command
 - **WHEN** a command fails because its named resource is missing
@@ -59,7 +59,7 @@ The positive count flags (`--limit`, `--lines` and `watch --count`) SHALL accept
 - **THEN** it prints the `ctx` help listing every subcommand, and exits with code 0
 
 ### Requirement: Read-only and local-only commands
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `diagnose`, `snapshot` and `diff` SHALL only read the instance; `sync journal` SHALL only read local state. `ctx`, `upgrade`, `sync enroll|adopt|plan|pull` and `snapshot --out` SHALL change only this machine. Every `--dry-run` SHALL only read.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template` and `check` SHALL only read the instance; `sync journal` SHALL only read local state. `ctx`, `upgrade` and `sync enroll|adopt|plan|pull` SHALL change only this machine. Every `--dry-run` SHALL only read.
 
 #### Scenario: Dry-run never writes
 - **WHEN** a mutating command is run with `--dry-run`
