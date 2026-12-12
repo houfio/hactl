@@ -1,9 +1,9 @@
 import { buildRouteMap } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
-import { capabilityTable, concepts } from '../concepts/index.ts';
+import { capabilityTable, kinds } from '../kinds/index.ts';
 
 export const getRoutes = buildRouteMap<string, HactlContext>({
-  routes: Object.fromEntries(concepts.map((concept) => [concept.plural, concept.get])),
+  routes: Object.fromEntries(kinds.map((kind) => [kind.plural, kind.get.command])),
   docs: {
     brief: 'Read resources from Home Assistant',
     fullDescription: `Read resources from Home Assistant
@@ -22,7 +22,7 @@ Items refer to each other by ID, so an "area", "device", "floor", an entry in "l
 or a component domain can be passed to another command. Zones are entities:
 \`hactl get entities --domain zone\`.
 
-Per-concept capabilities:
+Per-kind capabilities:
 
 ${capabilityTable()}`
   }

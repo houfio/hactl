@@ -5,9 +5,9 @@ import type { HactlContext } from '../cli/context.ts';
 import { AdminRequiredError, NotFoundError, TimeoutError, UsageError } from '../cli/errors.ts';
 import { compact } from '../cli/util.ts';
 import { parseDuration, startDurationTimer } from '../cli/window.ts';
-import { checkTargets, targetedEntities, type ServiceFlags } from '../concepts/service.ts';
 import { haReader, parseResult } from '../ha/http.ts';
 import { openHa } from '../ha/websocket.ts';
+import { checkTargets, targetedEntities, type ServiceFlags } from '../kinds/service.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { adminHint } from '../local/active.ts';
 

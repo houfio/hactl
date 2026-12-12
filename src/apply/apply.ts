@@ -2,18 +2,15 @@ import { resolve } from 'node:path';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../cli/errors.ts';
 import { compact } from '../cli/util.ts';
-import { localManifest } from '../concepts/component.ts';
-import { adapters } from '../concepts/index.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
+import { writableKind, writableKinds, type ApplyKind } from '../kinds/index.ts';
+import type { Writable, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { readYamlInput } from './input.ts';
 import { liveReferences, unknownRefs, type ReferenceSets } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
-import type { ApplyEnv, Desired, KindAdapter, LiveRead, WriteResult } from './types.ts';
-
-export { adapters, applyKinds, isApplyKind, type ApplyKind } from '../concepts/index.ts';
-export type { ApplyEnv, Desired, KindAdapter, LiveRead, WriteResult } from './types.ts';
+import type { Desired, LiveRead, PresentLive, WriteResult } from './types.ts';
 
 export interface ApplyFlags {
   readonly file?: string;
@@ -29,66 +26,71 @@ const sameForm = (a: unknown, b: unknown): boolean => configHash(a) === configHa
 const issueList = (issues: readonly { path: string; kind: string; id: string }[]) =>
   issues.map((issue) => compact({ path: issue.path, kind: issue.kind, reference: issue.id }));
 
-function checkFlags(adapter: KindAdapter, flags: ApplyFlags, id: string): void {
-  const { kind } = adapter;
-  if (flags.dir !== undefined && adapter.input !== 'dir') {
-    throw new UsageError('--dir only applies to component');
+const dirKinds = Object.values(writableKinds)
+  .filter((kind) => kind.write.input.type === 'dir')
+  .map((kind) => kind.name);
+
+function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
+  const { input } = kind.write;
+  if (flags.dir !== undefined && input.type !== 'dir') {
+    throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
   }
-  if (flags.file !== undefined && adapter.input === 'dir') {
-    throw new UsageError('component takes --dir <path>, not --file');
+  if (flags.file !== undefined && input.type === 'dir') {
+    throw new UsageError(`${kind.name} takes --dir <path>, not --file`);
   }
-  if (adapter.input === 'none') {
+  if (input.type === 'none') {
     if (flags.file !== undefined || flags.dir !== undefined) {
-      throw new UsageError(`apply ${kind} only takes --delete`);
+      throw new UsageError(`apply ${kind.name} only takes --delete`);
     }
     if (flags.delete !== true) {
-      throw new UsageError(`apply ${kind} ${id} requires --delete`);
+      throw new UsageError(`apply ${kind.name} ${id} requires --delete`);
     }
     return;
   }
-  if (flags.delete === true && !adapter.canDelete) {
-    throw new UsageError(`apply ${kind} ${id} does not support --delete`);
+  if (flags.delete === true && !kind.write.canDelete) {
+    throw new UsageError(`apply ${kind.name} ${id} does not support --delete`);
   }
-  const inputFlag = adapter.input === 'dir' ? '--dir <path>' : '--file <path|->';
-  const hasInput = adapter.input === 'dir' ? flags.dir !== undefined : flags.file !== undefined;
+  const inputFlag = input.type === 'dir' ? '--dir <path>' : '--file <path|->';
+  const hasInput = input.type === 'dir' ? flags.dir !== undefined : flags.file !== undefined;
   if (hasInput === (flags.delete === true)) {
-    throw new UsageError(`apply ${kind} ${id} requires exactly one of ${inputFlag} or --delete`);
+    throw new UsageError(
+      `apply ${kind.name} ${id} requires exactly one of ${inputFlag} or --delete`
+    );
   }
 }
 
 /** Compares the read-back (or a fresh live read) to the desired form; deletes must read absent. */
 async function verifyWrite(
-  env: ApplyEnv,
-  adapter: KindAdapter,
+  env: WriteEnv,
+  kind: Writable,
   id: string,
   desired: Desired | undefined,
   result: WriteResult
-): Promise<string | undefined> {
-  const { kind } = adapter;
-  const back = result.back ?? (await adapter.read(env, id));
+): Promise<PresentLive | undefined> {
+  const back = result.back ?? (await kind.write.read(env, id));
   if (desired === undefined) {
     if (!back.absent) {
-      throw new HaError(`${kind} "${id}" still exists after its delete was accepted`);
+      throw new HaError(`${kind.name} "${id}" still exists after its delete was accepted`);
     }
     return undefined;
   }
   if (back.absent) {
-    throw new HaError(`${kind} "${id}" does not exist after its write was accepted`);
+    throw new HaError(`${kind.name} "${id}" does not exist after its write was accepted`);
   }
   if (!sameForm(back.form, desired.form)) {
     const paths = formDiff(back.form, desired.form).map((entry) => entry.path);
     throw new HaError(
-      `${kind} "${id}" did not verify: ${paths.join(', ') || 'the stored form'} differs`
+      `${kind.name} "${id}" did not verify: ${paths.join(', ') || 'the stored form'} differs`
     );
   }
-  return back.hash;
+  return back;
 }
 
-export type ApplyOperation = 'create' | 'update' | 'delete' | 'noop';
+type ApplyOperation = 'create' | 'update' | 'delete' | 'noop';
 
 /** The planned outcome of one apply, before any write. `sync push` reuses this in-process. */
 export interface ApplyPlan {
-  readonly adapter: KindAdapter;
+  readonly kind: Writable;
   readonly id: string;
   readonly live: LiveRead;
   readonly desired: Desired | undefined;
@@ -98,56 +100,56 @@ export interface ApplyPlan {
 
 /** Plans one apply without writing; `sync push` passes `refSets` that include its own creates. */
 export async function planApply(
-  env: ApplyEnv,
-  adapter: KindAdapter,
+  env: WriteEnv,
+  kind: Writable,
   remove: boolean,
   id: string,
   input: unknown,
   refSets?: ReferenceSets
 ): Promise<ApplyPlan> {
-  const { kind } = adapter;
-  const live = await adapter.read(env, id);
-  const notFound = () => new NotFoundError(`${kind} "${id}" does not exist`);
+  const live = await kind.write.read(env, id);
+  const notFound = () => new NotFoundError(`${kind.name} "${id}" does not exist`);
   if (remove && live.absent) {
     throw notFound();
   }
   if (!live.absent && live.readOnly !== undefined) {
     throw new ConflictError(
-      `${kind} "${id}" is ${live.readOnly} and cannot be written with hactl apply`
+      `${kind.name} "${id}" is ${live.readOnly} and cannot be written with hactl apply`
     );
   }
-  if (live.absent && !remove && !adapter.canCreate) {
+  if (live.absent && !remove && !kind.write.canCreate) {
     throw notFound();
   }
-  const desired = remove ? undefined : await adapter.prepare(env, id, input, live);
+  const desired = remove ? undefined : await kind.write.prepare(env, id, input, live);
   const issues =
     desired === undefined || desired.refs.length === 0
       ? []
-      : unknownRefs(desired.refs, refSets ?? (await liveReferences(env.session!)));
-  const operation: ApplyOperation = remove
-    ? 'delete'
-    : live.absent
-      ? 'create'
-      : sameForm(live.form, desired!.form) && desired!.changed !== true
-        ? 'noop'
-        : 'update';
-  await adapter.check?.(env, id, operation === 'noop' ? 'update' : operation, live, desired);
-  return { adapter, id, live, desired, operation, issues };
+      : unknownRefs(desired.refs, refSets ?? (await liveReferences(env.session)));
+  const operation: ApplyOperation =
+    desired === undefined
+      ? 'delete'
+      : live.absent
+        ? 'create'
+        : sameForm(live.form, desired.form) && desired.changed !== true
+          ? 'noop'
+          : 'update';
+  await kind.write.check?.(env, id, operation === 'noop' ? 'update' : operation, live, desired);
+  return { kind, id, live, desired, operation, issues };
 }
 
 /** The dry-run preview object for a plan, as `apply --dry-run` prints it. */
 export async function previewPlan(
-  env: ApplyEnv,
+  env: WriteEnv,
   plan: ApplyPlan
 ): Promise<Record<string, unknown>> {
-  const { adapter, id, live, desired, operation, issues } = plan;
+  const { kind, id, live, desired, operation, issues } = plan;
   const { diff, ...extras } =
-    adapter.diff === undefined
+    kind.write.diff === undefined
       ? { diff: formDiff(live.absent ? {} : live.form, desired?.form ?? {}) }
-      : await adapter.diff(env, id, live, desired);
+      : await kind.write.diff(env, id, live, desired);
   return compact({
     operation,
-    kind: adapter.kind,
+    kind: kind.name,
     id,
     hash: live.absent ? undefined : live.hash,
     diff,
@@ -157,29 +159,28 @@ export async function previewPlan(
   });
 }
 
-/** Executes a planned write and verifies the read-back; returns the resulting hash and extras. */
+/** Executes a planned write and verifies the read-back, which it returns (absent after a delete). */
 export async function commitPlan(
-  env: ApplyEnv,
+  env: WriteEnv,
   plan: ApplyPlan
-): Promise<{ id: string; hash: string | undefined; extras: Record<string, unknown> }> {
-  const { adapter, id, live, desired } = plan;
-  const result = await adapter.write(env, id, desired, live);
+): Promise<{ id: string; back: PresentLive | undefined; extras: Record<string, unknown> }> {
+  const { kind, id, live, desired } = plan;
+  const result = await kind.write.write(env, id, desired, live);
   const writtenId = result.id ?? id;
-  const hash = await verifyWrite(env, adapter, writtenId, desired, result);
-  return { id: writtenId, hash, extras: { ...(result.extras ?? {}) } };
+  const back = await verifyWrite(env, kind, writtenId, desired, result);
+  return { id: writtenId, back, extras: { ...(result.extras ?? {}) } };
 }
 
 /** The full apply pipeline once flags, input and environment are set. */
 async function applyItem(
-  env: ApplyEnv,
-  adapter: KindAdapter,
+  env: WriteEnv,
+  kind: Writable,
   flags: ApplyFlags,
   id: string,
   input: unknown
 ): Promise<void> {
   const { context } = env;
-  const { kind } = adapter;
-  const plan = await planApply(env, adapter, flags.delete === true, id, input);
+  const plan = await planApply(env, kind, flags.delete === true, id, input);
   const { live, operation, issues } = plan;
   if (flags.dryRun === true) {
     printJson(context, await previewPlan(env, plan));
@@ -198,55 +199,75 @@ async function applyItem(
     (live.absent || live.hash !== flags.ifHash)
   ) {
     throw new ConflictError(
-      `${kind} "${id}" changed since the --if-hash hash was read`,
-      `Preview it again with \`hactl apply ${kind} ${id} --dry-run\`.`
+      `${kind.name} "${id}" changed since the --if-hash hash was read`,
+      `Preview it again with \`hactl apply ${kind.name} ${id} --dry-run\`.`
     );
   }
   if (operation === 'noop') {
     printJson(
       context,
-      compact({ operation, kind, id, hash: live.absent ? undefined : live.hash, verified: true })
+      compact({
+        operation,
+        kind: kind.name,
+        id,
+        hash: live.absent ? undefined : live.hash,
+        verified: true
+      })
     );
     return;
   }
-  const { id: writtenId, hash, extras } = await commitPlan(env, plan);
-  printJson(context, compact({ operation, kind, id: writtenId, hash, verified: true, ...extras }));
+  const { id: writtenId, back, extras } = await commitPlan(env, plan);
+  printJson(
+    context,
+    compact({
+      operation,
+      kind: kind.name,
+      id: writtenId,
+      hash: back?.hash,
+      verified: true,
+      ...extras
+    })
+  );
 }
 
 /** Parses --file/--dir before connecting so input refusals are usage_error. */
 async function readInput(
   context: HactlContext,
-  adapter: KindAdapter,
+  kind: Writable,
   flags: ApplyFlags
 ): Promise<unknown> {
-  if (adapter.input === 'dir') {
-    const dir = resolve(context.cwd, flags.dir!);
-    const manifest = await localManifest(dir);
-    if (manifest.absent) {
-      throw new UsageError(`component source ${flags.dir}: does not exist`);
+  const { input } = kind.write;
+  if (input.type === 'dir' && flags.dir !== undefined) {
+    const source = await input.read(resolve(context.cwd, flags.dir));
+    if (source === undefined) {
+      throw new UsageError(`${kind.name} source ${flags.dir}: does not exist`);
     }
-    return { dir, manifest };
+    return source;
   }
-  return readYamlInput(context, flags.file!);
+  if (input.type === 'file' && flags.file !== undefined) {
+    return readYamlInput(context, flags.file);
+  }
+  return undefined;
 }
 
 export async function runApply(
   context: HactlContext,
   flags: ApplyFlags,
-  kind: string,
+  name: ApplyKind,
   id: string
 ): Promise<void> {
-  const adapter = adapters[kind]!;
-  checkFlags(adapter, flags, id);
-  adapter.checkId(id);
-  const input = flags.delete === true ? undefined : await readInput(context, adapter, flags);
+  // The positional parser validated `name` with isApplyKind.
+  const kind = writableKind(name);
+  checkFlags(kind, flags, id);
+  kind.write.checkId(id);
+  const input = flags.delete === true ? undefined : await readInput(context, kind, flags);
   const active = await resolveActiveContext(context);
-  if (adapter.usesSsh === true) {
+  if (kind.write.usesSsh === true) {
     requireSshTarget(active.context);
   }
   await withHa(
     context,
-    async ({ session }) => applyItem({ context, active, session }, adapter, flags, id, input),
+    async ({ session }) => applyItem({ context, active, session }, kind, flags, id, input),
     active
   );
 }

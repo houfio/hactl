@@ -1,0 +1,67 @@
+import { byId, compact } from '../cli/util.ts';
+import type { HaReader } from '../ha/http.ts';
+import type { areaRegistry } from '../ha/schemas.ts';
+import { defineKind, type HaEnv } from './kind.ts';
+import { registryHelp, registryRecordHelp, registryWrite } from './registry.ts';
+
+interface Area {
+  readonly id: string;
+  readonly name: string;
+  readonly floor?: string;
+  readonly labels?: readonly string[];
+  readonly aliases?: readonly string[];
+  readonly icon?: string;
+}
+
+export function toAreas(registry: typeof areaRegistry.infer): Area[] {
+  return registry
+    .map((area) =>
+      compact({
+        id: area.area_id,
+        name: area.name,
+        floor: area.floor_id ?? undefined,
+        labels: area.labels,
+        aliases: area.aliases,
+        icon: area.icon ?? undefined
+      })
+    )
+    .sort(byId);
+}
+
+/** The id/name texts other kinds match an `area` against in `hactl search`. */
+export async function areaTexts(
+  read: HaReader
+): Promise<(id: string | undefined) => (string | undefined)[]> {
+  const names = new Map((await read('areaRegistry')).map((area) => [area.area_id, area.name]));
+  return (id) => (id === undefined ? [] : [id, names.get(id)]);
+}
+
+const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
+  new Set((await env.read('areaRegistry')).map((entry) => entry.area_id));
+
+export const area = defineKind({
+  name: 'area',
+  plural: 'areas',
+  get: {
+    brief: 'List areas, or show one',
+    help: registryHelp(['id', 'name', 'floor'], '"labels", "aliases" and "icon"'),
+    idBrief: 'Area ID',
+    list: async (env) => toAreas(await env.read('areaRegistry')),
+    summary: ['id', 'name', 'floor']
+  },
+  write: {
+    order: 5,
+    help: registryRecordHelp,
+    input: { type: 'file' },
+    ...registryWrite('area')
+  },
+  reference: { keys: ['area_id'], ids },
+  related: { ids },
+  async search(env) {
+    return toAreas(await env.read('areaRegistry')).map((entry) => ({
+      id: entry.id,
+      name: entry.name,
+      texts: entry.aliases ?? []
+    }));
+  }
+});

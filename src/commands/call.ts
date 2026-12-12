@@ -2,6 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { HaError, NotFoundError, TimeoutError, UsageError } from '../cli/errors.ts';
+import { getJson, parseResult, withHa } from '../ha/http.ts';
 import {
   buildServiceData,
   checkTargets,
@@ -12,8 +13,7 @@ import {
   targetedEntities,
   type ServiceFlags,
   type ServiceId
-} from '../concepts/service.ts';
-import { getJson, parseResult, withHa } from '../ha/http.ts';
+} from '../kinds/service.ts';
 import { resolveActiveContext, type ActiveContext } from '../local/active.ts';
 
 interface CallFlags extends ServiceFlags {

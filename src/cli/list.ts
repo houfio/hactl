@@ -1,5 +1,3 @@
-import type { HactlContext } from './context.ts';
-import { printJson } from './context.ts';
 import {
   AdminRequiredError,
   HaCommandError,
@@ -8,24 +6,7 @@ import {
   UsageError
 } from './errors.ts';
 
-export function printItems<T extends { readonly id: string }>(
-  context: HactlContext,
-  items: readonly T[],
-  id: string | undefined,
-  kind: string,
-  summary: (item: T) => Partial<T>,
-  { count, limit }: ListFlags
-): void {
-  if (count === true) {
-    printJson(context, { count: items.length });
-    return;
-  }
-  const list = limit === undefined ? items : items.slice(0, limit);
-  const found = id === undefined ? list.map(summary) : findById(items, id, kind);
-  printJson(context, found);
-}
-
-export function findById<T extends { readonly id: string }>(
+export function findById<T extends { readonly id?: string | undefined }>(
   items: readonly T[],
   id: string,
   kind: string
@@ -42,9 +23,6 @@ export function pick<T extends object, K extends keyof T>(item: T, keys: readonl
     keys.filter((key) => key in item).map((key) => [key, item[key]])
   ) as Pick<T, K>;
 }
-
-export const idParameter = (brief: string) =>
-  ({ brief, placeholder: 'id', parse: String, optional: true }) as const;
 
 export const filterFlag = (brief: string, placeholder: string) =>
   ({ kind: 'parsed', parse: String, optional: true, brief, placeholder }) as const;

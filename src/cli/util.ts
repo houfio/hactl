@@ -31,6 +31,37 @@ export function compact<T extends object>(value: T): Compact<T> {
   ) as Compact<T>;
 }
 
+const joinItems = (items: readonly string[], conjunction: string): string =>
+  items.length <= 1
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} ${conjunction} ${items[items.length - 1]}`;
+
+/** `['a','b','c']` → `a, b or c`. */
+export const joinOr = (items: readonly string[]): string => joinItems(items, 'or');
+
+/** `['a','b','c']` → `a, b and c`. */
+export const joinAnd = (items: readonly string[]): string => joinItems(items, 'and');
+
+/** Greedy word wrap at `width` columns, for generated help paragraphs. */
+export function wrapText(paragraph: string, width = 78): string {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of paragraph.split(' ')) {
+    if (line === '') {
+      line = word;
+    } else if (line.length + 1 + word.length <= width) {
+      line += ` ${word}`;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line !== '') {
+    lines.push(line);
+  }
+  return lines.join('\n');
+}
+
 export const byId = <T extends { readonly id: string }>(a: T, b: T) => a.id.localeCompare(b.id);
 export const flag = (value: string | null | undefined): true | undefined =>
   value === undefined || value === null ? undefined : true;

@@ -1,18 +1,21 @@
-import { buildCommand } from '@stricli/core';
-import { rejectYamlCollision } from '../apply/refs.ts';
-import { configHash, referencesOf, type ConfigKind } from '../apply/store.ts';
-import type { KindAdapter } from '../apply/types.ts';
-import { printJson, type HactlContext } from '../cli/context.ts';
-import { HaError, NotFoundError } from '../cli/errors.ts';
-import { checkListFlags, idParameter, listFlags, type ListFlags } from '../cli/list.ts';
+import { configHash, referencesOf } from '../apply/store.ts';
+import type { LiveRead } from '../apply/types.ts';
+import { ConflictError, HaError, NotFoundError, UsageError } from '../cli/errors.ts';
 import { isObject, text } from '../cli/util.ts';
 import { compact } from '../cli/util.ts';
-import { getJson, withHa } from '../ha/http.ts';
-import { type ActiveContext, resolveActiveContext } from '../local/active.ts';
-import type { Concept } from './index.ts';
+import { getJson, readHa } from '../ha/http.ts';
+import type { HaSession } from '../ha/websocket.ts';
+import type { ActiveContext } from '../local/active.ts';
+import { entityIds } from './entity.ts';
+import { referenceRules } from './index.ts';
+import { defineKind, type Kind, type WriteEnv, type WriteMethods } from './kind.ts';
+
+/** The three automation-layer config kinds HA's editor UI manages. */
+const configKinds = ['automation', 'script', 'scene'] as const;
+type ConfigKind = (typeof configKinds)[number];
 
 /** Where an entity of `kind` carries its editor config id: the `id` attribute, except scripts use the object id. */
-export function entityConfigId(
+function entityConfigId(
   kind: ConfigKind,
   entityId: string,
   attributes: Readonly<Record<string, unknown>>
@@ -21,6 +24,41 @@ export function entityConfigId(
     return entityId.split('.')[1];
   }
   return typeof attributes['id'] === 'string' ? attributes['id'] : undefined;
+}
+
+/** Refuses a create over a same-id YAML-defined entity. */
+export async function rejectYamlCollision(
+  session: HaSession,
+  kind: ConfigKind,
+  id: string
+): Promise<void> {
+  const states = await readHa(session, 'states');
+  const matchingState = states.find(
+    (state) =>
+      state.entity_id.startsWith(`${kind}.`) &&
+      entityConfigId(kind, state.entity_id, state.attributes) === id
+  );
+  let yamlEntityId = matchingState?.entity_id;
+  if (
+    yamlEntityId === undefined &&
+    kind === 'script' &&
+    states.some((state) => state.entity_id.startsWith('script.'))
+  ) {
+    const entries = await readHa(session, 'entityRegistry');
+    const entry = entries.find(
+      (item) =>
+        item.entity_id.startsWith('script.') && item.platform === 'script' && item.unique_id === id
+    );
+    if (entry !== undefined && states.some((state) => state.entity_id === entry.entity_id)) {
+      yamlEntityId = entry.entity_id;
+    }
+  }
+  if (yamlEntityId !== undefined) {
+    throw new ConflictError(
+      `${kind} "${id}" is already defined in YAML as ${yamlEntityId}`,
+      'Use a different config ID, or edit the existing definition in YAML.'
+    );
+  }
 }
 
 const sectionKeys: Readonly<Record<string, string>> = {
@@ -61,7 +99,7 @@ const renameService = (value: unknown): unknown => {
  * Automations and scripts have every step's `service` key renamed to `action`,
  * recursively, except inside the keys in serviceRenameSkips.
  */
-export const storedForm = (kind: ConfigKind, id: string, config: unknown): unknown => {
+const storedForm = (kind: ConfigKind, id: string, config: unknown): unknown => {
   const shaped =
     !isObject(config) || kind === 'scene'
       ? config
@@ -105,7 +143,7 @@ async function configRequest(
 }
 
 /** `null` when no editor-managed config with this id exists. */
-export function fetchConfig(
+function fetchConfig(
   fetchFn: typeof fetch,
   active: ActiveContext,
   kind: ConfigKind,
@@ -114,35 +152,45 @@ export function fetchConfig(
   return configRequest(fetchFn, active, kind, id, { onNotFound: () => null });
 }
 
-export const editorAdapter = (kind: ConfigKind): KindAdapter => ({
-  kind,
-  input: 'file',
+const editorRead = async (
+  env: WriteEnv,
+  kind: ConfigKind,
+  id: string
+): Promise<LiveRead<unknown, unknown>> => {
+  const config = await fetchConfig(env.context.fetch, env.active, kind, id);
+  if (config === null) {
+    return { absent: true };
+  }
+  return {
+    absent: false,
+    form: storedForm(kind, id, config),
+    // The stored config hash: the value `get <kind> <id>` prints for --if-hash.
+    hash: configHash(config),
+    raw: config
+  };
+};
+
+const editorWrite = (
+  kind: ConfigKind
+): WriteMethods<unknown, unknown, Record<string, unknown>, Record<string, unknown>> => ({
   canCreate: true,
   canDelete: true,
 
   checkId() {},
 
-  async read({ context, active }, id) {
-    const config = await fetchConfig(context.fetch, active, kind, id);
-    if (config === null) {
-      return { absent: true };
-    }
-    return {
-      absent: false,
-      form: storedForm(kind, id, config),
-      // The stored config hash: the value `get <kind> <id>` prints for --if-hash.
-      hash: configHash(config),
-      raw: config
-    };
-  },
+  read: (env, id) => editorRead(env, kind, id),
 
   async prepare(_env, id, input) {
-    return { form: storedForm(kind, id, input), write: input, refs: referencesOf(input) };
+    return {
+      form: storedForm(kind, id, input),
+      write: input,
+      refs: referencesOf(input, referenceRules)
+    };
   },
 
   async check({ session }, id, operation) {
     if (operation === 'create') {
-      await rejectYamlCollision(session!, kind, id);
+      await rejectYamlCollision(session, kind, id);
     }
   },
 
@@ -205,14 +253,29 @@ const resources: Record<'automations' | 'scripts' | 'scenes', ConfigResource> = 
   }
 };
 
-function configResourceCommand(resource: ConfigResource) {
-  const { kind, plural } = resource;
-  return buildCommand<ListFlags, [string | undefined], HactlContext>({
-    docs: {
-      brief: `List ${plural}, or show one's full config`,
-      fullDescription: `List ${plural}, or show one's full config
+interface EditorSummary {
+  readonly id?: string | undefined;
+  readonly entity: string;
+  readonly name?: string;
+  readonly state?: string;
+  readonly lastTriggered?: string;
+  readonly hash?: string;
+}
 
-Without an ID, prints a JSON array of ${plural} sorted by "entity":
+const editorKind = (
+  resource: ConfigResource,
+  order: number,
+  syncOrder: number,
+  provides?: (id: string) => readonly { readonly kind: string; readonly id: string }[]
+): Kind => {
+  const { kind, plural } = resource;
+  return defineKind({
+    name: kind,
+    plural,
+    brief: 'editor-managed only',
+    get: {
+      brief: `List ${plural}, or show one's full config`,
+      help: `Without an ID, prints a JSON array of ${plural} sorted by "entity":
 { "id", "entity", "name", "state", "lastTriggered", "hash" } with absent fields
 omitted, or [] if there are no matches. "id" is the editor config ID, "entity" the
 entity ID, and "hash" the SHA-256 of the stored config's canonical JSON (recursively
@@ -239,92 +302,75 @@ Review the output before sharing it.
 
   hactl get ${plural}
   hactl get ${plural} --limit 5
-  hactl get ${plural} evening_lights`
+  hactl get ${plural} evening_lights`,
+      idBrief: `${kind} config ID`,
+      list: async (env): Promise<EditorSummary[]> => {
+        const current = await env.read('states');
+        return current
+          .filter((state) => state.entity_id.startsWith(`${kind}.`))
+          .map((state) =>
+            compact({
+              id: entityConfigId(kind, state.entity_id, state.attributes),
+              entity: state.entity_id,
+              name: text(state.attributes['friendly_name']),
+              state: state.state,
+              lastTriggered: text(state.attributes['last_triggered'])
+            })
+          )
+          .sort((a, b) => a.entity.localeCompare(b.entity));
+      },
+      summary: ['id', 'entity', 'name', 'state', 'lastTriggered', 'hash'],
+      enrich: (env, items) =>
+        mapWithLimit(items, 8, async (item) => {
+          const config =
+            item.id === undefined
+              ? null
+              : await fetchConfig(env.context.fetch, env.active, kind, item.id);
+          return Object.assign(item, config === null ? {} : { hash: configHash(config) });
+        }),
+      one: async (env, id) => {
+        const current = await env.read('states');
+        const live = await editorRead(env, kind, id);
+        if (live.absent) {
+          throw new NotFoundError(
+            `${kind} "${id}" does not exist`,
+            `Run \`hactl get ${plural}\` to find a config ID with a hash.`
+          );
+        }
+        const entity = current
+          .filter((state) => state.entity_id.startsWith(`${kind}.`))
+          .find((state) => entityConfigId(kind, state.entity_id, state.attributes) === id);
+        return compact({
+          id,
+          entity: entity?.entity_id,
+          name: text(entity?.attributes['friendly_name']),
+          state: entity?.state,
+          lastTriggered: text(entity?.attributes['last_triggered']),
+          hash: live.hash,
+          config: live.raw
+        });
+      }
     },
-    parameters: {
-      flags: { ...listFlags },
-      positional: { kind: 'tuple', parameters: [idParameter(`${kind} config ID`)] }
+    write: {
+      order,
+      help: 'editor-managed configs; the file is the config\nHA stores, e.g. {"trigger": ..., "action": ...}',
+      input: { type: 'file' },
+      ...editorWrite(kind)
     },
-    async func(this: HactlContext, flags, id) {
-      checkListFlags(flags, id);
-      const active = await resolveActiveContext(this);
-      await withHa(
-        this,
-        async ({ read }) => {
-          const current = await read('states');
-          const entities = current.filter((state) => state.entity_id.startsWith(`${kind}.`));
-          if (id !== undefined) {
-            const live = await editorAdapter(kind).read({ context: this, active }, id);
-            if (live.absent) {
-              throw new NotFoundError(
-                `${kind} "${id}" does not exist`,
-                `Run \`hactl get ${plural}\` to find a config ID with a hash.`
-              );
-            }
-            const entity = entities.find(
-              (state) => entityConfigId(kind, state.entity_id, state.attributes) === id
-            );
-            printJson(
-              this,
-              compact({
-                id,
-                entity: entity?.entity_id,
-                name: text(entity?.attributes['friendly_name']),
-                state: entity?.state,
-                lastTriggered: text(entity?.attributes['last_triggered']),
-                hash: live.hash,
-                config: live.raw
-              })
-            );
-            return;
-          }
-          const items = entities
-            .map((state) =>
-              compact({
-                id: entityConfigId(kind, state.entity_id, state.attributes),
-                entity: state.entity_id,
-                name: text(state.attributes['friendly_name']),
-                state: state.state,
-                lastTriggered: text(state.attributes['last_triggered'])
-              })
-            )
-            .sort((a, b) => a.entity.localeCompare(b.entity));
-          if (flags.count === true) {
-            printJson(this, { count: items.length });
-            return;
-          }
-          const listed = flags.limit === undefined ? items : items.slice(0, flags.limit);
-          const summaries = await mapWithLimit(listed, 8, async (item) => {
-            const config =
-              item.id === undefined ? null : await fetchConfig(this.fetch, active, kind, item.id);
-            return Object.assign(item, config === null ? {} : { hash: configHash(config) });
-          });
-          printJson(this, summaries);
-        },
-        active
-      );
+    sync: { folder: plural, order: syncOrder, ...(provides === undefined ? {} : { provides }) },
+    related: {
+      checkId: (id) => {
+        if (!id.startsWith(`${kind}.`)) {
+          throw new UsageError(`the ID for ${kind} must be an entity ID such as ${kind}.name`);
+        }
+      },
+      ids: entityIds
     }
   });
-}
+};
 
-const editorConcept = (resource: ConfigResource, order: number, syncOrder: number): Concept => ({
-  name: resource.kind,
-  plural: resource.plural,
-  brief: 'editor-managed only',
-  get: configResourceCommand(resource),
-  apply: { adapter: editorAdapter(resource.kind), order },
-  sync: { folder: resource.plural, file: 'yaml', order: syncOrder }
-});
-
-export const automation = editorConcept(resources.automations, 0, 3);
-export const script = editorConcept(resources.scripts, 1, 1);
-export const scene = editorConcept(resources.scenes, 2, 2);
-
-interface ConfigResource {
-  readonly kind: ConfigKind;
-  readonly plural: string;
-  /** Extra help lines for this kind's follow-up commands. */
-  readonly followUp: string;
-}
-
-/** `task` on each item, at most `limit` in flight. */
+export const automation = editorKind(resources.automations, 0, 3);
+export const script = editorKind(resources.scripts, 1, 1, (id) => [
+  { kind: 'entity', id: `script.${id}` }
+]);
+export const scene = editorKind(resources.scenes, 2, 2);

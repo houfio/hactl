@@ -2,66 +2,61 @@ import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises
 import { join } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { Document, Scalar, parse, visit } from 'yaml';
-import {
-  commitPlan,
-  planApply,
-  previewPlan,
-  type ApplyEnv,
-  type ApplyPlan
-} from '../apply/apply.ts';
+import { commitPlan, planApply, previewPlan, type ApplyPlan } from '../apply/apply.ts';
 import { parseYamlMapping } from '../apply/input.ts';
 import { liveReferences, type ReferenceSets } from '../apply/refs.ts';
 import { configHash } from '../apply/store.ts';
-import type { LiveRead } from '../apply/types.ts';
+import type { LiveRead, PresentLive } from '../apply/types.ts';
 import { type HactlContext, printJson } from '../cli/context.ts';
 import { UsageError, ConfigError, ConflictError, NotFoundError } from '../cli/errors.ts';
-import { errorMessage } from '../cli/util.ts';
+import { errorMessage, joinAnd, joinOr, wrapText } from '../cli/util.ts';
+import { withHa, type Ha } from '../ha/http.ts';
+import { requireSshTarget } from '../ha/ssh.ts';
 import {
-  componentBytesManifest,
-  componentDomainPattern,
-  componentScope,
-  fetchComponentTree,
-  localManifest,
-  manifestHash,
-  remoteManifest,
-  writeComponentTree
-} from '../concepts/component.ts';
-import { parseHelperId } from '../concepts/helper.ts';
-import {
-  adapters,
   isSyncKind,
-  syncFolders,
+  syncKind,
   syncKinds,
   syncWriteOrder,
+  type Syncable,
   type SyncKind
-} from '../concepts/index.ts';
-import { withHa } from '../ha/http.ts';
-import { requireSshTarget } from '../ha/ssh.ts';
-import type { HaSession } from '../ha/websocket.ts';
+} from '../kinds/index.ts';
+import type { GetEnv, PullOutcome, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { isNotFound, writeJsonFile } from '../local/json-file.ts';
-import { scrubBytes, scrubText } from '../local/secret.ts';
+import { scrubText } from '../local/secret.ts';
+
+const kindNames = joinOr(syncKinds);
+
 const parseKind = (input: string): SyncKind => {
   if (!isSyncKind(input)) {
-    throw new UsageError(
-      `<kind> must be automation, script, scene, helper, dashboard or component, not "${input}"`
-    );
+    throw new UsageError(`<kind> must be ${kindNames}, not "${input}"`);
   }
   return input;
 };
 
-const layout = `The workspace is the current directory: \`automations/<id>.yaml\`,
-\`scripts/<id>.yaml\`, \`scenes/<id>.yaml\`, \`helpers/<domain>.<id>.yaml\`,
-\`dashboards/<url-path>.yaml\` and \`custom_components/<domain>/\` (mirrored
-exactly). Each file holds what \`hactl apply --file\` accepts for its kind, and
-storage configs cannot use \`!secret\`, so pulled files may hold credentials
-such as webhook IDs. \`hactl-lock.json\` records the sha256 hash of each managed
-item's file form as last pulled or pushed — it is how sync sees edits made on the
-other side. Remove an ID from the lock by hand to stop managing it; every other
-file is ignored. Without \`hactl-lock.json\` the directory is not a workspace:
-a bare pull, or a push with no item files, fails with config_error —
-\`hactl sync pull <kind> <id>\` starts one. Committing a \`.hactl.json\`
-("context") in the workspace pins the target context for every clone.`;
+const layoutItems = syncKinds.map((name) => {
+  const kind = syncKind(name);
+  const item = `${kind.sync.folder}/${kind.sync.item ?? '<id>'}`;
+  return `\`${kind.write.input.type === 'dir' ? `${item}/` : `${item}.yaml`}\`${
+    kind.write.input.type === 'dir' ? ' (mirrored exactly)' : ''
+  }`;
+});
+
+const layout = wrapText(
+  `The workspace is the current directory: ${joinAnd(
+    layoutItems
+  )}. Each file holds what \`hactl apply --file\` accepts for its kind, and storage configs cannot use \`!secret\`, so pulled files may hold credentials such as webhook IDs. \`hactl-lock.json\` records the sha256 hash of each managed item's file form as last pulled or pushed — it is how sync sees edits made on the other side. Remove an ID from the lock by hand to stop managing it; every other file is ignored. Without \`hactl-lock.json\` the directory is not a workspace: a bare pull, or a push with no item files, fails with config_error — \`hactl sync pull <kind> <id>\` starts one. Committing a \`.hactl.json\` ("context") in the workspace pins the target context for every clone.`,
+  80
+);
+
+const orderNote = wrapText(
+  `Before writing, every file is parsed and every pre-write check runs — including references, where helpers and scripts the same push creates count as known. Creates and updates run in the order ${syncWriteOrder
+    .map((name) => syncKind(name).plural)
+    .join(
+      ', '
+    )}; deletes in reverse. Each operation is a verified apply and the lock is rewritten after each one, so a stopped push can be rerun.`,
+  80
+);
 
 const pullCommand = buildCommand<{ force?: boolean }, [SyncKind?, string?], HactlContext>({
   docs: {
@@ -103,7 +98,7 @@ this machine — it never writes to Home Assistant and never invokes Git.
       kind: 'tuple',
       parameters: [
         {
-          brief: 'Kind: automation, script, scene, helper, dashboard or component',
+          brief: `Kind: ${kindNames}`,
           placeholder: 'kind',
           parse: parseKind,
           optional: true
@@ -136,11 +131,7 @@ no-op, an unlocked file is a create (an update taking ownership when HA already
 has that ID), and a locked ID without a file is a delete. IDs neither locked
 nor present as files are never read or changed.
 
-Before writing, every file is parsed and every pre-write check runs — including
-references, where helpers and scripts the same push creates count as known.
-Creates and updates run in the order helpers, scripts, scenes, automations,
-dashboards, components; deletes in reverse. Each operation is a verified apply
-and the lock is rewritten after each one, so a stopped push can be rerun.
+${orderNote}
 The first failure stops the push, naming the item and how many operations
 completed. On success prints { "operations", "restartRequired" }: one
 { "kind", "id", "operation" } per write and restartRequired when a component
@@ -220,8 +211,12 @@ const notAWorkspace = (): ConfigError =>
 
 type SyncLock = Partial<Record<SyncKind, Record<string, string>>>;
 
-const itemPath = (kind: SyncKind, id: string): string =>
-  kind === 'component' ? `${syncFolders['component']!}/${id}` : `${syncFolders[kind]!}/${id}.yaml`;
+const itemPath = (name: SyncKind, id: string): string => {
+  const kind = syncKind(name);
+  return kind.write.input.type === 'dir'
+    ? `${kind.sync.folder}/${id}`
+    : `${kind.sync.folder}/${id}.yaml`;
+};
 
 /** Reads `hactl-lock.json`; undefined when the file does not exist. */
 async function readLock(root: string): Promise<SyncLock | undefined> {
@@ -253,7 +248,7 @@ async function readLock(root: string): Promise<SyncLock | undefined> {
     }
     const hashes: Record<string, string> = {};
     for (const [id, hash] of Object.entries(ids)) {
-      if (!validId(kind, id)) {
+      if (!validId(syncKind(kind), id)) {
         throw new ConfigError(`${lockName} "${kind}" has an invalid id: "${id}"`);
       }
       if (typeof hash !== 'string' || !/^[0-9a-f]{64}$/.test(hash)) {
@@ -286,58 +281,65 @@ interface WorkspaceItem {
 
 const genericId = /^[a-z0-9_.-]+$/i;
 
-/** Validates that a file stem or directory name is a usable item id. */
-function validId(kind: SyncKind, name: string): boolean {
-  if (kind === 'helper') {
-    return parseHelperId(name) !== undefined;
+/** The filesystem safety check plus the kind's own `write.checkId`. */
+function validId(kind: Syncable, name: string): boolean {
+  if (name === '.' || name === '..' || !genericId.test(name)) {
+    return false;
   }
-  if (kind === 'component') {
-    return componentDomainPattern.test(name);
+  try {
+    kind.write.checkId(name);
+    return true;
+  } catch (exc) {
+    if (exc instanceof UsageError) {
+      return false;
+    }
+    throw exc;
   }
-  return name !== '.' && name !== '..' && genericId.test(name);
 }
 
 /**
- * Finds the managed candidates under the six kind folders. Anything else in the
+ * Finds the managed candidates under the kind folders. Anything else in the
  * workspace is ignored; a wrong entry inside a kind folder is config_error.
  */
 /* eslint-disable no-await-in-loop -- Entries are checked in sorted order so the first bad one is named. */
 async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
   const items: WorkspaceItem[] = [];
-  for (const kind of syncKinds) {
-    const dir = join(root, syncFolders[kind]!);
-    const folder = await lstat(dir).catch((exc: unknown) => {
+  for (const name of syncKinds) {
+    const kind = syncKind(name);
+    const { folder } = kind.sync;
+    const dir = join(root, folder);
+    const stat = await lstat(dir).catch((exc: unknown) => {
       if (isNotFound(exc)) {
         return undefined;
       }
       throw exc;
     });
-    if (folder === undefined) {
+    if (stat === undefined) {
       continue;
     }
-    if (!folder.isDirectory() || folder.isSymbolicLink()) {
-      throw new ConfigError(`"${syncFolders[kind]!}" is not a directory in this workspace`);
+    if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      throw new ConfigError(`"${folder}" is not a directory in this workspace`);
     }
-    for (const name of (await readdir(dir)).sort()) {
-      const path = join(dir, name);
-      const entry = await lstat(path);
-      const label = `${syncFolders[kind]!}/${name}`;
-      if (kind === 'component') {
-        if (!entry.isDirectory() || entry.isSymbolicLink() || !validId(kind, name)) {
+    for (const entry of (await readdir(dir)).sort()) {
+      const path = join(dir, entry);
+      const item = await lstat(path);
+      const label = `${folder}/${entry}`;
+      if (kind.write.input.type === 'dir') {
+        if (!item.isDirectory() || item.isSymbolicLink() || !validId(kind, entry)) {
           throw new ConfigError(
-            `"${label}" is not a component directory: custom_components holds only <domain>/ directories`
+            `"${label}" is not a ${name} directory: ${folder} holds only ${kind.sync.item ?? '<id>'}/ directories`
           );
         }
-        items.push({ kind, id: name, path });
+        items.push({ kind: name, id: entry, path });
       } else {
-        if (!entry.isFile() || entry.isSymbolicLink() || !name.endsWith('.yaml')) {
+        if (!item.isFile() || item.isSymbolicLink() || !entry.endsWith('.yaml')) {
           throw new ConfigError(`"${label}" is not a <id>.yaml file`);
         }
-        const id = name.slice(0, -'.yaml'.length);
+        const id = entry.slice(0, -'.yaml'.length);
         if (!validId(kind, id)) {
-          throw new ConfigError(`"${label}" does not name a valid ${kind} id`);
+          throw new ConfigError(`"${label}" does not name a valid ${name} id`);
         }
-        items.push({ kind, id, path });
+        items.push({ kind: name, id, path });
       }
     }
   }
@@ -345,9 +347,9 @@ async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
 }
 /* eslint-enable no-await-in-loop */
 
-/** The lock hash of a live read: the manifest hash for a component, else the file form's. */
-function lockHashOf(kind: SyncKind, live: LiveRead & { readonly absent: false }): string {
-  return kind === 'component' ? live.hash : configHash(live.form);
+/** The lock hash of a live read: the kind's own hook, else the file form's hash. */
+function lockHashOf(kind: Syncable, live: PresentLive): string {
+  return kind.sync.lockHash?.(live) ?? configHash(live.form);
 }
 
 interface WorkspaceFileState {
@@ -358,8 +360,9 @@ interface WorkspaceFileState {
 
 /** A file that cannot be parsed into a canonical form counts as locally edited. */
 async function workspaceFileState(
-  env: ApplyEnv,
-  kind: SyncKind,
+  env: GetEnv,
+  name: SyncKind,
+  kind: Syncable,
   id: string,
   file: string,
   live: LiveRead
@@ -374,72 +377,36 @@ async function workspaceFileState(
     throw exc;
   }
   try {
-    const input = parseYamlMapping(text, `"${itemPath(kind, id)}"`);
-    const { form } = await adapters[kind]!.prepare(env, id, input, live);
+    const input = parseYamlMapping(text, `"${itemPath(name, id)}"`);
+    const { form } = await kind.write.prepare(env, id, input, live);
     return { exists: true, hash: configHash(form) };
   } catch {
     return { exists: true };
   }
 }
 
-type PullOutcome =
-  | { readonly result: 'pull'; readonly hash: string }
-  | { readonly result: 'gone'; readonly safe: boolean }
-  | { readonly result: 'skip' };
-
 /**
  * Pulls one live item into the workspace. 'gone' reports whether removing the
  * file is safe; 'skip' is a file with local edits and no --force.
  */
 async function pullItem(
-  env: ApplyEnv,
+  env: GetEnv,
   root: string,
-  kind: SyncKind,
+  name: SyncKind,
   id: string,
   locked: string | undefined,
   force: boolean
 ): Promise<PullOutcome> {
-  const { context, active } = env;
+  const kind = syncKind(name);
+  const { active } = env;
   const dir = await assertFolder(root, kind);
-  if (kind === 'component') {
-    const scope = componentScope(active.context);
-    const target = join(dir, id);
-    const manifest = await remoteManifest(context.ssh, scope, id);
-    const local = await localManifest(target).catch(() => undefined);
-    if (manifest.absent) {
-      const safe =
-        force === true || (local !== undefined && (local.absent || local.hash === locked));
-      return { result: 'gone', safe };
-    }
-    // A matching manifest skips the tree fetch entirely.
-    if (local !== undefined && !local.absent && local.hash === manifest.hash) {
-      return { result: 'pull', hash: manifest.hash };
-    }
-    const edited =
-      local === undefined || (!local.absent && (locked === undefined || local.hash !== locked));
-    if (edited && force !== true) {
-      return { result: 'skip' };
-    }
-    const entries = await fetchComponentTree(context.ssh, scope, id);
-    if (manifestHash(componentBytesManifest(entries)) !== manifest.hash) {
-      throw new ConflictError(`component "${id}" changed while it was being exported`);
-    }
-    const files = entries.map((entry) => ({
-      path: entry.path,
-      bytes: scrubBytes(entry.bytes, active.token)
-    }));
-    await writeComponentTree(
-      target,
-      new Map(files.map((entry) => [entry.path, entry.bytes])),
-      manifestHash(componentBytesManifest(files)),
-      'replace'
-    );
-    return { result: 'pull', hash: manifest.hash };
+  const pull = kind.sync.pull;
+  if (pull !== undefined) {
+    return pull(env, join(dir, id), id, locked, force);
   }
-  const adapter = adapters[kind]!;
-  const live = await adapter.read(env, id);
+  const live = await kind.write.read(env, id);
   const file = join(dir, `${id}.yaml`);
-  const state = await workspaceFileState(env, kind, id, file, live);
+  const state = await workspaceFileState(env, name, kind, id, file, live);
   if (live.absent) {
     return {
       result: 'gone',
@@ -447,7 +414,7 @@ async function pullItem(
     };
   }
   if (live.readOnly !== undefined) {
-    throw new ConflictError(`${kind} "${id}" is ${live.readOnly} and cannot be synced`);
+    throw new ConflictError(`${name} "${id}" is ${live.readOnly} and cannot be synced`);
   }
   const liveHash = configHash(live.form);
   if (state.exists && state.hash === liveHash) {
@@ -493,8 +460,8 @@ function serializeForm(form: unknown): string {
 }
 
 /** The kind folder, refusing a symlink or file that would redirect writes outside it. */
-async function assertFolder(root: string, kind: SyncKind): Promise<string> {
-  const dir = join(root, syncFolders[kind]!);
+async function assertFolder(root: string, kind: Syncable): Promise<string> {
+  const dir = join(root, kind.sync.folder);
   const stat = await lstat(dir).catch((exc: unknown) => {
     if (isNotFound(exc)) {
       return undefined;
@@ -502,7 +469,7 @@ async function assertFolder(root: string, kind: SyncKind): Promise<string> {
     throw exc;
   });
   if (stat !== undefined && (stat.isSymbolicLink() || !stat.isDirectory())) {
-    throw new ConfigError(`"${syncFolders[kind]!}" is not a directory in this workspace`);
+    throw new ConfigError(`"${kind.sync.folder}" is not a directory in this workspace`);
   }
   return dir;
 }
@@ -520,22 +487,24 @@ export async function syncPull(
     throw notAWorkspace();
   }
   const lock = stored ?? {};
+  // The command func rejects a lone <kind> or <id>, so id is present here.
+  const wanted = kind === undefined ? undefined : { kind, id: id! };
   const targets =
-    kind === undefined
+    wanted === undefined
       ? syncKinds.flatMap((k) => Object.keys(lock[k] ?? {}).map((item) => ({ kind: k, id: item })))
-      : [{ kind, id: id! }];
-  if (kind !== undefined) {
-    adapters[kind]!.checkId(id!);
+      : [wanted];
+  if (wanted !== undefined) {
+    syncKind(wanted.kind).write.checkId(wanted.id);
   }
   const active = await resolveActiveContext(context);
-  if (targets.some((target) => adapters[target.kind]!.usesSsh === true)) {
+  if (targets.some((target) => syncKind(target.kind).write.usesSsh === true)) {
     requireSshTarget(active.context);
   }
   const pulled: { kind: SyncKind; id: string }[] = [];
   const removed: { kind: SyncKind; id: string }[] = [];
   const skipped: { kind: SyncKind; id: string }[] = [];
-  const run = async ({ session }: { session: HaSession }): Promise<void> => {
-    const env: ApplyEnv = { context, active, session };
+  const run = async ({ session, read }: Ha): Promise<void> => {
+    const env: GetEnv = { context, active, session, read };
     /* eslint-disable no-await-in-loop -- Pulls run in lock order; the first read failure stops the command. */
     for (const target of targets) {
       const outcome = await pullItem(
@@ -577,22 +546,28 @@ export async function syncPull(
     await writeLock(root, lock);
   };
   await withHa(context, run, active);
-  if (kind === undefined) {
+  if (wanted === undefined) {
     printJson(context, { pulled, removed, skipped });
   } else {
-    printJson(context, { kind, id, path: itemPath(kind, id!) });
+    printJson(context, {
+      kind: wanted.kind,
+      id: wanted.id,
+      path: itemPath(wanted.kind, wanted.id)
+    });
   }
 }
 
-/** The parsed workspace input for one op: a YAML mapping, or the component's dir + manifest. */
+/** The parsed workspace input for one op: a YAML mapping, or a dir kind's `input.read`. */
 async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
-  if (item.kind === 'component') {
+  const kind = syncKind(item.kind);
+  const input = kind.write.input;
+  if (input.type === 'dir') {
     try {
-      const manifest = await localManifest(item.path);
-      if (manifest.absent) {
-        throw new ConfigError(`"custom_components/${item.id}" does not exist`);
+      const source = await input.read(item.path);
+      if (source === undefined) {
+        throw new ConfigError(`"${kind.sync.folder}/${item.id}" does not exist`);
       }
-      return { dir: item.path, manifest };
+      return source;
     } catch (exc) {
       if (exc instanceof UsageError) {
         throw new ConfigError(exc.message);
@@ -660,35 +635,36 @@ export async function syncPush(
   }
 
   const active = await resolveActiveContext(context);
-  if (ops.some((op) => adapters[op.kind]!.usesSsh === true)) {
+  if (ops.some((op) => syncKind(op.kind).write.usesSsh === true)) {
     requireSshTarget(active.context);
   }
 
-  const run = async ({ session }: { session: HaSession }): Promise<void> => {
-    const env: ApplyEnv = { context, active, session };
-    // Prefetch references once; helpers and scripts in the workspace will exist
-    // after the push, so their entity ids count as known.
+  const run = async ({ session }: Ha): Promise<void> => {
+    const env: WriteEnv = { context, active, session };
+    // Prefetch references once; items the same push creates count as known.
     let refSets: ReferenceSets | undefined;
     if (ops.some((op) => !op.remove)) {
       const live = await liveReferences(session);
-      const entity = new Set(live.entity);
+      const merged: Record<string, Set<string>> = Object.fromEntries(
+        Object.entries(live).map(([name, ids]) => [name, new Set(ids)])
+      );
       for (const op of ops) {
-        if (!op.remove && op.kind === 'helper') {
-          entity.add(op.id);
+        if (op.remove) {
+          continue;
         }
-        if (!op.remove && op.kind === 'script') {
-          entity.add(`script.${op.id}`);
+        for (const ref of syncKind(op.kind).sync.provides?.(op.id) ?? []) {
+          (merged[ref.kind] ??= new Set()).add(ref.id);
         }
       }
-      refSets = { ...live, entity };
+      refSets = merged;
     }
 
     /* eslint-disable no-await-in-loop -- Preflight reads run in scan order. */
     const planned: { op: PlannedOp; plan?: ApplyPlan }[] = [];
     for (const op of ops) {
-      const adapter = adapters[op.kind]!;
+      const target = syncKind(op.kind);
       if (op.remove) {
-        const live = await adapter.read(env, op.id);
+        const live = await target.write.read(env, op.id);
         if (live.absent) {
           planned.push({ op: { ...op, alreadyGone: true } });
           continue;
@@ -696,7 +672,7 @@ export async function syncPush(
       }
       planned.push({
         op,
-        plan: await planApply(env, adapter, op.remove, op.id, inputs.get(op), refSets)
+        plan: await planApply(env, target, op.remove, op.id, inputs.get(op), refSets)
       });
     }
     /* eslint-enable no-await-in-loop */
@@ -718,7 +694,7 @@ export async function syncPush(
         locked !== undefined &&
         plan !== undefined &&
         plan.operation !== 'noop' &&
-        (plan.live.absent || lockHashOf(op.kind, plan.live) !== locked)
+        (plan.live.absent || lockHashOf(syncKind(op.kind), plan.live) !== locked)
       );
     });
     const conflicted = new Set(conflicts.map(({ op }) => `${op.kind}:${op.id}`));
@@ -769,24 +745,24 @@ export async function syncPush(
         if (op.alreadyGone === true) {
           delete lock[op.kind]?.[op.id];
         } else if (plan !== undefined && plan.operation !== 'noop') {
-          const { id: writtenId, hash, extras } = await commitPlan(env, plan);
+          const { id: writtenId, back, extras } = await commitPlan(env, plan);
           if (extras['restartRequired'] === true) {
             restartRequired = true;
           }
           operations.push({ kind: op.kind, id: writtenId, operation: plan.operation });
           if (plan.operation === 'delete') {
             delete lock[op.kind]?.[op.id];
-          } else {
+          } else if (back !== undefined) {
             lock[op.kind] = {
               ...(lock[op.kind] ?? {}),
-              [writtenId]: op.kind === 'component' ? hash! : configHash(plan.desired!.form)
+              [writtenId]: lockHashOf(syncKind(op.kind), back)
             };
           }
         } else if (plan !== undefined && plan.live.absent === false) {
           // A noop still records the live hash: takeovers and same edits on both sides.
           lock[op.kind] = {
             ...(lock[op.kind] ?? {}),
-            [op.id]: lockHashOf(op.kind, plan.live)
+            [op.id]: lockHashOf(syncKind(op.kind), plan.live)
           };
         }
         await writeLock(root, lock);

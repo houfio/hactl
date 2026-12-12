@@ -1,22 +1,12 @@
-import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import type { HactlContext } from '../cli/context.ts';
 import { NotFoundError, UsageError, HaCommandError } from '../cli/errors.ts';
-import {
-  checkListFlags,
-  filterFlag,
-  idParameter,
-  listFlags,
-  pick,
-  printItems,
-  type ListFlags
-} from '../cli/list.ts';
+import { filterFlag, type ListFlags } from '../cli/list.ts';
 import { strings, compact, byId } from '../cli/util.ts';
-import { parseResult, type HaReader, withHa } from '../ha/http.ts';
+import { parseResult, type HaReader } from '../ha/http.ts';
 import type { serviceField } from '../ha/schemas.ts';
 import { type services, translations } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import type { Concept } from './index.ts';
+import { defineKind } from './kind.ts';
 
 export interface ServiceId {
   readonly domain: string;
@@ -206,7 +196,7 @@ interface ServiceField {
   readonly selector?: unknown;
 }
 
-interface Service {
+export interface Service {
   readonly id: string;
   readonly name?: string;
   readonly description?: string;
@@ -300,12 +290,14 @@ interface ServiceListFlags extends ListFlags {
   readonly domain?: string;
 }
 
-export const servicesCommand = buildCommand<ServiceListFlags, [string | undefined], HactlContext>({
-  docs: {
-    brief: 'List services, or show one with its fields',
-    fullDescription: `List services, or show one with its fields
+const serviceShape = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
-The service ID is <domain>.<service>, as used by \`hactl call\`.
+export const service = defineKind<ServiceListFlags, Service>({
+  name: 'service',
+  plural: 'services',
+  get: {
+    brief: 'List services, or show one with its fields',
+    help: `The service ID is <domain>.<service>, as used by \`hactl call\`.
 Prints a JSON array sorted by "id", or [] if none match. Each item has "id" plus "name"
 and "description" when available. With an ID, prints one object or fails with not_found.
 hactl requests English translations for missing names and descriptions.
@@ -322,46 +314,42 @@ A service ID adds:
 used with an ID, and they cannot be combined.
 
   hactl get services --domain light
-  hactl get services light.turn_on`
-  },
-  parameters: {
+  hactl get services light.turn_on`,
+    idBrief: 'Service ID in <domain>.<service> form',
     flags: {
-      domain: filterFlag('Only services in this domain, e.g. light', 'domain'),
-      ...listFlags
+      domain: filterFlag('Only services in this domain, e.g. light', 'domain')
     },
-    positional: {
-      kind: 'tuple',
-      parameters: [idParameter('Service ID in <domain>.<service> form')]
-    }
-  },
-  async func(flags, id) {
-    checkListFlags(flags, id);
-    await withHa(this, async ({ session, read }) => {
-      const [result, texts] = await Promise.all([read('services'), serviceTexts(session)]);
+    list: async (env, flags, id) => {
+      const [result, texts] = await Promise.all([env.read('services'), serviceTexts(env.session)]);
       const all = toServices(result, texts);
-      if (id !== undefined && all.some((service) => service.id.startsWith(`${id}.`))) {
+      if (id !== undefined && all.some((item) => item.id.startsWith(`${id}.`))) {
         throw new NotFoundError(
           `service "${id}" does not exist`,
           `List this domain with \`hactl get services --domain ${id}\`.`
         );
       }
-      const found = all.filter(
-        (service) => flags.domain === undefined || service.id.startsWith(`${flags.domain}.`)
+      return all.filter(
+        (item) => flags.domain === undefined || item.id.startsWith(`${flags.domain}.`)
       );
-      printItems(
-        this,
-        found,
-        id,
-        'service',
-        (service) => pick(service, ['id', 'name', 'description']),
-        flags
-      );
-    });
+    },
+    summary: ['id', 'name', 'description']
+  },
+  reference: {
+    keys: ['action', 'service'],
+    accepts: (id) => serviceShape.test(id),
+    ids: async (env) =>
+      new Set(
+        Object.entries(await env.read('services')).flatMap(([domain, definitions]) =>
+          Object.keys(definitions).map((name) => `${domain}.${name}`)
+        )
+      )
+  },
+  async search(env) {
+    const texts = await serviceTexts(env.session);
+    return toServices(await env.read('services'), texts).map((item) => ({
+      id: item.id,
+      name: item.name,
+      texts: [item.description]
+    }));
   }
 });
-
-export const service: Concept = {
-  name: 'service',
-  plural: 'services',
-  get: servicesCommand
-};

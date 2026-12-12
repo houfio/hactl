@@ -1,8 +1,6 @@
-import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { configHash } from '../apply/store.ts';
-import type { ApplyEnv, KindAdapter } from '../apply/types.ts';
-import { type HactlContext, printJson } from '../cli/context.ts';
+import type { ApplyEnv, LiveRead } from '../apply/types.ts';
 import {
   HaCommandError,
   HaError,
@@ -11,23 +9,13 @@ import {
   UnreachableError,
   UsageError
 } from '../cli/errors.ts';
-import {
-  checkDiagnosticsFlags,
-  checkListFlags,
-  filterFlag,
-  findById,
-  idParameter,
-  type ListFlags,
-  listFlags,
-  pick,
-  printItems
-} from '../cli/list.ts';
+import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../cli/list.ts';
 import { byId, compact, flag } from '../cli/util.ts';
-import { getDiagnostics, getJson, parseResult, readHa, withHa } from '../ha/http.ts';
+import { getDiagnostics, getJson, parseResult, readHa } from '../ha/http.ts';
 import type { configEntries } from '../ha/schemas.ts';
 import { nullableText } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import type { Concept } from './index.ts';
+import { defineKind, type GetEnv, type WriteEnv, type WriteMethods } from './kind.ts';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 const configEntry = type({
@@ -103,9 +91,9 @@ const stateReason = (entry: ConfigEntry): string =>
   }`;
 
 /** What the entry reads as after a request that may have run. */
-async function outcomeOf(env: ApplyEnv, id: string): Promise<string> {
+async function outcomeOf(env: WriteEnv, id: string): Promise<string> {
   try {
-    const entry = await readConfigEntry(env.session!, id);
+    const entry = await readConfigEntry(env.session, id);
     return entry === undefined
       ? 'the entry no longer exists'
       : `the entry now reads as state ${stateReason(entry)}`;
@@ -144,30 +132,34 @@ async function impactOf(session: HaSession, id: string): Promise<Impact> {
   };
 }
 
-export const integrationAdapter: KindAdapter = {
-  kind: 'integration',
-  input: 'none',
+/** The config entry in `get integrations <id>` print form, which is also its file form. */
+const readEntry = async (
+  env: WriteEnv,
+  id: string
+): Promise<LiveRead<Record<string, unknown>, ConfigEntry>> => {
+  const entry = await readConfigEntry(env.session, id);
+  if (entry === undefined) {
+    return { absent: true };
+  }
+  const form = entryForm(entry);
+  return { absent: false, form, hash: configHash(form), raw: entry };
+};
+
+const integrationWrite: WriteMethods<Record<string, unknown>, ConfigEntry, unknown, unknown> = {
   canCreate: false,
   canDelete: true,
 
   checkId() {},
 
-  async read({ session }, id) {
-    const entry = await readConfigEntry(session!, id);
-    if (entry === undefined) {
-      return { absent: true };
-    }
-    const form = entryForm(entry);
-    return { absent: false, form, hash: configHash(form), raw: entry };
-  },
+  read: readEntry,
 
   async prepare() {
     throw new UsageError('apply integration only takes --delete');
   },
 
   async diff({ session }, _id, live) {
-    const impact = await impactOf(session!, live.absent ? '' : (live.raw as ConfigEntry).entry_id);
-    const entry = live.absent ? undefined : (live.raw as ConfigEntry);
+    const impact = await impactOf(session, live.absent ? '' : live.raw.entry_id);
+    const entry = live.absent ? undefined : live.raw;
     return {
       diff: {
         entities: { removed: impact.removedEntities },
@@ -195,7 +187,7 @@ export const integrationAdapter: KindAdapter = {
       result,
       `DELETE ${entryApi(id)}`
     );
-    const after = await readConfigEntry(env.session!, id).catch((error: unknown) => {
+    const after = await readConfigEntry(env.session, id).catch((error: unknown) => {
       throw new HaError(
         `cannot verify the removal of "${id}": ${
           error instanceof Error ? error.message : String(error)
@@ -215,84 +207,6 @@ interface IntegrationFlags extends ListFlags {
   readonly domain?: string;
   readonly status?: string;
   readonly diagnostics?: boolean;
-}
-
-export const integrationsCommand = buildCommand<
-  IntegrationFlags,
-  [string | undefined],
-  HactlContext
->({
-  docs: {
-    brief: 'List integration config entries and their states, or show one entry',
-    fullDescription: `List integration config entries and their states, or show one entry
-
-Prints a JSON array sorted by config entry ID. An integration can have multiple
-entries. Fields: "id", "domain", "title", "state", "reason" and "disabled", when
-available. With an entry ID, prints one object plus "source", "supportsUnload" and
-"supportsReconfigure". An ID not found after filtering fails with not_found.
-
---domain and --status match exact values and combine. No matches give []. --limit
-caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
-cannot be combined.
-
---diagnostics needs an entry ID and prints that entry's diagnostics download as
-Home Assistant returns it — the same JSON the UI downloads, unredacted beyond
-what the integration itself redacts. The read needs an admin token, can be
-several megabytes, and fails with not_found when the entry's integration offers
-no config entry diagnostics.
-
-  hactl get integrations --status setup_error
-  hactl get integrations --domain mqtt --count
-  hactl get integrations 01Jexample --diagnostics`
-  },
-  parameters: {
-    flags: {
-      domain: filterFlag('Only entries of this integration domain, e.g. mqtt', 'domain'),
-      status: filterFlag('Only entries in this state, e.g. loaded, setup_error', 'state'),
-      diagnostics: {
-        kind: 'boolean',
-        optional: true,
-        brief: "Print the entry's diagnostics download (admin token, needs an ID)"
-      },
-      ...listFlags
-    },
-    positional: { kind: 'tuple', parameters: [idParameter('Config entry ID')] }
-  },
-  async func(flags, id) {
-    checkListFlags(flags, id);
-    checkDiagnosticsFlags(flags, id, [flags.domain, flags.status]);
-    await withHa(this, async ({ read, active }) => {
-      if (flags.diagnostics === true) {
-        const entry = findById(toIntegrations(await read('configEntries')), id!, 'integration');
-        const handlers = new Map(
-          (await read('diagnostics')).map((item) => [item.domain, item.handlers])
-        );
-        if (handlers.get(entry.domain)?.config_entry !== true) {
-          throw new NotFoundError(`integration "${id}" offers no diagnostics`);
-        }
-        printJson(this, await getDiagnostics(this.fetch, active, id!));
-        return;
-      }
-      const entries = toIntegrations(await read('configEntries')).filter(
-        (entry) =>
-          (flags.domain === undefined || entry.domain === flags.domain) &&
-          (flags.status === undefined || entry.state === flags.status)
-      );
-      printItems(
-        this,
-        entries,
-        id,
-        'integration',
-        (entry) => pick(entry, ['id', 'domain', 'title', 'state', 'reason', 'disabled']),
-        flags
-      );
-    });
-  }
-});
-
-interface IntegrationFlags extends ListFlags {
-  readonly domain?: string;
-  readonly status?: string;
 }
 
 export interface Integration {
@@ -326,15 +240,85 @@ export function toIntegrations(entries: typeof configEntries.infer): Integration
 }
 
 /** Not loaded and not user-disabled: an entry HA could not set up. */
-
-/** Not loaded and not user-disabled: an entry HA could not set up. */
 export function isUnhealthyEntry(entry: (typeof configEntries.infer)[number]): boolean {
   return entry.state !== 'loaded' && entry.disabled_by !== 'user';
 }
 
-export const integration: Concept = {
+const ids = async (env: { read: GetEnv['read'] }): Promise<ReadonlySet<string>> =>
+  new Set((await env.read('configEntries')).map((entry) => entry.entry_id));
+
+export const integration = defineKind<IntegrationFlags, Integration>({
   name: 'integration',
   plural: 'integrations',
-  get: integrationsCommand,
-  apply: { adapter: integrationAdapter, order: 10 }
-};
+  get: {
+    brief: 'List integration config entries and their states, or show one entry',
+    help: `Prints a JSON array sorted by config entry ID. An integration can have multiple
+entries. Fields: "id", "domain", "title", "state", "reason" and "disabled", when
+available. With an entry ID, prints one object plus "source", "supportsUnload" and
+"supportsReconfigure". An ID not found after filtering fails with not_found.
+
+--domain and --status match exact values and combine. No matches give []. --limit
+caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
+cannot be combined.
+
+--diagnostics needs an entry ID and prints that entry's diagnostics download as
+Home Assistant returns it — the same JSON the UI downloads, unredacted beyond
+what the integration itself redacts. The read needs an admin token, can be
+several megabytes, and fails with not_found when the entry's integration offers
+no config entry diagnostics.
+
+  hactl get integrations --status setup_error
+  hactl get integrations --domain mqtt --count
+  hactl get integrations 01Jexample --diagnostics`,
+    idBrief: 'Config entry ID',
+    flags: {
+      domain: filterFlag('Only entries of this integration domain, e.g. mqtt', 'domain'),
+      status: filterFlag('Only entries in this state, e.g. loaded, setup_error', 'state'),
+      diagnostics: {
+        kind: 'boolean',
+        optional: true,
+        brief: "Print the entry's diagnostics download (admin token, needs an ID)"
+      }
+    },
+    check: (flags, id) => checkDiagnosticsFlags(flags, id, [flags.domain, flags.status]),
+    list: async (env, flags) =>
+      toIntegrations(await env.read('configEntries')).filter(
+        (entry) =>
+          (flags.domain === undefined || entry.domain === flags.domain) &&
+          (flags.status === undefined || entry.state === flags.status)
+      ),
+    summary: ['id', 'domain', 'title', 'state', 'reason', 'disabled'],
+    one: async (env, id, flags) => {
+      if (flags.diagnostics !== true) {
+        return undefined;
+      }
+      const entry = findById(toIntegrations(await env.read('configEntries')), id, 'integration');
+      const handlers = new Map(
+        (await env.read('diagnostics')).map((item) => [item.domain, item.handlers])
+      );
+      if (handlers.get(entry.domain)?.config_entry !== true) {
+        throw new NotFoundError(`integration "${id}" offers no diagnostics`);
+      }
+      return getDiagnostics(env.context.fetch, env.active, id);
+    }
+  },
+  write: {
+    order: 10,
+    help: `a config entry id; only --delete, which lists the
+impact in the preview and reports requireRestart`,
+    input: { type: 'none' },
+    ...integrationWrite
+  },
+  related: {
+    // `config_entries/get` is not admin-only, unlike `config_entries/get_single`.
+    itemType: 'config_entry',
+    ids
+  },
+  async search(env) {
+    return toIntegrations(await env.read('configEntries')).map((entry) => ({
+      id: entry.id,
+      name: entry.title,
+      texts: [entry.domain]
+    }));
+  }
+});

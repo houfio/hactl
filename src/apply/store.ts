@@ -2,12 +2,6 @@ import { isDeepStrictEqual } from 'node:util';
 import { compact } from '../cli/util.ts';
 import { isObject, sha256, strings } from '../cli/util.ts';
 
-export const configKinds = ['automation', 'script', 'scene'] as const;
-export type ConfigKind = (typeof configKinds)[number];
-
-export const isConfigKind = (kind: string): kind is ConfigKind =>
-  (configKinds as readonly string[]).includes(kind);
-
 const canonicalize = (value: unknown): unknown =>
   Array.isArray(value)
     ? value.map(canonicalize)
@@ -26,28 +20,25 @@ export function configHash(config: unknown): string {
 
 export interface Reference {
   readonly path: string;
-  readonly kind: 'entity' | 'area' | 'device' | 'floor' | 'label' | 'service';
+  /** A kind name (`entity`, `area`, …), from the kinds' `reference.keys`. */
+  readonly kind: string;
   readonly id: string;
 }
 
-const referenceKeys: Readonly<Record<string, Reference['kind']>> = {
-  entity_id: 'entity',
-  area_id: 'area',
-  device_id: 'device',
-  floor_id: 'floor',
-  label_id: 'label',
-  action: 'service',
-  service: 'service'
-};
+/** Which kind a config key's values reference and which values count as its IDs. */
+export interface ReferenceRule {
+  readonly kind: string;
+  readonly accepts: (id: string) => boolean;
+}
 
 const template = /\{\{|\{%/;
-const serviceShape = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
-const collectReferences = (
+/** Every literal reference in a config; Jinja templates are skipped. `rules` comes from the kinds' `reference` declarations. */
+export function referencesOf(
   config: unknown,
-  keys: Readonly<Record<string, Reference['kind']>>,
-  path: string
-): Reference[] => {
+  rules: Readonly<Record<string, ReferenceRule>>,
+  path = ''
+): Reference[] {
   const refs: Reference[] = [];
   const walk = (value: unknown, at: string): void => {
     if (Array.isArray(value)) {
@@ -59,15 +50,11 @@ const collectReferences = (
     }
     for (const [key, item] of Object.entries(value)) {
       const here = at === '' ? key : `${at}.${key}`;
-      const kind = keys[key];
-      if (kind !== undefined) {
+      const rule = rules[key];
+      if (rule !== undefined) {
         for (const id of strings(item)) {
-          if (
-            !template.test(id) &&
-            !(kind === 'entity' && (id === 'all' || id === 'none')) &&
-            !(kind === 'service' && !serviceShape.test(id))
-          ) {
-            refs.push({ path: here, kind, id });
+          if (!template.test(id) && rule.accepts(id)) {
+            refs.push({ path: here, kind: rule.kind, id });
           }
         }
       }
@@ -76,20 +63,6 @@ const collectReferences = (
   };
   walk(config, path);
   return refs;
-};
-
-/** Every literal reference in a config; Jinja templates and HA's `all`/`none` entity_id keywords are skipped. */
-export function referencesOf(config: unknown, path = ''): Reference[] {
-  return collectReferences(config, referenceKeys, path);
-}
-
-/** Cards name entities in `entity`/`entities` too; in automations `entity` is arbitrary event data. */
-export function referencesOfDashboard(config: unknown, path = ''): Reference[] {
-  return collectReferences(
-    config,
-    { ...referenceKeys, entity: 'entity', entities: 'entity' },
-    path
-  );
 }
 
 interface DiffEntry {
@@ -99,7 +72,7 @@ interface DiffEntry {
 }
 
 /** Paths of added, removed and changed values between two configs. */
-export function configDiff(
+function configDiff(
   before: unknown,
   after: unknown,
   project?: (value: unknown) => unknown

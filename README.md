@@ -91,7 +91,7 @@ way, and hactl keeps no backups: keep files in Git. See `hactl apply --help`.
 or device metadata, deletes integration entries, and mirrors custom components
 over SSH. Reloading an integration is `hactl call homeassistant.reload_config_entry`.
 
-`hactl get --help` and `hactl apply --help` list what each concept supports.
+`hactl get --help` and `hactl apply --help` list what each kind supports.
 
 ### Sync a workspace
 

@@ -1,19 +1,9 @@
-import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../cli/context.ts';
-import {
-  checkListFlags,
-  filterFlag,
-  idParameter,
-  type ListFlags,
-  listFlags,
-  printItems
-} from '../cli/list.ts';
+import { filterFlag, type ListFlags } from '../cli/list.ts';
 import { byId, compact } from '../cli/util.ts';
-import { withHa } from '../ha/http.ts';
 import type { repairIssues } from '../ha/schemas.ts';
-import type { Concept } from './index.ts';
+import { defineKind } from './kind.ts';
 
-export interface Repair {
+interface Repair {
   readonly id: string;
   readonly domain: string;
   readonly issueId: string;
@@ -25,7 +15,7 @@ export interface Repair {
   readonly translationPlaceholders?: Readonly<Record<string, unknown>>;
 }
 
-export function toRepairs(file: typeof repairIssues.infer): Repair[] {
+function toRepairs(file: typeof repairIssues.infer): Repair[] {
   return file.issues
     .map((issue) =>
       compact({
@@ -48,12 +38,12 @@ interface RepairFlags extends ListFlags {
   readonly severity?: 'warning' | 'error' | 'critical';
 }
 
-export const repairsCommand = buildCommand<RepairFlags, [string | undefined], HactlContext>({
-  docs: {
+export const repair = defineKind<RepairFlags, Repair>({
+  name: 'repair',
+  plural: 'repairs',
+  get: {
     brief: 'List Repairs issues, or show one',
-    fullDescription: `List Repairs issues, or show one
-
-Prints a JSON array of Repairs issues, ignored ones included, sorted by "id", or []
+    help: `Prints a JSON array of Repairs issues, ignored ones included, sorted by "id", or []
 if none match. With an ID (<domain>/<issue_id>), prints one object. Fields: "id",
 "domain", "issueId", "severity", "isFixable", "ignored", "created", "translationKey"
 and "translationPlaceholders". Absent fields are omitted.
@@ -63,9 +53,8 @@ not_found. --limit caps the sorted list. --count prints {"count": n}. Neither wo
 with an ID, and they cannot be combined.
 
   hactl get repairs --severity critical
-  hactl get repairs mqtt/broker_deprecated`
-  },
-  parameters: {
+  hactl get repairs mqtt/broker_deprecated`,
+    idBrief: 'Issue ID in <domain>/<issue_id> form',
     flags: {
       domain: filterFlag('Only issues of this domain, e.g. mqtt', 'domain'),
       severity: {
@@ -73,26 +62,25 @@ with an ID, and they cannot be combined.
         values: ['warning', 'error', 'critical'],
         optional: true,
         brief: 'Only issues of this severity'
-      },
-      ...listFlags
+      }
     },
-    positional: { kind: 'tuple', parameters: [idParameter('Issue ID in <domain>/<issue_id> form')] }
-  },
-  async func(flags, id) {
-    checkListFlags(flags, id);
-    await withHa(this, async ({ read }) => {
-      const issues = toRepairs(await read('repairIssues')).filter(
+    list: async (env, flags) =>
+      toRepairs(await env.read('repairIssues')).filter(
         (issue) =>
           (flags.domain === undefined || issue.domain === flags.domain) &&
           (flags.severity === undefined || issue.severity === flags.severity)
-      );
-      printItems(this, issues, id, 'repairs issue', (issue) => issue, flags);
-    });
+      ),
+    summary: [
+      'id',
+      'domain',
+      'issueId',
+      'severity',
+      'isFixable',
+      'ignored',
+      'created',
+      'translationKey',
+      'translationPlaceholders'
+    ],
+    itemLabel: 'repairs issue'
   }
 });
-
-export const repair: Concept = {
-  name: 'repair',
-  plural: 'repairs',
-  get: repairsCommand
-};

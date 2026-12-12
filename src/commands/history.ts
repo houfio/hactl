@@ -5,8 +5,8 @@ import { TimeoutError } from '../cli/errors.ts';
 import { listFlags } from '../cli/list.ts';
 import { compact } from '../cli/util.ts';
 import { iso, parseWindow, windowHelp } from '../cli/window.ts';
-import { checkTargets } from '../concepts/service.ts';
 import { parseResult, withHa } from '../ha/http.ts';
+import { checkTargets } from '../kinds/service.ts';
 
 // history/history_during_period always answers with the compressed state keys.
 const historyChange = type({

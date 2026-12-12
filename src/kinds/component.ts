@@ -1,31 +1,28 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { buildCommand } from '@stricli/core';
-import type { KindAdapter } from '../apply/types.ts';
-import { printJson, type HactlContext } from '../cli/context.ts';
+import type { ApplyEnv, LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../cli/errors.ts';
-import { checkListFlags, listFlags, type ListFlags } from '../cli/list.ts';
 import { errorMessage, sha256 } from '../cli/util.ts';
 import { readHa } from '../ha/http.ts';
 import { requireSshTarget, runRemote, shellQuote, type SshRunner } from '../ha/ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from '../ha/tar.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { resolveActiveContext } from '../local/active.ts';
 import type { ContextDefinition } from '../local/contexts.ts';
 import { pathExists } from '../local/json-file.ts';
-import type { Concept } from './index.ts';
+import { scrubBytes } from '../local/secret.ts';
+import { defineKind, type GetEnv, type PullOutcome, type WriteMethods } from './kind.ts';
 
-export const componentDomainPattern = /^[a-z0-9_]+$/;
+const componentDomainPattern = /^[a-z0-9_]+$/;
 
-export interface ComponentFile {
+interface ComponentFile {
   /** Relative to the component root, `/`-separated. */
   readonly path: string;
   readonly size: number;
   readonly sha256: string;
 }
 
-export type ComponentManifest =
+type ComponentManifest =
   | { readonly absent: true; readonly root?: string | undefined }
   | {
       readonly absent: false;
@@ -34,20 +31,20 @@ export type ComponentManifest =
       readonly root?: string | undefined;
     };
 
-export type PresentManifest = ComponentManifest & { readonly absent: false };
+type PresentManifest = ComponentManifest & { readonly absent: false };
 
 /** The SSH scope a component tree is reached through. */
-export interface ComponentScope {
+interface ComponentScope {
   readonly target: string;
   readonly install: ContextDefinition['install'];
 }
 
-export function componentScope(context: ContextDefinition): ComponentScope {
+function componentScope(context: ContextDefinition): ComponentScope {
   return { target: requireSshTarget(context), install: context.install };
 }
 
 /** A fixed hactl-built script runs under `sh -c` on haos, or inside the container on docker. */
-export function remoteCommand(scope: ComponentScope, script: string): string {
+function remoteCommand(scope: ComponentScope, script: string): string {
   const wrapped = `sh -c ${shellQuote(script)}`;
   return scope.install.type === 'docker'
     ? `docker exec -i ${shellQuote(scope.install.container)} ${wrapped}`
@@ -58,7 +55,7 @@ const byUtf8 = (a: string, b: string): number =>
   Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
 
 /** sha256 of the `${sha256}  ${path}` lines of the files sorted by UTF-8 path order. */
-export function manifestHash(files: readonly ComponentFile[]): string {
+function manifestHash(files: readonly ComponentFile[]): string {
   const sorted = [...files].sort((a, b) => byUtf8(a.path, b.path));
   const hash = createHash('sha256');
   for (const file of sorted) {
@@ -190,7 +187,7 @@ exit 0`;
 }
 
 /** Reads the remote component manifest in one SSH call. */
-export async function remoteManifest(
+async function remoteManifest(
   ssh: SshRunner,
   scope: ComponentScope,
   domain: string
@@ -216,7 +213,7 @@ export async function remoteManifest(
 }
 
 /** Reads a local component tree with the same exclusions and refusals as the remote side. */
-export async function localManifest(root: string): Promise<ComponentManifest> {
+async function localManifest(root: string): Promise<ComponentManifest> {
   const fail = (message: string): UsageError =>
     new UsageError(`component source ${root}: ${message}`);
   let stat;
@@ -285,7 +282,7 @@ export async function localManifest(root: string): Promise<ComponentManifest> {
 const describeComponent = (scope: ComponentScope, domain: string): string =>
   `custom_components/${domain} on ${scope.target}`;
 
-export const componentBytesManifest = (entries: readonly TarEntry[]): ComponentFile[] =>
+const componentBytesManifest = (entries: readonly TarEntry[]): ComponentFile[] =>
   entries.map((entry) => ({
     path: entry.path,
     size: entry.bytes.length,
@@ -293,7 +290,7 @@ export const componentBytesManifest = (entries: readonly TarEntry[]): ComponentF
   }));
 
 /** Streams the tree as tar and parses it; exit 4 is absence, any other failure is ha_error. */
-export async function fetchComponentTree(
+async function fetchComponentTree(
   ssh: SshRunner,
   scope: ComponentScope,
   domain: string
@@ -320,13 +317,13 @@ export async function fetchComponentTree(
   }
 }
 
-export interface ComponentDiff {
+interface ComponentDiff {
   readonly added: string[];
   readonly changed: string[];
   readonly removed: string[];
 }
 
-export function diffManifests(desired: ComponentManifest, live: ComponentManifest): ComponentDiff {
+function diffManifests(desired: ComponentManifest, live: ComponentManifest): ComponentDiff {
   const wanted = desired.absent ? [] : desired.files;
   const liveByPath = new Map((live.absent ? [] : live.files).map((file) => [file.path, file]));
   return {
@@ -344,7 +341,7 @@ export function diffManifests(desired: ComponentManifest, live: ComponentManifes
 }
 
 /** Writes `files` to a hidden sibling, verifies the tree against `hash`, then moves it to `target`. */
-export async function writeComponentTree(
+async function writeComponentTree(
   target: string,
   files: ReadonlyMap<string, Buffer>,
   hash: string,
@@ -393,10 +390,7 @@ cd "$base" || exit 5
 find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print | sed 's|^\\./||'`;
 
 /** The domain directories under custom_components, sorted. */
-export async function listComponentDomains(
-  ssh: SshRunner,
-  scope: ComponentScope
-): Promise<string[]> {
+async function listComponentDomains(ssh: SshRunner, scope: ComponentScope): Promise<string[]> {
   const result = await runRemote(ssh, scope.target, remoteCommand(scope, listScript));
   if (result.code !== 0) {
     const detail = result.stderr.trim();
@@ -430,12 +424,17 @@ interface ComponentInput {
   readonly manifest: PresentManifest;
 }
 
+/** The file form: the manifest's file list. */
+interface ComponentForm {
+  readonly files: readonly ComponentFile[];
+}
+
 interface ComponentLive {
   readonly scope: ComponentScope;
   readonly manifest: PresentManifest;
 }
 
-const formOf = (manifest: PresentManifest): unknown => ({ files: manifest.files });
+const formOf = (manifest: PresentManifest): ComponentForm => ({ files: manifest.files });
 
 /** The tar of `manifest` plus `files/<path>` payloads the write script stages. */
 async function componentTar(input: ComponentInput, mtimeSeconds: number): Promise<Buffer> {
@@ -454,10 +453,24 @@ async function componentTar(input: ComponentInput, mtimeSeconds: number): Promis
   return tarBytes([{ path: 'manifest', bytes: manifest }, ...payloads], mtimeSeconds);
 }
 
-export const componentAdapter: KindAdapter = {
-  kind: 'component',
-  input: 'dir',
-  usesSsh: true,
+const componentRead = async (
+  env: ApplyEnv,
+  id: string
+): Promise<LiveRead<ComponentForm, ComponentLive>> => {
+  const scope = componentScope(env.active.context);
+  const manifest = await remoteManifest(env.context.ssh, scope, id);
+  if (manifest.absent) {
+    return { absent: true };
+  }
+  return {
+    absent: false,
+    form: formOf(manifest),
+    hash: manifest.hash,
+    raw: { scope, manifest } satisfies ComponentLive
+  };
+};
+
+const componentWrite: WriteMethods<ComponentForm, ComponentLive, ComponentInput, ComponentInput> = {
   canCreate: true,
   canDelete: true,
 
@@ -469,48 +482,30 @@ export const componentAdapter: KindAdapter = {
     }
   },
 
-  async read({ context, active }, id) {
-    const scope = componentScope(active.context);
-    const manifest = await remoteManifest(context.ssh, scope, id);
-    if (manifest.absent) {
-      return { absent: true };
-    }
-    return {
-      absent: false,
-      form: formOf(manifest),
-      hash: manifest.hash,
-      raw: { scope, manifest } satisfies ComponentLive
-    };
-  },
+  read: componentRead,
 
   async prepare(_env, _id, input) {
-    const { manifest } = input as ComponentInput;
+    const { manifest } = input;
     return { form: formOf(manifest), write: input, refs: [] };
   },
 
   async check({ session }, id, operation) {
     if (operation === 'delete') {
-      await componentDeleteBlock(session!, id);
+      await componentDeleteBlock(session, id);
     }
   },
 
   async diff(_env, _id, live, desired) {
-    const liveManifest = live.absent
-      ? ({ absent: true } satisfies ComponentManifest)
-      : (live.raw as ComponentLive).manifest;
-    const desiredManifest =
-      desired === undefined
-        ? ({ absent: true } satisfies ComponentManifest)
-        : (desired.write as ComponentInput).manifest;
+    const liveManifest: ComponentManifest = live.absent ? { absent: true } : live.raw.manifest;
+    const desiredManifest: ComponentManifest =
+      desired === undefined ? { absent: true } : desired.write.manifest;
     return { diff: diffManifests(desiredManifest, liveManifest) };
   },
 
   async write({ context, active }, id, desired, live) {
     const scope = componentScope(active.context);
     const describe = describeComponent(scope, id);
-    const liveManifest: ComponentManifest = live.absent
-      ? { absent: true }
-      : (live.raw as ComponentLive).manifest;
+    const liveManifest: ComponentManifest = live.absent ? { absent: true } : live.raw.manifest;
     const expected = liveManifest.absent ? 'absent' : liveManifest.hash;
     const result =
       desired === undefined
@@ -522,10 +517,7 @@ export const componentAdapter: KindAdapter = {
         : await context.ssh(
             scope.target,
             remoteCommand(scope, writeScript(id, expected)),
-            await componentTar(
-              desired.write as ComponentInput,
-              Math.floor(context.now().getTime() / 1000)
-            )
+            await componentTar(desired.write, Math.floor(context.now().getTime() / 1000))
           );
     if (result.code === guardMismatch) {
       throw new ConflictError(
@@ -544,12 +536,55 @@ export const componentAdapter: KindAdapter = {
   }
 };
 
-export const componentsCommand = buildCommand<ListFlags, [string | undefined], HactlContext>({
-  docs: {
-    brief: 'List installed custom components, or show the file manifest of one',
-    fullDescription: `List installed custom components, or show the file manifest of one
+/** `sync pull` of one component: mirrors the live tree into `dir` and reports the lock outcome. */
+async function pullComponent(
+  env: GetEnv,
+  dir: string,
+  id: string,
+  locked: string | undefined,
+  force: boolean
+): Promise<PullOutcome> {
+  const { context, active } = env;
+  const scope = componentScope(active.context);
+  const manifest = await remoteManifest(context.ssh, scope, id);
+  const local = await localManifest(dir).catch(() => undefined);
+  if (manifest.absent) {
+    const safe = force === true || (local !== undefined && (local.absent || local.hash === locked));
+    return { result: 'gone', safe };
+  }
+  // A matching manifest skips the tree fetch entirely.
+  if (local !== undefined && !local.absent && local.hash === manifest.hash) {
+    return { result: 'pull', hash: manifest.hash };
+  }
+  const edited =
+    local === undefined || (!local.absent && (locked === undefined || local.hash !== locked));
+  if (edited && force !== true) {
+    return { result: 'skip' };
+  }
+  const entries = await fetchComponentTree(context.ssh, scope, id);
+  if (manifestHash(componentBytesManifest(entries)) !== manifest.hash) {
+    throw new ConflictError(`component "${id}" changed while it was being exported`);
+  }
+  const files = entries.map((entry) => ({
+    path: entry.path,
+    bytes: scrubBytes(entry.bytes, active.token)
+  }));
+  await writeComponentTree(
+    dir,
+    new Map(files.map((entry) => [entry.path, entry.bytes])),
+    manifestHash(componentBytesManifest(files)),
+    'replace'
+  );
+  return { result: 'pull', hash: manifest.hash };
+}
 
-Without a domain, prints a JSON array sorted by "id" of the domain directories
+export const component = defineKind({
+  name: 'component',
+  plural: 'components',
+  get: {
+    ssh: true,
+    brief: 'List installed custom components, or show the file manifest of one',
+    help: `Without a domain, prints a JSON array sorted by "id" of the domain directories
 under custom_components on the instance, or [] if none exist. With a domain,
 prints { "id", "hash", "files" }: "files" is the sorted manifest of
 { "path", "sha256" } entries, ignoring __pycache__ folders and *.pyc files, and
@@ -561,55 +596,52 @@ ssh_not_configured. --limit caps the list. --count prints {"count": n}. Neither
 works with a domain, and they cannot be combined.
 
   hactl get components
-  hactl get components my_integration`
-  },
-  parameters: {
-    flags: { ...listFlags },
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        {
-          brief: 'Component domain under custom_components',
-          placeholder: 'domain',
-          parse: String,
-          optional: true
-        }
-      ]
-    }
-  },
-  async func(this: HactlContext, flags, domain) {
-    checkListFlags(flags, domain);
-    if (domain !== undefined) {
-      componentAdapter.checkId(domain);
-    }
-    const active = await resolveActiveContext(this);
-    const scope = componentScope(active.context);
-    if (domain === undefined) {
-      const domains = (await listComponentDomains(this.ssh, scope)).map((id) => ({ id }));
-      if (flags.count === true) {
-        printJson(this, { count: domains.length });
-        return;
+  hactl get components my_integration`,
+    idBrief: 'Component domain under custom_components',
+    idPlaceholder: 'domain',
+    check: (_flags, domain) => {
+      if (domain !== undefined) {
+        componentWrite.checkId(domain);
       }
-      printJson(this, flags.limit === undefined ? domains : domains.slice(0, flags.limit));
-      return;
+    },
+    list: async (env) =>
+      (await listComponentDomains(env.context.ssh, componentScope(env.active.context))).map(
+        (id) => ({ id })
+      ),
+    summary: ['id'],
+    one: async (env, domain) => {
+      const live = await componentRead(env, domain);
+      if (live.absent) {
+        throw new NotFoundError(`component "${domain}" is not installed`);
+      }
+      const { files } = live.form;
+      return {
+        id: domain,
+        hash: live.hash,
+        files: files.map((file) => ({ path: file.path, sha256: file.sha256 }))
+      };
     }
-    const live = await componentAdapter.read({ context: this, active }, domain);
-    if (live.absent) {
-      throw new NotFoundError(`component "${domain}" is not installed`);
-    }
-    const { files } = live.form as { files: ComponentFile[] };
-    printJson(this, {
-      id: domain,
-      hash: live.hash,
-      files: files.map((file) => ({ path: file.path, sha256: file.sha256 }))
-    });
+  },
+  write: {
+    order: 11,
+    help: `a custom_components/<domain> tree; takes
+--dir <path> instead of --file and mirrors it
+exactly, removing live files the tree omits`,
+    input: {
+      type: 'dir',
+      read: async (dir) => {
+        const manifest = await localManifest(dir);
+        return manifest.absent ? undefined : ({ dir, manifest } satisfies ComponentInput);
+      }
+    },
+    usesSsh: true,
+    ...componentWrite
+  },
+  sync: {
+    folder: 'custom_components',
+    order: 5,
+    item: '<domain>',
+    lockHash: (live) => live.hash,
+    pull: pullComponent
   }
 });
-
-export const component: Concept = {
-  name: 'component',
-  plural: 'components',
-  get: componentsCommand,
-  apply: { adapter: componentAdapter, order: 11 },
-  sync: { folder: 'custom_components', file: 'dir', order: 5 }
-};

@@ -1,8 +1,6 @@
-import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
-import { configHash, referencesOfDashboard } from '../apply/store.ts';
-import type { KindAdapter } from '../apply/types.ts';
-import { printJson, type HactlContext } from '../cli/context.ts';
+import { configHash, referencesOf, type ReferenceRule } from '../apply/store.ts';
+import type { LiveRead } from '../apply/types.ts';
 import {
   ConflictError,
   HaCommandError,
@@ -10,13 +8,13 @@ import {
   UsageError,
   NotFoundError
 } from '../cli/errors.ts';
-import { checkListFlags, listFlags, type ListFlags } from '../cli/list.ts';
 import { compact } from '../cli/util.ts';
 import { isObject } from '../cli/util.ts';
-import { parseResult, withHa } from '../ha/http.ts';
+import { parseResult } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { resolveActiveContext } from '../local/active.ts';
-import type { Concept } from './index.ts';
+import { entityReference } from './entity.ts';
+import { referenceRules } from './index.ts';
+import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
 
 const dashboardEntrySchema = type({
   'id?': 'string',
@@ -36,7 +34,7 @@ const recoveryConfigSchema = type({
   'recovery_mode?': 'boolean'
 });
 
-export interface DashboardSummary {
+interface DashboardSummary {
   readonly id: string;
   readonly itemId?: string;
   readonly title?: string;
@@ -46,28 +44,28 @@ export interface DashboardSummary {
   readonly mode: 'storage' | 'yaml';
 }
 
-export interface DashboardMeta {
+interface DashboardMeta {
   readonly title: string | null;
   readonly icon: string | null;
   readonly sidebar: boolean;
   readonly requireAdmin: boolean;
 }
 
-export interface DashboardData {
+interface DashboardData {
   readonly meta: DashboardMeta;
   readonly body: unknown;
 }
 
-export const metaOf = (dashboard: DashboardSummary): DashboardMeta => ({
+const metaOf = (dashboard: DashboardSummary): DashboardMeta => ({
   title: dashboard.title ?? null,
   icon: dashboard.icon ?? null,
   sidebar: dashboard.sidebar ?? true,
   requireAdmin: dashboard.requireAdmin ?? false
 });
 
-export type DashboardBody = Readonly<Record<string, unknown>> | string;
+type DashboardBody = Readonly<Record<string, unknown>> | string;
 
-export type DashboardReadResult =
+type DashboardReadResult =
   | { readonly absent: true }
   | {
       readonly absent: false;
@@ -155,7 +153,7 @@ const bodiesSame = (a: unknown, b: unknown): boolean => configHash(a) === config
 const dashboardFileFields = new Set(['title', 'icon', 'sidebar', 'requireAdmin', 'config']);
 
 /** The file form of a stored dashboard: { title, icon, sidebar, requireAdmin, config? }. */
-export const dashboardForm = (data: DashboardData): Record<string, unknown> => ({
+const dashboardForm = (data: DashboardData): Record<string, unknown> => ({
   title: data.meta.title,
   icon: data.meta.icon,
   sidebar: data.meta.sidebar,
@@ -199,43 +197,57 @@ const dashboardMetaOf = (file: Record<string, unknown>): DashboardMeta => {
   };
 };
 
-export const dashboardAdapter: KindAdapter = {
-  kind: 'dashboard',
-  input: 'file',
+const dashboardRead = async (
+  env: WriteEnv,
+  id: string
+): Promise<LiveRead<Record<string, unknown>, DashboardLive>> => {
+  await assertNotRecoveryMode(env.session);
+  const dashboards = await listDashboards(env.session);
+  const dashboard = dashboards.find((item) => item.id === id);
+  if (dashboard === undefined) {
+    return { absent: true } as const;
+  }
+  const read = await readDashboardBody(env.session, dashboard, false);
+  const data: DashboardData = {
+    meta: metaOf(dashboard),
+    body: read.absent ? null : read.body
+  };
+  const form = dashboardForm(data);
+  return {
+    absent: false,
+    form,
+    hash: configHash(form),
+    readOnly: dashboard.mode === 'storage' ? undefined : 'in YAML mode',
+    raw: {
+      itemId: dashboard.itemId ?? id,
+      mode: dashboard.mode,
+      data
+    }
+  };
+};
+
+/** Cards name entities in `entity`/`entities` too; in automations `entity` is arbitrary event data. */
+const dashboardRules = (): Readonly<Record<string, ReferenceRule>> => ({
+  ...referenceRules,
+  entity: entityReference,
+  entities: entityReference
+});
+
+const dashboardWrite: WriteMethods<
+  Record<string, unknown>,
+  DashboardLive,
+  DashboardData,
+  Record<string, unknown>
+> = {
   canCreate: true,
   canDelete: true,
 
   // HA only requires a hyphen on create, which the check hook enforces.
   checkId() {},
 
-  async read({ session }, id) {
-    await assertNotRecoveryMode(session!);
-    const dashboards = await listDashboards(session!);
-    const dashboard = dashboards.find((item) => item.id === id);
-    if (dashboard === undefined) {
-      return { absent: true };
-    }
-    const read = await readDashboardBody(session!, dashboard, false);
-    const data: DashboardData = {
-      meta: metaOf(dashboard),
-      body: read.absent ? null : read.body
-    };
-    const form = dashboardForm(data);
-    return {
-      absent: false,
-      form,
-      hash: configHash(form),
-      readOnly: dashboard.mode === 'storage' ? undefined : 'in YAML mode',
-      raw: {
-        itemId: dashboard.itemId ?? id,
-        mode: dashboard.mode,
-        data
-      } satisfies DashboardLive
-    };
-  },
+  read: dashboardRead,
 
-  async prepare(_env, _id, input) {
-    const file = input as Record<string, unknown>;
+  async prepare(_env, _id, file) {
     for (const key of Object.keys(file)) {
       if (!dashboardFileFields.has(key)) {
         throw new UsageError(
@@ -249,22 +261,22 @@ export const dashboardAdapter: KindAdapter = {
     return {
       form: dashboardForm(desired),
       write: desired,
-      refs: isObject(body) ? referencesOfDashboard(body) : []
+      refs: isObject(body) ? referencesOf(body, dashboardRules()) : []
     };
   },
 
   async check({ session }, id, operation, _live, desired) {
-    if (operation !== 'create') {
+    if (operation !== 'create' || desired === undefined) {
       return;
     }
-    const meta = (desired!.write as DashboardData).meta;
+    const meta = desired.write.meta;
     if (meta.title === null) {
       throw new UsageError('creating a dashboard requires "title" in the file');
     }
     if (!id.includes('-')) {
       throw new UsageError(`dashboard URL path "${id}" must contain a hyphen`);
     }
-    if ((await panels(session!)).has(id)) {
+    if ((await panels(session)).has(id)) {
       throw new ConflictError(
         `Home Assistant already serves a panel at "${id}"`,
         'Choose a different URL path, or remove the panel that owns it.'
@@ -274,13 +286,17 @@ export const dashboardAdapter: KindAdapter = {
 
   async write({ session }, id, desired, live) {
     if (desired === undefined) {
-      const { itemId } = live.raw as DashboardLive;
-      await session!.send('lovelace/dashboards/delete', { dashboard_id: itemId });
+      // planApply only plans deletes of present items.
+      if (live.absent) {
+        throw new HaError(`dashboard "${id}" does not exist`);
+      }
+      const { itemId } = live.raw;
+      await session.send('lovelace/dashboards/delete', { dashboard_id: itemId });
       return {};
     }
-    const next = desired.write as DashboardData;
+    const next = desired.write;
     if (live.absent) {
-      await session!.send('lovelace/dashboards/create', {
+      await session.send('lovelace/dashboards/create', {
         url_path: id,
         mode: 'storage',
         title: next.meta.title,
@@ -290,7 +306,7 @@ export const dashboardAdapter: KindAdapter = {
       });
       if (next.body !== null && next.body !== undefined) {
         try {
-          await session!.send('lovelace/config/save', { url_path: id, config: next.body });
+          await session.send('lovelace/config/save', { url_path: id, config: next.body });
         } catch (error) {
           const detail = error instanceof Error ? `: ${error.message}` : '';
           throw new HaError(
@@ -301,9 +317,9 @@ export const dashboardAdapter: KindAdapter = {
       }
       return {};
     }
-    const { itemId, data: liveData } = live.raw as DashboardLive;
+    const { itemId, data: liveData } = live.raw;
     if (!isMetaSame(liveData.meta, next.meta)) {
-      await session!.send('lovelace/dashboards/update', {
+      await session.send('lovelace/dashboards/update', {
         dashboard_id: itemId,
         title: next.meta.title,
         icon: next.meta.icon,
@@ -313,21 +329,22 @@ export const dashboardAdapter: KindAdapter = {
     }
     if (next.body === null || next.body === undefined) {
       if (liveData.body !== null && liveData.body !== undefined) {
-        await session!.send('lovelace/config/delete', { url_path: id });
+        await session.send('lovelace/config/delete', { url_path: id });
       }
     } else if (!bodiesSame(liveData.body, next.body)) {
-      await session!.send('lovelace/config/save', { url_path: id, config: next.body });
+      await session.send('lovelace/config/save', { url_path: id, config: next.body });
     }
     return {};
   }
 };
 
-export const dashboardsCommand = buildCommand<ListFlags, [string | undefined], HactlContext>({
-  docs: {
+export const dashboard = defineKind({
+  name: 'dashboard',
+  plural: 'dashboards',
+  brief: 'storage dashboards only',
+  get: {
     brief: 'List named dashboards, or show one dashboard body',
-    fullDescription: `List named dashboards, or show one dashboard body
-
-Without a URL path, prints a JSON array of named dashboards sorted by "id" (the URL
+    help: `Without a URL path, prints a JSON array of named dashboards sorted by "id" (the URL
 path): { "id", "title", "mode" } where "mode" is "storage" or "yaml", or [] if none
 exist.
 
@@ -353,67 +370,39 @@ Review the output before sharing it.
 
   hactl get dashboards
   hactl get dashboards --limit 5
-  hactl get dashboards energy-overview`
-  },
-  parameters: {
-    flags: { ...listFlags },
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        {
-          brief: 'Dashboard URL path from `hactl get dashboards`',
-          placeholder: 'url-path',
-          parse: String,
-          optional: true
-        }
-      ]
+  hactl get dashboards energy-overview`,
+    idBrief: 'Dashboard URL path from `hactl get dashboards`',
+    idPlaceholder: 'url-path',
+    list: async (env) => {
+      await assertNotRecoveryMode(env.session);
+      return (await listDashboards(env.session)).map((entry) =>
+        compact({ id: entry.id, title: entry.title, mode: entry.mode })
+      );
+    },
+    summary: ['id', 'title', 'mode'],
+    one: async (env, id) => {
+      const live = await dashboardRead(env, id);
+      if (live.absent) {
+        throw new NotFoundError(
+          `dashboard "${id}" does not exist`,
+          'Run `hactl get dashboards` to list named dashboards. The default dashboard is not managed by hactl.'
+        );
+      }
+      return compact({
+        id,
+        mode: live.raw.mode,
+        hash: live.hash,
+        ...live.form
+      });
     }
   },
-  async func(this: HactlContext, flags, urlPath) {
-    checkListFlags(flags, urlPath);
-    const active = await resolveActiveContext(this);
-    await withHa(
-      this,
-      async ({ session }) => {
-        const value = await (async () => {
-          if (urlPath === undefined) {
-            await assertNotRecoveryMode(session);
-            const dashboards = await listDashboards(session);
-            if (flags.count === true) {
-              return { count: dashboards.length };
-            }
-            const items = dashboards.map((dashboard) =>
-              compact({ id: dashboard.id, title: dashboard.title, mode: dashboard.mode })
-            );
-            return flags.limit === undefined ? items : items.slice(0, flags.limit);
-          }
-          const live = await dashboardAdapter.read({ context: this, active, session }, urlPath);
-          if (live.absent) {
-            throw new NotFoundError(
-              `dashboard "${urlPath}" does not exist`,
-              'Run `hactl get dashboards` to list named dashboards. The default dashboard is not managed by hactl.'
-            );
-          }
-          const { mode } = live.raw as { mode: DashboardSummary['mode'] };
-          return compact({
-            id: urlPath,
-            mode,
-            hash: live.hash,
-            ...(live.form as Record<string, unknown>)
-          });
-        })();
-        printJson(this, value);
-      },
-      active
-    );
-  }
+  write: {
+    order: 4,
+    help: `a named storage dashboard's URL path; the file is
+{ title, icon, sidebar, requireAdmin, config },
+"config" the body, omitted for no saved body`,
+    input: { type: 'file' },
+    ...dashboardWrite
+  },
+  sync: { folder: 'dashboards', order: 4, item: '<url-path>' }
 });
-
-export const dashboard: Concept = {
-  name: 'dashboard',
-  plural: 'dashboards',
-  brief: 'storage dashboards only',
-  get: dashboardsCommand,
-  apply: { adapter: dashboardAdapter, order: 4 },
-  sync: { folder: 'dashboards', file: 'yaml', order: 4 }
-};

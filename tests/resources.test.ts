@@ -1,10 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { type } from 'arktype';
-import { toAreas } from '../src/concepts/area.ts';
-import { toDevices } from '../src/concepts/device.ts';
-import { toEntities } from '../src/concepts/entity.ts';
-import { toServices } from '../src/concepts/service.ts';
 import {
   areaRegistry,
   deviceRegistry,
@@ -12,6 +8,10 @@ import {
   services,
   states
 } from '../src/ha/schemas.ts';
+import { toAreas } from '../src/kinds/area.ts';
+import { toDevices } from '../src/kinds/device.ts';
+import { toEntities } from '../src/kinds/entity.ts';
+import { toServices } from '../src/kinds/service.ts';
 import type { Schema } from '../src/local/json-file.ts';
 import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
 
@@ -364,6 +364,113 @@ test('get floors and labels list summaries and show one in full', async () => {
   });
   assert.equal((await get('floors', 'nope')).stderr, 'not_found: floor "nope" does not exist\n');
   assert.equal((await get('labels', 'nope')).stderr, 'not_found: label "nope" does not exist\n');
+});
+
+const configEntries = [
+  {
+    entry_id: 'e-hue',
+    domain: 'hue',
+    title: 'Hue bridge',
+    state: 'loaded',
+    disabled_by: 'user'
+  },
+  {
+    entry_id: 'e-mqtt',
+    domain: 'mqtt',
+    title: 'Broker',
+    state: 'loaded',
+    source: 'user',
+    supports_unload: true,
+    supports_reconfigure: false
+  },
+  {
+    entry_id: 'e-zha',
+    domain: 'zha',
+    title: 'Zigbee',
+    state: 'setup_error',
+    reason: 'cannot open the port',
+    source: 'usb',
+    supports_unload: true
+  }
+];
+
+const repairIssues = {
+  issues: [
+    { domain: 'homeassistant', issue_id: 'old_yaml', severity: 'critical' },
+    {
+      domain: 'mqtt',
+      issue_id: 'broker_deprecated',
+      severity: 'warning',
+      is_fixable: false,
+      created: '2026-01-02T00:00:00Z',
+      translation_key: 'dep',
+      translation_placeholders: { config: 'mqtt' }
+    },
+    {
+      domain: 'zha',
+      issue_id: 'radio_changed',
+      severity: 'error',
+      is_fixable: true,
+      ignored: true,
+      created: '2026-01-01T00:00:00Z'
+    }
+  ]
+};
+
+test('get integrations lists entries sorted by id as summaries', async () => {
+  const { get, ha } = await setup();
+  ha.results['config_entries/get'] = configEntries;
+  const result = await get('integrations');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), [
+    { id: 'e-hue', domain: 'hue', title: 'Hue bridge', state: 'loaded', disabled: true },
+    { id: 'e-mqtt', domain: 'mqtt', title: 'Broker', state: 'loaded' },
+    {
+      id: 'e-zha',
+      domain: 'zha',
+      title: 'Zigbee',
+      state: 'setup_error',
+      reason: 'cannot open the port'
+    }
+  ]);
+});
+
+test('get integrations <id> shows one entry in full, or not_found', async () => {
+  const { get, ha } = await setup();
+  ha.results['config_entries/get'] = configEntries;
+  assert.deepEqual((await get('integrations', 'e-mqtt')).json(), {
+    id: 'e-mqtt',
+    domain: 'mqtt',
+    title: 'Broker',
+    state: 'loaded',
+    source: 'user',
+    supportsUnload: true,
+    supportsReconfigure: false
+  });
+  const unknown = await get('integrations', 'e-nope');
+  assert.equal(unknown.stdout, '');
+  assert.equal(unknown.stderr, 'not_found: integration "e-nope" does not exist\n');
+});
+
+test('get repairs filters by domain and severity, and shows one by id', async () => {
+  const { get, ha } = await setup();
+  ha.results['repairs/list_issues'] = repairIssues;
+  assert.deepEqual(ids(await get('repairs', '--domain', 'mqtt')), ['mqtt/broker_deprecated']);
+  assert.deepEqual(ids(await get('repairs', '--severity', 'error')), ['zha/radio_changed']);
+  assert.deepEqual(ids(await get('repairs', '--severity', 'warning')), ['mqtt/broker_deprecated']);
+  assert.deepEqual(ids(await get('repairs', '--domain', 'nope')), []);
+  const one = await get('repairs', 'zha/radio_changed');
+  assert.equal(one.exitCode, 0, one.stderr);
+  assert.equal((one.json() as { ignored: boolean }).ignored, true);
+  const unknown = await get('repairs', 'mqtt/nope');
+  assert.equal(unknown.stdout, '');
+  assert.equal(unknown.stderr, 'not_found: repairs issue "mqtt/nope" does not exist\n');
+  const [urls, sent] = [ha.urls.length, ha.sent.length];
+  const bad = await get('repairs', '--severity', 'fatal');
+  assert.match(bad.stderr, /^usage_error/);
+  assert.equal(bad.stdout, '');
+  assert.equal(ha.urls.length, urls);
+  assert.equal(ha.sent.length, sent);
 });
 
 test('get entities filters by floor through the area, and by own labels only', async () => {

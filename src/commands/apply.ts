@@ -1,14 +1,14 @@
 import { buildCommand } from '@stricli/core';
-import {
-  applyKinds,
-  isApplyKind,
-  runApply,
-  type ApplyFlags,
-  type ApplyKind
-} from '../apply/apply.ts';
+import { runApply, type ApplyFlags } from '../apply/apply.ts';
 import type { HactlContext } from '../cli/context.ts';
 import { UsageError } from '../cli/errors.ts';
-import { capabilityTable } from '../concepts/index.ts';
+import {
+  applyKinds,
+  applyKindsTable,
+  capabilityTable,
+  isApplyKind,
+  type ApplyKind
+} from '../kinds/index.ts';
 
 /** Parses an --if-hash value: the 64-digit hex SHA-256 a dry run or get printed, lowercased. */
 function parseHash(input: string): string {
@@ -33,30 +33,7 @@ export const applyCommand = buildCommand<ApplyFlags, [ApplyKind, string], HactlC
 
 \`hactl apply <kind> <id>\` writes one Home Assistant item. Kinds:
 
-  automation, script, scene   editor-managed configs; the file is the config
-                            HA stores, e.g. {"trigger": ..., "action": ...}
-  helper                    <domain>.<id>: a UI-created helper of
-                            input_boolean, input_button, input_datetime,
-                            input_number, input_select, input_text, counter,
-                            timer or schedule; the file is its stored settings
-                            without "id" (\`hactl get helpers <id>\` prints them)
-  dashboard                 a named storage dashboard's URL path; the file is
-                            { title, icon, sidebar, requireAdmin, config },
-                            "config" the body, omitted for no saved body
-  area, floor, label        registry records; the file holds the fields
-                            \`hactl get\` prints except id. Fields present are
-                            set, null clears, omitted fields are kept. When <id>
-                            does not exist the item is created from "name" and
-                            the output's id is the one HA assigned
-  entity, device            registry metadata: name, icon, area, labels,
-                            aliases, hidden, disabled for entities (plus
-                            entityId to rename); name, area, labels, disabled
-                            for devices. Merged like areas; neither creates
-  integration               a config entry id; only --delete, which lists the
-                            impact in the preview and reports requireRestart
-  component                 a custom_components/<domain> tree; takes
-                            --dir <path> instead of --file and mirrors it
-                            exactly, removing live files the tree omits
+${applyKindsTable()}
 
 Input: exactly one of --file <path|-> or --delete, as the kind allows.
 --file holds one YAML 1.2 or JSON mapping of JSON-compatible values; - reads
@@ -100,7 +77,7 @@ Most writes need an admin token; component writes need SSH
 (\`hactl ctx set --ssh\`). Nothing hactl writes is backed up: keep files in Git
 and review with \`hactl get\` and --dry-run.
 
-Per-concept capabilities:
+Per-kind capabilities:
 
 ${capabilityTable()}
 

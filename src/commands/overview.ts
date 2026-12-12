@@ -2,9 +2,9 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
 import { optionalRead, pick } from '../cli/list.ts';
-import { isUnhealthyEntry, toIntegrations } from '../concepts/integration.ts';
-import { toServices } from '../concepts/service.ts';
 import { withHa } from '../ha/http.ts';
+import { isUnhealthyEntry, toIntegrations } from '../kinds/integration.ts';
+import { toServices } from '../kinds/service.ts';
 
 export const overviewCommand = buildCommand<{}, [], HactlContext>({
   docs: {

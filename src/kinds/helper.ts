@@ -1,19 +1,15 @@
-import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { configHash, formDiff } from '../apply/store.ts';
-import type { KindAdapter } from '../apply/types.ts';
-import { printJson, type HactlContext } from '../cli/context.ts';
+import type { LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, UsageError, NotFoundError } from '../cli/errors.ts';
-import { checkListFlags, listFlags, type ListFlags } from '../cli/list.ts';
 import { compact } from '../cli/util.ts';
 import { isObject } from '../cli/util.ts';
-import { parseResult, withHa } from '../ha/http.ts';
+import { parseResult } from '../ha/http.ts';
 import { entityRegistry, states } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { resolveActiveContext } from '../local/active.ts';
-import type { Concept } from './index.ts';
+import { defineKind, type WriteMethods } from './kind.ts';
 
-export const helperDomains = [
+const helperDomains = [
   'input_boolean',
   'input_button',
   'input_datetime',
@@ -25,16 +21,16 @@ export const helperDomains = [
   'schedule'
 ] as const;
 
-export type HelperDomain = (typeof helperDomains)[number];
+type HelperDomain = (typeof helperDomains)[number];
 
-export const helperIdPattern = /^[a-z0-9]+(_[a-z0-9]+)*$/;
+const helperIdPattern = /^[a-z0-9]+(_[a-z0-9]+)*$/;
 
-export interface HelperTarget {
+interface HelperTarget {
   readonly domain: HelperDomain;
   readonly itemId: string;
 }
 
-export const parseHelperId = (id: string): HelperTarget | undefined => {
+const parseHelperId = (id: string): HelperTarget | undefined => {
   const dot = id.indexOf('.');
   if (dot <= 0) return undefined;
   const domain = id.slice(0, dot);
@@ -209,13 +205,13 @@ const normalizers: Record<HelperDomain, (body: Fields) => Record<string, unknown
 };
 
 /** The settings as HA will store them; a missing name means the id, as HA requires one. */
-export const normalizeHelper = (
+const normalizeHelper = (
   domain: HelperDomain,
   itemId: string,
   body: Fields
 ): Record<string, unknown> => normalizers[domain]({ name: itemId, ...body });
 
-export interface HelperEntry {
+interface HelperEntry {
   readonly id: string;
   readonly entity: string;
   readonly name?: string | undefined;
@@ -225,7 +221,7 @@ export interface HelperEntry {
 }
 
 /** Storage items plus registry entries: YAML-defined helpers only appear in the registry. */
-export async function listHelpers(session: HaSession): Promise<HelperEntry[]> {
+async function listHelpers(session: HaSession): Promise<HelperEntry[]> {
   const [registry, live] = await Promise.all([
     session
       .send('config/entity_registry/list')
@@ -303,7 +299,10 @@ interface HelperLive {
   readonly entity: string;
 }
 
-async function readHelper(session: HaSession, target: HelperTarget) {
+async function readHelper(
+  session: HaSession,
+  target: HelperTarget
+): Promise<LiveRead<Fields, HelperLive>> {
   const items = parseResult(
     itemList,
     await session.send(`${target.domain}/list`),
@@ -312,11 +311,16 @@ async function readHelper(session: HaSession, target: HelperTarget) {
   const item = items.find((entry) => entry.id === target.itemId);
   const registered = await helperRegistryEntry(session, target);
   if (item === undefined) {
-    const yaml =
-      registered !== undefined && (await liveEntities(session)).has(registered.entity_id);
-    return yaml
-      ? ({ absent: false, form: {}, hash: '', readOnly: 'defined in YAML' } as const)
-      : ({ absent: true } as const);
+    if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
+      return {
+        absent: false,
+        form: {},
+        hash: '',
+        readOnly: 'defined in YAML',
+        raw: { itemId: target.itemId, entity: registered.entity_id }
+      };
+    }
+    return { absent: true };
   }
   const { id: _id, ...data } = item;
   return {
@@ -326,13 +330,11 @@ async function readHelper(session: HaSession, target: HelperTarget) {
     raw: {
       itemId: item.id,
       entity: registered?.entity_id ?? `${target.domain}.${target.itemId}`
-    } satisfies HelperLive
-  } as const;
+    }
+  };
 }
 
-export const helperAdapter: KindAdapter = {
-  kind: 'helper',
-  input: 'file',
+const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
   canCreate: true,
   canDelete: true,
 
@@ -351,12 +353,12 @@ export const helperAdapter: KindAdapter = {
   },
 
   async read({ session }, id) {
-    return readHelper(session!, parseHelperId(id)!);
+    return readHelper(session, parseHelperId(id)!);
   },
 
   async prepare(_env, id, input) {
     const target = parseHelperId(id)!;
-    const settings = normalizeHelper(target.domain, target.itemId, input as Fields);
+    const settings = normalizeHelper(target.domain, target.itemId, input);
     return { form: settings, write: settings, refs: [] };
   },
 
@@ -365,8 +367,8 @@ export const helperAdapter: KindAdapter = {
       return;
     }
     const target = parseHelperId(id)!;
-    const registered = await helperRegistryEntry(session!, target);
-    if (registered !== undefined && (await liveEntities(session!)).has(registered.entity_id)) {
+    const registered = await helperRegistryEntry(session, target);
+    if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
       throw new ConflictError(
         `${registered.entity_id} already exists and does not belong to a stored helper`,
         'Choose another id, or remove the YAML definition.'
@@ -376,22 +378,27 @@ export const helperAdapter: KindAdapter = {
 
   async diff(_env, _id, live, desired) {
     const paths = formDiff(live.absent ? {} : live.form, desired?.form ?? {});
-    return desired === undefined
-      ? { diff: paths, removes: (live.raw as HelperLive).entity }
-      : { diff: paths };
+    if (desired === undefined && !live.absent) {
+      return { diff: paths, removes: live.raw.entity };
+    }
+    return { diff: paths };
   },
 
   async write({ session }, id, desired, live) {
     const target = parseHelperId(id)!;
     if (desired === undefined) {
-      const { itemId } = live.raw as HelperLive;
-      await session!.send(`${target.domain}/delete`, { [`${target.domain}_id`]: itemId });
+      // planApply only plans deletes of present items.
+      if (live.absent) {
+        throw new HaError(`helper "${id}" does not exist`);
+      }
+      const { itemId } = live.raw;
+      await session.send(`${target.domain}/delete`, { [`${target.domain}_id`]: itemId });
       return {};
     }
-    const body = desired.write as Fields;
+    const body = desired.write;
     if (!live.absent) {
-      const { itemId } = live.raw as HelperLive;
-      await session!.send(`${target.domain}/update`, {
+      const { itemId } = live.raw;
+      await session.send(`${target.domain}/update`, {
         [`${target.domain}_id`]: itemId,
         ...body,
         name: body['name'] ?? target.itemId
@@ -401,14 +408,14 @@ export const helperAdapter: KindAdapter = {
     // name drives HA's id generation: send the requested id, fix the real name in update.
     const created = parseResult(
       createdItem,
-      await session!.send(`${target.domain}/create`, {
+      await session.send(`${target.domain}/create`, {
         ...body,
         name: target.itemId
       }),
       `${target.domain}/create`
     );
     if (created.id !== target.itemId) {
-      const live2 = await readHelper(session!, {
+      const live2 = await readHelper(session, {
         domain: target.domain,
         itemId: created.id
       });
@@ -420,7 +427,7 @@ export const helperAdapter: KindAdapter = {
     }
     if (body['name'] !== undefined && body['name'] !== target.itemId) {
       try {
-        await session!.send(`${target.domain}/update`, {
+        await session.send(`${target.domain}/update`, {
           [`${target.domain}_id`]: created.id,
           ...body
         });
@@ -436,12 +443,13 @@ export const helperAdapter: KindAdapter = {
   }
 };
 
-export const helpersCommand = buildCommand<ListFlags, [string | undefined], HactlContext>({
-  docs: {
+export const helper = defineKind({
+  name: 'helper',
+  plural: 'helpers',
+  brief: 'UI-created only',
+  get: {
     brief: 'List helpers, or show one UI-created helper',
-    fullDescription: `List helpers, or show one UI-created helper
-
-Without an id, prints a JSON array of helpers of the domains ${helperDomains.join(
+    help: `Without an id, prints a JSON array of helpers of the domains ${helperDomains.join(
       ', '
     )}, sorted by "id" (<domain>.<id>): { "id", "entity", "name", "hash" }. "hash" is the
 SHA-256 of the stored settings' canonical JSON; YAML-defined helpers appear without
@@ -460,65 +468,42 @@ Pass "hash" as --if-hash <sha256> to \`hactl apply helper <domain>.<id>\`.
 Review the output before sharing it.
 
   hactl get helpers
-  hactl get helpers input_number.target_temp`
-  },
-  parameters: {
-    flags: { ...listFlags },
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        {
-          brief: 'Helper id <domain>.<id> from `hactl get helpers`',
-          placeholder: 'id',
-          parse: String,
-          optional: true
+  hactl get helpers input_number.target_temp`,
+    idBrief: 'Helper id <domain>.<id> from `hactl get helpers`',
+    list: async (env) =>
+      (await listHelpers(env.session)).map((entry) =>
+        compact({
+          id: entry.id,
+          entity: entry.entity,
+          name: entry.name,
+          hash: entry.yaml ? undefined : entry.hash
+        })
+      ),
+    summary: ['id', 'entity', 'name', 'hash'],
+    one: async (env, id) => {
+      if (parseHelperId(id) !== undefined) {
+        const live = await helperWrite.read(env, id);
+        if (!live.absent) {
+          return compact({ id, entity: live.raw.entity, hash: live.hash, config: live.form });
         }
-      ]
+      }
+      throw new NotFoundError(`helper "${id}" does not exist`);
     }
   },
-  async func(this: HactlContext, flags, id) {
-    checkListFlags(flags, id);
-    const active = await resolveActiveContext(this);
-    await withHa(
-      this,
-      async ({ session }) => {
-        const value = await (async () => {
-          const helpers = await listHelpers(session);
-          if (id === undefined) {
-            if (flags.count === true) {
-              return { count: helpers.length };
-            }
-            const items = helpers.map((helper) =>
-              compact({
-                id: helper.id,
-                entity: helper.entity,
-                name: helper.name,
-                hash: helper.yaml ? undefined : helper.hash
-              })
-            );
-            return flags.limit === undefined ? items : items.slice(0, flags.limit);
-          }
-          if (parseHelperId(id) !== undefined) {
-            const live = await helperAdapter.read({ context: this, active, session }, id);
-            if (!live.absent) {
-              const helper = live.raw as { entity?: string };
-              return compact({ id, entity: helper.entity, hash: live.hash, config: live.form });
-            }
-          }
-          throw new NotFoundError(`helper "${id}" does not exist`);
-        })();
-        printJson(this, value);
-      },
-      active
-    );
+  write: {
+    order: 3,
+    help: `<domain>.<id>: a UI-created helper of
+input_boolean, input_button, input_datetime,
+input_number, input_select, input_text, counter,
+timer or schedule; the file is its stored settings
+without "id" (\`hactl get helpers <id>\` prints them)`,
+    input: { type: 'file' },
+    ...helperWrite
+  },
+  sync: {
+    folder: 'helpers',
+    order: 0,
+    item: '<domain>.<id>',
+    provides: (id) => [{ kind: 'entity', id }]
   }
 });
-
-export const helper: Concept = {
-  name: 'helper',
-  plural: 'helpers',
-  brief: 'UI-created only',
-  get: helpersCommand,
-  apply: { adapter: helperAdapter, order: 3 },
-  sync: { folder: 'helpers', file: 'yaml', order: 0 }
-};
