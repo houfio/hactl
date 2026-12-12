@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/houfio/hactl/compare/v0.17.0...v0.17.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **sync:** refuse a bare pull or empty push outside a workspace ([72d2ae2](https://github.com/houfio/hactl/commit/72d2ae230a7576e964cb179c19c6a5c2e72a0982))
+
 ## [0.17.0](https://github.com/houfio/hactl/compare/v0.16.0...v0.17.0) (2026-12-11)
 
 
