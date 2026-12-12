@@ -52,7 +52,7 @@ When HA refuses a request or subscription to a token it otherwise accepts — an
 - **THEN** each fails with `ha_error` saying it needs an admin token
 
 ### Requirement: Unanswered requests
-A request that can legitimately take a while — a service call, template render, trace, logbook or history request, or an HTTP request that opts in — SHALL fail with `timeout`, not `unreachable`, when HA accepts it but does not answer within its deadline, with a hint to narrow the request where a window or filter exists. The deadline SHALL be 10 seconds by default; the configuration check allows 60 seconds, and `template` sends HA a 5-second render limit and waits 10 seconds for a result.
+A request that can legitimately take a while — a service call, template render, trace, logbook or history request, or an HTTP request that opts in — SHALL fail with `timeout`, not `unreachable`, when HA accepts it but does not answer within its deadline, with a hint to narrow the request where a window or filter exists. The deadline SHALL be 10 seconds by default and 60 seconds for the configuration check.
 
 #### Scenario: Slow check timeout
 - **GIVEN** `POST /api/config/core/check_config` does not answer within 60 seconds

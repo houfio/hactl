@@ -2,7 +2,7 @@
 
 ## Context
 
-Apply plans every write with `planApply` (read live, `prepare`, reference check, adapter `check`), then either prints `previewPlan` or runs `commitPlan`. `sync push` plans every item the same way and runs its preflight refusals (conflicts, then references) before the first write. Automations, scripts and scenes share `editorAdapter`, which writes with `POST /api/config/<kind>/config/<id>`. HA validates that body before storing it and answers HTTP 400 with `{ "message": "Message malformed: ...", "errors": [...] }`; `getJson` drops the body and reports only the status.
+Apply plans every write with `planApply` (read live, `prepare`, reference check, the kind's `write.check`), then either prints `previewPlan` or runs `commitPlan`. `sync push` plans every item the same way and runs its preflight refusals (conflicts, then references) before the first write. Automations, scripts and scenes share `editorAdapter`, which writes with `POST /api/config/<kind>/config/<id>`. HA validates that body before storing it and answers HTTP 400 with `{ "message": "Message malformed: ...", "errors": [...] }`; `getJson` drops the body and reports only the status.
 
 HA has no endpoint that validates a whole automation or script without storing it. The WebSocket command `validate_config` validates `triggers`, `conditions` and `actions` blocks with the same functions the editor POST uses and answers per block `{ valid, error, errors }`, where `errors` lists `{ message, path, ... }` with paths inside the submitted block.
 
@@ -24,7 +24,7 @@ HA has no endpoint that validates a whole automation or script without storing i
 - **Paths in file form.** Each HA path is rendered after the file's own key in the existing path syntax (`actions[0].repeat.alias`, `sequence[2].choose[0]`), integers as `[n]`, strings as `.key`. A block with `valid: false` but no `errors` entries yields one `{ path: <key>, message: error }`. Whether HA's paths already start with the block key is checked on a real instance in task 1.1 and stripped if so.
 - **Refusal.** `applyItem` refuses with `config_invalid` before the reference check: `<kind> "<id>" is invalid: <path>: <message>` plus `(and N more)`, hint pointing to `--dry-run`. Push runs it with its other preflight checks, after conflicts and before references, and stops at the first invalid item with the same error as apply. No override flag: HA would reject the write anyway.
 - **`config_invalid` reused.** It already means "HA says this configuration is invalid"; its description widens to cover automation and script configs. Alternative: a new code; rejected as two codes for the same caller action (fix the YAML).
-- **HA's message in HTTP errors.** `getJson`'s default error reads the failed response's body and, when it is JSON with a string `message`, appends `: <message>` to `<METHOD> <path> returned HTTP <status>`. The editor adapter's 404/405 detection stops anchoring on the end of the message. Structured `errors` from the POST are not printed separately: the message already lists them.
+- **HA's message in HTTP errors.** `getJson`'s default error reads the failed response's body and, when it is JSON with a string `message`, appends `: <message>` to `<METHOD> <path> returned HTTP <status>`. The editor write spec's 404/405 detection stops anchoring on the end of the message. Structured `errors` from the POST are not printed separately: the message already lists them.
 
 ## Risks / Trade-offs
 

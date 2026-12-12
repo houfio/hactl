@@ -26,6 +26,6 @@ None.
 
 ## Impact
 
-- Code: `src/concepts/editor.ts` (validation in the editor adapter), `src/apply/apply.ts` and `src/apply/types.ts` (plan and preview), `src/commands/sync.ts` (preflight), `src/ha/http.ts` (HA's message in HTTP errors), `src/cli/errors.ts` (`config_invalid` description), `apply` and `sync push` help, README.
+- Code: `src/kinds/editor.ts` (validation in the editor kinds' write spec), `src/apply/apply.ts` and `src/apply/types.ts` (plan and preview), `src/commands/sync.ts` (preflight), `src/ha/http.ts` (HA's message in HTTP errors), `src/cli/errors.ts` (`config_invalid` description), `apply` and `sync push` help, README.
 - One extra WebSocket `validate_config` request per automation or script create or update; no new dependencies.
 - Scenes, helpers, dashboards and other kinds are not validated before writing; their refusals only gain HA's message.

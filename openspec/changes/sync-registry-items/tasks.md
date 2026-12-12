@@ -6,10 +6,10 @@
 
 ## 2. Registry sync kinds
 
-- [ ] 2.1 Declare `sync` for floor, label, area, device and entity (folders `floors`, `labels`, `areas`, `devices`, `entities`) and renumber every concept's `sync.order` to floor, label, area, helper, script, scene, automation, device, entity, dashboard, component; verify "Registry items around the configs" and that the existing push-order tests still pass
+- [ ] 2.1 Declare `sync` for floor, label, area, device and entity (folders `floors`, `labels`, `areas`, `devices`, `entities`) and renumber every kind's `sync.order` to floor, label, area, helper, script, scene, automation, device, entity, dashboard, component; verify "Registry items around the configs" and that the existing push-order tests still pass
 - [ ] 2.2 Validate entity file and lock IDs with the entity ID pattern and derive the `<kind>` usage message from the sync kinds; verify "Invalid entity file name"
 - [ ] 2.3 Fill omitted registry fields with their cleared values before planning a sync write, and refuse `entityId` in entity files; verify the "Registry files describe the whole record" scenarios
-- [ ] 2.4 Pull the new kinds through the registry adapter, with a `not_found` hint for entities without a registry entry; verify "Start managing an entity's metadata" and extend the pull-then-push no-op test to every new kind
+- [ ] 2.4 Pull the new kinds through the shared registry write spec, with a `not_found` hint for entities without a registry entry; verify "Start managing an entity's metadata" and extend the pull-then-push no-op test to every new kind
 
 ## 3. Entity lookup by registry ID
 

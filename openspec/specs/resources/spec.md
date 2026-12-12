@@ -9,6 +9,18 @@ resources by ID.
 
 ## Requirements
 
+### Requirement: Get lists and items
+`hactl get <kind>` SHALL read the active context, without SSH except for components, and print a JSON array of summaries sorted by ID unless the kind says otherwise; `hactl get <kind> <id>` SHALL print one object with the full detail, or fail with `not_found`. Items SHALL refer to related items by ID, and absent fields SHALL be left out, never `null`. Context and connection errors SHALL occur before anything is printed.
+
+#### Scenario: List
+- **GIVEN** areas `living` and `kitchen`
+- **WHEN** the user runs `hactl get areas`
+- **THEN** it prints an array with `kitchen` first, then `living`
+
+#### Scenario: Unknown ID
+- **WHEN** the user runs `hactl get entities light.nope`
+- **THEN** it fails with `not_found` naming the entity, and standard output is empty
+
 ### Requirement: Bounded lists and counts
 Every `hactl get` list command SHALL accept `--limit <n>` (keeping the first `n` sorted
 matches) and `--count` (printing `{ "count": <n> }` for the total matching items).
@@ -27,59 +39,6 @@ Combining both flags, or combining either with a positional ID, SHALL fail with
 #### Scenario: Limit with ID
 - **WHEN** the user runs `hactl get entities light.kitchen --limit 5`
 - **THEN** it fails with `usage_error` and opens no connection
-
-### Requirement: Read automations, scripts and scenes
-`hactl get automations|scripts|scenes [id]` SHALL list `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields; YAML-defined items have no `hash`. For an editor config ID it SHALL print that summary plus `config`, exactly the body `hactl apply` accepts, or fail with `not_found`. Help SHALL say that `related` and `traces` take the `entity` value.
-
-#### Scenario: Inspect one automation
-- **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
-- **WHEN** the user runs `hactl get automations evening_lights`
-- **THEN** it prints its `id`, `entity`, `name`, `state`, `lastTriggered`, `hash` and `config`
-
-#### Scenario: YAML-defined automation in the list
-- **GIVEN** automation `automation.hall_motion` is defined in YAML with ID `hall_motion`
-- **WHEN** the user runs `hactl get automations`
-- **THEN** its summary has `id` and `entity` but no `hash`
-
-### Requirement: Read dashboards
-`hactl get dashboards` SHALL list named dashboards as `{ id, title, mode }` sorted by `id` (the URL path). `hactl get dashboards <url-path>` SHALL print `{ id, mode, hash, title, icon, sidebar, requireAdmin, config }`, where everything after `hash` is exactly the file `hactl apply dashboard` accepts, `config` omitted when no body is saved. An unlisted path SHALL fail with `not_found`; in recovery mode body reads SHALL fail with `ha_error`.
-
-#### Scenario: Dashboard without a body
-- **GIVEN** storage dashboard `wall-tablet` has no saved body
-- **WHEN** the user runs `hactl get dashboards wall-tablet`
-- **THEN** it prints its metadata and `hash` without `config`
-
-### Requirement: Read helpers
-`hactl get helpers` SHALL list helpers of the domains `hactl apply helper` supports as `{ id, entity, name, hash }` sorted by `id` (`<domain>.<id>`); YAML-defined helpers have no `hash`. `hactl get helpers <domain>.<id>` SHALL print `{ id, entity, hash, config }` for a UI-created helper, `config` being exactly the file `apply` accepts, and fail with `not_found` otherwise.
-
-#### Scenario: One helper
-- **WHEN** the user runs `hactl get helpers input_boolean.guest_mode`
-- **THEN** it prints its `id`, `entity`, `hash` and `config`
-
-### Requirement: Read custom components
-`hactl get components` SHALL list the domains under `custom_components` on the instance, and `hactl get components <domain>` SHALL print `{ id, hash, files }` with `files` the sorted `{ path, sha256 }` manifest, ignoring `__pycache__` folders and `.pyc` files. Both SHALL use the active context's SSH route and fail with `ssh_not_configured` without one; an absent domain SHALL fail with `not_found`.
-
-#### Scenario: Inspect a component
-- **GIVEN** `custom_components/my_integration` holds `__init__.py` and `manifest.json`
-- **WHEN** the user runs `hactl get components my_integration`
-- **THEN** it prints both files with their digests and the manifest `hash`
-
-#### Scenario: No SSH
-- **GIVEN** the active context has no `ssh`
-- **WHEN** the user runs `hactl get components`
-- **THEN** it fails with `ssh_not_configured`
-
-### Requirement: Get lists and items
-`hactl get <kind>` SHALL read the active context, without SSH except for components, and print a JSON array of summaries sorted by ID unless the kind says otherwise; `hactl get <kind> <id>` SHALL print one object with the full detail, or fail with `not_found`. Items SHALL refer to related items by ID, and absent fields SHALL be left out, never `null`. Context and connection errors SHALL occur before anything is printed.
-
-#### Scenario: List
-- **GIVEN** areas `living` and `kitchen`
-- **WHEN** the user runs `hactl get areas`
-- **THEN** it prints an array with `kitchen` first, then `living`
-
-#### Scenario: Unknown ID
-- **WHEN** the user runs `hactl get entities light.nope`
-- **THEN** it fails with `not_found` naming the entity, and standard output is empty
 
 ### Requirement: Entities
 An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`, `integration` and `disabled` when available; one entity adds `labels`, `attributes`, `lastChanged`, `hidden`, `aliases`, `icon` and `entityCategory`. `area` SHALL be the entity's own area, else its device's, with `areaFrom` saying which. The list SHALL hold every entity with a state, and with `--all` also registry-only entities, which have no `state`.
@@ -117,3 +76,64 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 - **GIVEN** label `night` with color `blue`
 - **WHEN** the user runs `hactl get labels night`
 - **THEN** it prints `night` with `name` and `color`
+
+### Requirement: Integrations
+`hactl get integrations` SHALL list config entries as `{ id, domain, title, state, reason, disabled }`, sorted by entry ID, and accept `--domain` and `--status`, which match exact values and combine. One entry SHALL add `source`, `supportsUnload` and `supportsReconfigure`.
+
+#### Scenario: Filter failed integrations
+- **GIVEN** a config entry for `mqtt` has state `setup_error` and `hue` has state `loaded`
+- **WHEN** the user runs `hactl get integrations --status setup_error`
+- **THEN** it prints only the `mqtt` entry with `state: "setup_error"`
+
+#### Scenario: Unknown integration entry
+- **WHEN** the user runs `hactl get integrations nope`
+- **THEN** it fails with `not_found` naming `nope`
+
+### Requirement: Repairs issues
+`hactl get repairs` SHALL list Repairs issues as `{ id, domain, issueId, severity, isFixable, ignored, created, translationKey, translationPlaceholders }`, `id` being `<domain>/<issue_id>`, and accept `--domain` and `--severity <warning|error|critical>`; another severity SHALL fail with `usage_error` before connecting.
+
+#### Scenario: Critical repairs
+- **GIVEN** a `critical` repair issue `mqtt/broker_deprecated` exists
+- **WHEN** the user runs `hactl get repairs --severity critical`
+- **THEN** it prints `mqtt/broker_deprecated` with `severity: "critical"`
+
+### Requirement: Automations, scripts and scenes
+`hactl get automations|scripts|scenes [id]` SHALL list `{ id, entity, name, state, lastTriggered, hash }` summaries sorted by `entity`, omitting absent fields; YAML-defined items have no `hash`. For an editor config ID it SHALL print that summary plus `config`, exactly the body `hactl apply` accepts, or fail with `not_found`. Help SHALL say that `related` and `traces` take the `entity` value.
+
+#### Scenario: Inspect one automation
+- **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
+- **WHEN** the user runs `hactl get automations evening_lights`
+- **THEN** it prints its `id`, `entity`, `name`, `state`, `lastTriggered`, `hash` and `config`
+
+#### Scenario: YAML-defined automation in the list
+- **GIVEN** automation `automation.hall_motion` is defined in YAML with ID `hall_motion`
+- **WHEN** the user runs `hactl get automations`
+- **THEN** its summary has `id` and `entity` but no `hash`
+
+### Requirement: Dashboards
+`hactl get dashboards` SHALL list named dashboards as `{ id, title, mode }` sorted by `id` (the URL path). `hactl get dashboards <url-path>` SHALL print `{ id, mode, hash, title, icon, sidebar, requireAdmin, config }`, where everything after `hash` is exactly the file `hactl apply dashboard` accepts, `config` omitted when no body is saved. An unlisted path SHALL fail with `not_found`; in recovery mode body reads SHALL fail with `ha_error`.
+
+#### Scenario: Dashboard without a body
+- **GIVEN** storage dashboard `wall-tablet` has no saved body
+- **WHEN** the user runs `hactl get dashboards wall-tablet`
+- **THEN** it prints its metadata and `hash` without `config`
+
+### Requirement: Custom components
+`hactl get components` SHALL list the domains under `custom_components` on the instance, and `hactl get components <domain>` SHALL print `{ id, hash, files }` with `files` the sorted `{ path, sha256 }` manifest, ignoring `__pycache__` folders and `.pyc` files. Both SHALL use the active context's SSH route and fail with `ssh_not_configured` without one; an absent domain SHALL fail with `not_found`.
+
+#### Scenario: Inspect a component
+- **GIVEN** `custom_components/my_integration` holds `__init__.py` and `manifest.json`
+- **WHEN** the user runs `hactl get components my_integration`
+- **THEN** it prints both files with their digests and the manifest `hash`
+
+#### Scenario: No SSH
+- **GIVEN** the active context has no `ssh`
+- **WHEN** the user runs `hactl get components`
+- **THEN** it fails with `ssh_not_configured`
+
+### Requirement: Helpers
+`hactl get helpers` SHALL list helpers of the domains `hactl apply helper` supports as `{ id, entity, name, hash }` sorted by `id` (`<domain>.<id>`); YAML-defined helpers have no `hash`. `hactl get helpers <domain>.<id>` SHALL print `{ id, entity, hash, config }` for a UI-created helper, `config` being exactly the file `apply` accepts, and fail with `not_found` otherwise.
+
+#### Scenario: One helper
+- **WHEN** the user runs `hactl get helpers input_boolean.guest_mode`
+- **THEN** it prints its `id`, `entity`, `hash` and `config`

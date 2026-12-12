@@ -13,7 +13,7 @@ Lets a person, agent or `hactl sync` change Home Assistant's stored configuratio
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml --delete`
 - **THEN** it fails with `usage_error` and opens no connection
 
-#### Scenario: Delete an entity's device
+#### Scenario: Delete a device
 - **WHEN** the user runs `hactl apply device 8f3c --delete`
 - **THEN** it fails with `usage_error` and opens no connection
 

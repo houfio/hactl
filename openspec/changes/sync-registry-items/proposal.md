@@ -26,7 +26,7 @@ None.
 
 ## Impact
 
-- Code: `src/concepts/{area,floor,label,device,entity}.ts` (sync wiring), sync order numbers of the existing kinds, `src/commands/sync.ts` (lock format, ID validation, entity lookup, push planning, references, pull renames), `hactl sync` help.
+- Code: `src/kinds/{area,floor,label,device,entity,registry}.ts` (sync specs and hooks), sync order numbers of the existing kinds, `src/commands/sync.ts` (lock format, ID validation, entity lookup, push planning, references, pull renames), `hactl sync` help.
 - Tests: `tests/git-sync.test.ts`, using the fake HA registries in `tests/helpers.ts`.
 - The dev fixture `scripts/dev-ha.yaml` loads automations, scripts and scenes so entity metadata can be verified against them.
 - No change to `hactl apply`. Existing workspaces must re-create their lock with `hactl sync pull <kind> <id>` per item.

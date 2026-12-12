@@ -79,6 +79,45 @@ A directory without `hactl-lock.json` SHALL NOT count as a workspace: `hactl syn
 - **WHEN** the user runs `hactl sync pull`
 - **THEN** the file and its lock entry are unchanged and the helper is listed in `skipped`
 
+### Requirement: Pull leaves matching files untouched
+When a workspace file already matches the live item, pull SHALL NOT rewrite it, so its bytes, comments and formatting stay as they are, and SHALL record the live hash in the lock.
+
+#### Scenario: Comment survives a pull
+- **GIVEN** `automations/evening_lights.yaml` matches HA and holds a comment
+- **WHEN** the user runs `hactl sync pull`
+- **THEN** the file is byte-for-byte unchanged
+
+### Requirement: Local edits
+A workspace file SHALL count as having local edits when it exists, does not match the live item, and either its ID is not locked or its content no longer matches its lock hash. Content SHALL be compared in file form, so formatting and comments never count as edits.
+
+#### Scenario: Reformatted file
+- **GIVEN** a locked file was only re-indented and given comments
+- **WHEN** the user runs `hactl sync pull` after the item changed in HA
+- **THEN** the file is replaced with HA's version and not skipped
+
+### Requirement: Pulled YAML is unambiguous
+Every YAML file `sync pull` writes SHALL quote each string scalar, value or key, that a YAML 1.1 or YAML 1.2 parser would resolve to anything other than that string, such as a number, boolean, null or date. Parsing the file with either version SHALL give the live item's file form.
+
+#### Scenario: Sexagesimal-looking string
+- **GIVEN** a live automation has `offset: "0:00:00"`
+- **WHEN** the user runs `hactl sync pull automation <id>`
+- **THEN** the file holds `offset: "0:00:00"`, which a YAML 1.1 parser reads as a string
+
+#### Scenario: YAML 1.1 boolean word
+- **GIVEN** a live automation compares a state to the string `on`
+- **WHEN** the user pulls it
+- **THEN** the file holds `"on"` quoted
+
+#### Scenario: YAML 1.2-only number form
+- **GIVEN** a live helper holds the string `0o12`
+- **WHEN** the user pulls it
+- **THEN** the file holds `"0o12"` quoted
+
+#### Scenario: Unambiguous values stay plain
+- **GIVEN** a live script holds the string `kitchen`, the number `12` and the boolean `true`
+- **WHEN** the user pulls it
+- **THEN** they are written as `kitchen`, `12` and `true` without quotes
+
 ### Requirement: Push operations
 `hactl sync push` SHALL plan one `hactl apply` per item: a file whose ID is locked is an update or no-op, a file whose ID is not locked is a create (an update when HA already has that ID, which push then takes over), and a locked ID without a file is a delete. IDs neither locked nor present as files SHALL never be read or changed.
 
@@ -120,44 +159,6 @@ Before its first write, push SHALL parse every file and run every check `apply` 
 - **WHEN** one of three changed automations references `light.nonexistent`
 - **THEN** push fails with `not_found` naming it and writes nothing
 
-### Requirement: Push order and progress
-Push SHALL create and update helpers, then scripts, scenes, automations, dashboards and components, then delete in the reverse order. Each operation SHALL be a verified `apply`, and the lock SHALL be rewritten after each verified operation. Push SHALL stop at the first failure, naming the failed item and the number of completed operations; later operations are not attempted.
-
-#### Scenario: Failure halfway
-- **GIVEN** a push with three creates whose second is refused by HA
-- **WHEN** the user pushes
-- **THEN** the first item is created and locked, push fails naming the second, and the third is not attempted
-
-### Requirement: Push result
-On success push SHALL print `{ operations, restartRequired }`: `operations` lists `{ kind, id, operation }` for every write in order, omitting no-ops, and `restartRequired` is `true` when a component changed. Push SHALL NOT reload, check the configuration or restart HA.
-
-#### Scenario: Component updated
-- **WHEN** a push updates a custom component
-- **THEN** the result has `restartRequired: true` and HA is not restarted
-
-### Requirement: Pulled YAML is unambiguous
-Every YAML file `sync pull` writes SHALL quote each string scalar, value or key, that a YAML 1.1 or YAML 1.2 parser would resolve to anything other than that string, such as a number, boolean, null or date. Parsing the file with either version SHALL give the live item's file form.
-
-#### Scenario: Sexagesimal-looking string
-- **GIVEN** a live automation has `offset: "0:00:00"`
-- **WHEN** the user runs `hactl sync pull automation <id>`
-- **THEN** the file holds `offset: "0:00:00"`, which a YAML 1.1 parser reads as a string
-
-#### Scenario: YAML 1.1 boolean word
-- **GIVEN** a live automation compares a state to the string `on`
-- **WHEN** the user pulls it
-- **THEN** the file holds `"on"` quoted
-
-#### Scenario: YAML 1.2-only number form
-- **GIVEN** a live helper holds the string `0o12`
-- **WHEN** the user pulls it
-- **THEN** the file holds `"0o12"` quoted
-
-#### Scenario: Unambiguous values stay plain
-- **GIVEN** a live script holds the string `kitchen`, the number `12` and the boolean `true`
-- **WHEN** the user pulls it
-- **THEN** they are written as `kitchen`, `12` and `true` without quotes
-
 ### Requirement: Push refuses HA-side edits
 Before its first write, push SHALL treat a locked item as a conflict when its operation is not a no-op and HA's item no longer matches its lock hash, including an item HA no longer has that the workspace still holds. Any conflict SHALL fail push with `conflict` naming every conflicting item, writing nothing, unless `--force` is given. A no-op whose live hash differs from the lock SHALL only update the lock.
 
@@ -191,21 +192,20 @@ Before its first write, push SHALL treat a locked item as a conflict when its op
 - **WHEN** the workspace gains `automations/kitchen_motion.yaml` and the user pushes
 - **THEN** push updates it without a conflict and locks it with its hash
 
-### Requirement: Pull leaves matching files untouched
-When a workspace file already matches the live item, pull SHALL NOT rewrite it, so its bytes, comments and formatting stay as they are, and SHALL record the live hash in the lock.
+### Requirement: Push order and progress
+Push SHALL create and update helpers, then scripts, scenes, automations, dashboards and components, then delete in the reverse order. Each operation SHALL be a verified `apply`, and the lock SHALL be rewritten after each verified operation. Push SHALL stop at the first failure, naming the failed item and the number of completed operations; later operations are not attempted.
 
-#### Scenario: Comment survives a pull
-- **GIVEN** `automations/evening_lights.yaml` matches HA and holds a comment
-- **WHEN** the user runs `hactl sync pull`
-- **THEN** the file is byte-for-byte unchanged
+#### Scenario: Failure halfway
+- **GIVEN** a push with three creates whose second is refused by HA
+- **WHEN** the user pushes
+- **THEN** the first item is created and locked, push fails naming the second, and the third is not attempted
 
-### Requirement: Local edits
-A workspace file SHALL count as having local edits when it exists, does not match the live item, and either its ID is not locked or its content no longer matches its lock hash. Content SHALL be compared in file form, so formatting and comments never count as edits.
+### Requirement: Push result
+On success push SHALL print `{ operations, restartRequired }`: `operations` lists `{ kind, id, operation }` for every write in order, omitting no-ops, and `restartRequired` is `true` when a component changed. Push SHALL NOT reload, check the configuration or restart HA.
 
-#### Scenario: Reformatted file
-- **GIVEN** a locked file was only re-indented and given comments
-- **WHEN** the user runs `hactl sync pull` after the item changed in HA
-- **THEN** the file is replaced with HA's version and not skipped
+#### Scenario: Component updated
+- **WHEN** a push updates a custom component
+- **THEN** the result has `restartRequired: true` and HA is not restarted
 
 ### Requirement: Sync help
 `hactl sync --help` SHALL explain the lock hashes, when push and pull report `conflict` or skip a file, how to resolve it with `sync pull`, `git diff` or `--force`, recommend `sync push --dry-run` before pushing, and recommend a committed `.hactl.json` in the workspace to select the target context.

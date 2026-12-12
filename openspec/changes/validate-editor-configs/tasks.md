@@ -6,7 +6,7 @@
 
 ## 2. HA's message in HTTP errors
 
-- [ ] 2.1 Make `getJson`'s default error append a JSON body's string `message` after `returned HTTP <status>`, and stop the editor adapter's 404/405 check anchoring on the message end; add a test in `tests/connections.test.ts` for "Refusal with HA's message" and one that a 404/405 editor write still carries the editor hint
+- [ ] 2.1 Make `getJson`'s default error append a JSON body's string `message` after `returned HTTP <status>`, and stop the editor write spec's 404/405 check anchoring on the message end; add a test in `tests/connections.test.ts` for "Refusal with HA's message" and one that a 404/405 editor write still carries the editor hint
 
 ## 3. Validation in the plan
 

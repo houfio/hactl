@@ -58,7 +58,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Related resources
-`hactl related <kind> <id>` SHALL query HA's `search/related` WebSocket API and print a JSON object mapping each non-empty related kind to sorted ids. Kinds are `entity`, `device`, `area`, `floor`, `label`, `integration`, `automation`, `script` and `scene`. `integration` takes a config entry ID; the last three take an entity id of the same domain. An unsupported kind or wrong domain SHALL fail with `usage_error` before connecting; an unknown id SHALL fail with `not_found`.
+`hactl related <kind> <id>` SHALL ask HA which resources relate to the item and print a JSON object mapping each non-empty related kind to sorted ids. Kinds are `entity`, `device`, `area`, `floor`, `label`, `integration`, `automation`, `script` and `scene`. `integration` takes a config entry ID; the last three take an entity id of the same domain. An unsupported kind or wrong domain SHALL fail with `usage_error` before connecting; an unknown id SHALL fail with `not_found`.
 
 #### Scenario: Entity relationships
 - **GIVEN** `light.kitchen` belongs to device `8f3c`, area `kitchen`, and is referenced by `automation.evening_lights`

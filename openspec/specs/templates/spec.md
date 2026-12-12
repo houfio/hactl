@@ -6,13 +6,6 @@ Lets a person or script try a Jinja template against an instance and see what it
 
 ## Requirements
 
-### Requirement: Slow templates
-`hactl template` SHALL have HA stop rendering after 5 seconds, and SHALL fail with `timeout` when HA reports exceeding that limit as either a command error or a render error event. It SHALL also fail with `timeout` if the command acknowledgement does not arrive within 10 seconds of sending, or the render result does not arrive within 10 seconds of acknowledgement.
-
-#### Scenario: Too slow
-- **WHEN** HA reports that the template exceeded the maximum execution time
-- **THEN** the command fails with `timeout`
-
 ### Requirement: Render and print a template
 `hactl template <template>` SHALL render the template on the active context's HA, reading it from standard input when `<template>` is `-`. A string result SHALL print as plain text with a newline (nothing when empty) and any other result as JSON. It SHALL NOT call a service, use SSH or need an admin token. A missing template or empty standard input SHALL fail with `usage_error` before connecting. Help SHALL say `trigger`-like variables are undefined.
 
@@ -35,3 +28,10 @@ Each distinct warning HA reports while rendering SHALL be written once to standa
 #### Scenario: Syntax error
 - **WHEN** the user runs `hactl template "{{ "`
 - **THEN** it fails with `ha_error` containing HA's message
+
+### Requirement: Slow templates
+`hactl template` SHALL have HA stop rendering after 5 seconds, and SHALL fail with `timeout` when HA reports exceeding that limit as either a command error or a render error event. It SHALL also fail with `timeout` if the command acknowledgement does not arrive within 10 seconds of sending, or the render result does not arrive within 10 seconds of acknowledgement.
+
+#### Scenario: Too slow
+- **WHEN** HA reports that the template exceeded the maximum execution time
+- **THEN** the command fails with `timeout`
