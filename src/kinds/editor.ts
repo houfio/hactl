@@ -1,9 +1,10 @@
+import { type } from 'arktype';
 import { configHash, referencesOf } from '../apply/store.ts';
-import type { LiveRead } from '../apply/types.ts';
+import type { ConfigProblem, Desired, LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../cli/errors.ts';
 import { isObject, text } from '../cli/util.ts';
 import { compact } from '../cli/util.ts';
-import { getJson, readHa } from '../ha/http.ts';
+import { getJson, parseResult, readHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import { entityIds } from './entity.ts';
@@ -134,7 +135,7 @@ async function configRequest(
     if (
       (request?.method ?? 'GET') !== 'GET' &&
       error instanceof HaError &&
-      / returned HTTP (404|405)$/.test(error.message)
+      / returned HTTP (404|405)\b/.test(error.message)
     ) {
       throw new HaError(error.message, editorHint);
     }
@@ -170,41 +171,121 @@ const editorRead = async (
   };
 };
 
+/** One block's `validate_config` answer; paths are relative to the submitted block. */
+const validatedBlock = type({
+  valid: 'boolean',
+  error: 'string | null',
+  'errors?': type({ message: 'string', path: '(string | number)[]' }).array()
+});
+const validationAnswer = type({ '[string]': validatedBlock });
+
+/**
+ * The `validate_config` block each file key feeds, plural first so a file holding
+ * both keys validates the one HA's POST keeps. Scenes have no dry validation.
+ */
+const validateGroups: Readonly<
+  Record<ConfigKind, readonly { block: string; keys: readonly string[] }[] | undefined>
+> = {
+  automation: [
+    { block: 'triggers', keys: ['triggers', 'trigger'] },
+    { block: 'conditions', keys: ['conditions', 'condition'] },
+    { block: 'actions', keys: ['actions', 'action'] }
+  ],
+  script: [{ block: 'actions', keys: ['sequence'] }],
+  scene: undefined
+};
+
+const haPath = (key: string, path: readonly (string | number)[]): string =>
+  key + path.map((part) => (typeof part === 'number' ? `[${part}]` : `.${part}`)).join('');
+
+/** Sends the present blocks as written in one `validate_config`; [] when the file has none. */
+async function validateConfig(
+  session: HaSession,
+  groups: readonly { block: string; keys: readonly string[] }[],
+  desired: Desired<unknown, Record<string, unknown>>
+): Promise<ConfigProblem[]> {
+  const sent: Record<string, unknown> = {};
+  const fileKeys = new Map<string, string>();
+  for (const { block, keys } of groups) {
+    const key = keys.find((candidate) => Object.hasOwn(desired.write, candidate));
+    if (key !== undefined) {
+      sent[block] = desired.write[key];
+      fileKeys.set(block, key);
+    }
+  }
+  if (Object.keys(sent).length === 0) {
+    return [];
+  }
+  const answer = parseResult(
+    validationAnswer,
+    await session.send('validate_config', sent),
+    'validate_config'
+  );
+  const problems: ConfigProblem[] = [];
+  for (const [block, result] of Object.entries(answer)) {
+    if (result.valid) {
+      continue;
+    }
+    const key = fileKeys.get(block) ?? block;
+    if (result.errors === undefined || result.errors.length === 0) {
+      problems.push({ path: key, message: result.error ?? 'invalid' });
+      continue;
+    }
+    for (const error of result.errors) {
+      problems.push({ path: haPath(key, error.path), message: error.message });
+    }
+  }
+  return problems;
+}
+
 const editorWrite = (
   kind: ConfigKind
-): WriteMethods<unknown, unknown, Record<string, unknown>, Record<string, unknown>> => ({
-  canCreate: true,
-  canDelete: true,
+): WriteMethods<unknown, unknown, Record<string, unknown>, Record<string, unknown>> => {
+  const groups = validateGroups[kind];
+  return {
+    canCreate: true,
+    canDelete: true,
 
-  checkId() {},
+    checkId() {},
 
-  read: (env, id) => editorRead(env, kind, id),
+    read: (env, id) => editorRead(env, kind, id),
 
-  async prepare(_env, id, input) {
-    return {
-      form: storedForm(kind, id, input),
-      write: input,
-      refs: referencesOf(input, referenceRules)
-    };
-  },
+    async prepare(_env, id, input) {
+      return {
+        form: storedForm(kind, id, input),
+        write: input,
+        refs: referencesOf(input, referenceRules)
+      };
+    },
 
-  async check({ session }, id, operation) {
-    if (operation === 'create') {
-      await rejectYamlCollision(session, kind, id);
+    async check({ session }, id, operation) {
+      if (operation === 'create') {
+        await rejectYamlCollision(session, kind, id);
+      }
+    },
+
+    ...(groups === undefined
+      ? {}
+      : {
+          validate: (
+            { session }: WriteEnv,
+            _id: string,
+            desired: Desired<unknown, Record<string, unknown>>
+          ) => validateConfig(session, groups, desired)
+        }),
+
+    async write({ context, active }, id, desired) {
+      await configRequest(
+        context.fetch,
+        active,
+        kind,
+        id,
+        desired === undefined ? { method: 'DELETE' } : { method: 'POST', body: desired.write }
+      );
+      return {};
     }
-  },
-
-  async write({ context, active }, id, desired) {
-    await configRequest(
-      context.fetch,
-      active,
-      kind,
-      id,
-      desired === undefined ? { method: 'DELETE' } : { method: 'POST', body: desired.write }
-    );
-    return {};
-  }
-});
+  };
+};
 
 interface ConfigResource {
   readonly kind: ConfigKind;

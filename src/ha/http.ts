@@ -9,6 +9,7 @@ import {
   UnauthorizedError,
   UnreachableError
 } from '../cli/errors.ts';
+import { isObject } from '../cli/util.ts';
 import {
   adminHint,
   resolveActiveContext,
@@ -124,7 +125,9 @@ export async function getJson(
   if (!response.ok) {
     throw request.onError !== undefined
       ? await request.onError(response)
-      : new HaError(`${method} ${path} returned HTTP ${response.status}`);
+      : new HaError(
+          `${method} ${path} returned HTTP ${response.status}${await refusalMessage(response)}`
+        );
   }
   let text: string;
   try {
@@ -136,6 +139,16 @@ export async function getJson(
     return JSON.parse(text);
   } catch {
     throw notHa(context, path);
+  }
+}
+
+/** HA explains refusals in a JSON `message`; a body without one, or unreadable, adds nothing. */
+async function refusalMessage(response: Response): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    return isObject(body) && typeof body['message'] === 'string' ? `: ${body['message']}` : '';
+  } catch {
+    return '';
   }
 }
 

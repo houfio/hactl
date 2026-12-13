@@ -469,6 +469,67 @@ test('push --allow-unknown-refs writes despite a missing reference', async () =>
   assert.ok(store.configs.has('automation:bad'));
 });
 
+/** A workspace with two helper changes and an automation whose actions HA rejects. */
+async function invalidAutomationWorkspace(
+  cwd: string,
+  store: { configValidation: Record<string, unknown> }
+): Promise<void> {
+  store.configValidation['actions'] = {
+    valid: false,
+    error: "not a valid option at '[0].repeat.alias'",
+    errors: [{ message: 'not a valid option', path: [0, 'repeat', 'alias'] }]
+  };
+  await mkdir(join(cwd, 'helpers'), { recursive: true });
+  await writeFile(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'), 'name: Guest mode\n');
+  await writeFile(
+    join(cwd, 'helpers', 'input_number.level.yaml'),
+    'name: Level\nmin: 0\nmax: 10\n'
+  );
+  await mkdir(join(cwd, 'automations'), { recursive: true });
+  await writeFile(
+    join(cwd, 'automations', 'bad.yaml'),
+    'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
+  );
+  await writeLock(cwd, {});
+}
+
+test('push fails config_invalid on an invalid automation before writing anything', async () => {
+  const { run, cwd, store } = await setup();
+  await invalidAutomationWorkspace(cwd, store);
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /^config_invalid: automation "bad" is invalid: actions\[0\]\.repeat\.alias: not a valid option/
+  );
+  // Nothing was written and the lock is untouched.
+  assert.equal(
+    store.events.filter(
+      (event) => event.startsWith('POST') || /\/(create|update|delete)$/.test(event)
+    ).length,
+    0
+  );
+  assert.equal(store.helpers.size, 0);
+  assert.deepEqual(await readLock(cwd), {});
+});
+
+test('push --dry-run lists the automation validation errors', async () => {
+  const { run, cwd, store } = await setup();
+  await invalidAutomationWorkspace(cwd, store);
+  const result = await run(['sync', 'push', '--dry-run']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const preview = result.json() as Record<string, unknown>[];
+  const automation = preview.find((entry) => entry['kind'] === 'automation');
+  assert.deepEqual(automation?.['errors'], [
+    { path: 'actions[0].repeat.alias', message: 'not a valid option' }
+  ]);
+  const helper = preview.find((entry) => entry['kind'] === 'helper');
+  assert.ok(helper !== undefined);
+  assert.equal('errors' in helper, false);
+  assert.equal(store.events.filter((event) => event.startsWith('POST')).length, 0);
+  assert.deepEqual(await readLock(cwd), {});
+});
+
 test('push stops at the first failure, naming the item and the completed count', async () => {
   const { run, cwd, store, fetch } = await setup();
   const respond = fetch.respond;

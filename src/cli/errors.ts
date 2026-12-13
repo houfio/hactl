@@ -34,7 +34,8 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   unreachable: 'A connection or HTTP request failed, closed early or got no timely reply',
   timeout: 'An operation took too long or got no answer, including `hactl watch --until`',
   unauthorized: 'Home Assistant rejected the token',
-  config_invalid: 'Home Assistant reported the YAML configuration invalid',
+  config_invalid:
+    'Home Assistant reported a configuration invalid: the YAML it would load, or an automation or script it would store',
   ha_error:
     'A Home Assistant operation failed, was refused, returned an unexpected response or failed read-back verification',
   ssh_not_configured: 'The context has no SSH target (`ctx verify` skips SSH when none is set)',

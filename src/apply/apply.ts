@@ -1,6 +1,12 @@
 import { resolve } from 'node:path';
 import { printJson, type HactlContext } from '../cli/context.ts';
-import { ConflictError, HaError, NotFoundError, UsageError } from '../cli/errors.ts';
+import {
+  ConflictError,
+  ConfigInvalidError,
+  HaError,
+  NotFoundError,
+  UsageError
+} from '../cli/errors.ts';
 import { compact } from '../cli/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
@@ -10,7 +16,7 @@ import { resolveActiveContext } from '../local/active.ts';
 import { readYamlInput } from './input.ts';
 import { liveReferences, unknownRefs, type ReferenceSets } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
-import type { Desired, LiveRead, PresentLive, WriteResult } from './types.ts';
+import type { ConfigProblem, Desired, LiveRead, PresentLive, WriteResult } from './types.ts';
 
 export interface ApplyFlags {
   readonly file?: string;
@@ -96,6 +102,19 @@ export interface ApplyPlan {
   readonly desired: Desired | undefined;
   readonly operation: ApplyOperation;
   readonly issues: readonly { path: string; kind: string; id: string }[];
+  /** Problems HA's validator reported; undefined when the kind has no validate hook or desired is undefined. */
+  readonly errors: readonly ConfigProblem[] | undefined;
+}
+
+/** The `config_invalid` an invalid plan refuses with; `sync push` reuses it for the same error. */
+export function invalidConfigError(plan: ApplyPlan): ConfigInvalidError {
+  const problems = plan.errors ?? [];
+  const first = problems[0]!;
+  const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : '';
+  return new ConfigInvalidError(
+    `${plan.kind.name} "${plan.id}" is invalid: ${first.path}: ${first.message}${more}`,
+    `Preview it with \`hactl apply ${plan.kind.name} ${plan.id} --dry-run\`.`
+  );
 }
 
 /** Plans one apply without writing; `sync push` passes `refSets` that include its own creates. */
@@ -121,6 +140,7 @@ export async function planApply(
     throw notFound();
   }
   const desired = remove ? undefined : await kind.write.prepare(env, id, input, live);
+  const errors = desired === undefined ? undefined : await kind.write.validate?.(env, id, desired);
   const issues =
     desired === undefined || desired.refs.length === 0
       ? []
@@ -134,7 +154,7 @@ export async function planApply(
           ? 'noop'
           : 'update';
   await kind.write.check?.(env, id, operation === 'noop' ? 'update' : operation, live, desired);
-  return { kind, id, live, desired, operation, issues };
+  return { kind, id, live, desired, operation, issues, errors };
 }
 
 /** The dry-run preview object for a plan, as `apply --dry-run` prints it. */
@@ -142,7 +162,7 @@ export async function previewPlan(
   env: WriteEnv,
   plan: ApplyPlan
 ): Promise<Record<string, unknown>> {
-  const { kind, id, live, desired, operation, issues } = plan;
+  const { kind, id, live, desired, operation, issues, errors } = plan;
   const { diff, ...extras } =
     kind.write.diff === undefined
       ? { diff: formDiff(live.absent ? {} : live.form, desired?.form ?? {}) }
@@ -154,6 +174,7 @@ export async function previewPlan(
     hash: live.absent ? undefined : live.hash,
     diff,
     issues: issueList(issues),
+    errors,
     ...extras,
     ...(desired?.preview ?? {})
   });
@@ -185,6 +206,9 @@ async function applyItem(
   if (flags.dryRun === true) {
     printJson(context, await previewPlan(env, plan));
     return;
+  }
+  if (plan.errors !== undefined && plan.errors.length > 0) {
+    throw invalidConfigError(plan);
   }
   if (issues.length > 0 && flags.allowUnknownRefs !== true) {
     const ref = issues[0]!;

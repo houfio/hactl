@@ -84,7 +84,10 @@ exports written by `sync` may contain credentials such as webhook IDs.
 
 With an admin token, `hactl get automations` (or `scripts` or `scenes`) finds an
 editor config ID and its hash, and `hactl apply` previews changes with `--dry-run`
-and guards them with `--if-hash`. YAML-defined configuration cannot be edited this
+and guards them with `--if-hash`. Before writing, `apply` has Home Assistant
+validate an automation's triggers, conditions and actions, or a script's
+sequence: the dry run lists what HA rejects as `errors`, and a real write fails
+with `config_invalid`. YAML-defined configuration cannot be edited this
 way, and hactl keeps no backups: keep files in Git. See `hactl apply --help`.
 
 `hactl apply` also manages helpers, dashboards, areas, floors, labels and entity
@@ -107,9 +110,11 @@ files update, and locked IDs without a file are deleted.
 The lock hashes guard both directions — push refuses with `conflict` when an
 item changed or vanished in Home Assistant since its hash was recorded, and a
 targeted pull refuses to replace a locally edited file. Resolve with
-`sync pull <kind> <id>` and `git diff`, or pass `--force` to overwrite anyway;
-`sync push --dry-run` previews everything and marks conflicts. See
-`hactl sync --help`.
+`sync pull <kind> <id>` and `git diff`, or pass `--force` to overwrite anyway.
+`sync push --dry-run` previews everything and marks conflicts. Before its first
+write, push also has Home Assistant validate automation and script configs:
+the problems show as `errors` in the preview and stop the push with
+`config_invalid`. See `hactl sync --help`.
 
 ### Troubleshoot
 

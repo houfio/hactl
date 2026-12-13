@@ -247,6 +247,15 @@ export class HaStore {
   trace: Record<string, unknown> = {};
   repairs: unknown = { issues: [] };
   related: Record<string, Record<string, string[]>> = {};
+  /** `validate_config` answers per block (`triggers`/`conditions`/`actions`); unset blocks are valid. */
+  configValidation: Record<
+    string,
+    {
+      valid: boolean;
+      error: string | null;
+      errors?: { message: string; path: (string | number)[] }[];
+    }
+  > = {};
   history: unknown = [];
   logbook: unknown = [];
   addons: { slug: string }[] = [];
@@ -312,6 +321,16 @@ export class HaStore {
     if (type === 'get_states') return this.states;
     if (type === 'get_services') return this.services;
     if (type === 'get_config') return { recovery_mode: this.recoveryMode };
+    if (type === 'validate_config') {
+      return Object.fromEntries(
+        ['triggers', 'conditions', 'actions']
+          .filter((block) => Object.hasOwn(message, block))
+          .map((block) => [
+            block,
+            this.configValidation[block] ?? { valid: true, error: null, errors: [] }
+          ])
+      );
+    }
     if (type === 'get_panels') return this.panels;
     if (type === 'config_entries/get') return this.entries;
     if (type === 'repairs/list_issues') return this.repairs;

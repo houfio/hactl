@@ -26,6 +26,7 @@ import {
   fakeTool,
   hactl,
   jsonResponse,
+  setup,
   tempDir
 } from './helpers.ts';
 
@@ -229,6 +230,47 @@ for (const [label, respond, ErrorClass, message] of failures) {
     });
   });
 }
+
+test("an HTTP refusal's JSON message follows the status in ha_error", async () => {
+  const fake = new FakeFetch();
+  fake.respond = () =>
+    jsonResponse(
+      { message: "Message malformed: required key not provided @ data['entities']" },
+      400
+    );
+  await assert.rejects(
+    getJson(fake.fetch, active(), '/api/config/scene/config/movie_night', {
+      method: 'POST',
+      body: { name: 'Movie night' }
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof HaError);
+      assert.equal(
+        error.message,
+        "POST /api/config/scene/config/movie_night returned HTTP 400: Message malformed: required key not provided @ data['entities']"
+      );
+      return true;
+    }
+  );
+});
+
+test('an editor write refused with 404 and a message keeps the editor hint', async () => {
+  const { run, fetch } = await setup();
+  const respond = fetch.respond;
+  fetch.respond = (request) =>
+    request.init?.method === 'POST' && request.url.includes('/api/config/scene/config/')
+      ? jsonResponse({ message: 'Resource not found' }, 404)
+      : respond(request);
+  const result = await run(
+    ['apply', 'scene', 'movie_night', '--file', '-'],
+    "name: Movie night\nentities:\n  light.kitchen:\n    state: 'on'\n"
+  );
+  assert.match(
+    result.stderr,
+    /ha_error: POST \/api\/config\/scene\/config\/movie_night returned HTTP 404: Resource not found/
+  );
+  assert.match(result.stderr, /editor-managed, not defined in YAML/);
+});
 
 test('the redirect hint names ctx set --url', async () => {
   const fake = new FakeFetch();

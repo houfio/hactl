@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Dry-run preview
-With `--dry-run`, `hactl apply` SHALL NOT write and SHALL print `{ operation, kind, id, hash, diff, issues }`: `operation` is `create`, `update`, `delete` or `noop`, `hash` is the live hash (omitted when the item is absent), `diff` lists changed paths with `live` and `local` values (`added`, `changed` and `removed` files for a component), and `issues` lists unknown references.
+With `--dry-run`, `hactl apply` SHALL NOT write and SHALL print `{ operation, kind, id, hash, diff, issues, errors }`: `operation` is `create`, `update`, `delete` or `noop`, `hash` is the live hash (omitted when the item is absent), `diff` lists changed paths with `live` and `local` values (`added`, `changed` and `removed` files for a component), `issues` lists unknown references, and `errors` lists the problems Home Assistant reports for an automation or script (omitted for other kinds).
 
 #### Scenario: Preview an update
 - **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml --dry-run`

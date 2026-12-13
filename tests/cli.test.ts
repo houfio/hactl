@@ -96,6 +96,8 @@ test('sync help documents the layout, the lock and the push caveats', async () =
   assert.equal(push.exitCode, 0);
   assert.match(push.stdout, /git diff/);
   assert.match(push.stdout, /dry-run/);
+  assert.match(push.stdout, /"errors"/);
+  assert.match(push.stdout, /validation/);
   assert.match(push.stdout, /helpers, scripts, scenes, automations,\s*dashboards, components/);
   const overview = await hactl(['sync', '--help'], { home });
   assert.match(overview.stdout, /never invokes Git/);
@@ -113,6 +115,9 @@ test('apply help states the special write rules', async () => {
   assert.match(result.stdout, /homeassistant\.reload_config_entry/);
   assert.match(result.stdout, /--if-hash/);
   assert.match(result.stdout, /--allow-unknown-refs/);
+  assert.match(result.stdout, /config_invalid/);
+  assert.match(result.stdout, /"errors"/);
+  assert.match(result.stdout, /validate/);
 });
 
 test('hactl ctx alone prints the ctx help and exits 0', async () => {

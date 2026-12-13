@@ -2,7 +2,13 @@ import { lstat, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises
 import { join } from 'node:path';
 import { buildCommand, buildRouteMap } from '@stricli/core';
 import { Document, Scalar, parse, visit } from 'yaml';
-import { commitPlan, planApply, previewPlan, type ApplyPlan } from '../apply/apply.ts';
+import {
+  commitPlan,
+  invalidConfigError,
+  planApply,
+  previewPlan,
+  type ApplyPlan
+} from '../apply/apply.ts';
 import { parseYamlMapping } from '../apply/input.ts';
 import { liveReferences, type ReferenceSets } from '../apply/refs.ts';
 import { configHash } from '../apply/store.ts';
@@ -50,7 +56,7 @@ const layout = wrapText(
 );
 
 const orderNote = wrapText(
-  `Before writing, every file is parsed and every pre-write check runs — including references, where helpers and scripts the same push creates count as known. Creates and updates run in the order ${syncWriteOrder
+  `Before writing, every file is parsed and every pre-write check runs — Home Assistant validation of automation and script configs, and references, where helpers and scripts the same push creates count as known. Creates and updates run in the order ${syncWriteOrder
     .map((name) => syncKind(name).plural)
     .join(
       ', '
@@ -146,7 +152,7 @@ pushing to review this.
 
 --dry-run writes nothing — not HA, the workspace or the lock — and prints the
 planned non-noop operations as a JSON array of
-{ "kind", "id", "operation", "diff", "issues" }, as \`hactl apply --dry-run\`
+{ "kind", "id", "operation", "diff", "issues", "errors" }, as \`hactl apply --dry-run\`
 reports them, adding "conflict": true to each one push would refuse.
 
   hactl sync push
@@ -723,6 +729,12 @@ export async function syncPush(
           .join(', ')}`,
         'Run `hactl sync pull <kind> <id>` and inspect `git diff`, or pass --force.'
       );
+    }
+
+    for (const { plan } of planned) {
+      if (plan !== undefined && plan.errors !== undefined && plan.errors.length > 0) {
+        throw invalidConfigError(plan);
+      }
     }
 
     if (flags.allowUnknownRefs !== true) {

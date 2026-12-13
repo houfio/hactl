@@ -185,6 +185,112 @@ entities:
     assert.partialDeepStrictEqual(store.configs.get('scene:evening'), { id: 'evening' });
   });
 
+  it('previews the problems HA reports for an invalid automation', async () => {
+    const { run, store } = await setup();
+    store.configValidation['actions'] = {
+      valid: false,
+      error: "not a valid option at '[0].repeat.alias'",
+      errors: [{ message: 'not a valid option', path: [0, 'repeat', 'alias'] }]
+    };
+    const preview = await run(
+      ['apply', 'automation', 'bad', '--file', '-', '--dry-run'],
+      'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
+    );
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    const body = JSON.parse(preview.stdout) as Record<string, unknown>;
+    assert.deepEqual(body['errors'], [
+      { path: 'actions[0].repeat.alias', message: 'not a valid option' }
+    ]);
+    assert.equal(store.configs.has('automation:bad'), false);
+  });
+
+  it('fails an invalid automation with config_invalid and writes nothing', async () => {
+    const { run, store } = await setup();
+    store.configValidation['actions'] = {
+      valid: false,
+      error: 'invalid actions',
+      errors: [
+        { message: 'not a valid option', path: [0, 'repeat', 'alias'] },
+        { message: 'required key not provided', path: [1] }
+      ]
+    };
+    const result = await run(
+      ['apply', 'automation', 'bad', '--file', '-'],
+      'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
+    );
+    assert.equal(result.exitCode, 1);
+    assert.match(
+      result.stderr,
+      /^config_invalid: automation "bad" is invalid: actions\[0\]\.repeat\.alias: not a valid option \(and 1 more\)/
+    );
+    assert.match(result.stderr, /hactl apply automation bad --dry-run/);
+    assert.equal(store.configs.has('automation:bad'), false);
+  });
+
+  it('validates a script sequence as the actions block', async () => {
+    const { run, ha, store } = await setup();
+    const file =
+      'alias: Night\nsequence:\n  - action: light.turn_off\n    entity_id: light.kitchen\n';
+    const preview = await run(['apply', 'script', 'night', '--file', '-', '--dry-run'], file);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    assert.deepEqual(JSON.parse(preview.stdout)['errors'], []);
+    const validation = ha.sent.find((message) => message['type'] === 'validate_config');
+    assert.ok(validation !== undefined);
+    assert.deepEqual(validation['actions'], [
+      { action: 'light.turn_off', entity_id: 'light.kitchen' }
+    ]);
+    assert.equal('triggers' in validation, false);
+    const applied = await run(['apply', 'script', 'night', '--file', '-'], file);
+    assert.partialDeepStrictEqual(JSON.parse(applied.stdout), { operation: 'create' });
+    assert.ok(store.configs.has('script:night'));
+  });
+
+  it('validates singular automation keys and renders error paths under them', async () => {
+    const { run, ha, store } = await setup();
+    store.configValidation['actions'] = {
+      valid: false,
+      error: 'invalid at [0]',
+      errors: [{ message: 'not a valid option', path: [0] }]
+    };
+    const file = `alias: X
+trigger:
+  - trigger: state
+    entity_id: sensor.hall_temp
+condition: []
+action:
+  - action: light.turn_on
+    entity_id: light.kitchen
+`;
+    const preview = await run(['apply', 'automation', 'x', '--file', '-', '--dry-run'], file);
+    assert.equal(preview.exitCode, 0, preview.stderr);
+    assert.deepEqual(JSON.parse(preview.stdout)['errors'], [
+      { path: 'action[0]', message: 'not a valid option' }
+    ]);
+    const validation = ha.sent.find((message) => message['type'] === 'validate_config');
+    assert.ok(validation !== undefined);
+    assert.deepEqual(validation['triggers'], [{ trigger: 'state', entity_id: 'sensor.hall_temp' }]);
+    assert.deepEqual(validation['conditions'], []);
+    assert.deepEqual(validation['actions'], [
+      { action: 'light.turn_on', entity_id: 'light.kitchen' }
+    ]);
+  });
+
+  it('scene and helper previews have no errors field', async () => {
+    const { run } = await setup();
+    const scene = await run(
+      ['apply', 'scene', 'evening', '--file', '-', '--dry-run'],
+      "name: Evening\nentities:\n  light.kitchen:\n    state: 'on'\n"
+    );
+    assert.equal(scene.exitCode, 0, scene.stderr);
+    assert.equal('errors' in JSON.parse(scene.stdout), false);
+    const helper = await run(
+      ['apply', 'helper', 'input_boolean.guest_mode', '--file', '-', '--dry-run'],
+      'name: Guest mode\n'
+    );
+    assert.equal(helper.exitCode, 0, helper.stderr);
+    assert.equal('errors' in JSON.parse(helper.stdout), false);
+  });
+
   it('propagates an admin refusal on the session', async () => {
     const { run, ha } = await setup();
     ha.failures['get_states'] = { code: 'unauthorized', message: 'Unauthorized' };

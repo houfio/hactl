@@ -23,6 +23,7 @@ None.
 
 - `apply`: dry-run preview gains `errors`; new requirement for validating automations and scripts before writing.
 - `connections`: scenario for an HTTP refusal whose body carries HA's message.
+- `git-sync`: push preview gains `errors`; push's pre-write checks include config validation.
 
 ## Impact
 

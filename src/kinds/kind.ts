@@ -1,5 +1,12 @@
 import { buildCommand, type Command, type FlagParametersForType } from '@stricli/core';
-import type { ApplyEnv, Desired, LiveRead, PresentLive, WriteResult } from '../apply/types.ts';
+import type {
+  ApplyEnv,
+  ConfigProblem,
+  Desired,
+  LiveRead,
+  PresentLive,
+  WriteResult
+} from '../apply/types.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { checkListFlags, findById, listFlags, pick, type ListFlags } from '../cli/list.ts';
 import { withHa, type HaReader } from '../ha/http.ts';
@@ -107,6 +114,12 @@ export interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Inp
     live: LiveRead<Form, Raw>,
     desired: Desired<Form, Payload> | undefined
   ): Promise<void>;
+  /** Problems HA's own validators report for the desired write payload; only kinds HA can dry-validate. */
+  validate?(
+    env: WriteEnv,
+    id: string,
+    desired: Desired<Form, Payload>
+  ): Promise<readonly ConfigProblem[]>;
   /**
    * The dry-run `diff` payload plus any top-level preview extras (a delete's
    * `affected`/`removes`/`entry`/`subentries`). Default diffs file forms path-wise.

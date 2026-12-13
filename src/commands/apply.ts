@@ -48,6 +48,13 @@ references against the live instance, skipping Jinja templates and the entity
 keywords all and none. An unknown reference fails with not_found unless
 --allow-unknown-refs is given; --dry-run lists them in "issues".
 
+Before the reference check, apply has Home Assistant validate an automation's
+triggers, conditions and actions, or a script's sequence, without storing
+anything. A problem fails the write with config_invalid naming the first of
+them; no flag overrides it. --dry-run lists them in "errors" with paths in the
+file's own keys. Other kinds, and the top-level keys HA cannot dry-validate,
+fail only on the write itself, still with HA's message.
+
 A submitted item equal to the live one is a noop that writes nothing. Without
 --if-hash apply writes unconditionally; with it, the live hash must match or
 apply fails with conflict and writes nothing. The hash is the SHA-256 of the
@@ -61,11 +68,13 @@ after a delete. A component change adds restartRequired: true — apply does not
 restart; \`hactl restart\` does. An integration delete adds requireRestart.
 
 --dry-run writes nothing and prints
-{ operation, kind, id, hash, diff, issues }: operation is create, update,
-delete or noop, hash the live hash (omitted when absent), diff the changed
-paths with "live" and "local" values (added, changed and removed files for a
-component; owned entities and device impact for an integration) and issues the
-unknown references.
+{ operation, kind, id, hash, diff, issues, errors }: operation is create,
+update, delete or noop, hash the live hash (omitted when absent), diff the
+changed paths with "live" and "local" values (added, changed and removed files
+for a component; owned entities and device impact for an integration), issues
+the unknown references, and errors the problems Home Assistant's validator
+reports for an automation or script (omitted for other kinds), each
+{ "path", "message" } with "path" in the file's own keys.
 
 Special rules: editor configs cannot be created over a same-id YAML-defined
 item; helpers and YAML-mode dashboards defined in YAML are read-only;
@@ -108,7 +117,7 @@ ${capabilityTable()}
       dryRun: {
         kind: 'boolean',
         optional: true,
-        brief: 'Print the operation, hash, diff and issues without writing'
+        brief: 'Print the operation, hash, diff, issues and errors without writing'
       },
       ifHash: {
         kind: 'parsed',

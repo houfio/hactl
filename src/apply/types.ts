@@ -43,6 +43,12 @@ export interface Desired<F = unknown, W = unknown> {
   readonly preview?: Readonly<Record<string, unknown>> | undefined;
 }
 
+/** One problem HA's validator reports for a config block; `path` uses file path syntax. */
+export interface ConfigProblem {
+  readonly path: string;
+  readonly message: string;
+}
+
 export interface WriteResult {
   /** The id the write actually produced, when HA assigns it (name-derived creates). */
   readonly id?: string;
