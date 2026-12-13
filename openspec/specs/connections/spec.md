@@ -83,7 +83,7 @@ HTTP requests and WebSocket connections SHALL go only to the context's normalize
 - **THEN** it connects to `wss://ha.example/api/websocket` and sends the token only in the auth message
 
 ### Requirement: Connection failures
-A DNS, connection or TLS failure, a refused redirect (hinting to configure the final URL), a connection lost while waiting, or no answer within 10 seconds SHALL fail with `unreachable` naming the URL and cause. A non-2xx HTTP status, a WebSocket `success: false`, or a body that is not what HA's API returns SHALL fail with `ha_error` naming the request and HA's status or message.
+A DNS, connection or TLS failure, a refused redirect (hinting to configure the final URL), a connection lost while waiting, or no answer within 10 seconds SHALL fail with `unreachable` naming the URL and cause. A non-2xx HTTP status, a WebSocket `success: false`, or a body that is not what HA's API returns SHALL fail with `ha_error` naming the request and HA's status or message. A non-2xx HTTP response whose JSON body has a `message` SHALL include that message after the status.
 
 #### Scenario: Timeout
 - **GIVEN** the context's URL does not answer within 10 seconds
@@ -94,6 +94,11 @@ A DNS, connection or TLS failure, a refused redirect (hinting to configure the f
 - **GIVEN** the context's URL serves a page that is not HA's API
 - **WHEN** a command requests `/api/config`
 - **THEN** it fails with `ha_error`, saying the response is not what HA returns
+
+#### Scenario: Refusal with HA's message
+- **GIVEN** `POST /api/config/scene/config/movie_night` returns HTTP 400 with `{"message": "Message malformed: required key not provided @ data['entities']"}`
+- **WHEN** a command sends that request
+- **THEN** it fails with `ha_error` naming the request, `HTTP 400` and HA's message
 
 ### Requirement: SSH access
 A command that needs SSH SHALL fail with `ssh_not_configured` before any network call when the context has no `ssh`, hinting `hactl ctx set <name> --ssh <target>`. SSH SHALL run in batch mode with strict host-key checking and a 10-second connect timeout, never prompting, with remote arguments quoted. A connection or login failure, or a missing `ssh` binary, SHALL fail with `ssh_failed` naming the target; for an unknown or changed host key the hint SHALL say to verify it with `ssh <target>`.

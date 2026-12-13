@@ -136,7 +136,7 @@ Every YAML file `sync pull` writes SHALL quote each string scalar, value or key,
 - **THEN** `kitchen_motion` is not changed or deleted
 
 ### Requirement: Push preview
-`hactl sync push --dry-run` SHALL print a JSON array of `{ kind, id, operation, diff, issues }`, as `hactl apply --dry-run` reports them, for every planned operation that is not a no-op, adding `conflict: true` to each operation push would refuse, and SHALL NOT change HA, the workspace or the lock.
+`hactl sync push --dry-run` SHALL print a JSON array of `{ kind, id, operation, diff, issues, errors }`, as `hactl apply --dry-run` reports them, for every planned operation that is not a no-op, adding `conflict: true` to each operation push would refuse, and SHALL NOT change HA, the workspace or the lock.
 
 #### Scenario: Review before pushing
 - **WHEN** the user runs `hactl sync push --dry-run` after editing one automation
@@ -147,8 +147,13 @@ Every YAML file `sync pull` writes SHALL quote each string scalar, value or key,
 - **WHEN** the user runs `hactl sync push --dry-run`
 - **THEN** its `update` has `conflict: true` and nothing changes
 
+#### Scenario: Preview an invalid automation
+- **GIVEN** a changed automation file puts `alias` inside a `repeat` block
+- **WHEN** the user runs `hactl sync push --dry-run`
+- **THEN** its operation lists the problem in `errors` as `hactl apply --dry-run` does, and nothing changes
+
 ### Requirement: Push checks before writing
-Before its first write, push SHALL parse every file and run every check `apply` runs before writing (references, YAML-defined collisions, dashboard paths, component removal blocked by an integration entry). References to the entity IDs of helpers and scripts the same push creates SHALL count as known. Any failure SHALL stop push before writing anything. `--allow-unknown-refs` SHALL be passed to every operation.
+Before its first write, push SHALL parse every file and run every check `apply` runs before writing (config validation, references, YAML-defined collisions, dashboard paths, component removal blocked by an integration entry). References to the entity IDs of helpers and scripts the same push creates SHALL count as known. Any failure SHALL stop push before writing anything. `--allow-unknown-refs` SHALL be passed to every operation.
 
 #### Scenario: Automation uses a new helper
 - **GIVEN** the workspace adds `helpers/input_boolean.guest_mode.yaml` and an automation referencing `input_boolean.guest_mode`
@@ -158,6 +163,11 @@ Before its first write, push SHALL parse every file and run every check `apply` 
 #### Scenario: Unknown reference
 - **WHEN** one of three changed automations references `light.nonexistent`
 - **THEN** push fails with `not_found` naming it and writes nothing
+
+#### Scenario: Invalid automation
+- **GIVEN** the workspace changes two helpers and an automation that HA's validator rejects
+- **WHEN** the user pushes
+- **THEN** push fails with `config_invalid` naming the automation's first problem, writes nothing and leaves the lock unchanged
 
 ### Requirement: Push refuses HA-side edits
 Before its first write, push SHALL treat a locked item as a conflict when its operation is not a no-op and HA's item no longer matches its lock hash, including an item HA no longer has that the workspace still holds. Any conflict SHALL fail push with `conflict` naming every conflicting item, writing nothing, unless `--force` is given. A no-op whose live hash differs from the lock SHALL only update the lock.
