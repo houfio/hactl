@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.18.0](https://github.com/houfio/hactl/compare/v0.17.1...v0.18.0) (2026-12-13)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sync:** hactl-lock.json becomes { "version": 1, "items" } with { "hash" } entries (plus the registry "id" for entities); other locks fail with config_error, so re-create them with `hactl sync pull <kind> <id>` per item. Push writes floors, labels and areas first and devices and entities after the configs, and deleting a helper or script that a managed file still references now fails with not_found.
+* **apply:** config_invalid also means Home Assistant rejected an automation or script config. `apply` and `sync push` refuse such configs before writing, and their dry runs list the problems in "errors". HTTP refusals now carry HA's message.
+
+### Features
+
+* **apply:** validate automations and scripts with Home Assistant before writing ([9fe73dc](https://github.com/houfio/hactl/commit/9fe73dcf48be1202b80b5f8b5b507fba11320216))
+* **sync:** sync areas, floors, labels and entity and device metadata ([b2d825f](https://github.com/houfio/hactl/commit/b2d825feeecbb322781625fd02b27a42eed130a5))
+
 ## [0.17.1](https://github.com/houfio/hactl/compare/v0.17.0...v0.17.1) (2026-12-11)
 
 
