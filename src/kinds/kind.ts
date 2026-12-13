@@ -162,15 +162,33 @@ interface KindSyncBase {
   lockHash?(live: PresentLive): string;
   /** References a created item makes resolvable, e.g. helper → its entity id. */
   provides?(id: string): readonly { readonly kind: string; readonly id: string }[];
+  /** Follows renames made in HA: the internal id pins the item across entity-id changes. */
+  readonly tracking?: {
+    /** The internal id of a present live read, recorded in the lock entry. */
+    stableId(live: PresentLive): string;
+    /** The current file-form id of the item carrying `stableId`, or none. */
+    currentId(env: WriteEnv, stableId: string): Promise<string | undefined>;
+  };
+  /** Sync never deletes the kind; a locked id without a file is config_error, not a delete. */
+  readonly keep?: true;
+  /** A create of this kind registers entities other ops may wait on (pending). */
+  readonly createsEntities?: true;
+  /** An unlocked file for an absent item may be planned pending when another op creates it. */
+  readonly awaitsEntities?: true;
+  /** Hint appended to a targeted pull's not_found. */
+  readonly notFoundHint?: string;
 }
 
 /** File kinds sync through the engine's YAML pull and cannot declare their own. */
 export interface FileSync extends KindSyncBase {
   readonly pull?: never;
+  /** Sync-only input rules before `write.prepare` (whole-record fills); throws ConfigError. */
+  fileInput?(input: Record<string, unknown>, path: string): Record<string, unknown>;
 }
 
 /** A dir kind pulls its own remote tree. */
 export interface DirSync extends KindSyncBase {
+  readonly fileInput?: never;
   /** `locked` is the stored lock hash, `force` overrides the local-edit check. */
   pull(
     env: GetEnv,

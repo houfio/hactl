@@ -101,11 +101,20 @@ over SSH. Reloading an integration is `hactl call homeassistant.reload_config_en
 `hactl sync` keeps a folder of config files in Git and Home Assistant in step.
 `sync pull <kind> <id>` writes the live item to `automations/<id>.yaml`,
 `scripts/<id>.yaml`, `scenes/<id>.yaml`, `helpers/<domain>.<id>.yaml`,
-`dashboards/<url-path>.yaml` or `custom_components/<domain>/`, and records the
-hash of its file form in `hactl-lock.json`; `sync pull` refreshes every locked
-ID, leaves files that already match untouched and lists files with local edits
-in `skipped`. `sync push` applies the workspace back: new files create, locked
-files update, and locked IDs without a file are deleted.
+`dashboards/<url-path>.yaml` or `custom_components/<domain>/`, and to
+`floors/`, `labels/`, `areas/`, `devices/` or `entities/` for the registry,
+and records the hash of its file form in `hactl-lock.json`; `sync pull`
+refreshes every locked ID, leaves files that already match untouched and lists
+files with local edits in `skipped`. `sync push` applies the workspace back:
+new files create, locked files update, and locked IDs without a file are
+deleted — except entities and devices, which sync never creates or deletes.
+
+Registry files (areas, floors, labels, devices and entities) describe the
+whole record: a field the file omits is cleared on push. An entity file sets
+the entity's metadata — `entityId` is refused because renames happen in Home
+Assistant or with `hactl apply entity` — and pull follows an entity renamed
+in Home Assistant by its registry id, moving the file and lock entry to the
+new id.
 
 The lock hashes guard both directions — push refuses with `conflict` when an
 item changed or vanished in Home Assistant since its hash was recorded, and a

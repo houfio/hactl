@@ -404,5 +404,5 @@ Review the output before sharing it.
     input: { type: 'file' },
     ...dashboardWrite
   },
-  sync: { folder: 'dashboards', order: 4, item: '<url-path>' }
+  sync: { folder: 'dashboards', order: 9, item: '<url-path>' }
 });

@@ -1,13 +1,13 @@
 import { type } from 'arktype';
 import { configHash, formDiff, type Reference } from '../apply/store.ts';
-import type { Desired, LiveRead } from '../apply/types.ts';
-import { ConflictError, HaCommandError, UsageError } from '../cli/errors.ts';
+import type { Desired, LiveRead, PresentLive } from '../apply/types.ts';
+import { ConflictError, ConfigError, HaCommandError, UsageError } from '../cli/errors.ts';
 import { compact } from '../cli/util.ts';
 import { text } from '../cli/util.ts';
 import { parseResult, readHa, type ReadName } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import type { WriteMethods } from './kind.ts';
+import type { FileSync, WriteEnv, WriteMethods } from './kind.ts';
 
 type RegistryKind = 'area' | 'floor' | 'label' | 'entity' | 'device';
 
@@ -76,6 +76,68 @@ const listRead: Record<RegistryKind, ReadName> = {
 
 const listOf = (session: HaSession, kind: RegistryKind) =>
   readHa(session, listRead[kind]) as Promise<readonly RawRecord[]>;
+
+/** The value a sync file assigns to a field it omits: cleared. */
+const clearedField = (field: FieldDef): unknown => {
+  switch (field.type) {
+    case 'list':
+      return [];
+    case 'bool':
+      return false;
+    case 'text':
+    case 'int':
+      return null;
+  }
+};
+
+/** Sync files describe the whole record: an omitted field means cleared, `entityId` is refused. */
+const registryFileInput =
+  (kind: RegistryKind) =>
+  (input: Record<string, unknown>, path: string): Record<string, unknown> => {
+    if (kind === 'entity' && 'entityId' in input) {
+      throw new ConfigError(
+        `"${path}" sets entityId, which sync files cannot rename`,
+        'Rename the entity in Home Assistant or with `hactl apply entity`, then run `hactl sync pull`.'
+      );
+    }
+    return {
+      ...Object.fromEntries(fieldDefs[kind].map((field) => [field.file, clearedField(field)])),
+      ...input
+    };
+  };
+
+const entityTracking = {
+  stableId: (live: PresentLive): string => String((live.raw as RawRecord)['id']),
+  currentId: async ({ session }: WriteEnv, stableId: string) => {
+    const entry = (await listOf(session, 'entity')).find((item) => item['id'] === stableId);
+    const entityId = entry?.['entity_id'];
+    return typeof entityId === 'string' ? entityId : undefined;
+  }
+};
+
+const folders: Record<RegistryKind, string> = {
+  floor: 'floors',
+  label: 'labels',
+  area: 'areas',
+  device: 'devices',
+  entity: 'entities'
+};
+
+/** The sync spec of the registry kinds; `order` is its write rank. */
+export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
+  folder: folders[kind],
+  order,
+  fileInput: registryFileInput(kind),
+  ...(creatable.has(kind) ? { provides: (id: string) => [{ kind, id }] } : {}),
+  ...(kind === 'device' || kind === 'entity' ? { keep: true as const } : {}),
+  ...(kind === 'entity'
+    ? {
+        tracking: entityTracking,
+        awaitsEntities: true as const,
+        notFoundHint: 'only entities with a unique ID have registry metadata'
+      }
+    : {})
+});
 
 /** The stored record in file form: the fields `get` prints for one item except `id`. */
 const fileForm = (kind: RegistryKind, record: RawRecord): Record<string, unknown> =>
@@ -267,7 +329,7 @@ function prepareRegistry(
       preview = { entityId: { new: value, references: 'not updated' } };
     }
   }
-  if (live.absent && typeof merged['name'] !== 'string') {
+  if (live.absent && creatable.has(kind) && typeof merged['name'] !== 'string') {
     throw new UsageError(`creating a ${kind} requires "name" in the file`);
   }
   return {
@@ -413,10 +475,11 @@ export const registryWrite = (
     }
     const write = desired.write;
     if (live.absent) {
-      const created = (await session.send(
-        `config/${kind}_registry/create`,
-        write.params
-      )) as RawRecord;
+      // HA 2026.12 rejects icon: null on area create; omitted fields default cleared anyway.
+      const params = Object.fromEntries(
+        Object.entries(write.params).filter(([, value]) => value !== null)
+      );
+      const created = (await session.send(`config/${kind}_registry/create`, params)) as RawRecord;
       return { id: String(created[idField[kind]]) };
     }
     const params = { ...write.params };

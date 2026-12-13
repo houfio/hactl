@@ -541,7 +541,12 @@ export class HaStore {
       const { id: _i, type: _t, ...fields } = message;
       const settings = { id, ...fields };
       this.helpers.set(`${domain}.${id}`, { id, domain, settings });
-      this.entities.push({ entity_id: `${domain}.${id}`, platform: domain, unique_id: id });
+      this.entities.push({
+        entity_id: `${domain}.${id}`,
+        platform: domain,
+        unique_id: id,
+        id: genId()
+      });
       return { id };
     }
     const item = this.helpers.get(`${domain}.${String(message[idField] ?? message['id'])}`);

@@ -61,14 +61,42 @@ async function setup(configs?: Map<string, unknown>) {
 }
 
 const lockPath = (cwd: string) => join(cwd, 'hactl-lock.json');
-const readLock = async (cwd: string) =>
-  JSON.parse(await readFile(lockPath(cwd), 'utf8')) as Record<string, Record<string, string>>;
-const writeLock = (cwd: string, lock: Record<string, unknown>) =>
-  writeFile(lockPath(cwd), JSON.stringify(lock));
+type LockItems = Record<string, Record<string, { hash: string; id?: string }>>;
+/** The version-checked lock's `items` map. */
+const readLock = async (cwd: string): Promise<LockItems> => {
+  const data = JSON.parse(await readFile(lockPath(cwd), 'utf8')) as {
+    version?: number;
+    items?: LockItems;
+  };
+  assert.equal(data.version, 1);
+  return data.items ?? {};
+};
+/** A bare hash is a shorthand for a `{ hash }` lock entry. */
+const writeLock = (
+  cwd: string,
+  items: Record<string, Record<string, string | { hash: string; id?: string }>>
+) =>
+  writeFile(
+    lockPath(cwd),
+    JSON.stringify({
+      version: 1,
+      items: Object.fromEntries(
+        Object.entries(items).map(([kind, ids]) => [
+          kind,
+          Object.fromEntries(
+            Object.entries(ids).map(([id, entry]) => [
+              id,
+              typeof entry === 'string' ? { hash: entry } : entry
+            ])
+          )
+        ])
+      )
+    })
+  );
 /** The lock's managed ids per kind, plus a shape check on the hashes. */
-const lockedIds = (lock: Record<string, Record<string, string>>, kind: string): string[] => {
-  for (const hash of Object.values(lock[kind] ?? {})) {
-    assert.match(hash, /^[0-9a-f]{64}$/);
+const lockedIds = (lock: LockItems, kind: string): string[] => {
+  for (const entry of Object.values(lock[kind] ?? {})) {
+    assert.match(entry.hash, /^[0-9a-f]{64}$/);
   }
   return Object.keys(lock[kind] ?? {}).sort();
 };
@@ -127,12 +155,24 @@ test('a malformed lock fails config_error without contacting HA', async () => {
   /* eslint-disable no-await-in-loop -- Each malformed lock is checked on its own. */
   for (const body of [
     'not json',
+    '[]',
     '{"snapshot": ["x"]}',
-    '{"automation": ["a", "a"]}',
-    '{"automation": "a"}',
-    `{"automation": {"a b": "${someHash}"}}`,
-    `{"automation": {"a": "deadbeef"}}`,
-    `{"helper": {"input_boolean": "${someHash}"}}`
+    // The previous flat format: no version.
+    `{"automation": {"a": "${someHash}"}}`,
+    '{"version": 1}',
+    '{"version": 1, "items": ["a"]}',
+    '{"version": 1, "items": {}, "extra": 1}',
+    '{"version": 1, "items": {"bogus": {}}}',
+    '{"version": 1, "items": {"automation": ["a", "a"]}}',
+    '{"version": 1, "items": {"automation": "a"}}',
+    `{"version": 1, "items": {"automation": {"a b": {"hash": "${someHash}"}}}}`,
+    `{"version": 1, "items": {"automation": {"a": "deadbeef"}}}`,
+    `{"version": 1, "items": {"automation": {"a": {"hash": "deadbeef"}}}}`,
+    `{"version": 1, "items": {"automation": {"a": {"hash": "${someHash}", "other": 1}}}}`,
+    `{"version": 1, "items": {"automation": {"a": {"hash": "${someHash}", "id": "x"}}}}`,
+    `{"version": 1, "items": {"helper": {"input_boolean": {"hash": "${someHash}"}}}}`,
+    `{"version": 1, "items": {"entity": {"light.kitchen": {"hash": "${someHash}"}}}}`,
+    `{"version": 1, "items": {"entity": {"light.kitchen": {"hash": "${someHash}", "id": ""}}}}`
   ]) {
     await writeFile(lockPath(cwd), body);
     const result = await run(['sync', 'push']);
@@ -140,6 +180,16 @@ test('a malformed lock fails config_error without contacting HA', async () => {
     assert.match(result.stderr, /^config_error: hactl-lock\.json/, body);
   }
   /* eslint-enable no-await-in-loop */
+  assert.equal(ha.urls.length, 0);
+  assert.equal(fetch.requests.length, 0);
+});
+
+test('a lock from a newer hactl fails config_error naming the version', async () => {
+  const { run, cwd, ha, fetch } = await setup();
+  await writeFile(lockPath(cwd), '{"version": 2, "items": {}}');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^config_error: hactl-lock\.json version 2 is not supported/);
   assert.equal(ha.urls.length, 0);
   assert.equal(fetch.requests.length, 0);
 });
@@ -156,7 +206,7 @@ test('sync pull automation writes the file and adds it to the lock', async () =>
   assert.match(file, /alias: Evening\n/);
   assert.match(file, /triggers:/);
   assert.deepEqual(await readLock(cwd), {
-    automation: { evening_lights: configHash(form) }
+    automation: { evening_lights: { hash: configHash(form) } }
   });
 });
 
@@ -172,7 +222,7 @@ test('sync pull component mirrors the live tree', async () => {
     await readFile(join(cwd, 'custom_components', 'my_int', 'sub', 'b.py'), 'utf8'),
     'beta'
   );
-  assert.deepEqual(await readLock(cwd), { component: { my_int: live.hash } });
+  assert.deepEqual(await readLock(cwd), { component: { my_int: { hash: live.hash } } });
 });
 
 test('sync pull quotes a string a YAML 1.1 parser reads as a sexagesimal number', async () => {
@@ -266,6 +316,7 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
   assert.deepEqual(result.json(), {
     pulled: [{ kind: 'script', id: 'wake_up' }],
     removed: [{ kind: 'helper', id: 'input_boolean.guest_mode' }],
+    renamed: [],
     skipped: []
   });
   const file = await readFile(join(cwd, 'scripts', 'wake_up.yaml'), 'utf8');
@@ -274,7 +325,7 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
   assert.deepEqual(await readdir(join(cwd, 'helpers')), []);
   // The unmanaged dashboard file is left untouched.
   assert.match(await readFile(join(cwd, 'dashboards', 'keep-board.yaml'), 'utf8'), /title: Keep/);
-  assert.deepEqual(await readLock(cwd), { script: { wake_up: configHash(edited) } });
+  assert.deepEqual(await readLock(cwd), { script: { wake_up: { hash: configHash(edited) } } });
 });
 
 // --- push ---
@@ -580,7 +631,7 @@ test('push updates a component and reports restartRequired', async () => {
   const manifest = sent.get('manifest')?.toString('utf8') ?? '';
   assert.doesNotMatch(manifest, /legacy\.py/);
   assert.equal(sent.get('files/a.py')?.toString('utf8'), 'new');
-  assert.deepEqual(await readLock(cwd), { component: { my_int: desired.hash } });
+  assert.deepEqual(await readLock(cwd), { component: { my_int: { hash: desired.hash } } });
   // No reload or restart command went over the websocket.
   assert.equal(
     store.events.filter((event) => event.includes('reload') || event.includes('restart')).length,
@@ -636,7 +687,7 @@ test('a targeted pull --force replaces a locally edited file', async () => {
   const result = await run(['sync', 'pull', '--force', 'script', 'wake_up']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.match(await readFile(file, 'utf8'), /alias: Edited in HA\n/);
-  assert.deepEqual(await readLock(cwd), { script: { wake_up: configHash(edited) } });
+  assert.deepEqual(await readLock(cwd), { script: { wake_up: { hash: configHash(edited) } } });
 });
 
 test('sync pull lists locally edited files in skipped', async () => {
@@ -662,6 +713,7 @@ test('sync pull lists locally edited files in skipped', async () => {
   assert.deepEqual(result.json(), {
     pulled: [],
     removed: [],
+    renamed: [],
     skipped: [
       { kind: 'automation', id: 'evening' },
       { kind: 'script', id: 'wake_up' }
@@ -685,6 +737,7 @@ test('a commented file stays byte-identical across a pull', async () => {
   assert.deepEqual(result.json(), {
     pulled: [{ kind: 'automation', id: 'evening' }],
     removed: [],
+    renamed: [],
     skipped: []
   });
   assert.equal(await readFile(file, 'utf8'), commented);
@@ -709,10 +762,11 @@ test('a reformatted file is replaced when it differs only in style', async () =>
   assert.deepEqual(result.json(), {
     pulled: [{ kind: 'script', id: 'wake_up' }],
     removed: [],
+    renamed: [],
     skipped: []
   });
   assert.match(await readFile(file, 'utf8'), /alias: Edited in HA\n/);
-  assert.deepEqual(await readLock(cwd), { script: { wake_up: configHash(edited) } });
+  assert.deepEqual(await readLock(cwd), { script: { wake_up: { hash: configHash(edited) } } });
 });
 
 test('push refuses to write over an automation edited in the UI', async () => {
@@ -823,7 +877,7 @@ test('a same edit on both sides stays a noop and re-locks the new hash', async (
   assert.deepEqual(result.json(), { operations: [], restartRequired: false });
   // The lock now records the shared state, so a later push does not flag it.
   const lock = await readLock(cwd);
-  assert.deepEqual(lock['automation']?.['evening'], configHash(same));
+  assert.deepEqual(lock['automation']?.['evening'], { hash: configHash(same) });
 });
 
 test('push --dry-run marks a conflicting operation with conflict: true', async () => {
@@ -918,8 +972,581 @@ test('pull then push is all noops and a bare pull skips nothing', async () => {
       { kind: 'component', id: 'my_int' }
     ],
     removed: [],
+    renamed: [],
     skipped: []
   });
   // The second pull matched the manifest, so the tree was fetched only once.
   assert.equal(ssh.calls.filter((call) => call.command.includes('tar -cf -')).length, 1);
+});
+
+// --- registry sync kinds ---
+
+test('an entity file whose name is not an entity id fails config_error without contacting HA', async () => {
+  const { run, cwd, ha, fetch } = await setup();
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'kitchen.yaml'), 'name: Kitchen\n');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^config_error: "entities\/kitchen\.yaml"/);
+  assert.equal(fetch.requests.length, 0);
+  assert.equal(ha.urls.length, 0);
+});
+
+test('push writes floors, labels, areas, helpers and their entities in order', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'floors'), { recursive: true });
+  await writeFile(join(cwd, 'floors', 'loft.yaml'), 'name: Loft\n');
+  await mkdir(join(cwd, 'labels'), { recursive: true });
+  await writeFile(join(cwd, 'labels', 'quiet.yaml'), 'name: Quiet\n');
+  await mkdir(join(cwd, 'areas'), { recursive: true });
+  await writeFile(
+    join(cwd, 'areas', 'office.yaml'),
+    'name: Office\nfloor: loft\nlabels:\n  - quiet\n'
+  );
+  await mkdir(join(cwd, 'helpers'), { recursive: true });
+  await writeFile(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'), 'name: Guest mode\n');
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(
+    join(cwd, 'entities', 'input_boolean.guest_mode.yaml'),
+    'area: office\nlabels:\n  - quiet\n'
+  );
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const writes = store.events.filter((event) =>
+    /config\/(floor|label|area|entity)_registry\/(create|update)|input_boolean\/create/.test(event)
+  );
+  assert.deepEqual(writes, [
+    'ws config/floor_registry/create',
+    'ws config/label_registry/create',
+    'ws config/area_registry/create',
+    'ws input_boolean/create',
+    'ws config/entity_registry/update'
+  ]);
+  const entity = store.entities.find((e) => e['entity_id'] === 'input_boolean.guest_mode');
+  assert.equal(entity?.['area_id'], 'office');
+  assert.deepEqual(entity?.['labels'], ['quiet']);
+  const lock = await readLock(cwd);
+  assert.deepEqual(lockedIds(lock, 'entity'), ['input_boolean.guest_mode']);
+  assert.equal(typeof lock['entity']?.['input_boolean.guest_mode']?.['id'], 'string');
+});
+
+test('a deleted line clears the field in Home Assistant on push', async () => {
+  const { run, cwd, store } = await setup();
+  await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  const file = join(cwd, 'entities', 'sensor.hall_temp.yaml');
+  const before = await readFile(file, 'utf8');
+  assert.match(before, /name: Hall temperature\n/);
+  await writeFile(file, before.replace('name: Hall temperature\n', ''));
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const entry = store.entities.find((e) => e['entity_id'] === 'sensor.hall_temp');
+  assert.equal(entry?.['name'], undefined);
+});
+
+test('entityId in a sync file fails config_error without contacting HA', async () => {
+  const { run, cwd, ha, fetch } = await setup();
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'light.lamp.yaml'), 'entityId: light.reading_lamp\n');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /config_error: "entities\/light\.lamp\.yaml" sets entityId/);
+  assert.match(result.stderr, /hactl apply entity/);
+  assert.match(result.stderr, /hactl sync pull/);
+  assert.equal(fetch.requests.length, 0);
+  assert.equal(ha.urls.length, 0);
+});
+
+test('sync pull entity writes the file and locks it with its registry id', async () => {
+  const { run, cwd } = await setup();
+  const result = await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    kind: 'entity',
+    id: 'sensor.hall_temp',
+    path: 'entities/sensor.hall_temp.yaml'
+  });
+  const file = parse(
+    await readFile(join(cwd, 'entities', 'sensor.hall_temp.yaml'), 'utf8')
+  ) as Record<string, unknown>;
+  assert.deepEqual(file, {
+    name: 'Hall temperature',
+    area: 'hall',
+    labels: [],
+    aliases: []
+  });
+  const lock = await readLock(cwd);
+  const entry = lock['entity']?.['sensor.hall_temp'];
+  assert.equal(entry?.['id'], 'e2');
+  assert.match(String(entry?.['hash']), /^[0-9a-f]{64}$/);
+});
+
+test('sync pull device writes the file and locks it', async () => {
+  const { run, cwd } = await setup();
+  const result = await run(['sync', 'pull', 'device', 'dev-kitchen']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const file = parse(await readFile(join(cwd, 'devices', 'dev-kitchen.yaml'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  assert.deepEqual(file, { area: 'kitchen', labels: [] });
+  assert.deepEqual(lockedIds(await readLock(cwd), 'device'), ['dev-kitchen']);
+});
+
+test('a targeted pull of an entity without a registry entry fails not_found with a hint', async () => {
+  const { run } = await setup();
+  const result = await run(['sync', 'pull', 'entity', 'sensor.nothing']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^not_found: entity "sensor\.nothing"/);
+  assert.match(result.stderr, /unique ID/);
+});
+
+test('a pulled floor, label, area, device and entity push back unchanged', async () => {
+  const { run, store } = await setup();
+  const targets: [string, string][] = [
+    ['floor', 'attic'],
+    ['label', 'night'],
+    ['area', 'kitchen'],
+    ['device', 'dev-kitchen'],
+    ['entity', 'sensor.hall_temp']
+  ];
+  /* eslint-disable no-await-in-loop -- Sequential pulls build the workspace. */
+  for (const [kind, id] of targets) {
+    const pulled = await run(['sync', 'pull', kind, id]);
+    assert.equal(pulled.exitCode, 0, `${kind}: ${pulled.stderr}`);
+  }
+  /* eslint-enable no-await-in-loop */
+  const pushed = await run(['sync', 'push']);
+  assert.equal(pushed.exitCode, 0, pushed.stderr);
+  assert.deepEqual(pushed.json(), { operations: [], restartRequired: false });
+  assert.equal(
+    store.events.filter((event) => /\/(create|update|delete|remove)$/.test(event)).length,
+    0
+  );
+});
+
+// --- push references ---
+
+test('an entity file may reference an area the same push creates', async () => {
+  const { run, cwd, store } = await setup();
+  await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  await mkdir(join(cwd, 'areas'), { recursive: true });
+  await writeFile(join(cwd, 'areas', 'office.yaml'), 'name: Office\n');
+  await writeFile(
+    join(cwd, 'entities', 'sensor.hall_temp.yaml'),
+    'name: Hall temperature\narea: office\n'
+  );
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const writes = store.events.filter((event) =>
+    /config\/(area|entity)_registry\/(create|update)/.test(event)
+  );
+  assert.deepEqual(writes, ['ws config/area_registry/create', 'ws config/entity_registry/update']);
+  const entity = store.entities.find((e) => e['entity_id'] === 'sensor.hall_temp');
+  assert.equal(entity?.['area_id'], 'office');
+  assert.deepEqual(lockedIds(await readLock(cwd), 'area'), ['office']);
+});
+
+test('push fails when a file still references an area it deletes', async () => {
+  const { run, cwd, store } = await setup();
+  store.areas.push({ area_id: 'office', name: 'Office', aliases: [], labels: [], floor_id: null });
+  store.entities.push({
+    entity_id: 'light.desk',
+    platform: 'hue',
+    unique_id: 'desk-1',
+    id: 'e9',
+    area_id: 'office',
+    labels: [],
+    aliases: []
+  });
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'light.desk.yaml'), 'area: office\n');
+  // A real lock entry for the area: pull it, then delete its file.
+  await run(['sync', 'pull', 'area', 'office']);
+  await rm(join(cwd, 'areas', 'office.yaml'));
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^not_found: area "office" referenced at area does not exist/);
+  assert.equal(
+    store.areas.some((a) => a['area_id'] === 'office'),
+    true
+  );
+  assert.equal(
+    store.events.filter((event) => /registry\/(delete|remove|update)/.test(event)).length,
+    0
+  );
+});
+
+test('push fails when a file still references a helper it deletes', async () => {
+  const form = saveAsHa('automation', 'guest', {
+    alias: 'Guest',
+    trigger: [{ platform: 'state', entity_id: 'input_boolean.guest_mode' }],
+    action: []
+  });
+  const configs = new Map<string, unknown>([['automation:guest', form]]);
+  const { run, cwd, store } = await setup(configs);
+  store.helpers.set('input_boolean.guest_mode', {
+    id: 'guest_mode',
+    domain: 'input_boolean',
+    settings: { id: 'guest_mode', name: 'Guest mode' }
+  });
+  store.entities.push({
+    entity_id: 'input_boolean.guest_mode',
+    platform: 'input_boolean',
+    unique_id: 'guest_mode',
+    id: 'e8',
+    labels: [],
+    aliases: []
+  });
+  await mkdir(join(cwd, 'automations'), { recursive: true });
+  await writeFile(
+    join(cwd, 'automations', 'guest.yaml'),
+    'alias: Guest\ntrigger:\n  - platform: state\n    entity_id: input_boolean.guest_mode\naction: []\n'
+  );
+  await writeLock(cwd, { automation: { guest: configHash(form) } });
+  await run(['sync', 'pull', 'helper', 'input_boolean.guest_mode']);
+  await rm(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'));
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /^not_found: entity "input_boolean\.guest_mode" referenced at trigger\[0\]\.entity_id/
+  );
+  assert.equal(store.helpers.has('input_boolean.guest_mode'), true);
+  assert.equal(
+    store.events.filter((event) => /\/(delete|remove|update|create)$/.test(event)).length,
+    0
+  );
+});
+
+// --- IDs Home Assistant assigns ---
+
+test('push stops with ha_error when HA creates an area under another id', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'floors'), { recursive: true });
+  await writeFile(join(cwd, 'floors', 'loft.yaml'), 'name: Loft\n');
+  await mkdir(join(cwd, 'areas'), { recursive: true });
+  await writeFile(join(cwd, 'areas', 'guest.yaml'), 'name: Guest Room\n');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /ha_error: sync push failed at area "guest" after 1 completed operation\(s\): area "guest" was created as "guest_room"/
+  );
+  assert.match(result.stderr, /Rename "areas\/guest\.yaml"/);
+  assert.equal(
+    store.areas.some((a) => a['area_id'] === 'guest_room'),
+    true
+  );
+  const lock = await readLock(cwd);
+  assert.deepEqual(lockedIds(lock, 'floor'), ['loft']);
+  assert.equal(lock['area'], undefined);
+  // Renaming the file to the assigned id takes the item over as a no-op.
+  await rm(join(cwd, 'areas', 'guest.yaml'));
+  await writeFile(join(cwd, 'areas', 'guest_room.yaml'), 'name: Guest Room\n');
+  const retry = await run(['sync', 'push']);
+  assert.equal(retry.exitCode, 0, retry.stderr);
+  assert.deepEqual(retry.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(lockedIds(await readLock(cwd), 'area'), ['guest_room']);
+});
+
+// --- entity lookup by registry id ---
+
+test('a lock registry id from another instance falls back to the entity id and is re-recorded', async () => {
+  const { run, cwd } = await setup();
+  await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  const lock = await readLock(cwd);
+  const entry = lock['entity']?.['sensor.hall_temp'];
+  await writeLock(cwd, {
+    entity: { 'sensor.hall_temp': { hash: String(entry?.['hash']), id: 'registry-id-elsewhere' } }
+  });
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.equal((await readLock(cwd))['entity']?.['sensor.hall_temp']?.['id'], 'e2');
+});
+
+test('pull refreshes an entity re-registered under a new registry id', async () => {
+  const { run, cwd, store } = await setup();
+  await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  const entry = store.entities.find((e) => e['entity_id'] === 'sensor.hall_temp')!;
+  entry['id'] = 'e99';
+  const result = await run(['sync', 'pull']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    pulled: [{ kind: 'entity', id: 'sensor.hall_temp' }],
+    removed: [],
+    renamed: [],
+    skipped: []
+  });
+  assert.equal((await readLock(cwd))['entity']?.['sensor.hall_temp']?.['id'], 'e99');
+});
+
+// --- pull follows entity renames ---
+
+test('pull moves the file and lock entry of an entity renamed in HA', async () => {
+  const { run, cwd, store } = await setup();
+  store.entities.push({
+    entity_id: 'light.lamp',
+    platform: 'hue',
+    unique_id: 'lamp-1',
+    id: 'e9',
+    labels: [],
+    aliases: []
+  });
+  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const record = store.entities.find((e) => e['id'] === 'e9')!;
+  record['entity_id'] = 'light.reading_lamp';
+  const result = await run(['sync', 'pull']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    pulled: [],
+    removed: [],
+    renamed: [{ kind: 'entity', id: 'light.reading_lamp', from: 'light.lamp' }],
+    skipped: []
+  });
+  await assert.rejects(readFile(join(cwd, 'entities', 'light.lamp.yaml'), 'utf8'), {
+    code: 'ENOENT'
+  });
+  assert.ok(await readFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'utf8'));
+  const lock = await readLock(cwd);
+  assert.equal(lock['entity']?.['light.lamp'], undefined);
+  assert.equal(lock['entity']?.['light.reading_lamp']?.['id'], 'e9');
+});
+
+test('a targeted pull of a renamed entity reports the new id and path', async () => {
+  const { run, cwd, store } = await setup();
+  store.entities.push({
+    entity_id: 'light.lamp',
+    platform: 'hue',
+    unique_id: 'lamp-1',
+    id: 'e9',
+    labels: [],
+    aliases: []
+  });
+  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const record = store.entities.find((e) => e['id'] === 'e9')!;
+  record['entity_id'] = 'light.reading_lamp';
+  const result = await run(['sync', 'pull', 'entity', 'light.lamp']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    kind: 'entity',
+    id: 'light.reading_lamp',
+    path: 'entities/light.reading_lamp.yaml'
+  });
+  await assert.rejects(readFile(join(cwd, 'entities', 'light.lamp.yaml'), 'utf8'), {
+    code: 'ENOENT'
+  });
+  assert.equal((await readLock(cwd))['entity']?.['light.reading_lamp']?.['id'], 'e9');
+});
+
+test('pull skips a renamed entity whose file has local edits', async () => {
+  const { run, cwd, store } = await setup();
+  store.entities.push({
+    entity_id: 'light.lamp',
+    platform: 'hue',
+    unique_id: 'lamp-1',
+    id: 'e9',
+    labels: [],
+    aliases: []
+  });
+  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const record = store.entities.find((e) => e['id'] === 'e9')!;
+  record['entity_id'] = 'light.reading_lamp';
+  const file = join(cwd, 'entities', 'light.lamp.yaml');
+  await writeFile(file, 'name: My lamp\n');
+  const lockBefore = await readFile(lockPath(cwd), 'utf8');
+  const result = await run(['sync', 'pull']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    pulled: [],
+    removed: [],
+    renamed: [],
+    skipped: [{ kind: 'entity', id: 'light.lamp' }]
+  });
+  assert.equal(await readFile(file, 'utf8'), 'name: My lamp\n');
+  assert.equal(await readFile(lockPath(cwd), 'utf8'), lockBefore);
+});
+
+test('pull skips a renamed entity whose new id already has a file', async () => {
+  const { run, cwd, store } = await setup();
+  store.entities.push({
+    entity_id: 'light.lamp',
+    platform: 'hue',
+    unique_id: 'lamp-1',
+    id: 'e9',
+    labels: [],
+    aliases: []
+  });
+  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const record = store.entities.find((e) => e['id'] === 'e9')!;
+  record['entity_id'] = 'light.reading_lamp';
+  await writeFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'name: Other\n');
+  const result = await run(['sync', 'pull']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    pulled: [],
+    removed: [],
+    renamed: [],
+    skipped: [{ kind: 'entity', id: 'light.lamp' }]
+  });
+  assert.equal(
+    await readFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'utf8'),
+    'name: Other\n'
+  );
+});
+
+test('a targeted pull of a renamed entity with local edits fails conflict', async () => {
+  const { run, cwd, store } = await setup();
+  store.entities.push({
+    entity_id: 'light.lamp',
+    platform: 'hue',
+    unique_id: 'lamp-1',
+    id: 'e9',
+    labels: [],
+    aliases: []
+  });
+  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const record = store.entities.find((e) => e['id'] === 'e9')!;
+  record['entity_id'] = 'light.reading_lamp';
+  await writeFile(join(cwd, 'entities', 'light.lamp.yaml'), 'name: My lamp\n');
+  const result = await run(['sync', 'pull', 'entity', 'light.lamp']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /^conflict: entity "light\.lamp" was renamed to "light\.reading_lamp"/
+  );
+});
+
+test('push refuses, even with --force, an entity renamed in HA', async () => {
+  const { run, cwd, store } = await setup();
+  store.entities.push({
+    entity_id: 'light.lamp',
+    platform: 'hue',
+    unique_id: 'lamp-1',
+    id: 'e9',
+    labels: [],
+    aliases: []
+  });
+  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const record = store.entities.find((e) => e['id'] === 'e9')!;
+  record['entity_id'] = 'light.reading_lamp';
+  await writeFile(join(cwd, 'entities', 'light.lamp.yaml'), 'name: My lamp\n');
+  const result = await run(['sync', 'push', '--force']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /^conflict: entity "light\.lamp" was renamed to "light\.reading_lamp" in Home Assistant/
+  );
+  assert.match(result.stderr, /hactl sync pull/);
+  assert.equal(store.events.filter((event) => /registry\/(update|remove)/.test(event)).length, 0);
+  // The lock still maps the old id.
+  assert.equal((await readLock(cwd))['entity']?.['light.lamp']?.['id'], 'e9');
+});
+
+// --- entities and devices are never created or deleted ---
+
+test('push creates a helper, then writes the entity file it registered', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'helpers'), { recursive: true });
+  await writeFile(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'), 'name: Guest mode\n');
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'input_boolean.guest_mode.yaml'), 'aliases:\n  - night\n');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), {
+    operations: [
+      { kind: 'helper', id: 'input_boolean.guest_mode', operation: 'create' },
+      { kind: 'entity', id: 'input_boolean.guest_mode', operation: 'update' }
+    ],
+    restartRequired: false
+  });
+  const entity = store.entities.find((e) => e['entity_id'] === 'input_boolean.guest_mode');
+  assert.deepEqual(entity?.['aliases'], ['night']);
+  const lock = await readLock(cwd);
+  assert.equal(typeof lock['entity']?.['input_boolean.guest_mode']?.['id'], 'string');
+});
+
+test('push --dry-run marks a waiting entity file with pending: true', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'helpers'), { recursive: true });
+  await writeFile(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'), 'name: Guest mode\n');
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'input_boolean.guest_mode.yaml'), 'aliases:\n  - night\n');
+  const result = await run(['sync', 'push', '--dry-run']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const preview = result.json() as Record<string, unknown>[];
+  const entity = preview.find((entry) => entry['kind'] === 'entity');
+  assert.equal(entity?.['operation'], 'update');
+  assert.equal(entity?.['pending'], true);
+  const helper = preview.find((entry) => entry['kind'] === 'helper');
+  assert.equal(helper?.['operation'], 'create');
+  assert.equal(store.helpers.size, 0);
+  assert.equal(store.events.filter((event) => /\/(create|update)$/.test(event)).length, 0);
+});
+
+test('a pending entity that never appears fails after the creates it waited for', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'helpers'), { recursive: true });
+  await writeFile(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'), 'name: Guest mode\n');
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'input_boolean.guest.yaml'), 'aliases:\n  - night\n');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /not_found: sync push failed at entity "input_boolean\.guest" after 1 completed operation\(s\)/
+  );
+  assert.equal(store.helpers.has('input_boolean.guest_mode'), true);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'helper'), ['input_boolean.guest_mode']);
+});
+
+test('an entity file for an unknown entity fails not_found when nothing creates it', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'entities'), { recursive: true });
+  await writeFile(join(cwd, 'entities', 'light.nonexistent.yaml'), 'aliases: []\n');
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^not_found: entity "light\.nonexistent" does not exist/);
+  assert.equal(
+    store.events.filter((event) => /\/(create|update|delete|remove)$/.test(event)).length,
+    0
+  );
+});
+
+test('a locked entity HA no longer has fails push with conflict', async () => {
+  const { run, store } = await setup();
+  await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  const index = store.entities.findIndex((e) => e['entity_id'] === 'sensor.hall_temp');
+  store.entities.splice(index, 1);
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(
+    result.stderr,
+    /^conflict: entity "sensor\.hall_temp" no longer exists in Home Assistant/
+  );
+  assert.equal(store.events.filter((event) => /registry\/(update|remove)/.test(event)).length, 0);
+});
+
+test('a locked entity without a file fails push with config_error', async () => {
+  const { run, cwd, store } = await setup();
+  await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
+  await rm(join(cwd, 'entities', 'sensor.hall_temp.yaml'));
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /^config_error: entity "sensor\.hall_temp" is locked/);
+  assert.match(result.stderr, /remove "sensor\.hall_temp" from the entity lock/);
+  assert.equal(store.events.filter((event) => /registry\/(update|remove)/.test(event)).length, 0);
+});
+
+test('a locked device gone on both sides only drops its lock entry', async () => {
+  const { run, cwd, store } = await setup();
+  await writeLock(cwd, { device: { 'dev-gone': someHash } });
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(await readLock(cwd), {});
+  assert.equal(
+    store.events.filter((event) => /registry\/(update|delete|remove)/.test(event)).length,
+    0
+  );
 });

@@ -1,7 +1,7 @@
 import { byId, compact } from '../cli/util.ts';
 import type { floorRegistry } from '../ha/schemas.ts';
 import { defineKind, type HaEnv } from './kind.ts';
-import { registryHelp, registryRecordHelp, registryWrite } from './registry.ts';
+import { registryHelp, registryRecordHelp, registrySync, registryWrite } from './registry.ts';
 
 interface Floor {
   readonly id: string;
@@ -44,6 +44,7 @@ export const floor = defineKind({
     input: { type: 'file' },
     ...registryWrite('floor')
   },
+  sync: registrySync('floor', 0),
   reference: { keys: ['floor_id'], ids },
   related: { ids },
   async search(env) {

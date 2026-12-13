@@ -14,7 +14,7 @@ import { toDevices } from './device.ts';
 import { toFloors } from './floor.ts';
 import { defineKind, type GetEnv, type HaEnv } from './kind.ts';
 import { toLabels } from './label.ts';
-import { registryMetaHelp, registryWrite } from './registry.ts';
+import { registryMetaHelp, registrySync, registryWrite } from './registry.ts';
 
 export interface Entity {
   readonly id: string;
@@ -244,6 +244,7 @@ its device's. "areaFrom" says which.
     input: { type: 'file' },
     ...registryWrite('entity')
   },
+  sync: registrySync('entity', 8),
   reference: {
     keys: ['entity_id'],
     accepts: entityReference.accepts,

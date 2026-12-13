@@ -117,6 +117,16 @@ export function invalidConfigError(plan: ApplyPlan): ConfigInvalidError {
   );
 }
 
+/** Options `sync push` passes to planApply; `hactl apply` uses none. */
+export interface PlanOptions {
+  /** Reference id sets including the ids the same push provides. */
+  readonly refSets?: ReferenceSets | undefined;
+  /** A live read the caller already made; skips the read. */
+  readonly live?: LiveRead | undefined;
+  /** Plans an absent non-creatable item as `update` instead of not_found (pending entity). */
+  readonly pending?: boolean | undefined;
+}
+
 /** Plans one apply without writing; `sync push` passes `refSets` that include its own creates. */
 export async function planApply(
   env: WriteEnv,
@@ -124,9 +134,9 @@ export async function planApply(
   remove: boolean,
   id: string,
   input: unknown,
-  refSets?: ReferenceSets
+  options: PlanOptions = {}
 ): Promise<ApplyPlan> {
-  const live = await kind.write.read(env, id);
+  const live = options.live ?? (await kind.write.read(env, id));
   const notFound = () => new NotFoundError(`${kind.name} "${id}" does not exist`);
   if (remove && live.absent) {
     throw notFound();
@@ -136,7 +146,7 @@ export async function planApply(
       `${kind.name} "${id}" is ${live.readOnly} and cannot be written with hactl apply`
     );
   }
-  if (live.absent && !remove && !kind.write.canCreate) {
+  if (live.absent && !remove && !kind.write.canCreate && options.pending !== true) {
     throw notFound();
   }
   const desired = remove ? undefined : await kind.write.prepare(env, id, input, live);
@@ -144,12 +154,14 @@ export async function planApply(
   const issues =
     desired === undefined || desired.refs.length === 0
       ? []
-      : unknownRefs(desired.refs, refSets ?? (await liveReferences(env.session)));
+      : unknownRefs(desired.refs, options.refSets ?? (await liveReferences(env.session)));
   const operation: ApplyOperation =
     desired === undefined
       ? 'delete'
       : live.absent
-        ? 'create'
+        ? options.pending === true
+          ? 'update'
+          : 'create'
         : sameForm(live.form, desired.form) && desired.changed !== true
           ? 'noop'
           : 'update';

@@ -6,7 +6,7 @@ import type { deviceRegistry } from '../ha/schemas.ts';
 import { toAreas } from './area.ts';
 import { areaTexts } from './area.ts';
 import { defineKind, type GetEnv, type HaEnv } from './kind.ts';
-import { registryMetaHelp, registryWrite } from './registry.ts';
+import { registryMetaHelp, registrySync, registryWrite } from './registry.ts';
 
 export interface Device {
   readonly id: string;
@@ -137,6 +137,7 @@ not_found when no entry of the device offers device diagnostics.
     input: { type: 'file' },
     ...registryWrite('device')
   },
+  sync: registrySync('device', 7),
   reference: { keys: ['device_id'], ids },
   related: { ids },
   async search(env) {

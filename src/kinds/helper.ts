@@ -502,8 +502,9 @@ without "id" (\`hactl get helpers <id>\` prints them)`,
   },
   sync: {
     folder: 'helpers',
-    order: 0,
+    order: 3,
     item: '<domain>.<id>',
-    provides: (id) => [{ kind: 'entity', id }]
+    provides: (id) => [{ kind: 'entity', id }],
+    createsEntities: true
   }
 });

@@ -98,7 +98,10 @@ test('sync help documents the layout, the lock and the push caveats', async () =
   assert.match(push.stdout, /dry-run/);
   assert.match(push.stdout, /"errors"/);
   assert.match(push.stdout, /validation/);
-  assert.match(push.stdout, /helpers, scripts, scenes, automations,\s*dashboards, components/);
+  assert.match(
+    push.stdout,
+    /floors, labels, areas, helpers, scripts, scenes, automations,\s*devices, entities, dashboards, components/
+  );
   const overview = await hactl(['sync', '--help'], { home });
   assert.match(overview.stdout, /never invokes Git/);
   const pull = await hactl(['sync', 'pull', '--help'], { home });

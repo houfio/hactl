@@ -18,7 +18,7 @@ The current directory SHALL be the workspace; sync does not search parents. Item
 - **THEN** sync fails with `config_error` naming the file, without contacting HA
 
 ### Requirement: Lock file
-`hactl-lock.json` SHALL hold `version: 1` and `items`, mapping each kind, named as `hactl apply` names it, to objects from each managed ID to an entry `{ hash }`: the SHA-256 of the item's canonical file form (for a component, its sorted file manifest) as last pulled or verified by push. Any other shape or version SHALL fail with `config_error`. hactl SHALL rewrite the lock after pulls and verified push operations; removing an ID by hand stops managing it.
+`hactl-lock.json` SHALL hold `version: 1` and `items`, mapping each kind, named as `hactl apply` names it, to its managed IDs with an entry `{ hash }`, plus `id` for entities: `hash` is the SHA-256 of the item's canonical file form (for a component, its sorted file manifest) as last pulled or verified by push, `id` the entity's internal registry ID. Any other shape, version or entry field SHALL fail with `config_error`. hactl SHALL rewrite the lock after pulls and verified push operations.
 
 #### Scenario: Stop managing an automation
 - **GIVEN** `evening_lights` is in the lock and its file exists
@@ -95,8 +95,8 @@ In sync, an area, floor, label, device or entity file SHALL describe the whole r
 - **WHEN** `entities/light.lamp.yaml` holds `entityId: light.reading_lamp` and the user pushes
 - **THEN** push fails with `config_error` naming the file and hinting to rename in HA and pull, without contacting HA
 
-### Requirement: Push references to registry items
-Push's reference check SHALL count the areas, floors and labels the same push creates as known, and the areas, floors and labels it deletes as unknown.
+### Requirement: Push references to items it creates or deletes
+Push's reference check SHALL count the areas, floors and labels the same push creates, and the entity IDs of the helpers and scripts it creates, as known, and the same items of the ones it deletes as unknown.
 
 #### Scenario: Entity moves into a new area
 - **GIVEN** the workspace adds `areas/office.yaml` and changes `entities/light.desk.yaml` to `area: office`
@@ -105,6 +105,11 @@ Push's reference check SHALL count the areas, floors and labels the same push cr
 
 #### Scenario: Reference to an area the push deletes
 - **GIVEN** `office` is a locked area whose file was deleted, and `entities/light.desk.yaml` still has `area: office`
+- **WHEN** the user pushes
+- **THEN** push fails with `not_found` naming the reference and writes nothing
+
+#### Scenario: Reference to a helper the push deletes
+- **GIVEN** `input_boolean.guest_mode` is a locked helper whose file was deleted, and a managed automation still references it
 - **WHEN** the user pushes
 - **THEN** push fails with `not_found` naming the reference and writes nothing
 

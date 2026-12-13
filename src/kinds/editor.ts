@@ -438,7 +438,12 @@ Review the output before sharing it.
       input: { type: 'file' },
       ...editorWrite(kind)
     },
-    sync: { folder: plural, order: syncOrder, ...(provides === undefined ? {} : { provides }) },
+    sync: {
+      folder: plural,
+      order: syncOrder,
+      ...(provides === undefined ? {} : { provides }),
+      createsEntities: true
+    },
     related: {
       checkId: (id) => {
         if (!id.startsWith(`${kind}.`)) {
@@ -450,8 +455,8 @@ Review the output before sharing it.
   });
 };
 
-export const automation = editorKind(resources.automations, 0, 3);
-export const script = editorKind(resources.scripts, 1, 1, (id) => [
+export const automation = editorKind(resources.automations, 0, 6);
+export const script = editorKind(resources.scripts, 1, 4, (id) => [
   { kind: 'entity', id: `script.${id}` }
 ]);
-export const scene = editorKind(resources.scenes, 2, 2);
+export const scene = editorKind(resources.scenes, 2, 5);

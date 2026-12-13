@@ -1,7 +1,7 @@
 import { byId, compact } from '../cli/util.ts';
 import type { labelRegistry } from '../ha/schemas.ts';
 import { defineKind, type HaEnv } from './kind.ts';
-import { registryHelp, registryRecordHelp, registryWrite } from './registry.ts';
+import { registryHelp, registryRecordHelp, registrySync, registryWrite } from './registry.ts';
 
 interface Label {
   readonly id: string;
@@ -44,6 +44,7 @@ export const label = defineKind({
     input: { type: 'file' },
     ...registryWrite('label')
   },
+  sync: registrySync('label', 1),
   reference: { keys: ['label_id'], ids },
   related: { ids },
   async search(env) {

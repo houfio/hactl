@@ -639,7 +639,7 @@ exactly, removing live files the tree omits`,
   },
   sync: {
     folder: 'custom_components',
-    order: 5,
+    order: 10,
     item: '<domain>',
     lockHash: (live) => live.hash,
     pull: pullComponent
