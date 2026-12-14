@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.19.0](https://github.com/houfio/hactl/compare/v0.18.0...v0.19.0) (2026-12-14)
+
+
+### Features
+
+* **sync:** start pulled device files with a generated hactl header line ([0bc1370](https://github.com/houfio/hactl/commit/0bc1370e7eca6fc8a556606e31d799d7c65a84a9))
+
+
+### Bug Fixes
+
+* **dev:** run the local Home Assistant on 2026.12.2 ([bdebe9b](https://github.com/houfio/hactl/commit/bdebe9b56118bb210d11b6da4569a044f3448e04))
+
 ## [0.18.0](https://github.com/houfio/hactl/compare/v0.17.1...v0.18.0) (2026-12-13)
 
 
