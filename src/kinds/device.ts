@@ -1,6 +1,6 @@
 import { NotFoundError } from '../cli/errors.ts';
 import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../cli/list.ts';
-import { byId, compact, flag } from '../cli/util.ts';
+import { byId, compact, flag, text } from '../cli/util.ts';
 import { getDiagnostics } from '../ha/http.ts';
 import type { deviceRegistry } from '../ha/schemas.ts';
 import { toAreas } from './area.ts';
@@ -21,6 +21,16 @@ export interface Device {
   readonly entryType?: string;
 }
 
+function deviceDomains(identifiers: unknown): readonly string[] {
+  return [
+    ...new Set(
+      (Array.isArray(identifiers) ? identifiers : [])
+        .map((pair) => (Array.isArray(pair) ? pair[0] : undefined))
+        .filter((domain): domain is string => typeof domain === 'string')
+    )
+  ].sort();
+}
+
 export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
   return registry
     .map((device) =>
@@ -30,7 +40,7 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
         area: device.area_id ?? undefined,
         manufacturer: device.manufacturer ?? undefined,
         model: device.model ?? undefined,
-        integrations: [...new Set((device.identifiers ?? []).map(([domain]) => domain))].sort(),
+        integrations: deviceDomains(device.identifiers),
         labels: device.labels,
         disabled: flag(device.disabled_by),
         via: device.via_device_id ?? undefined,
@@ -137,7 +147,24 @@ not_found when no entry of the device offers device diagnostics.
     input: { type: 'file' },
     ...registryWrite('device')
   },
-  sync: registrySync('device', 7),
+  sync: {
+    ...registrySync('device', 7),
+    // HA's own `name`: the file's `name` already shows `name_by_user`.
+    header(live) {
+      const raw = live.raw as Record<string, unknown>;
+      const manufacturer = text(raw['manufacturer']);
+      const model = text(raw['model']);
+      const name = text(raw['name']);
+      if (manufacturer === undefined && model === undefined && name === undefined) {
+        return undefined;
+      }
+      const lead = [manufacturer, model].filter((part) => part !== undefined).join(' ');
+      const domains = deviceDomains(raw['identifiers']);
+      return `${[lead, name ?? ''].filter((part) => part !== '').join(', ')}${
+        domains.length === 0 ? '' : ` (${domains.join(', ')})`
+      }`;
+    }
+  },
   reference: { keys: ['device_id'], ids },
   related: { ids },
   async search(env) {

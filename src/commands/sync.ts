@@ -29,7 +29,7 @@ import {
 import type { GetEnv, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { isNotFound, writeJsonFile } from '../local/json-file.ts';
-import { scrubText } from '../local/secret.ts';
+import { scrubText, type Secret } from '../local/secret.ts';
 
 const kindNames = joinOr(syncKinds);
 
@@ -79,10 +79,16 @@ nothing. Every string scalar a YAML 1.1 or 1.2 parser would resolve to anything
 but that string — a number, boolean, null or date — is written double-quoted.
 
 A file that already matches the live item is left byte-for-byte untouched, so
-its comments and formatting survive. A file with local edits — content that no
-longer matches its lock hash, or an unlocked file that differs from live — is
-left alone: without arguments pull lists it in "skipped", with arguments it
-fails with \`conflict\`. --force overwrites it either way.
+its comments and formatting survive. The exception is a kind with a header —
+devices: their files start with a generated \`# hactl: <text>\` line describing
+the live item, and pull keeps even a matching file's header current by
+rewriting only that line. A first line starting with \`# hactl:\` belongs to
+hactl and is replaced or removed as needed; keep your own comments on other
+lines. Push never writes files, so it adds no header — a hand-created file
+gets one at its next pull. A file with local edits — content that no longer
+matches its lock hash, or an unlocked file that differs from live — is left
+alone: without arguments pull lists it in "skipped", with arguments it fails
+with \`conflict\`. --force overwrites it either way.
 
 Without arguments, refreshes every locked ID and prints
 { "pulled", "removed", "renamed", "skipped" }: removed for items HA no longer
@@ -544,12 +550,15 @@ async function pullItem(
       };
     }
     await mkdir(dir, { recursive: true });
-    await writeFile(target, scrubText(serializeForm(live.form), active.token));
+    await writeFile(target, pulledText(kind, live, active.token));
     await rm(file, { force: true });
     return { result: 'rename', id: at.id, entry: lockEntryOf(kind, live) };
   }
   const liveHash = configHash(live.form);
   if (state.exists && state.hash === liveHash) {
+    if ('header' in kind.sync && kind.sync.header !== undefined) {
+      await refreshHeader(file, headerText(kind, live), active.token);
+    }
     return { result: 'pull', id, entry: lockEntryOf(kind, live) };
   }
   const edited =
@@ -559,8 +568,57 @@ async function pullItem(
     return { result: 'skip', reason: `"${itemPath(name, id)}" has local edits` };
   }
   await mkdir(dir, { recursive: true });
-  await writeFile(file, scrubText(serializeForm(live.form), active.token));
+  await writeFile(file, pulledText(kind, live, active.token));
   return { result: 'pull', id, entry: lockEntryOf(kind, live) };
+}
+
+const headerMark = '# hactl:';
+
+function headerText(kind: Syncable, live: PresentLive): string | undefined {
+  if (!('header' in kind.sync) || kind.sync.header === undefined) {
+    return undefined;
+  }
+  const text = kind.sync
+    .header(live)
+    ?.replace(/\p{Cc}/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text === '' ? undefined : text;
+}
+
+function pulledText(kind: Syncable, live: PresentLive, token: Secret): string {
+  const header = headerText(kind, live);
+  const body = serializeForm(live.form);
+  return scrubText(header === undefined ? body : `${headerMark} ${header}\n${body}`, token);
+}
+
+/** Rewrites only the first line, so a matching file keeps every other byte. */
+async function refreshHeader(
+  file: string,
+  header: string | undefined,
+  token: Secret
+): Promise<void> {
+  const text = await readFile(file, 'utf8');
+  const start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const nl = text.indexOf('\n', start);
+  const end = nl === -1 ? text.length : nl;
+  const crlf = end > start && text[end - 1] === '\r';
+  const first = text.slice(start, crlf ? end - 1 : end);
+  const eol = nl === -1 ? '' : crlf ? '\r\n' : '\n';
+  const rest = nl === -1 ? '' : text.slice(nl + 1);
+  const line = header === undefined ? undefined : scrubText(`${headerMark} ${header}`, token);
+  let next: string;
+  if (first.startsWith(headerMark)) {
+    next =
+      line === undefined ? text.slice(0, start) + rest : text.slice(0, start) + line + eol + rest;
+  } else if (line === undefined) {
+    return;
+  } else {
+    next = `${text.slice(0, start)}${line}${eol === '' ? '\n' : eol}${text.slice(start)}`;
+  }
+  if (next !== text) {
+    await writeFile(file, next);
+  }
 }
 
 /** Whether YAML 1.1 or 1.2 reads the string as another value; silent as `parse` warns on `!foo`. */

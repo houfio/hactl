@@ -184,6 +184,8 @@ export interface FileSync extends KindSyncBase {
   readonly pull?: never;
   /** Sync-only input rules before `write.prepare` (whole-record fills); throws ConfigError. */
   fileInput?(input: Record<string, unknown>, path: string): Record<string, unknown>;
+  /** The text pull writes after `# hactl: ` on the file's first line; undefined means none. */
+  header?(live: PresentLive): string | undefined;
 }
 
 /** A dir kind pulls its own remote tree. */
