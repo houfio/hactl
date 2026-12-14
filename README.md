@@ -191,7 +191,7 @@ reach, such as Docker Engine or Podman, that can pull from `ghcr.io`:
 npm run dev:up
 ```
 
-This starts Home Assistant 2026.12.0 on a loopback port and completes onboarding.
+This starts Home Assistant 2026.12.2 on a loopback port and completes onboarding.
 It prints the current URL, container name, and a new long-lived admin token. It
 does not write a credentials file. Use the printed URL and container name with
 `hactl ctx set --install docker`, then pass the token as `HACTL_TOKEN` and the

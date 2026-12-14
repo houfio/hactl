@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
-const image = 'ghcr.io/home-assistant/home-assistant:2026.12.0';
+const image = 'ghcr.io/home-assistant/home-assistant:2026.12.2';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const name = `hactl-dev-${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
 const sidecar = `${name}-ssh`;
