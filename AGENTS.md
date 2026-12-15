@@ -6,3 +6,10 @@
 - Keep OpenSpec artifacts free of anyone's own setup: no real context names, devices or instance observations.
 - Kind-specific logic lives only in `src/kinds/`, each kind declared with `defineKind`; engines (`get`, `apply`, `sync`, `search`, `related`, reference checks) stay kind-agnostic and get any new per-kind behaviour as a typed hook, never an `if (kind === …)`.
 - No re-exports: import from the module that defines the symbol. Model variant-only fields as discriminated unions and narrow them instead of optional fields with `!`.
+
+## Keep it simple
+
+- Give each observable rule one home in the specs. Reference shared rules, state exceptions explicitly and keep scenarios that clarify distinct outcomes. A refactor alone does not change requirements.
+- Prefer local code. Extract a helper or module when it removes real duplication, protects an invariant or isolates an independent responsibility, not for symmetry or hypothetical reuse.
+- Keep tests that catch a plausible regression or meaningfully isolate its cause. Test outcomes independently of the implementation; share setup without hiding the action or expected result.
+- Aim for neutral or negative source growth in refactors. Report source and test changes separately after substantial work and explain significant growth. Never trade clarity or safety for a count.

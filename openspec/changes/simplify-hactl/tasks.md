@@ -30,10 +30,18 @@ Review every suite, generated case and type check for distinct failure detection
 
 ## 4. Development conventions
 
-- [ ] 4.1 Add concise guidance to `AGENTS.md` on specification ownership, meaningful scenarios, code economy and test selection without reduction quotas.
+- [x] 4.1 Add concise guidance to `AGENTS.md` on specification ownership, meaningful scenarios, code economy and test selection without reduction quotas.
 
 ## 5. Independent verification
 
-- [ ] 5.1 Run `npm run check`, compare source and bundle for help, normal output and failures, and verify version 1 lock compatibility. Exercise representative read-only discovery and disposable previews, checking for unintended changes.
-- [ ] 5.2 Strictly validate all active specs and the change. Check the final behaviour against the original obligations, not just the revised wording or retained tests.
-- [ ] 5.3 Report before/after specification words, requirements and scenarios, source and test file and line counts, tests run and substantive coverage changes. Explain significant growth, remaining complexity and blocked checks. Commit guidance and verification before archiving separately.
+- [x] 5.1 Run `npm run check`, compare source and bundle for help, normal output and failures, and verify version 1 lock compatibility. Exercise representative read-only discovery and disposable previews, checking for unintended changes.
+- [x] 5.2 Strictly validate all active specs and the change. Check the final behaviour against the original obligations, not just the revised wording or retained tests.
+- [x] 5.3 Report before/after specification words, requirements and scenarios, source and test file and line counts, tests run and substantive coverage changes. Explain significant growth, remaining complexity and blocked checks. Commit guidance and verification before archiving separately.
+
+## Verification record
+
+Compared with `77ba18c`, source went from 12,531 to 12,422 lines (99 TypeScript files), tests including helpers from 9,238 to 9,070 (31 files), and active specifications from 20,294 to 19,847 words. All 17 specs, 133 requirements and 324 scenarios remain. Tables and numbered rules added 23 lines. Strict validation passed. The original rename wording leaves force handling for edited sources implicit; it was not rewritten to decide that question.
+
+All 521 baseline tests passed again before pruning; only registry iteration changed in the harness. The final `npm run check` passed with 502 tests. Kept the reader visitor and explicit definition type: spreading the full intersection incorrectly admitted a read-only kind, caught by the type tests. Kept direct planning checks alongside CLI side-effect tests.
+
+Offline route checks now also verify apply capabilities. CLI context output covers selection and token states previously repeated in unit tests. A deliberate in-memory misclassification of restart failed exactly the intended check. Added a folder symlink regression for both sync directions. Source and bundle comparisons covered help, usage failures, reads and previews. Disposable workspace checks found no CLI changes to files or lock; the development loader's separate validator cache was excluded by rerunning plain source.
