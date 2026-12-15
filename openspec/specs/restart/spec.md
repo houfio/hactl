@@ -10,12 +10,12 @@ Lets a person or agent restart Home Assistant and learn whether it came back, wi
 `hactl restart` SHALL call `homeassistant.restart`, wait for the connection to close, then reconnect until `get_config` reports `RUNNING`, and print `{ restarted: true, seconds, version }`. A `RUNNING` answer SHALL count only after the original connection closed. When HA answers the call with an error instead, it SHALL fail with `ha_error` carrying HA's message without waiting. It SHALL NOT use SSH or Supervisor.
 
 #### Scenario: Successful restart
-- **WHEN** the user runs `hactl restart` and HA restarts within the timeout
+- **WHEN** running `hactl restart` and HA restarts within the timeout
 - **THEN** it prints `restarted: true`, the seconds until HA ran again and the running version, and exits 0
 
 #### Scenario: Invalid configuration
 - **GIVEN** the configuration fails HA's check
-- **WHEN** the user runs `hactl restart`
+- **WHEN** running `hactl restart`
 - **THEN** it fails with `ha_error` holding HA's configuration error, and HA keeps running
 
 ### Requirement: Restart deadline

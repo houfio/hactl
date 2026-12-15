@@ -10,12 +10,12 @@ Lets a person or script call Home Assistant services, and discover which service
 `hactl get services` SHALL print a JSON array of `{ id, name, description }` for every service, `id` being `<domain>.<service>`, sorted by `id`. `--domain` SHALL keep only that domain. Names and descriptions HA lists no text for SHALL be taken from its English translations, for services and fields alike, when HA offers them. Absent fields SHALL be left out, never `null`.
 
 #### Scenario: One domain
-- **WHEN** the user runs `hactl get services --domain light`
+- **WHEN** running `hactl get services --domain light`
 - **THEN** it prints only `light.*` services, such as `light.turn_on`
 
 #### Scenario: Context without SSH
 - **GIVEN** the active context has no `ssh`
-- **WHEN** the user runs `hactl get services`
+- **WHEN** running `hactl get services`
 - **THEN** it succeeds without any SSH call
 
 ### Requirement: One service in full
@@ -23,19 +23,19 @@ Lets a person or script call Home Assistant services, and discover which service
 
 #### Scenario: Fields of a service
 - **GIVEN** `light.turn_on` has a field `brightness`
-- **WHEN** the user runs `hactl get services light.turn_on`
+- **WHEN** running `hactl get services light.turn_on`
 - **THEN** it prints `light.turn_on` with `target: true` and a `fields` entry whose `id` is `brightness`
 
 #### Scenario: Service that requires a response
-- **WHEN** the user runs `hactl get services weather.get_forecasts`
+- **WHEN** running `hactl get services weather.get_forecasts`
 - **THEN** it prints `response` as `"required"`
 
 #### Scenario: Domain as id
-- **WHEN** the user runs `hactl get services light`
+- **WHEN** running `hactl get services light`
 - **THEN** it fails with `not_found` and a hint naming `--domain light`
 
 #### Scenario: Unknown service
-- **WHEN** the user runs `hactl get services light.nope`
+- **WHEN** running `hactl get services light.nope`
 - **THEN** it fails with `not_found` naming `light.nope`
 
 ### Requirement: Service fields
@@ -43,7 +43,7 @@ Lets a person or script call Home Assistant services, and discover which service
 
 #### Scenario: Field in a section
 - **GIVEN** HA lists `flash` of `light.turn_on` inside the section `advanced_fields`
-- **WHEN** the user runs `hactl get services light.turn_on`
+- **WHEN** running `hactl get services light.turn_on`
 - **THEN** `fields` has an entry `flash` and none called `advanced_fields`
 
 ### Requirement: Call a service and print changes
@@ -51,39 +51,39 @@ Lets a person or script call Home Assistant services, and discover which service
 
 #### Scenario: Turn on a light
 - **GIVEN** `light.kitchen` is off and HA reports it on when the call returns
-- **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen`
+- **WHEN** running `hactl call light.turn_on --entity light.kitchen`
 - **THEN** it prints `light.kitchen` with state `on` and its attributes
 
 #### Scenario: Nothing reported
 - **GIVEN** `light.kitchen` is already on
-- **WHEN** the user runs `hactl call light.turn_on --entity light.kitchen`
+- **WHEN** running `hactl call light.turn_on --entity light.kitchen`
 - **THEN** it prints `[]`
 
 #### Scenario: Wait flag
-- **WHEN** the user runs `hactl call cover.open_cover --entity cover.garage --wait 10`
+- **WHEN** running `hactl call cover.open_cover --entity cover.garage --wait 10`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Call targets
 `--entity`, `--area`, `--device`, `--floor` and `--label` SHALL be repeatable and become `entity_id`, `area_id`, `device_id`, `floor_id` and `label_id`, replacing those keys in `--data`, which SHALL be a JSON object. `--entity all` alone SHALL be sent as `all`. A target flag naming something that does not exist SHALL fail with `not_found` without calling; IDs inside `--data` are not checked.
 
 #### Scenario: Targets and data
-- **WHEN** the user runs `hactl call light.turn_on --area kitchen --area hall --data '{"brightness": 128}'`
+- **WHEN** running `hactl call light.turn_on --area kitchen --area hall --data '{"brightness": 128}'`
 - **THEN** HA receives `area_id` `["kitchen", "hall"]` and `brightness` `128`
 
 #### Scenario: Unknown target
-- **WHEN** the user runs `hactl call homeassistant.update_entity --entity sensor.nope`
+- **WHEN** running `hactl call homeassistant.update_entity --entity sensor.nope`
 - **THEN** it fails with `not_found` naming `sensor.nope`, and no service is called
 
 ### Requirement: Response data
 For a service HA marks as requiring a response, `hactl call` SHALL request it and print the response data instead of changed states. `--response` SHALL do the same for a service whose response is optional, and fail with `ha_error` carrying HA's message for a service that returns none.
 
 #### Scenario: Forecast
-- **WHEN** the user runs `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}'`
+- **WHEN** running `hactl call weather.get_forecasts --entity weather.home --data '{"type": "daily"}'`
 - **THEN** it prints the forecast response data
 
 #### Scenario: Script
 - **GIVEN** `script.report` returns data
-- **WHEN** the user runs `hactl call script.report --response`
+- **WHEN** running `hactl call script.report --response`
 - **THEN** it prints that data
 
 ### Requirement: Call failures
@@ -95,7 +95,7 @@ A service not given as `<domain>.<service>` SHALL fail with `usage_error` before
 
 #### Scenario: Restart
 - **GIVEN** HA does not answer `homeassistant.restart` within 10 seconds
-- **WHEN** the user runs `hactl call homeassistant.restart`
+- **WHEN** running `hactl call homeassistant.restart`
 - **THEN** it fails with `timeout` and the hint names `hactl restart`
 
 ### Requirement: Call dry run
@@ -103,10 +103,10 @@ With `--dry-run`, `hactl call` SHALL NOT call the service and SHALL print `{ ser
 
 #### Scenario: Preview an area
 - **GIVEN** the area `kitchen` holds `light.ceiling` and `light.counter`
-- **WHEN** the user runs `hactl call light.turn_off --area kitchen --dry-run`
+- **WHEN** running `hactl call light.turn_off --area kitchen --dry-run`
 - **THEN** it prints `{ "service": "light.turn_off", "data": { "area_id": ["kitchen"] }, "entities": ["light.ceiling", "light.counter"] }` and no service is called
 
 #### Scenario: Group members
 - **GIVEN** `light.downstairs` is a group of `light.hall` and `light.porch`
-- **WHEN** the user runs `hactl call light.turn_on --entity light.downstairs --dry-run`
+- **WHEN** running `hactl call light.turn_on --entity light.downstairs --dry-run`
 - **THEN** `entities` is `["light.downstairs", "light.hall", "light.porch"]`

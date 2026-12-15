@@ -10,18 +10,18 @@ Lets a person, agent or `hactl sync` change Home Assistant's stored configuratio
 `hactl apply <kind> <id>` SHALL write the kinds `automation`, `script`, `scene`, `helper`, `dashboard`, `area`, `floor`, `label`, `entity`, `device`, `integration` and `component`. It SHALL take exactly one of `--file <path|->` (`--dir <path>` for `component`) or `--delete`, as the kind allows. An unknown kind or a missing or disallowed input flag SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Both input and delete
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml --delete`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml --delete`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: Delete a device
-- **WHEN** the user runs `hactl apply device 8f3c --delete`
+- **WHEN** running `hactl apply device 8f3c --delete`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: File input
 `--file` SHALL hold one YAML 1.2 or JSON mapping of JSON-compatible values; `-` reads standard input. Duplicate keys, custom tags such as `!include` or `!secret`, non-JSON values, a non-mapping document and input over the documented size and nesting bounds SHALL fail with `usage_error` before connecting.
 
 #### Scenario: YAML automation
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml` with a YAML mapping
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml` with a YAML mapping
 - **THEN** the automation is written from that mapping
 
 #### Scenario: Secret tag
@@ -29,15 +29,23 @@ Lets a person, agent or `hactl sync` change Home Assistant's stored configuratio
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Dry-run preview
-With `--dry-run`, `hactl apply` SHALL NOT write and SHALL print `{ operation, kind, id, hash, diff, issues, errors }`: `operation` is `create`, `update`, `delete` or `noop`, `hash` is the live hash (omitted when the item is absent), `diff` lists changed paths with `live` and `local` values (`added`, `changed` and `removed` files for a component), `issues` lists unknown references, and `errors` lists the problems Home Assistant reports for an automation or script (omitted for other kinds).
+`hactl apply --dry-run` SHALL NOT write. It SHALL print `kind` and `id` with these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `operation` | `create`, `update`, `delete` or `noop` |
+| `hash` | Live hash; omitted if absent from HA |
+| `diff` | Changed paths with `live` and `local` values; for components, `added`, `changed` and `removed` files |
+| `issues` | Unknown references |
+| `errors` | Problems HA reports for automations or scripts; omitted for other kinds |
 
 #### Scenario: Preview an update
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml --dry-run`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml --dry-run`
 - **THEN** it prints `operation: "update"`, the live `hash`, the `diff`, `issues` and `errors`, and HA is unchanged
 
 #### Scenario: Preview an invalid automation
 - **GIVEN** `auto.yaml` puts `alias` inside a `repeat` block instead of beside it
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml --dry-run`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml --dry-run`
 - **THEN** `errors` holds one entry whose `path` points into that `repeat` block and whose `message` is HA's, and HA is unchanged
 
 ### Requirement: Config validation
@@ -45,7 +53,7 @@ Apply SHALL have Home Assistant validate the triggers, conditions and actions (a
 
 #### Scenario: Invalid action
 - **GIVEN** `auto.yaml` puts `alias` inside a `repeat` block
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml`
 - **THEN** it fails with `config_invalid` naming the path and HA's message, and HA is unchanged
 
 #### Scenario: Valid script
@@ -61,11 +69,11 @@ The live hash SHALL be the SHA-256 of the canonical JSON of the item in its file
 
 #### Scenario: Edited in the UI since the preview
 - **GIVEN** `evening_lights` was changed in the HA UI after its hash was read
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml --if-hash <old-hash>`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml --if-hash <old-hash>`
 - **THEN** it fails with `conflict` and HA is unchanged
 
 #### Scenario: No guard
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml`
 - **THEN** it writes the automation whatever its live hash
 
 ### Requirement: Verified writes
@@ -77,7 +85,7 @@ A submitted item equal to the live one SHALL be a `noop` that writes nothing. Af
 
 #### Scenario: Unchanged config
 - **GIVEN** `evening_lights` is stored exactly as `auto.yaml` describes it
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml`
 - **THEN** it prints `operation: "noop"` and writes nothing
 
 #### Scenario: Plural automation keys
@@ -101,18 +109,18 @@ For `automation`, `script` and `scene`, `<id>` SHALL be the config ID and the fi
 
 #### Scenario: YAML automation with the same ID
 - **GIVEN** automation `hall_motion` is defined in YAML
-- **WHEN** the user runs `hactl apply automation hall_motion --file auto.yaml`
+- **WHEN** running `hactl apply automation hall_motion --file auto.yaml`
 - **THEN** it fails with `conflict` naming `automation.hall_motion`, and HA is unchanged
 
 ### Requirement: Helpers
 For `helper`, `<id>` SHALL be `<domain>.<id>` for a UI-created helper of `input_boolean`, `input_button`, `input_datetime`, `input_number`, `input_select`, `input_text`, `counter`, `timer` or `schedule`, and the file its stored settings without `id`. A YAML-defined helper SHALL fail with `conflict`. When a create yields another ID than requested, apply SHALL fail with `ha_error` naming the created ID.
 
 #### Scenario: Create a helper
-- **WHEN** the user runs `hactl apply helper input_boolean.guest_mode --file guest.yaml` and no such helper exists
+- **WHEN** running `hactl apply helper input_boolean.guest_mode --file guest.yaml` and no such helper exists
 - **THEN** it creates `input_boolean.guest_mode` and verifies it
 
 #### Scenario: Unsupported domain
-- **WHEN** the user runs `hactl apply helper sensor.x --file x.yaml`
+- **WHEN** running `hactl apply helper sensor.x --file x.yaml`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Dashboards
@@ -159,7 +167,7 @@ For `entity` and `device`, the file SHALL hold metadata only (`name`, `icon`, `a
 `hactl apply integration <entry-id>` SHALL accept only `--delete`. The preview's `diff` SHALL list the entities the entry owns, the devices removed because it is their only entry and the devices only unlinked. The result SHALL add HA's `requireRestart`. The removal cannot be undone and references to its entities stay.
 
 #### Scenario: Preview a removal
-- **WHEN** the user runs `hactl apply integration 01ABC --delete --dry-run`
+- **WHEN** running `hactl apply integration 01ABC --delete --dry-run`
 - **THEN** it lists the entities and devices the removal affects, and HA is unchanged
 
 ### Requirement: Custom components
@@ -175,5 +183,5 @@ A verified component change SHALL report `restartRequired: true`; apply SHALL NO
 
 #### Scenario: Component still configured
 - **GIVEN** HA lists an integration entry for `my_integration`
-- **WHEN** the user runs `hactl apply component my_integration --delete`
+- **WHEN** running `hactl apply component my_integration --delete`
 - **THEN** it fails with `conflict` naming the entry, and nothing is removed

@@ -11,22 +11,22 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 
 #### Scenario: Healthy instance
 - **GIVEN** an instance with 3 lights (1 unavailable), 2 areas, all integrations loaded, and no repairs
-- **WHEN** the user runs `hactl overview`
+- **WHEN** running `hactl overview`
 - **THEN** it prints `version`, `state`, `counts`, `domains` with `light` having `total: 3` and `unavailable: 1`, `unhealthyIntegrations: []` and `repairs: { "total": 0 }`
 
 #### Scenario: Failed integration
 - **GIVEN** a config entry for `mqtt` is in state `setup_error` with reason `Cannot connect`
-- **WHEN** the user runs `hactl overview`
+- **WHEN** running `hactl overview`
 - **THEN** `unhealthyIntegrations` includes that entry with `domain: "mqtt"`, `state: "setup_error"`, and `reason: "Cannot connect"`
 
 #### Scenario: Unsupported repairs section
 - **GIVEN** the instance returns `unknown_command` for `repairs/list_issues`
-- **WHEN** the user runs `hactl overview`
+- **WHEN** running `hactl overview`
 - **THEN** `repairs` is omitted and `unavailable` includes `"repairs"`
 
 #### Scenario: Context without SSH
 - **GIVEN** the active context has no `ssh`
-- **WHEN** the user runs `hactl overview`
+- **WHEN** running `hactl overview`
 - **THEN** it succeeds without any SSH call
 
 ### Requirement: Cross-resource search
@@ -34,27 +34,27 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 
 #### Scenario: Multi-token search
 - **GIVEN** entity `light.kitchen_ceiling` named `Ceiling` in area `kitchen`
-- **WHEN** the user runs `hactl search "kitchen ceiling"`
+- **WHEN** running `hactl search "kitchen ceiling"`
 - **THEN** `light.kitchen_ceiling` appears near the top of the result array with `type: "entity"`
 
 #### Scenario: Config entry by domain
 - **GIVEN** a config entry of domain `mqtt` titled `Broker`
-- **WHEN** the user runs `hactl search mqtt --type integration`
+- **WHEN** running `hactl search mqtt --type integration`
 - **THEN** it prints that entry with `type: "integration"`, its entry ID as `id` and `name: "Broker"`
 
 #### Scenario: Empty query
-- **WHEN** the user runs `hactl search "   "`
+- **WHEN** running `hactl search "   "`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Search filters and bounds
 `hactl search` SHALL accept repeatable `--type <entity|device|area|floor|label|service|integration>` to narrow searched resource kinds and `--limit <n>` (default 20) to cap results. It searches entities that have a state and enabled devices. Invalid `--type` values SHALL fail with `usage_error` without opening a connection.
 
 #### Scenario: Type filter and limit
-- **WHEN** the user runs `hactl search light --type entity --type service --limit 5`
+- **WHEN** running `hactl search light --type entity --type service --limit 5`
 - **THEN** it prints at most 5 matches whose `type` is `entity` or `service`
 
 #### Scenario: Invalid type
-- **WHEN** the user runs `hactl search light --type bogus`
+- **WHEN** running `hactl search light --type bogus`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Related resources
@@ -62,14 +62,14 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 
 #### Scenario: Entity relationships
 - **GIVEN** `light.kitchen` belongs to device `8f3c`, area `kitchen`, and is referenced by `automation.evening_lights`
-- **WHEN** the user runs `hactl related entity light.kitchen`
+- **WHEN** running `hactl related entity light.kitchen`
 - **THEN** it prints an object with `device: ["8f3c"]`, `area: ["kitchen"]`, and `automation: ["automation.evening_lights"]`
 
 #### Scenario: Config entry relationships
 - **GIVEN** config entry `01ABC` provides `sensor.outdoor`
-- **WHEN** the user runs `hactl related integration 01ABC`
+- **WHEN** running `hactl related integration 01ABC`
 - **THEN** its `entity` array holds `sensor.outdoor`, config entry IDs are listed under `integration` and integration domains under `domain`
 
 #### Scenario: Unsupported kind
-- **WHEN** the user runs `hactl related widget foo`
+- **WHEN** running `hactl related widget foo`
 - **THEN** it fails with `usage_error` and opens no connection

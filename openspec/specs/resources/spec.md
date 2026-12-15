@@ -14,11 +14,11 @@ resources by ID.
 
 #### Scenario: List
 - **GIVEN** areas `living` and `kitchen`
-- **WHEN** the user runs `hactl get areas`
+- **WHEN** running `hactl get areas`
 - **THEN** it prints an array with `kitchen` first, then `living`
 
 #### Scenario: Unknown ID
-- **WHEN** the user runs `hactl get entities light.nope`
+- **WHEN** running `hactl get entities light.nope`
 - **THEN** it fails with `not_found` naming the entity, and standard output is empty
 
 ### Requirement: Bounded lists and counts
@@ -29,15 +29,15 @@ Combining both flags, or combining either with a positional ID, SHALL fail with
 
 #### Scenario: Count only
 - **GIVEN** 12 lights exist
-- **WHEN** the user runs `hactl get entities --domain light --count`
+- **WHEN** running `hactl get entities --domain light --count`
 - **THEN** it prints `{ "count": 12 }`
 
 #### Scenario: Limit with count
-- **WHEN** the user runs `hactl get entities --limit 5 --count`
+- **WHEN** running `hactl get entities --limit 5 --count`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: Limit with ID
-- **WHEN** the user runs `hactl get entities light.kitchen --limit 5`
+- **WHEN** running `hactl get entities light.kitchen --limit 5`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Entities
@@ -45,23 +45,23 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Area from the device
 - **GIVEN** entity `light.kitchen` has no area, and its device is in `kitchen`
-- **WHEN** the user runs `hactl get entities light.kitchen`
+- **WHEN** running `hactl get entities light.kitchen`
 - **THEN** its `area` is `kitchen`, and `areaFrom` is `device`
 
 #### Scenario: All entities
 - **GIVEN** `sensor.unused` is disabled and has no state
-- **WHEN** the user runs `hactl get entities --all`
+- **WHEN** running `hactl get entities --all`
 - **THEN** `sensor.unused` is listed with `disabled: true` and no `state`
 
 ### Requirement: Filter entities
 `hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor`, `--label`, `--state` (exact state) and `--search` (case-insensitive substring of ID, name, area or integration), all applying together; `--floor` matches through the entity's area and `--label` only its own labels. An unregistered area, device, floor or label SHALL fail with `not_found`; filters matching nothing print an empty list.
 
 #### Scenario: Lights in the kitchen
-- **WHEN** the user runs `hactl get entities --domain light --area kitchen`
+- **WHEN** running `hactl get entities --domain light --area kitchen`
 - **THEN** it prints only `light.*` entities whose area is `kitchen`
 
 #### Scenario: Unknown filter value
-- **WHEN** the user runs `hactl get entities --area foo`
+- **WHEN** running `hactl get entities --area foo`
 - **THEN** it fails with `not_found` naming the area
 
 ### Requirement: Registry items
@@ -69,12 +69,12 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Device behind a bridge
 - **GIVEN** a lamp is connected through a bridge device `b1`
-- **WHEN** the user runs `hactl get devices`
+- **WHEN** running `hactl get devices`
 - **THEN** the lamp's summary has `via: "b1"`
 
 #### Scenario: Single label
 - **GIVEN** label `night` with color `blue`
-- **WHEN** the user runs `hactl get labels night`
+- **WHEN** running `hactl get labels night`
 - **THEN** it prints `night` with `name` and `color`
 
 ### Requirement: Integrations
@@ -82,11 +82,11 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Filter failed integrations
 - **GIVEN** a config entry for `mqtt` has state `setup_error` and `hue` has state `loaded`
-- **WHEN** the user runs `hactl get integrations --status setup_error`
+- **WHEN** running `hactl get integrations --status setup_error`
 - **THEN** it prints only the `mqtt` entry with `state: "setup_error"`
 
 #### Scenario: Unknown integration entry
-- **WHEN** the user runs `hactl get integrations nope`
+- **WHEN** running `hactl get integrations nope`
 - **THEN** it fails with `not_found` naming `nope`
 
 ### Requirement: Repairs issues
@@ -94,7 +94,7 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Critical repairs
 - **GIVEN** a `critical` repair issue `mqtt/broker_deprecated` exists
-- **WHEN** the user runs `hactl get repairs --severity critical`
+- **WHEN** running `hactl get repairs --severity critical`
 - **THEN** it prints `mqtt/broker_deprecated` with `severity: "critical"`
 
 ### Requirement: Automations, scripts and scenes
@@ -102,12 +102,12 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Inspect one automation
 - **GIVEN** automation `evening_lights` exists with entity `automation.evening_lights`
-- **WHEN** the user runs `hactl get automations evening_lights`
+- **WHEN** running `hactl get automations evening_lights`
 - **THEN** it prints its `id`, `entity`, `name`, `state`, `lastTriggered`, `hash` and `config`
 
 #### Scenario: YAML-defined automation in the list
 - **GIVEN** automation `automation.hall_motion` is defined in YAML with ID `hall_motion`
-- **WHEN** the user runs `hactl get automations`
+- **WHEN** running `hactl get automations`
 - **THEN** its summary has `id` and `entity` but no `hash`
 
 ### Requirement: Dashboards
@@ -115,7 +115,7 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Dashboard without a body
 - **GIVEN** storage dashboard `wall-tablet` has no saved body
-- **WHEN** the user runs `hactl get dashboards wall-tablet`
+- **WHEN** running `hactl get dashboards wall-tablet`
 - **THEN** it prints its metadata and `hash` without `config`
 
 ### Requirement: Custom components
@@ -123,17 +123,17 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 
 #### Scenario: Inspect a component
 - **GIVEN** `custom_components/my_integration` holds `__init__.py` and `manifest.json`
-- **WHEN** the user runs `hactl get components my_integration`
+- **WHEN** running `hactl get components my_integration`
 - **THEN** it prints both files with their digests and the manifest `hash`
 
 #### Scenario: No SSH
 - **GIVEN** the active context has no `ssh`
-- **WHEN** the user runs `hactl get components`
+- **WHEN** running `hactl get components`
 - **THEN** it fails with `ssh_not_configured`
 
 ### Requirement: Helpers
 `hactl get helpers` SHALL list helpers of the domains `hactl apply helper` supports as `{ id, entity, name, hash }` sorted by `id` (`<domain>.<id>`); YAML-defined helpers have no `hash`. `hactl get helpers <domain>.<id>` SHALL print `{ id, entity, hash, config }` for a UI-created helper, `config` being exactly the file `apply` accepts, and fail with `not_found` otherwise.
 
 #### Scenario: One helper
-- **WHEN** the user runs `hactl get helpers input_boolean.guest_mode`
+- **WHEN** running `hactl get helpers input_boolean.guest_mode`
 - **THEN** it prints its `id`, `entity`, `hash` and `config`

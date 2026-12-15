@@ -11,7 +11,7 @@ Lets a person or script try a Jinja template against an instance and see what it
 
 #### Scenario: Expression
 - **GIVEN** `light.kitchen` is on
-- **WHEN** the user runs `hactl template "{{ states('light.kitchen') }}"`
+- **WHEN** running `hactl template "{{ states('light.kitchen') }}"`
 - **THEN** it prints `on` and exits with code 0
 
 #### Scenario: List
@@ -22,11 +22,11 @@ Lets a person or script try a Jinja template against an instance and see what it
 Each distinct warning HA reports while rendering SHALL be written once to standard error as `warning: <message>`, without changing the output or exit code. When HA cannot render the template, the command SHALL fail with `ha_error` carrying HA's message.
 
 #### Scenario: Undefined variable
-- **WHEN** the user runs `hactl template "a{{ nope }}b"`
+- **WHEN** running `hactl template "a{{ nope }}b"`
 - **THEN** it prints `ab`, writes `warning: 'nope' is undefined` once to standard error, and exits with code 0
 
 #### Scenario: Syntax error
-- **WHEN** the user runs `hactl template "{{ "`
+- **WHEN** running `hactl template "{{ "`
 - **THEN** it fails with `ha_error` containing HA's message
 
 ### Requirement: Slow templates

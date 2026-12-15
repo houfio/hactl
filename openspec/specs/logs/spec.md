@@ -9,18 +9,18 @@ Lets a person or script read and follow the logs of a Home Assistant instance, t
 `hactl logs [<source>]` SHALL print the last lines of the Core log (no source), the Supervisor log (`supervisor`) or an app's log (its slug) as plain text, oldest first, without color codes, counting a record of several lines as that many lines. `--lines <n>` keeps the last `n`; by default all Core lines HA offers and 100 for other sources. Sources other than Core need Supervisor, else `ha_error`; an unknown slug fails with `not_found`.
 
 #### Scenario: Last lines
-- **WHEN** the user runs `hactl logs --lines 5`
+- **WHEN** running `hactl logs --lines 5`
 - **THEN** it prints at most 5 Core log lines, the newest last
 
 #### Scenario: No Supervisor
-- **WHEN** the user runs `hactl logs supervisor` against an instance without Supervisor
+- **WHEN** running `hactl logs supervisor` against an instance without Supervisor
 - **THEN** it fails with `ha_error` saying it needs Supervisor, and standard output is empty
 
 ### Requirement: Logs of one integration
 `--integration <domain>` SHALL limit the Core log to lines of that integration and the libraries it uses, including lines continuing such a record. An unknown integration SHALL fail with `not_found`, and combining it with a source SHALL fail with `usage_error` before connecting.
 
 #### Scenario: With a source
-- **WHEN** the user runs `hactl logs supervisor --integration demo`
+- **WHEN** running `hactl logs supervisor --integration demo`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Follow logs

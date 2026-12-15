@@ -34,17 +34,17 @@ When HA refuses a request or subscription to a token it otherwise accepts — an
 
 #### Scenario: Non-admin check refusal
 - **GIVEN** `GET /api/config` accepted the token and `POST /api/config/core/check_config` returns HTTP 401
-- **WHEN** the user runs `hactl check`
+- **WHEN** running `hactl check`
 - **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
 
 #### Scenario: Non-admin config write refused
 - **GIVEN** `GET /api/config` accepted the token and `POST /api/config/automation/config/evening_lights` returns HTTP 401
-- **WHEN** the user runs `hactl apply automation evening_lights --file auto.yaml`
+- **WHEN** running `hactl apply automation evening_lights --file auto.yaml`
 - **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
 
 #### Scenario: Refused WebSocket command
 - **GIVEN** HA accepted the token but answers `trace/list` with an `unauthorized` command error
-- **WHEN** the user runs `hactl traces`
+- **WHEN** running `hactl traces`
 - **THEN** it fails with `ha_error` saying an admin token is needed, not `unauthorized`
 
 #### Scenario: Other admin-guarded features
@@ -56,17 +56,17 @@ A request that can legitimately take a while — a service call, template render
 
 #### Scenario: Slow check timeout
 - **GIVEN** `POST /api/config/core/check_config` does not answer within 60 seconds
-- **WHEN** the user runs `hactl check`
+- **WHEN** running `hactl check`
 - **THEN** it fails with `timeout`, not `unreachable`
 
 #### Scenario: Silent render
 - **GIVEN** HA accepted the token but does not answer a template
-- **WHEN** the user runs `hactl template`
+- **WHEN** running `hactl template`
 - **THEN** it fails with `timeout`
 
 #### Scenario: Slow logbook or history
 - **GIVEN** HA accepted the token but does not answer a logbook or history request within 10 seconds
-- **WHEN** the user runs `hactl logbook`
+- **WHEN** running `hactl logbook`
 - **THEN** it fails with `timeout`, not `unreachable`
 
 ### Requirement: Requests use the context's URL and token

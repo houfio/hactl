@@ -14,7 +14,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** it is valid and has no SSH access
 
 #### Scenario: url without a scheme
-- **WHEN** the user runs `hactl ctx set home-a --url a.example:8123 --install haos`
+- **WHEN** running `hactl ctx set home-a --url a.example:8123 --install haos`
 - **THEN** it fails naming `url`, and nothing is written
 
 #### Scenario: docker without a container
@@ -28,33 +28,33 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** it fails with `config_error` naming the file and `components`
 
 #### Scenario: Setting a URL with a password
-- **WHEN** the user runs `hactl ctx set home-b --url https://u:hunter2@b.example --install haos`
+- **WHEN** running `hactl ctx set home-b --url https://u:hunter2@b.example --install haos`
 - **THEN** it fails with `usage_error` not containing `hunter2`, and nothing is written
 
 #### Scenario: Stored URL with a password
 - **GIVEN** `contexts.json` holds such a URL
-- **WHEN** the user runs `hactl ctx list`
+- **WHEN** running `hactl ctx list`
 - **THEN** it fails with `config_error` naming the file and `url`, without the password
 
 ### Requirement: Create or update a context
 `hactl ctx set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional and `--no-ssh` removes it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
 
 #### Scenario: Create
-- **WHEN** the user runs `hactl ctx set home-b --url https://b.example --install docker --container ha --ssh user@server`
+- **WHEN** running `hactl ctx set home-b --url https://b.example --install docker --container ha --ssh user@server`
 - **THEN** `home-b` is saved with `install` `{ "type": "docker", "container": "ha" }` and `ssh` `user@server`, its entry is printed, and the selected context is unchanged
 
 #### Scenario: Partial update
 - **GIVEN** `home-b` exists
-- **WHEN** the user runs `hactl ctx set home-b --ssh user@other`
+- **WHEN** running `hactl ctx set home-b --ssh user@other`
 - **THEN** only `ssh` changes
 
 #### Scenario: Switch to haos
 - **GIVEN** `home-b` is `docker` with container `ha`
-- **WHEN** the user runs `hactl ctx set home-b --install haos`
+- **WHEN** running `hactl ctx set home-b --install haos`
 - **THEN** `home-b` is saved with `install` `{ "type": "haos" }`
 
 #### Scenario: Component allowlist
-- **WHEN** the user runs `hactl ctx set home-b --component my_integration`
+- **WHEN** running `hactl ctx set home-b --component my_integration`
 - **THEN** it fails with `usage_error`, as contexts have no component allowlist, and nothing is written
 
 #### Scenario: Invalid input
@@ -63,22 +63,22 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 
 #### Scenario: Remove SSH access
 - **GIVEN** `home-b` has ssh `user@server`
-- **WHEN** the user runs `hactl ctx set home-b --no-ssh`
+- **WHEN** running `hactl ctx set home-b --no-ssh`
 - **THEN** `home-b` is saved without `ssh`, and its other fields are unchanged
 
 #### Scenario: Conflicting SSH flags
-- **WHEN** the user runs `hactl ctx set home-b --no-ssh --ssh user@server`
+- **WHEN** running `hactl ctx set home-b --no-ssh --ssh user@server`
 - **THEN** it fails with `usage_error`, and nothing is written
 
 ### Requirement: Store a token
 `hactl ctx token-set <name>` SHALL read the token from a hidden prompt on a terminal, otherwise from standard input, store it in the OS keychain, and print the context's entry. On macOS, the service is `hactl` and the account is the context name; tokens containing characters other than ASCII letters, digits, `.`, `_` and `-` SHALL fail with `usage_error`. On Linux, the lookup attributes are `service=hactl` and `context=<name>`. Token storage is supported only on macOS and Linux.
 
 #### Scenario: From standard input
-- **WHEN** the user runs `printf %s "$T" | hactl ctx token-set home-b`
+- **WHEN** running `printf %s "$T" | hactl ctx token-set home-b`
 - **THEN** the token is stored for `home-b`, and the printed entry has `token` `set`
 
 #### Scenario: Token as a flag
-- **WHEN** the user runs `hactl ctx token-set home-b --token abc`
+- **WHEN** running `hactl ctx token-set home-b --token abc`
 - **THEN** it fails with `usage_error` saying the token is read from standard input
 
 #### Scenario: Empty input
@@ -87,7 +87,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 
 #### Scenario: No keychain
 - **GIVEN** a machine without `security` or `secret-tool`
-- **WHEN** the user runs `hactl ctx token-set home-b`
+- **WHEN** running `hactl ctx token-set home-b`
 - **THEN** it fails with `keychain_unavailable` naming the missing tool, and writes no file
 
 ### Requirement: Tokens are never exposed
@@ -95,22 +95,22 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 
 #### Scenario: Not in output
 - **GIVEN** `home-b` has a stored token
-- **WHEN** the user runs `hactl ctx list`, `hactl ctx token-set home-b` or `hactl ctx verify` with `home-b` active
+- **WHEN** running `hactl ctx list`, `hactl ctx token-set home-b` or `hactl ctx verify` with `home-b` active
 - **THEN** the token appears in none of the output
 
 #### Scenario: Environment token not in output
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
-- **WHEN** the user runs `hactl ctx list` or `hactl ctx verify`
+- **WHEN** running `hactl ctx list` or `hactl ctx verify`
 - **THEN** the value of `HACTL_TOKEN` appears in none of the output
 
 #### Scenario: Token logged by the instance
 - **GIVEN** the instance logged the active context's token without any label
-- **WHEN** the user runs `hactl logs`
+- **WHEN** running `hactl logs`
 - **THEN** the token is printed as `REDACTED`
 
 #### Scenario: Other credentials are printed
 - **GIVEN** an automation config contains a webhook ID
-- **WHEN** the user runs `hactl get automations evening_lights`
+- **WHEN** running `hactl get automations evening_lights`
 - **THEN** the webhook ID is printed unchanged
 
 ### Requirement: Commands resolve the active context
@@ -136,21 +136,21 @@ Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKE
 
 #### Scenario: Active context
 - **GIVEN** `home-b` is active
-- **WHEN** the user runs `hactl ctx verify`
+- **WHEN** running `hactl ctx verify`
 - **THEN** it checks `home-b`
 
 #### Scenario: Name given
-- **WHEN** the user runs `hactl ctx verify home-b`
+- **WHEN** running `hactl ctx verify home-b`
 - **THEN** it fails with `usage_error` and makes no request or SSH call
 
 #### Scenario: Missing token
 - **GIVEN** `home-b` has no token, and `home-b` is active
-- **WHEN** the user runs `hactl ctx verify`
+- **WHEN** running `hactl ctx verify`
 - **THEN** it fails with `token_missing` and makes no request or SSH call
 
 #### Scenario: Stops at the first failure
 - **GIVEN** `home-b`'s token is rejected, and `home-b` is active
-- **WHEN** the user runs `hactl ctx verify`
+- **WHEN** running `hactl ctx verify`
 - **THEN** it fails with `unauthorized` and makes no WebSocket or SSH call
 
 ### Requirement: Token from the environment
@@ -178,12 +178,12 @@ A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONT
 
 #### Scenario: Storing a token is unaffected
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
-- **WHEN** the user runs `printf %s "$T" | hactl ctx token-set home-b`
+- **WHEN** running `printf %s "$T" | hactl ctx token-set home-b`
 - **THEN** `$T` is stored in the keychain for `home-b`, and the printed entry has `token` `env`
 
 #### Scenario: Deleting a context with an environment token
 - **GIVEN** `HACTL_CONTEXT=home-b`, `HACTL_TOKEN` is set, and `home-b` has a stored token
-- **WHEN** the user runs `hactl ctx delete home-b`
+- **WHEN** running `hactl ctx delete home-b`
 - **THEN** the stored token and context are removed, the pre-deletion entry has `token` `env` and `active` with source `env`, and the unchanged environment selection now names an undefined context
 
 ### Requirement: Child processes do not inherit the token
@@ -191,11 +191,17 @@ Processes that `hactl` starts, such as `ssh`, `security`, `secret-tool` and a do
 
 #### Scenario: SSH
 - **GIVEN** `HACTL_TOKEN` is set and the active context has `ssh`
-- **WHEN** the user runs `hactl ctx verify`
+- **WHEN** running `hactl ctx verify`
 - **THEN** the environment of `ssh` has no `HACTL_TOKEN`
 
 ### Requirement: Context selection
-The active context SHALL be a non-empty `HACTL_CONTEXT`, else `context` in the nearest `.hactl.json` found searching upward from the current folder (only the nearest file applies), else `context` in the global `config.json`. An empty `HACTL_CONTEXT` counts as unset and, when set, neither file is read for selection. No flag selects a context.
+Selection SHALL use the first available source, in order:
+
+1. Non-empty `HACTL_CONTEXT`. Read neither settings file for selection.
+2. `context` in the nearest `.hactl.json` searching upward from the current folder. Ignore all higher project files.
+3. `context` in global `config.json`.
+
+No flag selects a context.
 
 #### Scenario: Environment wins
 - **GIVEN** `config.json` selects `home-a`, `.hactl.json` selects `home-b`, and `HACTL_CONTEXT=home-c`
@@ -221,7 +227,7 @@ The active context SHALL be a non-empty `HACTL_CONTEXT`, else `context` in the n
 - **THEN** it fails with `context_not_found`, naming `HACTL_CONTEXT`, and makes no network call
 
 #### Scenario: No flag
-- **WHEN** the user runs `hactl ctx list --context home-b`
+- **WHEN** running `hactl ctx list --context home-b`
 - **THEN** it fails with `usage_error`
 
 ### Requirement: Settings files
@@ -239,7 +245,7 @@ The active context SHALL be a non-empty `HACTL_CONTEXT`, else `context` in the n
 
 #### Scenario: Invalid settings during a context change
 - **GIVEN** a settings file the command reads is invalid
-- **WHEN** the user runs `ctx set`, `ctx token-set` or `ctx use`
+- **WHEN** running `ctx set`, `ctx token-set` or `ctx use`
 - **THEN** it fails with `config_error` without changing contexts, tokens or settings
 
 ### Requirement: Config folder and files
@@ -259,7 +265,7 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 
 #### Scenario: Delete the selected context
 - **GIVEN** `home-a` is selected globally and has a token
-- **WHEN** the user runs `hactl ctx delete home-a`
+- **WHEN** running `hactl ctx delete home-a`
 - **THEN** the context, its token and the global selection are gone, and the printed entry has `token` `set`
 
 ### Requirement: Select a context
@@ -267,11 +273,11 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 
 #### Scenario: Overridden by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
-- **WHEN** the user runs `hactl ctx use home-a` in `/proj`
+- **WHEN** running `hactl ctx use home-a` in `/proj`
 - **THEN** the global `context` is `home-a`, the printed entry has no `active`, and a warning names `/proj/.hactl.json`
 
 #### Scenario: Select for a folder
-- **WHEN** the user runs `hactl ctx use home-b --project` in `/proj`
+- **WHEN** running `hactl ctx use home-b --project` in `/proj`
 - **THEN** `/proj/.hactl.json` is `{ "context": "home-b" }` and `config.json` is unchanged
 
 ### Requirement: Verify checks
@@ -279,12 +285,12 @@ Verify SHALL request `/api/config`, failing with `install_mismatch` when HA's `h
 
 #### Scenario: All checks pass
 - **GIVEN** a working `haos` context with `ssh` is active
-- **WHEN** the user runs `hactl ctx verify`
+- **WHEN** running `hactl ctx verify`
 - **THEN** it prints `{ "http": true, "websocket": true, "ssh": true }`
 
 #### Scenario: docker context on a HAOS host
 - **GIVEN** the active context has `install` `docker` and HA reports the `hassio` component
-- **WHEN** the user runs `hactl ctx verify`
+- **WHEN** running `hactl ctx verify`
 - **THEN** it fails with `install_mismatch`, hinting `hactl ctx set <name> --install haos`
 
 ### Requirement: Context entries
@@ -292,10 +298,10 @@ A context entry SHALL be `{ name, url, install, ssh, token, active }` with `url`
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
-- **WHEN** the user runs `hactl ctx list` in `/proj/sub`
+- **WHEN** running `hactl ctx list` in `/proj/sub`
 - **THEN** `home-b` has `active` `{ "source": "project", "path": "/proj/.hactl.json" }` and no other entry has `active`
 
 #### Scenario: No keychain
 - **GIVEN** a machine without a keychain tool and no `HACTL_TOKEN`
-- **WHEN** the user runs `hactl ctx list`
+- **WHEN** running `hactl ctx list`
 - **THEN** it succeeds and every entry has `token` `unknown`

@@ -11,11 +11,11 @@ Lets a person or AI agent see the recent runs of an automation or script, step t
 
 #### Scenario: Runs
 - **GIVEN** `automation.hall_light` has run twice
-- **WHEN** the user runs `hactl traces automation.hall_light`
+- **WHEN** running `hactl traces automation.hall_light`
 - **THEN** it prints two runs, the older first
 
 #### Scenario: Other domain
-- **WHEN** the user runs `hactl traces light.kitchen`
+- **WHEN** running `hactl traces light.kitchen`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: One run
@@ -23,7 +23,7 @@ Lets a person or AI agent see the recent runs of an automation or script, step t
 
 #### Scenario: Steps
 - **GIVEN** a run of `automation.hall_light` passed a condition and called `light.turn_on`
-- **WHEN** the user runs `hactl traces automation.hall_light last`
+- **WHEN** running `hactl traces automation.hall_light last`
 - **THEN** `steps` holds the trigger, the condition and the action, in that order
 
 #### Scenario: Called script
@@ -36,5 +36,5 @@ Lets a person or AI agent see the recent runs of an automation or script, step t
 
 #### Scenario: Correlate from the logbook
 - **GIVEN** HA maps context `01ABC` to a run of `automation.hall_light`
-- **WHEN** the user runs `hactl traces --context 01ABC`
+- **WHEN** running `hactl traces --context 01ABC`
 - **THEN** it prints that run with its steps and `context` `01ABC`

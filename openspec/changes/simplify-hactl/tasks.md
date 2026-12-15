@@ -2,10 +2,10 @@
 
 ## 1. Simplify active specifications
 
-- [ ] 1.1 Record tracked TypeScript file and line counts separately for source and tests, run the existing suite, and note pre-existing failures before editing.
-- [ ] 1.2 Count words, requirements and scenarios across all 17 active specs. Review shared rules, terminology, scenario value and cross-references. Exclude archived changes.
-- [ ] 1.3 Edit active specs for clarity. Consolidate duplicate obligations, use tables where clearer and preserve local exceptions, safety guarantees and distinct examples.
-- [ ] 1.4 Compare each edited rule and scenario against the original, using unchanged code and tests as cross-checks. Verify links, flag unresolved discrepancies without changing behaviour, run `openspec validate --specs --strict` and commit the editorial changes before touching code.
+- [x] 1.1 Record tracked TypeScript file and line counts separately for source and tests, run the existing suite, and note pre-existing failures before editing.
+- [x] 1.2 Count words, requirements and scenarios across all 17 active specs. Review shared rules, terminology, scenario value and cross-references. Exclude archived changes.
+- [x] 1.3 Edit active specs for clarity. Consolidate duplicate obligations, use tables where clearer and preserve local exceptions, safety guarantees and distinct examples.
+- [x] 1.4 Compare each edited rule and scenario against the original, using unchanged code and tests as cross-checks. Verify links, flag unresolved discrepancies without changing behaviour, run `openspec validate --specs --strict` and commit the editorial changes before touching code.
 
 ## 2. Simplify application code
 

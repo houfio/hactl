@@ -46,7 +46,7 @@ The current directory SHALL be the workspace; sync does not search parents. Item
 
 #### Scenario: Start managing an entity's metadata
 - **GIVEN** HA has entity `light.kitchen` with aliases set in the UI
-- **WHEN** the user runs `hactl sync pull entity light.kitchen`
+- **WHEN** running `hactl sync pull entity light.kitchen`
 - **THEN** `entities/light.kitchen.yaml` holds its metadata as `hactl apply entity` accepts it, the lock lists it under `entity` with its hash and internal registry ID, and no other entity is pulled
 
 ### Requirement: Workspace without a lock
@@ -54,12 +54,12 @@ A directory without `hactl-lock.json` SHALL NOT count as a workspace: `hactl syn
 
 #### Scenario: Bare pull outside a workspace
 - **GIVEN** the current directory has no `hactl-lock.json`
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** it fails with `config_error` and a hint to start a workspace with `hactl sync pull <kind> <id>`, without contacting HA, and no lock is created
 
 #### Scenario: Push outside a workspace
 - **GIVEN** the current directory has no `hactl-lock.json` and no item files
-- **WHEN** the user runs `hactl sync push`
+- **WHEN** running `hactl sync push`
 - **THEN** it fails with `config_error` and the same hint, without contacting HA
 
 ### Requirement: Registry files describe the whole record
@@ -84,35 +84,37 @@ In sync, an area, floor, label, device or entity file SHALL describe the whole r
 
 #### Scenario: Start managing a UI automation
 - **GIVEN** automation `evening_lights` was created in the HA UI
-- **WHEN** the user runs `hactl sync pull automation evening_lights`
+- **WHEN** running `hactl sync pull automation evening_lights`
 - **THEN** `automations/evening_lights.yaml` holds its config and the lock lists `evening_lights` with its hash
 
 #### Scenario: Targeted pull over local edits
 - **GIVEN** a locked script's file was edited locally and the script was also changed in the HA UI
-- **WHEN** the user runs `hactl sync pull script <id>`
+- **WHEN** running `hactl sync pull script <id>`
 - **THEN** it fails with `conflict` naming the file, and the file and lock are unchanged
 
 #### Scenario: Forced pull
 - **GIVEN** the same script and file
-- **WHEN** the user runs `hactl sync pull script <id> --force`
+- **WHEN** running `hactl sync pull script <id> --force`
 - **THEN** the file holds HA's version and the lock records its hash
 
 ### Requirement: Pull everything managed
-`hactl sync pull` without arguments SHALL refresh every locked ID from HA and print `{ pulled, removed, renamed, skipped }`, each a list of `{ kind, id }`, with `renamed` entries also holding `from`. A locked ID HA no longer has SHALL have its file removed and its lock entry dropped. A file with local edits, including one whose item HA no longer has, SHALL be left unchanged with its lock entry and listed in `skipped` unless `--force` is given. Files not in the lock SHALL be left untouched.
+Bare `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched. Print `{ pulled, removed, renamed, skipped }` as lists of `{ kind, id }` (`renamed` adds `from`).
+
+Without `--force`, skip locally edited items and keep their files and lock entries even if deleted in HA. Otherwise remove both for deleted items. Check [renames](#requirement-pull-follows-entity-renames-made-in-ha) before treating an ID as deleted.
 
 #### Scenario: Edited in the UI
 - **GIVEN** a locked script was changed in the HA UI and its file has no local edits
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** its file holds HA's version and `git diff` shows the change
 
 #### Scenario: Deleted in the UI
 - **GIVEN** a locked helper was deleted in HA and its file has no local edits
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** its file and lock entry are removed
 
 #### Scenario: Unpushed local edit
 - **GIVEN** a locked helper's file was edited locally and not pushed
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file and its lock entry are unchanged and the helper is listed in `skipped`
 
 ### Requirement: Locked entities are found by their registry ID
@@ -125,7 +127,7 @@ Sync SHALL look up a locked entity by the internal registry ID in its lock entry
 
 #### Scenario: Entity re-registered under the same entity ID
 - **GIVEN** `light.kitchen` is locked, and its integration was removed and added again so the entity has a new registry ID
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** its file is refreshed from `light.kitchen` and the lock records the new registry ID
 
 ### Requirement: Pull follows entity renames made in HA
@@ -133,17 +135,17 @@ When a locked entity's registry ID now carries another entity ID, pull SHALL mov
 
 #### Scenario: Renamed in the UI
 - **GIVEN** locked `entities/light.lamp.yaml` has no local edits, and the entity was renamed to `light.reading_lamp` in the HA UI
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file is `entities/light.reading_lamp.yaml`, the lock lists `light.reading_lamp` instead of `light.lamp`, and the result lists it in `renamed` with `from: light.lamp`
 
 #### Scenario: Targeted pull of the old ID
 - **GIVEN** the rename from "Renamed in the UI"
-- **WHEN** the user runs `hactl sync pull entity light.lamp`
+- **WHEN** running `hactl sync pull entity light.lamp`
 - **THEN** the file and lock entry move to `light.reading_lamp` and the result's `id` is `light.reading_lamp`
 
 #### Scenario: Renamed in the UI with local edits
 - **GIVEN** locked `entities/light.lamp.yaml` was edited locally, and the entity was renamed in the HA UI
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file and lock entry are unchanged and `light.lamp` is listed in `skipped`
 
 ### Requirement: Pull leaves matching files untouched
@@ -151,12 +153,12 @@ When a workspace file already matches the live item, pull SHALL NOT rewrite it, 
 
 #### Scenario: Comment survives a pull
 - **GIVEN** `automations/evening_lights.yaml` matches HA and holds a comment
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file is byte-for-byte unchanged
 
 #### Scenario: hactl line in a kind without a header
 - **GIVEN** `automations/evening_lights.yaml` matches HA and starts with `# hactl: notes`
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file is byte-for-byte unchanged
 
 ### Requirement: Generated header line
@@ -164,11 +166,11 @@ For kinds that define a header, every file `sync pull` writes SHALL start with o
 
 #### Scenario: Pulled device file starts with its header
 - **GIVEN** HA has a device with manufacturer `Acme`, model `X1 Lamp`, name `Desk lamp` and identifiers from `zha`
-- **WHEN** the user runs `hactl sync pull device <id>`
+- **WHEN** running `hactl sync pull device <id>`
 - **THEN** the first line of `devices/<id>.yaml` is `# hactl: Acme X1 Lamp, Desk lamp (zha)` and the lock hash equals the hash of the file form without it
 
 #### Scenario: Kind without a header
-- **WHEN** the user runs `hactl sync pull automation evening_lights`
+- **WHEN** running `hactl sync pull automation evening_lights`
 - **THEN** `automations/evening_lights.yaml` has no `# hactl:` line
 
 #### Scenario: Header text with a line break
@@ -178,7 +180,7 @@ For kinds that define a header, every file `sync pull` writes SHALL start with o
 
 #### Scenario: Push ignores the header
 - **GIVEN** a locked device file whose `# hactl:` line was edited by hand and whose fields match HA
-- **WHEN** the user runs `hactl sync push`
+- **WHEN** running `hactl sync push`
 - **THEN** the device is a noop
 
 ### Requirement: Device header text
@@ -204,30 +206,30 @@ For kinds that define a header, when a file matches the live item, pull SHALL br
 
 #### Scenario: Stale header replaced
 - **GIVEN** a locked device file matches HA, holds user comments, and its first line is `# hactl: Acme X1 Lamp, Old name (zha)` while HA now names the device `Desk lamp`
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** only the first line changes, to `# hactl: Acme X1 Lamp, Desk lamp (zha)`, and the user comments and formatting are unchanged
 
 #### Scenario: Header inserted above a user comment
 - **GIVEN** a locked device file matches HA and starts with the user comment `# under the desk`
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the device header is inserted as the first line and `# under the desk` follows it unchanged
 
 #### Scenario: Current header left alone
 - **GIVEN** a locked device file matches HA and starts with its current header
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file is byte-for-byte unchanged
 
 #### Scenario: Edited file keeps its header
 - **GIVEN** a locked device file with local edits and a stale header
-- **WHEN** the user runs `hactl sync pull`
+- **WHEN** running `hactl sync pull`
 - **THEN** the file is unchanged and listed in `skipped`
 
 ### Requirement: Local edits
-A workspace file SHALL count as having local edits when it exists, does not match the live item, and either its ID is not locked or its content no longer matches its lock hash. Content SHALL be compared in file form, so formatting and comments never count as edits.
+An existing file SHALL count as locally edited if it differs from HA and either lacks a lock entry or differs from its lock hash. Compare file-form content, ignoring formatting and comments.
 
 #### Scenario: Reformatted file
 - **GIVEN** a locked file was only re-indented and given comments
-- **WHEN** the user runs `hactl sync pull` after the item changed in HA
+- **WHEN** running `hactl sync pull` after the item changed in HA
 - **THEN** the file is replaced with HA's version and not skipped
 
 ### Requirement: Pulled YAML is unambiguous
@@ -235,7 +237,7 @@ Every YAML file `sync pull` writes SHALL quote each string scalar, value or key,
 
 #### Scenario: Sexagesimal-looking string
 - **GIVEN** a live automation has `offset: "0:00:00"`
-- **WHEN** the user runs `hactl sync pull automation <id>`
+- **WHEN** running `hactl sync pull automation <id>`
 - **THEN** the file holds `offset: "0:00:00"`, which a YAML 1.1 parser reads as a string
 
 #### Scenario: YAML 1.1 boolean word
@@ -254,7 +256,14 @@ Every YAML file `sync pull` writes SHALL quote each string scalar, value or key,
 - **THEN** they are written as `kitchen`, `12` and `true` without quotes
 
 ### Requirement: Push operations
-`hactl sync push` SHALL plan one `hactl apply` per item: a file whose ID is locked is an update or no-op, a file whose ID is not locked is a create (an update when HA already has that ID, which push then takes over), and a locked ID without a file is a delete. IDs neither locked nor present as files SHALL never be read or changed.
+`hactl sync push` SHALL plan one `hactl apply` per managed item:
+
+| File | Locked | Plan |
+| --- | --- | --- |
+| Present | Yes | Update or no-op |
+| Present | No | Create, or take over and update an existing HA ID |
+| Missing | Yes | Delete |
+| Missing | No | Unmanaged: never read or change |
 
 #### Scenario: New file
 - **WHEN** the workspace gains `scripts/wake_up.yaml` and the user pushes
@@ -274,17 +283,17 @@ Every YAML file `sync pull` writes SHALL quote each string scalar, value or key,
 `hactl sync push --dry-run` SHALL print a JSON array of `{ kind, id, operation, diff, issues, errors }`, as `hactl apply --dry-run` reports them, for every planned operation that is not a no-op, adding `conflict: true` to each operation push would refuse, and SHALL NOT change HA, the workspace or the lock.
 
 #### Scenario: Review before pushing
-- **WHEN** the user runs `hactl sync push --dry-run` after editing one automation
+- **WHEN** running `hactl sync push --dry-run` after editing one automation
 - **THEN** it prints one `update` with its diff and changes nothing
 
 #### Scenario: Preview a conflict
 - **GIVEN** a locked automation was edited locally and in the HA UI
-- **WHEN** the user runs `hactl sync push --dry-run`
+- **WHEN** running `hactl sync push --dry-run`
 - **THEN** its `update` has `conflict: true` and nothing changes
 
 #### Scenario: Preview an invalid automation
 - **GIVEN** a changed automation file puts `alias` inside a `repeat` block
-- **WHEN** the user runs `hactl sync push --dry-run`
+- **WHEN** running `hactl sync push --dry-run`
 - **THEN** its operation lists the problem in `errors` as `hactl apply --dry-run` does, and nothing changes
 
 ### Requirement: Push checks before writing
@@ -342,7 +351,7 @@ Before its first write, push SHALL treat a locked item as a conflict when its op
 
 #### Scenario: Forced push
 - **GIVEN** the automation from "UI edit not pulled"
-- **WHEN** the user runs `hactl sync push --force`
+- **WHEN** running `hactl sync push --force`
 - **THEN** HA holds the workspace version and the lock records its hash
 
 #### Scenario: Same edit on both sides
@@ -360,7 +369,7 @@ Before its first write, push SHALL fail with `conflict`, even with `--force`, wh
 
 #### Scenario: Push after a UI rename
 - **GIVEN** locked `light.lamp` was renamed to `light.reading_lamp` in the HA UI and its file was edited locally
-- **WHEN** the user runs `hactl sync push --force`
+- **WHEN** running `hactl sync push --force`
 - **THEN** push fails with `conflict` naming `light.lamp` and `light.reading_lamp` and writes nothing
 
 ### Requirement: Push order and progress
@@ -399,7 +408,7 @@ An entity or device file whose item HA does not have SHALL fail push before writ
 
 #### Scenario: Preview of a pending entity
 - **GIVEN** the workspace from "Metadata for a helper the push creates"
-- **WHEN** the user runs `hactl sync push --dry-run`
+- **WHEN** running `hactl sync push --dry-run`
 - **THEN** the entity's operation has `pending: true` and nothing changes
 
 #### Scenario: Entity that does not appear
@@ -441,5 +450,5 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 `hactl sync --help` SHALL explain the lock hashes, when push and pull report `conflict` or skip a file, how to resolve it with `sync pull`, `git diff` or `--force`, recommend `sync push --dry-run` before pushing, and recommend a committed `.hactl.json` in the workspace to select the target context.
 
 #### Scenario: Help explains conflicts
-- **WHEN** the user runs `hactl sync --help`
+- **WHEN** running `hactl sync --help`
 - **THEN** it describes the lock hashes, `conflict`, `--force` and the committed `.hactl.json`

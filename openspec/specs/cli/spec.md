@@ -45,7 +45,7 @@ Expected failures SHALL use stable codes: `usage_error`, `config_error`, `contex
 - **THEN** it changes nothing on the instance
 
 #### Scenario: Root help classifies commands
-- **WHEN** the user runs `hactl --help`
+- **WHEN** running `hactl --help`
 - **THEN** it names every read-only command, the writers that only change this machine and every command that can change the instance
 
 ### Requirement: Input validation
@@ -63,42 +63,42 @@ Malformed arguments, flags and flag combinations SHALL fail with `usage_error` b
 Every command and group `--help` SHALL document its arguments, flags with defaults, output shape, effects, failure modes, prerequisites (admin token, Supervisor, SSH) and how its IDs connect to other commands. `hactl <group>` without a subcommand SHALL print that group's help and change nothing.
 
 #### Scenario: Command help
-- **WHEN** the user runs `hactl call --help`
+- **WHEN** running `hactl call --help`
 - **THEN** it documents the service argument, every flag, the output shape and that it can change the instance
 
 #### Scenario: ctx alone
-- **WHEN** the user runs `hactl ctx`
+- **WHEN** running `hactl ctx`
 - **THEN** it prints the `ctx` help listing every subcommand, and exits with code 0
 
 ### Requirement: Offline navigation
 Valid help SHALL print text to stdout and exit 0 without reading tokens or operation inputs, prompting, connecting or making changes. Root help SHALL show setup and group commands by task and effect without expanding child syntax. Group help SHALL name children and show how to reach their help. Normal root help SHALL fit in 48 lines at 80 columns and point to `--help-all` for the complete error reference.
 
 #### Scenario: Start without configuration
-- **WHEN** a user runs `hactl --help` without a context
+- **WHEN** running `hactl --help` without a context
 - **THEN** setup through `ctx verify` appears in the first 24 lines at 80 columns, and the page distinguishes reads, local changes and instance changes without listing every error
 - **AND** the page retains output formats, redaction limits, exit statuses and headless selection
 
 #### Scenario: Navigate without a workspace
-- **WHEN** a user runs `hactl sync` outside a workspace
+- **WHEN** running `hactl sync` outside a workspace
 - **THEN** it prints the same help as `hactl sync --help`, including how to inspect pull and push separately, without accessing the keychain or HA
 
 #### Scenario: Diagnose a failure offline
-- **WHEN** the user runs `hactl --help-all` or `hactl -H`
+- **WHEN** running `hactl --help-all` or `hactl -H`
 - **THEN** the extended root page lists every stable error code and its meaning after setup and command groups
 
 ### Requirement: Examples before reference
-Command help SHALL show purpose, usage and a valid invocation within the first 24 lines at 80 columns, before exhaustive options or field lists. `call`, `apply` and `sync push` SHALL show a dry run before a real write. Help SHALL retain arguments, defaults, effects, prerequisites, output, failures and ID relationships on the relevant page.
+Command help SHALL show purpose, usage and a valid invocation within the first 24 lines at 80 columns, before exhaustive options or field lists. `call`, `apply` and `sync push` SHALL show a dry run before a real write.
 
 #### Scenario: Preview before applying
-- **WHEN** a user runs `hactl apply --help`
+- **WHEN** running `hactl apply --help`
 - **THEN** the first example includes the kind, ID, input and `--dry-run`, before the capability table and any live write example
 
 #### Scenario: Restart has no preview
-- **WHEN** a user runs `hactl restart --help`
+- **WHEN** running `hactl restart --help`
 - **THEN** it states before the example that the command restarts the instance and does not support `--dry-run`
 
 #### Scenario: Identify the right automation value
-- **WHEN** a user runs `hactl get automations --help`
+- **WHEN** running `hactl get automations --help`
 - **THEN** the page distinguishes the config `id` used by `apply` from the runtime `entity` used by `traces` and `related`, including when a config ID is absent
 
 #### Scenario: Stop managing a workspace item
@@ -140,15 +140,15 @@ An `apply` hash conflict SHALL explain how to repeat the preview with the origin
 `hactl sync pull <kind> --help` and `-h` SHALL work offline without an ID for every syncable kind. The page SHALL show a targeted invocation, ID source, prerequisites, workspace path, representation, lock effects, conflict handling, result fields and the consequences of pushing the exported item. General pull help SHALL advertise these pages and list supported kinds.
 
 #### Scenario: Export entity metadata
-- **WHEN** a user runs `hactl sync pull entity -h`
+- **WHEN** running `hactl sync pull entity -h`
 - **THEN** the page identifies the entity ID, registry requirement, YAML path, rename tracking and the full-record semantics of push, including omitted fields and the ban on creating or deleting entities
 
 #### Scenario: Mirror a component
-- **WHEN** a user runs `hactl sync pull component --help`
+- **WHEN** running `hactl sync pull component --help`
 - **THEN** the page explains SSH, domain lookup and the mirrored directory, not a YAML file, and warns about omitted files
 
 #### Scenario: Unsupported pull kind
-- **WHEN** a user runs `hactl sync pull integration --help` or requests an unknown kind
+- **WHEN** running `hactl sync pull integration --help` or requests an unknown kind
 - **THEN** stdout is empty, stderr names the rejected kind with `usage_error` and directs the user to `hactl sync pull --help`, and the shell exit status is 252
 
 ### Requirement: Recover from a pull conflict

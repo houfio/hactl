@@ -11,20 +11,20 @@ Lets a person or AI agent check the YAML configuration and download integration 
 
 #### Scenario: Valid configuration
 - **GIVEN** the instance's configuration is valid and gives no warnings
-- **WHEN** the user runs `hactl check`
+- **WHEN** running `hactl check`
 - **THEN** it prints `{ "valid": true }` and exits with code 0
 
 #### Scenario: Valid with warnings
 - **GIVEN** the configuration is valid and HA warns about a deprecated option
-- **WHEN** the user runs `hactl check`
+- **WHEN** running `hactl check`
 - **THEN** it prints `valid` `true` and `warnings` holding HA's text about that option, and exits with code 0
 
 #### Scenario: Unexpected argument
-- **WHEN** the user runs `hactl check automation`
+- **WHEN** running `hactl check automation`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: Check help names follow-on actions
-- **WHEN** the user runs `hactl check --help`
+- **WHEN** running `hactl check --help`
 - **THEN** it names `hactl call homeassistant.reload_all`, `hactl call automation.reload` and `hactl call homeassistant.restart`
 
 ### Requirement: Invalid configuration and check preconditions
@@ -32,17 +32,17 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 
 #### Scenario: Chained apply on invalid config
 - **GIVEN** `configuration.yaml` sets an unknown option under `http`
-- **WHEN** the user runs `hactl check && hactl call homeassistant.reload_all`
+- **WHEN** running `hactl check && hactl call homeassistant.reload_all`
 - **THEN** `check` fails with `config_invalid` naming `http` and that option, stdout is empty, and the service is not called
 
 #### Scenario: Missing config integration
 - **GIVEN** the instance's loaded components do not include `config`
-- **WHEN** the user runs `hactl check`
+- **WHEN** running `hactl check`
 - **THEN** it fails with `ha_error` naming `config`, and no check is requested
 
 #### Scenario: Slow hardware
 - **GIVEN** HA does not answer the check within 60 seconds
-- **WHEN** the user runs `hactl check`
+- **WHEN** running `hactl check`
 - **THEN** it fails with `timeout` naming 60 seconds
 
 ### Requirement: Config entry diagnostics
@@ -50,12 +50,12 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 
 #### Scenario: Matter entry diagnostics
 - **GIVEN** a `matter` config entry `e1` whose diagnostics list each node's attributes
-- **WHEN** the user runs `hactl get integrations e1 --diagnostics`
+- **WHEN** running `hactl get integrations e1 --diagnostics`
 - **THEN** it prints HA's download for `e1` unchanged, including each node's attributes
 
 #### Scenario: No diagnostics support
 - **GIVEN** config entry `e2` belongs to an integration without config entry diagnostics
-- **WHEN** the user runs `hactl get integrations e2 --diagnostics`
+- **WHEN** running `hactl get integrations e2 --diagnostics`
 - **THEN** it fails with `not_found` naming `e2`
 
 ### Requirement: Device diagnostics
@@ -63,21 +63,21 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 
 #### Scenario: Matter device
 - **GIVEN** device `d1` belongs to `matter` entry `e1`, which offers device diagnostics
-- **WHEN** the user runs `hactl get devices d1 --diagnostics`
+- **WHEN** running `hactl get devices d1 --diagnostics`
 - **THEN** it prints one item with `entry: "e1"`, `domain: "matter"` and HA's device download as `diagnostics`
 
 #### Scenario: Device without diagnostics
 - **GIVEN** device `d2` has no config entry offering device diagnostics
-- **WHEN** the user runs `hactl get devices d2 --diagnostics`
+- **WHEN** running `hactl get devices d2 --diagnostics`
 - **THEN** it fails with `not_found` naming `d2`
 
 ### Requirement: Diagnostics flag needs an ID
 `--diagnostics` on `get integrations` and `get devices` SHALL require a positional ID and SHALL NOT combine with `--limit`, `--count` or list filters; any of these SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Without an ID
-- **WHEN** the user runs `hactl get integrations --diagnostics`
+- **WHEN** running `hactl get integrations --diagnostics`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: With a filter
-- **WHEN** the user runs `hactl get devices d1 --diagnostics --area kitchen`
+- **WHEN** running `hactl get devices d1 --diagnostics --area kitchen`
 - **THEN** it fails with `usage_error` and opens no connection

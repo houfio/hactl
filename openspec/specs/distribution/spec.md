@@ -40,7 +40,7 @@ Each GitHub release SHALL include standalone binaries `hactl-darwin-arm64`, `hac
 - **THEN** it behaves as `hactl ctx list` does from source
 
 #### Scenario: Verify a binary
-- **WHEN** a user runs `gh attestation verify <binary> --repo houfio/hactl` on a released binary
+- **WHEN** running `gh attestation verify <binary> --repo houfio/hactl` on a released binary
 - **THEN** verification succeeds
 
 ### Requirement: npm package
@@ -48,7 +48,7 @@ Each release SHALL be published to npm as `hactl` with the release's version, pr
 
 #### Scenario: Install from npm
 - **GIVEN** release `v0.6.0` and a machine with Node 26
-- **WHEN** a user runs `npm install -g hactl`
+- **WHEN** running `npm install -g hactl`
 - **THEN** `hactl --version` prints `0.6.0`
 
 #### Scenario: Failed release build
@@ -90,11 +90,11 @@ When the release lookup fails, the asset or its digest is missing, no `sha256sum
 
 #### Scenario: Latest
 - **GIVEN** `hactl` `0.2.0` and a latest release `v0.3.0`
-- **WHEN** the user runs `hactl upgrade`
+- **WHEN** running `hactl upgrade`
 - **THEN** the binary is replaced and the output is `{ "from": "0.2.0", "to": "0.3.0" }`
 
 #### Scenario: Unknown version
-- **WHEN** the user runs `hactl upgrade 9.9.9` and no such release exists
+- **WHEN** running `hactl upgrade 9.9.9` and no such release exists
 - **THEN** it fails with `not_found`, and the running binary is unchanged
 
 ### Requirement: Upgrade errors
@@ -102,7 +102,7 @@ When the release lookup fails, the asset or its digest is missing, no `sha256sum
 
 #### Scenario: npm install
 - **GIVEN** `hactl` was installed from npm
-- **WHEN** the user runs `hactl upgrade`
+- **WHEN** running `hactl upgrade`
 - **THEN** it fails with `not_a_binary`, with a hint to run `npm install -g hactl@latest`
 
 #### Scenario: Wrong version inside

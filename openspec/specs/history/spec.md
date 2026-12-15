@@ -11,20 +11,20 @@ Lets a person or AI agent read compact state history for one or more entities ov
 
 #### Scenario: Compact default history
 - **GIVEN** `sensor.kitchen_temp` has 20 recorded changes in the last hour
-- **WHEN** the user runs `hactl history sensor.kitchen_temp`
+- **WHEN** running `hactl history sensor.kitchen_temp`
 - **THEN** it prints significant state changes oldest first without attributes and exits with code 0
 
 #### Scenario: Unknown entity
-- **WHEN** the user runs `hactl history sensor.nope`
+- **WHEN** running `hactl history sensor.nope`
 - **THEN** it fails with `not_found` naming `sensor.nope` without querying the history
 
 #### Scenario: Include attributes
-- **WHEN** the user runs `hactl history sensor.kitchen_temp --attributes --limit 5`
+- **WHEN** running `hactl history sensor.kitchen_temp --attributes --limit 5`
 - **THEN** it prints at most 5 state entries including attributes
 
 ### Requirement: Time window
 `hactl history` SHALL follow the [logbook time-window rules](../logbook/spec.md#requirement-time-window) for `--since` and `--until`, including validation and defaults.
 
 #### Scenario: Reversed window
-- **WHEN** the user runs `hactl history sensor.kitchen_temp --since 1h --until 2h`
+- **WHEN** running `hactl history sensor.kitchen_temp --since 1h --until 2h`
 - **THEN** it fails with `usage_error` and opens no connection

@@ -18,23 +18,23 @@ Lets a person or AI agent stream live Home Assistant state changes or events as 
 For `state_changed`, `hactl watch` SHALL accept repeatable `--entity`, `--device`, `--domain`, `--area`, `--floor` and `--label`. Unknown entity, device, area, floor or label ids, and a domain with no entities, SHALL fail with `not_found` before subscribing. Filters SHALL narrow events to the union of covered entities, groups and scenes expanding to their members, resolved once at start. Combining target filters with `--event` SHALL fail with `usage_error` without opening a connection.
 
 #### Scenario: Unknown area filter
-- **WHEN** the user runs `hactl watch --area nope`
+- **WHEN** running `hactl watch --area nope`
 - **THEN** it fails with `not_found` naming `nope` and prints nothing on standard output
 
 #### Scenario: Target filter with custom event
-- **WHEN** the user runs `hactl watch --event call_service --area kitchen`
+- **WHEN** running `hactl watch --event call_service --area kitchen`
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Arbitrary HA events
 With `--event <type>`, `hactl watch` SHALL subscribe to that HA event type and print one JSON line `{ time, event, data, context, parentContext }` per event. HA lets only admin tokens subscribe to event types outside its allowlist, which includes `state_changed`.
 
 #### Scenario: Custom event stream
-- **WHEN** the user runs `hactl watch --event automation_triggered --count 1` and an automation fires
+- **WHEN** running `hactl watch --event automation_triggered --count 1` and an automation fires
 - **THEN** it prints one JSON line with `event: "automation_triggered"` and `data`, then exits with code 0
 
 #### Scenario: Event type needs admin
 - **GIVEN** the token belongs to a non-admin user
-- **WHEN** the user runs `hactl watch --event automation_triggered` and HA refuses the subscription
+- **WHEN** running `hactl watch --event automation_triggered` and HA refuses the subscription
 - **THEN** it fails with `ha_error` saying the event type needs an admin token, before printing any line
 
 ### Requirement: Connection loss and closed pipe
@@ -49,15 +49,15 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 
 #### Scenario: Wait until state reached
 - **GIVEN** `cover.garage` is `opening` and becomes `open` after 3 seconds
-- **WHEN** the user runs `hactl watch --entity cover.garage --until open --timeout 10s`
+- **WHEN** running `hactl watch --entity cover.garage --until open --timeout 10s`
 - **THEN** it prints the `open` state line and exits with code 0
 
 #### Scenario: Already in target state
 - **GIVEN** `cover.garage` is already `open`
-- **WHEN** the user runs `hactl watch --entity cover.garage --until open`
+- **WHEN** running `hactl watch --entity cover.garage --until open`
 - **THEN** it prints one line with `id: "cover.garage"` and `state: "open"` and exits with code 0
 
 #### Scenario: Condition timed out
 - **GIVEN** `cover.garage` stays `closed`
-- **WHEN** the user runs `hactl watch --entity cover.garage --until open --timeout 5s`
+- **WHEN** running `hactl watch --entity cover.garage --until open --timeout 5s`
 - **THEN** it fails with `timeout`
