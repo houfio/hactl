@@ -227,13 +227,15 @@ npm run dev:up
 ```
 
 This starts Home Assistant 2026.12.2 on a loopback port and completes onboarding.
-It prints the current URL, container name, and a new long-lived admin token. It
-does not write a credentials file. Use the printed URL and container name with
-`hactl ctx set --install docker`, then pass the token as `HACTL_TOKEN` and the
-context name as `HACTL_CONTEXT` for headless commands. Don't share the token or
-run this in a terminal that publishes its output.
+It creates or updates the `local` context for this container, reuses a
+working token, stores a replacement in the OS keychain if missing or rejected,
+and verifies HTTP and WebSocket access. It neither prints the token nor selects
+the context. Use `HACTL_CONTEXT=local` with `HACTL_TOKEN` unset. New fixtures
+load Energy, diagnostics and the storage helper integrations; existing
+containers keep their configuration.
 
 `npm run dev:down` removes the container and its state, invalidating its tokens.
+The next `npm run dev:up` refreshes the URL and token automatically.
 
 To exercise hactl's SSH features against the local instance, pass a public key:
 

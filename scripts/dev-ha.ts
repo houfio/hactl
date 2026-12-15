@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -184,9 +184,8 @@ async function login(url: URL, clientId: string, password: string): Promise<stri
   return result.result;
 }
 
-async function authenticate(url: URL, password: string): Promise<string> {
+async function authenticate(url: URL, password: string, pending: Set<string>): Promise<string> {
   const clientId = url.href;
-  const pending = await pendingOnboarding(url);
   const code = await (pending.has('user')
     ? createOwner(url, clientId, password)
     : login(url, clientId, password));
@@ -266,6 +265,45 @@ async function longLivedToken(url: URL, token: string): Promise<string> {
   }
 }
 
+async function configureLocal(url: URL, password: string): Promise<void> {
+  const env = { ...process.env, HACTL_CONTEXT: 'local', HACTL_TOKEN: '' };
+  const ctx = (args: string[], input?: string) => {
+    const result = spawnSync(process.execPath, [join(root, 'src/cli.ts'), 'ctx', ...args], {
+      env,
+      input,
+      encoding: 'utf8'
+    });
+    if (result.error) throw result.error;
+    if (
+      result.status !== 0 &&
+      !(args[0] === 'verify' && /^(unauthorized|token_missing):/.test(result.stderr))
+    ) {
+      throw new Error(result.stderr.trim() || 'Local context setup failed.');
+    }
+    return result;
+  };
+  const profiles = JSON.parse(ctx(['list']).stdout) as {
+    name: string;
+    install: { container?: string };
+  }[];
+  const local = profiles.find((profile) => profile.name === 'local');
+  if (local && local.install.container !== name) {
+    throw new Error(
+      'The local context belongs to another installation. Reserve the name "local" for this fixture.'
+    );
+  }
+  const pending = await pendingOnboarding(url);
+  ctx(['set', 'local', '--url', url.origin, '--install', 'docker', '--container', name]);
+  if (ctx(['verify']).status !== 0) {
+    ctx(['token-set', 'local'], await authenticate(url, password, pending));
+    if (ctx(['verify']).status !== 0) throw new Error('The new local token was rejected.');
+    console.log('Updated the local token in the OS keychain.');
+  }
+  console.log(
+    'Verified local over HTTP and WebSocket. Use HACTL_CONTEXT=local with HACTL_TOKEN unset.'
+  );
+}
+
 async function main(action: 'up' | 'down', keyPath: string | undefined): Promise<void> {
   const key = keyPath === undefined ? undefined : readPublicKey(keyPath);
   const [currentImage, state] = docker(
@@ -295,9 +333,9 @@ async function main(action: 'up' | 'down', keyPath: string | undefined): Promise
   const password = createHash('sha256')
     .update(docker('inspect', '-f', '{{.Id}}', name))
     .digest('base64url');
-  const token = await authenticate(url, password);
   const ssh = sidecarExists() ? sidecarLines() : '';
-  console.log(`HA_URL=${url.origin}\nHA_CONTAINER=${name}\nHACTL_TOKEN=${token}${ssh}`);
+  await configureLocal(url, password);
+  console.log(`HA_URL=${url.origin}\nHA_CONTAINER=${name}${ssh}`);
 }
 
 const argv = process.argv.slice(2);

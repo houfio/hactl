@@ -1,4 +1,15 @@
 frontend:
+energy:
+diagnostics:
+input_boolean:
+input_button:
+input_datetime:
+input_number:
+input_select:
+input_text:
+counter:
+timer:
+schedule:
 automation: !include automations.yaml
 script: !include scripts.yaml
 scene: !include scenes.yaml
