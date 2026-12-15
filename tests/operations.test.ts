@@ -26,7 +26,11 @@ import { haFixtures, setup } from './helpers.ts';
 type AssertFalse<T extends false> = T;
 type Domain = Filters<{ domain?: string }>['domain'];
 type Reader = KindGet<{ limit?: number; domain?: string }, { id: string }>;
-export type InvalidFilters = [
+export type InvalidCapabilities = [
+  AssertFalse<'service' extends ApplyKind ? true : false>,
+  AssertFalse<'integration' extends SyncKind ? true : false>,
+  AssertFalse<'integration' extends ApplyKind ? false : true>,
+  AssertFalse<'automation' extends SyncKind ? false : true>,
   AssertFalse<{ type: 'switch'; brief: string } extends Domain ? true : false>,
   AssertFalse<
     ((env: unknown, flags: { domain: number }) => Promise<[]>) extends Reader['list'] ? true : false
@@ -160,14 +164,6 @@ test('push planning resolves new references and puts missing items in reverse or
 });
 
 test('the capability index excludes unsupported operations and rejects collisions', () => {
-  const writable: ApplyKind = 'integration';
-  const syncable: SyncKind = 'automation';
-  // @ts-expect-error services are read-only
-  const readOnly: ApplyKind = 'service';
-  // @ts-expect-error delete-only integrations cannot be synchronized
-  const notSyncable: SyncKind = 'integration';
-  assert.equal(writable, notSyncable);
-  assert.ok([readOnly, writable, syncable].every((name) => kinds.some((k) => k.name === name)));
   const first = kinds[0]!;
   assert.throws(() => validateRoutes([...kinds, { ...first, plural: 'other' }]), /name/);
   assert.throws(() => validateRoutes([...kinds, { ...first, name: 'other' }]), /plural/);

@@ -54,7 +54,7 @@ interface RunOptions {
   readonly now?: Date;
 }
 
-export interface RunResult {
+interface RunResult {
   readonly stdout: string;
   readonly stderr: string;
   readonly exitCode: number;
@@ -168,7 +168,7 @@ interface HaErrorObject {
 const notFound = (message: string): HaErrorObject => ({ code: 'not_found', message });
 
 /** The fixture data a fake HA instance starts from. */
-export interface HaData {
+interface HaData {
   states: Record<string, unknown>[];
   entities: Record<string, unknown>[];
   devices: Record<string, unknown>[];
@@ -180,7 +180,7 @@ export interface HaData {
 }
 
 /** Loads the checked-in fixtures into a mutable store shape. */
-export async function loadHaData(): Promise<HaData> {
+async function loadHaData(): Promise<HaData> {
   const read = async (file: string): Promise<unknown> =>
     JSON.parse(await readFile(new URL(`fixtures/ha/${file}.json`, import.meta.url), 'utf8'));
   const [states, entities, devices, areas, floors, labels, services, entries] = await Promise.all(
@@ -207,13 +207,13 @@ export async function loadHaData(): Promise<HaData> {
   };
 }
 
-export interface HelperItem {
+interface HelperItem {
   readonly id: string;
   readonly domain: string;
   settings: Record<string, unknown>;
 }
 
-export interface DashboardItem {
+interface DashboardItem {
   readonly itemId: string;
   url_path: string;
   title: string;
@@ -228,7 +228,7 @@ export interface DashboardItem {
  * HA-behaving state behind `FakeHa`/`FakeFetch`: registries, helpers, dashboards and
  * editor configs mutate on writes; anything not covered here falls back to `results`.
  */
-export class HaStore {
+class HaStore {
   readonly states: Record<string, unknown>[];
   readonly entities: Record<string, unknown>[];
   readonly devices: Record<string, unknown>[];
@@ -959,7 +959,7 @@ export async function haFixtures(): Promise<Record<string, unknown>> {
 
 // --- Component-over-SSH helpers ----------------------------------------------
 
-export interface RemoteComponent {
+interface RemoteComponent {
   readonly manifestOut: string;
   readonly archive: Buffer;
   readonly hash: string;

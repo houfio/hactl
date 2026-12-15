@@ -21,12 +21,12 @@
 
 Review every suite, generated case and type check for distinct failure detection. Identify duplicates across layers, checks that repeat implementation and misleading tests. Identify independent checks protecting the refactor.
 
-- [ ] 3.1 Consolidate CLI, diagnostics and help coverage. Replace command-name presence with effect classification, remove redundant help invocations and keep offline, example parsing, input mode, ordering and failure contracts.
-- [ ] 3.2 Remove tautologies from operation and registry tests. Review discovery, resource, history, logbook, template and window suites for redundant cases while retaining type exclusions, time boundaries, partial reads and result ordering.
-- [ ] 3.3 Audit apply, sync and service tests. Remove duplicate scenarios, factor repeated rename and edit setup, retain independent lock, hash, no-write, checkpoint, retry, conflict and verification checks.
-- [ ] 3.4 Review context, connection, distribution, entry, end-to-end, error, keychain and token tests. Keep distinct selection, redaction, failure ordering and cleanup paths; remove redundant success assertions.
-- [ ] 3.5 Review remaining suites including streams, traces, restart and archive handling. Preserve cancellation, partial output, timeouts and malformed input protections. Remove unused fixture code and dependencies on fake implementation details.
-- [ ] 3.6 Demonstrate that a wrong command classification fails the retained test and check disputed overlaps against surviving assertions using isolated fakes. Revert only deliberate local faults. Summarize deletions, replacements and justified overlap.
+- [x] 3.1 Consolidate CLI, diagnostics and help coverage. Replace command-name presence with effect classification, remove redundant help invocations and keep offline, example parsing, input mode, ordering and failure contracts.
+- [x] 3.2 Remove tautologies from operation and registry tests. Review discovery, resource, history, logbook, template and window suites for redundant cases while retaining type exclusions, time boundaries, partial reads and result ordering.
+- [x] 3.3 Audit apply, sync and service tests. Remove duplicate scenarios, factor repeated rename and edit setup, retain independent lock, hash, no-write, checkpoint, retry, conflict and verification checks.
+- [x] 3.4 Review context, connection, distribution, entry, end-to-end, error, keychain and token tests. Keep distinct selection, redaction, failure ordering and cleanup paths; remove redundant success assertions.
+- [x] 3.5 Review remaining suites including streams, traces, restart and archive handling. Preserve cancellation, partial output, timeouts and malformed input protections. Remove unused fixture code and dependencies on fake implementation details.
+- [x] 3.6 Demonstrate that a wrong command classification fails the retained test and check disputed overlaps against surviving assertions using isolated fakes. Revert only deliberate local faults. Summarize deletions, replacements and justified overlap.
 
 ## 4. Development conventions
 

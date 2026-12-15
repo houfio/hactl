@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { hactl, jsonResponse, setup as baseSetup, tempDir } from './helpers.ts';
+import { jsonResponse, setup as baseSetup } from './helpers.ts';
 
 const apiConfig = JSON.parse(
   await readFile(new URL('fixtures/api-config.json', import.meta.url), 'utf8')
@@ -96,14 +96,6 @@ test('a valid configuration with warnings prints them', async () => {
     valid: true,
     warnings: 'Home Assistant Yellow: uses_board'
   });
-});
-
-test('check --help names the follow-on commands', async () => {
-  const result = await hactl(['check', '--help'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0);
-  for (const next of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart']) {
-    assert.match(result.stdout, new RegExp(next.replaceAll('.', '\\.')));
-  }
 });
 
 test('get integrations <id> --diagnostics prints the entry download unchanged', async () => {

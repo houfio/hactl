@@ -60,9 +60,10 @@ async function parseExample(line: string) {
   await offline(words, inert);
 }
 
-function checkPage(target: Target, path: string[]) {
+function checkPage(target: Target, path: string[], check?: (text: string) => void) {
   test(`offline help: hactl ${path.join(' ')}`, async () => {
     const output = await offline([...path, '--help']);
+    check?.(output);
     for (const line of output.split('\n')) assert.ok(line.length <= 80, line);
     if ('getAllEntries' in target) {
       assert.equal(await offline(path), output);
@@ -82,7 +83,16 @@ function checkPage(target: Target, path: string[]) {
     for (const entry of target.getAllEntries())
       checkPage(entry.target, [...path, entry.name.original]);
   } else if (path.join(' ') === 'apply') {
-    for (const { name } of writableKinds) checkPage(target, [...path, name]);
+    for (const { name, plural, write } of writableKinds) {
+      checkPage(target, [...path, name], (text) => {
+        assert.ok(text.includes(`hactl get ${plural}`));
+        assert.ok(text.includes(`${write.exampleId} `));
+        assert.equal(text.includes('--file'), write.input.type === 'file');
+        assert.equal(text.includes('--dir'), write.input.type === 'dir');
+        assert.equal(text.includes('--delete'), write.canDelete);
+        if (write.usesSsh) assert.match(text, /SSH/);
+      });
+    }
   } else if (path.join(' ') === 'sync pull') {
     for (const kind of syncKinds) checkPage(target, [...path, kind]);
   }
@@ -91,10 +101,19 @@ checkPage(app.root, []);
 
 test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) => (await offline([...path, '-h'])).replace(/\s+/g, ' ');
+  const check = await read('check');
+  for (const command of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart'])
+    assert.ok(check.includes(command), command);
+  assert.equal(
+    await offline(['apply', 'entity', '-h']),
+    await offline(['apply', 'entity', '--help'])
+  );
   const ctx = await read('ctx');
   assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
   assert.match(ctx, /--install docker --container/);
-  assert.match(await read('ctx', 'set'), /ctx token-set home.*ctx use home.*ctx verify/);
+  const set = await read('ctx', 'set');
+  assert.match(set, /--no-ssh/);
+  assert.match(set, /ctx token-set home.*ctx use home.*ctx verify/);
   assert.match(await read('ctx', 'token-set'), /HACTL_CONTEXT.*HACTL_TOKEN/);
   assert.match(await read('get', 'integrations'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'devices'), /domains.*hactl get integrations --domain/);
@@ -123,13 +142,22 @@ test('help explains the choices between related workflows', async () => {
 });
 
 test('short root help points to the complete offline error reference', async () => {
-  const home = await tempDir();
-  const { stdout } = await hactl(['--help'], { home });
+  const stdout = await offline(['--help']);
+  const groups = stdout.split('\n\n');
+  for (const [label, commands] of [
+    ['Explore (read only)', ['overview', 'search']],
+    ['Troubleshoot (read only)', ['watch']],
+    ['Change Home Assistant', ['call', 'restart', 'apply', 'sync push']],
+    ['Manage locally', ['ctx', 'sync pull']]
+  ] as const) {
+    const group = groups.find((block) => block.startsWith(label)) ?? '';
+    for (const command of commands)
+      assert.ok(group.includes(`  ${command} `), `${command} belongs in ${label}`);
+  }
   assert.match(stdout.split('\n').slice(0, 24).join('\n'), /hactl ctx verify/);
   for (const key of [
     '--help-all',
     '--version',
-    'watch',
     'logs',
     'template',
     '--dry-run',
@@ -138,9 +166,7 @@ test('short root help points to the complete offline error reference', async () 
     'NDJSON',
     '251',
     '252',
-    'redacted',
-    'sync pull',
-    'sync push'
+    'redacted'
   ])
     assert.ok(stdout.includes(key), key);
   assert.ok(stdout.trimEnd().split('\n').length <= 48);
@@ -152,7 +178,39 @@ test('short root help points to the complete offline error reference', async () 
   for (const [code, meaning] of Object.entries(errorMeanings)) {
     assert.ok(extended.replace(/\s+/g, ' ').includes(`${code} ${meaning}`), code);
   }
-  assert.match((await hactl(['ctx', 'set', '--help'], { home })).stdout, /--no-ssh/);
+});
+
+test('sync help explains workspace risks and shows previews before writes', async () => {
+  const read = async (...path: string[]) =>
+    (await offline(['sync', ...path, '--help'])).replace(/\s+/g, ' ');
+  const [overview, pull, push] = await Promise.all([read(), read('pull'), read('push')]);
+  for (const page of [overview, pull, push]) {
+    for (const fact of ['hactl-lock.json', '!secret', 'webhook', '.hactl.json'])
+      assert.ok(page.includes(fact), fact);
+  }
+  for (const fact of [
+    'automations/<id>.yaml',
+    'custom_components/<domain>',
+    'sha256',
+    'conflict',
+    '--force',
+    'never invokes Git'
+  ])
+    assert.ok(overview.includes(fact), fact);
+  for (const page of [pull, push]) assert.match(page, /hactl sync --help/);
+  for (const page of [overview, push]) {
+    assert.match(page, /unlocked file can take ownership/);
+    assert.match(page, /missing locked file can delete/);
+    assert.match(page, /hactl sync push --dry-run.*hactl sync push(?: |$)/);
+  }
+  assert.match(pull, /changes only this machine/);
+  for (const fact of [
+    'git diff',
+    '"errors"',
+    'validation',
+    'floors, labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, components'
+  ])
+    assert.ok(push.includes(fact), fact);
 });
 
 test('pull help follows the workspace contract and fails offline for unsupported kinds', async () => {
@@ -213,19 +271,3 @@ test('help respects escaped arguments and does not mistake a flag value for a ki
     assert.match(result.stderr, /^usage_error: .*\nhint: See hactl apply --help/);
   }
 });
-
-for (const { name, plural, write } of writableKinds) {
-  test(`contextual help for ${name}`, async () => {
-    const home = await tempDir();
-    const { stdout, exitCode } = await hactl(['apply', name, '--help'], { home });
-    assert.equal(exitCode, 0);
-    assert.equal((await hactl(['apply', name, '-h'], { home })).stdout, stdout);
-    assert.ok(stdout.includes(`hactl get ${plural}`));
-    assert.ok(stdout.includes(`${write.exampleId} `));
-    assert.equal(stdout.includes('--file'), write.input.type === 'file');
-    assert.equal(stdout.includes('--dir'), write.input.type === 'dir');
-    assert.equal(stdout.includes('--delete'), write.canDelete);
-    assert.match(stdout, /Examples\n  hactl apply .*--dry-run/);
-    if (write.usesSsh) assert.match(stdout, /SSH/);
-  });
-}

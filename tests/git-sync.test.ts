@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
@@ -113,6 +113,16 @@ test('a wrong file type inside a kind folder fails config_error without contacti
   assert.match(result.stderr, /^config_error: "automations\/evening\.json"/);
   assert.equal(fetch.requests.length, 0);
   assert.equal(ha.urls.length, 0);
+});
+
+test('neither pull nor push follows a kind folder outside the workspace', async () => {
+  const { run, cwd } = await setup();
+  const outside = await tempDir();
+  await symlink(outside, join(cwd, 'scripts'), 'dir');
+  const push = await run(['sync', 'push']);
+  const pull = await run(['sync', 'pull', 'script', 'sample']);
+  for (const result of [push, pull]) assert.match(result.stderr, /^config_error: "scripts"/);
+  assert.deepEqual(await readdir(outside), []);
 });
 
 test('files outside the kind folders are ignored', async () => {
@@ -781,18 +791,24 @@ test('a reformatted file is replaced when it differs only in style', async () =>
   assert.deepEqual(await readLock(cwd), { script: { wake_up: { hash: configHash(edited) } } });
 });
 
-test('push refuses to write over an automation edited in the UI', async () => {
+async function divergentAutomation() {
   const configs = new Map<string, unknown>([
     ['automation:evening', saveAsHa('automation', 'evening', automationConfig)]
   ]);
   const { run, cwd, store } = await setup(configs);
-  await run(['sync', 'pull', 'automation', 'evening']);
+  const pulled = await run(['sync', 'pull', 'automation', 'evening']);
+  assert.equal(pulled.exitCode, 0, pulled.stderr);
   store.configs.set(
     'automation:evening',
     saveAsHa('automation', 'evening', { ...automationConfig, alias: 'Edited in HA' })
   );
   const file = join(cwd, 'automations', 'evening.yaml');
   await writeFile(file, 'alias: Edited locally\ntrigger: []\naction: []\n');
+  return { run, cwd, store, file };
+}
+
+test('push refuses to write over an automation edited in the UI', async () => {
+  const { run, cwd, store, file } = await divergentAutomation();
   const lockBefore = await readFile(lockPath(cwd), 'utf8');
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 1);
@@ -845,19 +861,7 @@ test('push refuses to re-create a helper deleted in the UI', async () => {
 });
 
 test('push --force writes over an automation edited in the UI', async () => {
-  const configs = new Map<string, unknown>([
-    ['automation:evening', saveAsHa('automation', 'evening', automationConfig)]
-  ]);
-  const { run, cwd, store } = await setup(configs);
-  await run(['sync', 'pull', 'automation', 'evening']);
-  store.configs.set(
-    'automation:evening',
-    saveAsHa('automation', 'evening', { ...automationConfig, alias: 'Edited in HA' })
-  );
-  await writeFile(
-    join(cwd, 'automations', 'evening.yaml'),
-    'alias: Edited locally\ntrigger: []\naction: []\n'
-  );
+  const { run, cwd, store } = await divergentAutomation();
   const result = await run(['sync', 'push', '--force']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
@@ -893,36 +897,16 @@ test('a same edit on both sides stays a noop and re-locks the new hash', async (
 });
 
 test('push --dry-run marks a conflicting operation with conflict: true', async () => {
-  const configs = new Map<string, unknown>([
-    ['automation:evening', saveAsHa('automation', 'evening', automationConfig)]
-  ]);
-  const { run, cwd, store } = await setup(configs);
-  await run(['sync', 'pull', 'automation', 'evening']);
-  store.configs.set(
-    'automation:evening',
-    saveAsHa('automation', 'evening', { ...automationConfig, alias: 'Edited in HA' })
-  );
-  await writeFile(
-    join(cwd, 'automations', 'evening.yaml'),
-    'alias: Edited locally\ntrigger: []\naction: []\n'
-  );
+  const { run, cwd, store } = await divergentAutomation();
+  const lockBefore = await readFile(lockPath(cwd), 'utf8');
   const result = await run(['sync', 'push', '--dry-run']);
   assert.equal(result.exitCode, 0, result.stderr);
   const preview = result.json() as Record<string, unknown>[];
   assert.equal(preview.length, 1);
   assert.equal(preview[0]!['conflict'], true);
   assert.equal(preview[0]!['operation'], 'update');
-  // Nothing changed: no writes, no lock rewrite.
+  assert.equal(await readFile(lockPath(cwd), 'utf8'), lockBefore);
   assert.equal(store.events.filter((event) => event.startsWith('POST')).length, 0);
-});
-
-test('hactl sync --help explains lock hashes, conflicts and --force', async () => {
-  const { run } = await setup();
-  const result = await run(['sync', '--help']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  for (const needle of ['hactl-lock.json', 'sha256', 'conflict', '--force', '.hactl.json']) {
-    assert.match(result.stdout, new RegExp(needle.replaceAll('.', '\\.')), needle);
-  }
 });
 
 test('pull then push is all noops and a bare pull skips nothing', async () => {
@@ -1295,7 +1279,7 @@ test('pull refreshes an entity re-registered under a new registry id', async () 
 
 // --- pull follows entity renames ---
 
-test('pull moves the file and lock entry of an entity renamed in HA', async () => {
+async function renamedLamp() {
   const { run, cwd, store } = await setup();
   store.entities.push({
     entity_id: 'light.lamp',
@@ -1305,9 +1289,15 @@ test('pull moves the file and lock entry of an entity renamed in HA', async () =
     labels: [],
     aliases: []
   });
-  await run(['sync', 'pull', 'entity', 'light.lamp']);
+  const pulled = await run(['sync', 'pull', 'entity', 'light.lamp']);
+  assert.equal(pulled.exitCode, 0, pulled.stderr);
   const record = store.entities.find((e) => e['id'] === 'e9')!;
   record['entity_id'] = 'light.reading_lamp';
+  return { run, cwd, store };
+}
+
+test('pull moves the file and lock entry of an entity renamed in HA', async () => {
+  const { run, cwd } = await renamedLamp();
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
@@ -1326,18 +1316,7 @@ test('pull moves the file and lock entry of an entity renamed in HA', async () =
 });
 
 test('a targeted pull of a renamed entity reports the new id and path', async () => {
-  const { run, cwd, store } = await setup();
-  store.entities.push({
-    entity_id: 'light.lamp',
-    platform: 'hue',
-    unique_id: 'lamp-1',
-    id: 'e9',
-    labels: [],
-    aliases: []
-  });
-  await run(['sync', 'pull', 'entity', 'light.lamp']);
-  const record = store.entities.find((e) => e['id'] === 'e9')!;
-  record['entity_id'] = 'light.reading_lamp';
+  const { run, cwd } = await renamedLamp();
   const result = await run(['sync', 'pull', 'entity', 'light.lamp']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
@@ -1352,18 +1331,7 @@ test('a targeted pull of a renamed entity reports the new id and path', async ()
 });
 
 test('pull skips a renamed entity whose file has local edits', async () => {
-  const { run, cwd, store } = await setup();
-  store.entities.push({
-    entity_id: 'light.lamp',
-    platform: 'hue',
-    unique_id: 'lamp-1',
-    id: 'e9',
-    labels: [],
-    aliases: []
-  });
-  await run(['sync', 'pull', 'entity', 'light.lamp']);
-  const record = store.entities.find((e) => e['id'] === 'e9')!;
-  record['entity_id'] = 'light.reading_lamp';
+  const { run, cwd } = await renamedLamp();
   const file = join(cwd, 'entities', 'light.lamp.yaml');
   await writeFile(file, 'name: My lamp\n');
   const lockBefore = await readFile(lockPath(cwd), 'utf8');
@@ -1380,18 +1348,7 @@ test('pull skips a renamed entity whose file has local edits', async () => {
 });
 
 test('pull skips a renamed entity whose new id already has a file', async () => {
-  const { run, cwd, store } = await setup();
-  store.entities.push({
-    entity_id: 'light.lamp',
-    platform: 'hue',
-    unique_id: 'lamp-1',
-    id: 'e9',
-    labels: [],
-    aliases: []
-  });
-  await run(['sync', 'pull', 'entity', 'light.lamp']);
-  const record = store.entities.find((e) => e['id'] === 'e9')!;
-  record['entity_id'] = 'light.reading_lamp';
+  const { run, cwd } = await renamedLamp();
   await writeFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'name: Other\n');
   const blocked = await run(['sync', 'pull', 'entity', 'light.lamp', '--force']);
   assert.equal(blocked.exitCode, 1);
@@ -1412,18 +1369,7 @@ test('pull skips a renamed entity whose new id already has a file', async () => 
 });
 
 test('a targeted pull of a renamed entity with local edits fails conflict', async () => {
-  const { run, cwd, store } = await setup();
-  store.entities.push({
-    entity_id: 'light.lamp',
-    platform: 'hue',
-    unique_id: 'lamp-1',
-    id: 'e9',
-    labels: [],
-    aliases: []
-  });
-  await run(['sync', 'pull', 'entity', 'light.lamp']);
-  const record = store.entities.find((e) => e['id'] === 'e9')!;
-  record['entity_id'] = 'light.reading_lamp';
+  const { run, cwd } = await renamedLamp();
   await writeFile(join(cwd, 'entities', 'light.lamp.yaml'), 'name: My lamp\n');
   const result = await run(['sync', 'pull', 'entity', 'light.lamp']);
   assert.equal(result.exitCode, 1);
@@ -1434,18 +1380,7 @@ test('a targeted pull of a renamed entity with local edits fails conflict', asyn
 });
 
 test('push refuses, even with --force, an entity renamed in HA', async () => {
-  const { run, cwd, store } = await setup();
-  store.entities.push({
-    entity_id: 'light.lamp',
-    platform: 'hue',
-    unique_id: 'lamp-1',
-    id: 'e9',
-    labels: [],
-    aliases: []
-  });
-  await run(['sync', 'pull', 'entity', 'light.lamp']);
-  const record = store.entities.find((e) => e['id'] === 'e9')!;
-  record['entity_id'] = 'light.reading_lamp';
+  const { run, cwd, store } = await renamedLamp();
   await writeFile(join(cwd, 'entities', 'light.lamp.yaml'), 'name: My lamp\n');
   const result = await run(['sync', 'push', '--force']);
   assert.equal(result.exitCode, 1);

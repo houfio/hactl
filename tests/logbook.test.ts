@@ -105,9 +105,6 @@ test('--since/--until send the window as UTC, durations relative to now', async 
 test('invalid windows and limits are a usage_error without connecting', async () => {
   const { logbook, ha } = await setup();
   const cases = [
-    [['--since', 'yesterday'], /^usage_error/],
-    [['--since', '1h', '--until', '2h'], /^usage_error/],
-    [['--since', '2027-01-01'], /^usage_error/],
     [['--since', '2026-02-31'], /^usage_error/],
     [['--until', 'bogus'], /^usage_error/],
     ...['0', '-1', '1.5', 'x', '9007199254740992'].map(

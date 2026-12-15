@@ -45,9 +45,7 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
   const home = await tempDir();
   const cases = [
     [['nope'], -5, /^usage_error: /],
-    [['config', 'view'], undefined, /^usage_error: /],
-    [['ctx', 'describe', 'a'], undefined, /^usage_error: /],
-    [['ctx', 'current'], undefined, /^usage_error: /],
+    [['ctx', 'describe', 'a'], -5, /^usage_error: /],
     [['ctx', 'list', '--nope'], -4, /^usage_error: /, /hint: /],
     [['ctx', 'list', '--context', 'home-b'], -4, /^usage_error: /],
     [['ctx', 'set', 'a', '--install', 'nope'], -4, /^usage_error: /],
@@ -59,11 +57,7 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
     cases.map(async ([args, exitCode, diagnostic, hint]) => {
       const result = await hactl([...args], { home });
       const command = args.join(' ');
-      if (exitCode === undefined) {
-        assert.notEqual(result.exitCode, 0, command);
-      } else {
-        assert.equal(result.exitCode, exitCode, command);
-      }
+      assert.equal(result.exitCode, exitCode, command);
       assert.equal(result.stdout, '', command);
       assert.match(result.stderr, diagnostic, command);
       if (hint !== undefined) {
@@ -71,53 +65,6 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
       }
     })
   );
-});
-
-test('sync help documents the layout, the lock and the push caveats', async () => {
-  const home = await tempDir();
-  /* eslint-disable no-await-in-loop -- Each case checks a different command's help. */
-  for (const args of [
-    ['sync', '--help'],
-    ['sync', 'pull', '--help'],
-    ['sync', 'push', '--help']
-  ]) {
-    const result = await hactl(args, { home });
-    const command = args.join(' ');
-    assert.equal(result.exitCode, 0, command);
-    if (args.length === 2) {
-      assert.match(result.stdout, /automations\/<id>\.yaml/, command);
-      assert.match(result.stdout, /custom_components\/<domain>/, command);
-    } else {
-      assert.match(result.stdout, /hactl sync --help/, command);
-    }
-    assert.match(result.stdout, /hactl-lock\.json/, command);
-    assert.match(result.stdout, /!secret/, command);
-    assert.match(result.stdout, /webhook/, command);
-    assert.match(result.stdout, /\.hactl\.json/, command);
-  }
-  /* eslint-enable no-await-in-loop */
-  const push = await hactl(['sync', 'push', '--help'], { home });
-  assert.equal(push.exitCode, 0);
-  assert.match(push.stdout, /git diff/);
-  assert.match(push.stdout, /dry-run/);
-  assert.match(push.stdout, /"errors"/);
-  assert.match(push.stdout, /validation/);
-  assert.match(
-    push.stdout,
-    /floors, labels, areas, helpers, scripts, scenes, automations,\s*devices, entities, dashboards, components/
-  );
-  const overview = await hactl(['sync', '--help'], { home });
-  for (const page of [overview, push]) {
-    assert.match(page.stdout, /unlocked file can take ownership/);
-    assert.match(page.stdout.replace(/\s+/g, ' '), /missing locked file can delete/);
-    assert.ok(
-      page.stdout.indexOf('  hactl sync push --dry-run') <
-        page.stdout.indexOf('  hactl sync push\n')
-    );
-  }
-  assert.match(overview.stdout, /never invokes Git/);
-  const pull = await hactl(['sync', 'pull', '--help'], { home });
-  assert.match(pull.stdout, /changes only\s+this machine/);
 });
 
 test('apply help states the special write rules', async () => {
@@ -134,25 +81,6 @@ test('apply help states the special write rules', async () => {
   assert.match(result.stdout, /config_invalid/);
   assert.match(result.stdout, /"errors"/);
   assert.match(result.stdout, /validate/);
-});
-
-test('hactl ctx alone prints the ctx help and exits 0', async () => {
-  const result = await hactl(['ctx'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0);
-  for (const sub of ['set', 'list', 'use', 'delete', 'token-set', 'verify']) {
-    assert.match(result.stdout, new RegExp(`ctx ${sub}\\b`), `missing ${sub}`);
-  }
-});
-
-test('root help classifies read-only, local and instance-changing commands', async () => {
-  const result = await hactl(['--help'], { home: await tempDir() });
-  assert.equal(result.exitCode, 0);
-  for (const read of ['overview', 'search', 'watch']) {
-    assert.match(result.stdout, new RegExp(`\\b${read}\\b`));
-  }
-  for (const changer of ['call', 'restart', 'apply']) {
-    assert.match(result.stdout, new RegExp(`\\b${changer}\\b`));
-  }
 });
 
 test('an exception no command maps fails as internal_error with the issue-tracker hint', async () => {

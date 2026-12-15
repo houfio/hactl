@@ -6,21 +6,13 @@ const file = (path: string, content: string) => ({ path, bytes: Buffer.from(cont
 
 test('a written archive parses back to the same files', () => {
   const files = [file('a.py', 'x'), file('sub/dir/b.py', 'yy\n'), file('empty.py', '')];
-  assert.deepEqual(
-    parseTar(tarBytes(files)),
-    files.map(({ path, bytes }) => ({ path, bytes: Buffer.from(bytes) }))
-  );
+  assert.deepEqual(parseTar(tarBytes(files)), files);
 });
 
 test('paths over 100 bytes round-trip through a longname record', () => {
   const long = `${'d'.repeat(60)}/${'f'.repeat(60)}.py`;
   const files = [file(long, 'content'), file('plain.py', 'x')];
-  const archive = tarBytes(files);
-  assert.deepEqual(
-    parseTar(archive).map((entry) => entry.path),
-    [long, 'plain.py']
-  );
-  assert.deepEqual(parseTar(archive)[0]?.bytes.toString(), 'content');
+  assert.deepEqual(parseTar(tarBytes(files)), files);
 });
 
 test('non-utf8 bytes survive the round trip', () => {
@@ -28,10 +20,9 @@ test('non-utf8 bytes survive the round trip', () => {
   assert.deepEqual(parseTar(tarBytes([{ path: 'bin.py', bytes }]))[0]?.bytes, bytes);
 });
 
-/** Re-flags the first entry's type byte and fixes its checksum, like a hostile archive. */
-function retype(archive: Buffer, typeflag: number): Buffer {
+function patchHeader(archive: Buffer, offset: number, value: number): Buffer {
   const patched = Buffer.from(archive);
-  patched[156] = typeflag;
+  patched[offset] = value;
   patched.fill(0x20, 148, 156);
   let sum = 0;
   for (const byte of patched.subarray(0, 512)) sum += byte;
@@ -48,7 +39,7 @@ for (const [type, name] of [
 ] as const) {
   test(`a ${name} entry is refused`, () => {
     assert.throws(
-      () => parseTar(retype(tarBytes([file('a.py', 'x')]), type)),
+      () => parseTar(patchHeader(tarBytes([file('a.py', 'x')]), 156, type)),
       /unsupported tar entry type/
     );
   });
@@ -62,12 +53,7 @@ test('a broken checksum is refused', () => {
 
 test('an absolute path in an archive is refused', () => {
   const archive = tarBytes([file('tmp/x.py', 'x')]);
-  const patched = Buffer.from(archive);
-  patched[0] = '/'.charCodeAt(0);
-  patched.fill(0x20, 148, 156);
-  let sum = 0;
-  for (const byte of patched.subarray(0, 512)) sum += byte;
-  patched.write(`${sum.toString(8).padStart(6, '0')}\0 `, 148, 'latin1');
+  const patched = patchHeader(archive, 0, '/'.charCodeAt(0));
   assert.throws(() => parseTar(patched), /refused archive path/);
 });
 
