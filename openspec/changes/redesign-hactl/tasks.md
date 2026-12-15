@@ -15,9 +15,9 @@
 
 ## 3. Separate resource facts from get commands
 
-- [ ] 3.1 Preserve literal kind names and derive writable and syncable subsets. Verify with typecheck, negative type cases for read-only and non-syncable kinds, and registry name and route collision tests.
-- [ ] 3.2 Extract the typed get operation and bind routes outside `defineKind`. Directly test exact-ID fallback, shared filters, count and limit before enrichment, and SSH-only reads without CLI output capture.
-- [ ] 3.3 Move capability table formatting into CLI help. Compare generated rows, input modes, SSH notes and ordering with registry facts and run discovery and resource suites.
+- [x] 3.1 Preserve literal kind names and derive writable and syncable subsets. Verify with typecheck, negative type cases for read-only and non-syncable kinds, and registry name and route collision tests.
+- [x] 3.2 Extract the typed get operation and bind routes outside `defineKind`. Directly test exact-ID fallback, shared filters, count and limit before enrichment, and SSH-only reads without CLI output capture.
+- [x] 3.3 Move capability table formatting into CLI help. Compare generated rows, input modes, SSH notes and ordering with registry facts and run discovery and resource suites.
 
 ## 4. Extract the single-item write operation
 

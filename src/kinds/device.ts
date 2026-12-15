@@ -5,7 +5,7 @@ import { getDiagnostics } from '../ha/http.ts';
 import type { deviceRegistry } from '../ha/schemas.ts';
 import { toAreas } from './area.ts';
 import { areaTexts } from './area.ts';
-import { defineKind, type GetEnv, type HaEnv } from './kind.ts';
+import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
 import { registryMetaHelp, registrySync, registryWrite } from './registry.ts';
 
 export interface Device {
@@ -91,8 +91,8 @@ async function diagnosticsOf(env: GetEnv, id: string): Promise<unknown> {
 const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
   new Set((await env.read('deviceRegistry')).map((device) => device.id));
 
-export const device = defineKind<DeviceFlags, Device>({
-  name: 'device',
+export const device = defineKind({
+  name: 'device' as const,
   plural: 'devices',
   get: {
     brief: 'List devices, or show one',
@@ -178,4 +178,4 @@ not_found when no entry of the device offers device diagnostics.
         texts: texts(entry.area)
       }));
   }
-});
+} satisfies KindDefinition<DeviceFlags, Device>);

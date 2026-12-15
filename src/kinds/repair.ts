@@ -1,7 +1,7 @@
 import { filterFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact } from '../core/util.ts';
 import type { repairIssues } from '../ha/schemas.ts';
-import { defineKind } from './kind.ts';
+import { type KindDefinition, defineKind } from './kind.ts';
 
 interface Repair {
   readonly id: string;
@@ -38,8 +38,8 @@ interface RepairFlags extends ListFlags {
   readonly severity?: 'warning' | 'error' | 'critical';
 }
 
-export const repair = defineKind<RepairFlags, Repair>({
-  name: 'repair',
+export const repair = defineKind({
+  name: 'repair' as const,
   plural: 'repairs',
   get: {
     brief: 'List Repairs issues, or show one',
@@ -83,4 +83,4 @@ with an ID, and they cannot be combined.
     ],
     itemLabel: 'repairs issue'
   }
-});
+} satisfies KindDefinition<RepairFlags, Repair>);

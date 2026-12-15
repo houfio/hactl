@@ -1,14 +1,9 @@
 import { buildCommand } from '@stricli/core';
 import { runApply, type ApplyFlags } from '../apply/apply.ts';
+import { applyKindsTable, capabilityTable } from '../cli/capabilities.ts';
 import type { HactlContext } from '../cli/context.ts';
 import { UsageError } from '../core/errors.ts';
-import {
-  applyKinds,
-  applyKindsTable,
-  capabilityTable,
-  isApplyKind,
-  type ApplyKind
-} from '../kinds/index.ts';
+import { applyKinds, isApplyKind, type ApplyKind } from '../kinds/index.ts';
 
 /** Parses an --if-hash value: the 64-digit hex SHA-256 a dry run or get printed, lowercased. */
 function parseHash(input: string): string {

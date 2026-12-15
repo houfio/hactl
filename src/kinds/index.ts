@@ -14,7 +14,7 @@ import { repair } from './repair.ts';
 import { service } from './service.ts';
 
 /** In `get --help` route order. */
-export const kinds: readonly Kind[] = [
+const definitions = [
   entity,
   device,
   area,
@@ -29,19 +29,31 @@ export const kinds: readonly Kind[] = [
   dashboard,
   component,
   helper
-];
-
-const writable = kinds.filter((kind): kind is Writable => kind.write !== undefined);
-const byApplyOrder = [...writable].sort((a, b) => a.write.order - b.write.order);
+] as const satisfies readonly Kind[];
+type Registered = (typeof definitions)[number];
+export type ApplyKind = Extract<Registered, { write: object }>['name'];
+export type SyncKind = Extract<Registered, { sync: object }>['name'];
+export function validateRoutes(entries: readonly Pick<Kind, 'name' | 'plural'>[]) {
+  for (const key of ['name', 'plural'] as const) {
+    if (new Set(entries.map((k) => k[key])).size !== entries.length)
+      throw new Error(`Duplicate kind ${key}`);
+  }
+}
+validateRoutes(definitions);
+export const kinds: readonly Kind[] = definitions;
+const writable = kinds.filter(
+  (kind): kind is Writable & { name: ApplyKind } => kind.write !== undefined
+);
+export const byApplyOrder = [...writable].sort((a, b) => a.write.order - b.write.order);
 
 export const applyKinds = byApplyOrder.map((kind) => kind.name);
-export type ApplyKind = (typeof applyKinds)[number];
 
 export const writableKinds = Object.fromEntries(
   writable.map((kind) => [kind.name, kind])
 ) as Record<ApplyKind, Writable>;
 
-export const isApplyKind = (kind: string): kind is ApplyKind => applyKinds.includes(kind);
+export const isApplyKind = (kind: string): kind is ApplyKind =>
+  applyKinds.some((name) => name === kind);
 
 /** The writable kind of a validated `ApplyKind` name; throws on an unknown one. */
 export function writableKind(name: ApplyKind): Writable {
@@ -55,14 +67,16 @@ export function writableKind(name: ApplyKind): Writable {
 /** A kind that syncs: writable with a `sync` spec. */
 export type Syncable = Writable & { readonly sync: KindSync };
 
-const syncable = byApplyOrder.filter((kind): kind is Syncable => kind.sync !== undefined);
+const syncable = byApplyOrder.filter(
+  (kind): kind is Syncable & { name: SyncKind } => kind.sync !== undefined
+);
 const bySyncOrder = [...syncable].sort((a, b) => a.sync.order - b.sync.order);
 
 /** Lock order follows the apply kind order. */
 export const syncKinds = syncable.map((kind) => kind.name);
-export type SyncKind = (typeof syncKinds)[number];
 
-export const isSyncKind = (kind: string): kind is SyncKind => syncKinds.includes(kind);
+export const isSyncKind = (kind: string): kind is SyncKind =>
+  syncKinds.some((name) => name === kind);
 
 const syncableKinds = Object.fromEntries(syncable.map((kind) => [kind.name, kind])) as Record<
   SyncKind,
@@ -103,55 +117,3 @@ export const relatedKinds = kinds.filter(
     kind.related !== undefined
 );
 export const relatedKindNames = relatedKinds.map((kind) => kind.name);
-
-const yesNo = (value: boolean) => (value ? 'yes' : 'no');
-
-/** The capability table printed by `hactl get --help` and `hactl apply --help`. */
-export function capabilityTable(): string {
-  const rows = kinds.map((kind) => [
-    kind.name,
-    'yes',
-    yesNo(kind.write?.canCreate === true),
-    yesNo(kind.write !== undefined && kind.write.input.type !== 'none'),
-    yesNo(kind.write?.canDelete === true),
-    [kind.brief, kind.write?.usesSsh === true ? 'needs SSH' : '', kind.write?.note ?? '']
-      .filter(Boolean)
-      .join('; ')
-  ]);
-  const header = ['Kind', 'Get', 'Create', 'Update', 'Delete', 'Notes'];
-  const widths = header.map((_, column) =>
-    Math.max(header[column]!.length, ...rows.map((row) => row[column]!.length))
-  );
-  const line = (cells: readonly string[]) =>
-    cells
-      .map((cell, column) => cell.padEnd(widths[column]!))
-      .join('  ')
-      .trimEnd();
-  return [line(header), ...rows.map(line)].join('\n');
-}
-
-/** The `hactl apply --help` kinds table; consecutive kinds with equal help share a row. */
-export function applyKindsTable(): string {
-  const rows: { names: string; help: string }[] = [];
-  for (const kind of byApplyOrder) {
-    const last = rows[rows.length - 1];
-    if (last !== undefined && last.help === kind.write.help) {
-      last.names += `, ${kind.name}`;
-    } else {
-      rows.push({ names: kind.name, help: kind.write.help });
-    }
-  }
-  return rows
-    .map(({ names, help }) =>
-      help
-        .split('\n')
-        .map((text, index) =>
-          // Shared rows keep at least three spaces before the description column.
-          index === 0
-            ? `  ${names.padEnd(Math.max(26, names.length + 3))}${text}`
-            : `${' '.repeat(28)}${text}`
-        )
-        .join('\n')
-    )
-    .join('\n');
-}

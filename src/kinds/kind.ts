@@ -1,4 +1,4 @@
-import { buildCommand, type Command, type FlagParametersForType } from '@stricli/core';
+import type { FlagParametersForType } from '@stricli/core';
 import type {
   ApplyEnv,
   ConfigProblem,
@@ -7,11 +7,10 @@ import type {
   PresentLive,
   WriteResult
 } from '../apply/types.ts';
-import { printJson, type HactlContext } from '../cli/context.ts';
-import { checkListFlags, findById, listFlags, pick, type ListFlags } from '../core/list.ts';
-import { withHa, type HaReader } from '../ha/http.ts';
+import type { ListFlags } from '../core/list.ts';
+import type { HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { resolveActiveContext } from '../local/active.ts';
+import { getResource, type ResourceEnv } from '../operations/get.ts';
 
 /** The env write specs run in: apply and sync always open a session. */
 export interface WriteEnv extends ApplyEnv {
@@ -32,7 +31,7 @@ export interface HaEnv {
 /** The env `get` hooks run in for `ssh` kinds: no WebSocket session is opened. */
 export type SshGetEnv = ApplyEnv;
 
-/** The declarative `hactl get <plural>` spec; `defineKind` builds the stricli command. */
+/** The declarative `hactl get <plural>` spec; `defineKind` binds the operation. */
 export interface KindGetBase<
   F extends ListFlags,
   I extends { readonly id?: string | undefined },
@@ -49,7 +48,7 @@ export interface KindGetBase<
   /** The noun in `not_found` errors; defaults to the kind name. */
   readonly itemLabel?: string;
   /** Extra stricli flags; the engine adds --limit and --count. */
-  readonly flags?: FlagParametersForType<Omit<F, keyof ListFlags>, HactlContext>;
+  readonly flags?: FlagParametersForType<Omit<F, keyof ListFlags>>;
   /** Pre-connection validation beyond the built-in checkListFlags, e.g. diagnostics rules. */
   check?(flags: F, id: string | undefined): void;
   /** The full items, sorted; `id` is set for single-item mode and may steer the reads. */
@@ -268,12 +267,19 @@ export type KindDefinition<F extends ListFlags, I extends { readonly id?: string
   readonly related?: KindRelated;
 } & WriteSection;
 
-/** A definition after `defineKind` built its get command; the registry erases per-kind generics. */
+/** A definition after `defineKind` bound its get operation; the registry erases per-kind generics. */
 export type Kind = {
   readonly name: string;
   readonly plural: string;
   readonly brief?: string | undefined;
-  readonly get: { readonly command: Command<HactlContext> };
+  readonly get: {
+    readonly brief: string;
+    readonly help: string;
+    readonly idBrief: string;
+    readonly idPlaceholder?: string;
+    readonly flags?: object;
+    run(context: ResourceEnv, flags: ListFlags, id?: string): Promise<unknown>;
+  };
   readonly write?: KindWrite | undefined;
   readonly sync?: KindSync | undefined;
   readonly reference?: KindReference | undefined;
@@ -284,72 +290,12 @@ export type Kind = {
 /** A kind with a write spec; what apply and sync operate on. */
 export type Writable = Kind & { readonly write: KindWrite };
 
-function buildGet<F extends ListFlags, I extends { readonly id?: string | undefined }>(
-  name: string,
-  get: KindGet<F, I>
-): Command<HactlContext> {
-  return buildCommand<F, [string | undefined], HactlContext>({
-    docs: {
-      brief: get.brief,
-      fullDescription: `${get.brief}\n\n${get.help}`
-    },
-    parameters: {
-      flags: { ...get.flags, ...listFlags } as FlagParametersForType<F, HactlContext>,
-      positional: {
-        kind: 'tuple',
-        parameters: [
-          {
-            brief: get.idBrief,
-            placeholder: get.idPlaceholder ?? 'id',
-            parse: String,
-            optional: true
-          }
-        ]
-      }
-    },
-    async func(this: HactlContext, flags, id) {
-      checkListFlags(flags, id);
-      get.check?.(flags, id);
-      const run = async <E>(env: E, spec: KindGetBase<F, I, E>): Promise<void> => {
-        if (id !== undefined && spec.one !== undefined) {
-          const value = await spec.one(env, id, flags);
-          if (value !== undefined) {
-            printJson(this, value);
-            return;
-          }
-        }
-        const items = await spec.list(env, flags, id);
-        if (id !== undefined) {
-          printJson(this, findById(items, id, spec.itemLabel ?? name));
-          return;
-        }
-        if (flags.count === true) {
-          printJson(this, { count: items.length });
-          return;
-        }
-        const listed = flags.limit === undefined ? items : items.slice(0, flags.limit);
-        const enriched = spec.enrich === undefined ? listed : await spec.enrich(env, listed);
-        printJson(
-          this,
-          enriched.map((item) => pick(item, spec.summary))
-        );
-      };
-      if (get.ssh === true) {
-        const active = await resolveActiveContext(this);
-        await run({ context: this, active }, get);
-        return;
-      }
-      await withHa(this, async ({ session, active, read }) =>
-        run({ context: this, active, session, read }, get)
-      );
-    }
-  });
-}
-
-/** Builds a kind: the `get` stricli command from its declarative spec. */
-export function defineKind<F extends ListFlags, I extends { readonly id?: string | undefined }>(
-  definition: KindDefinition<F, I>
-): Kind {
-  const command = buildGet(definition.name, definition.get);
-  return { ...definition, get: { ...definition.get, command } };
+export function defineKind<
+  F extends ListFlags,
+  I extends { readonly id?: string | undefined },
+  const D extends { name: string }
+>(definition: KindDefinition<F, I> & D) {
+  const { get } = definition;
+  const details: D = definition;
+  return { ...details, get: { ...get, run: getResource(definition.name, get) } };
 }

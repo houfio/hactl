@@ -1,9 +1,37 @@
-import { buildRouteMap } from '@stricli/core';
-import type { HactlContext } from '../cli/context.ts';
-import { capabilityTable, kinds } from '../kinds/index.ts';
+import { buildCommand, buildRouteMap } from '@stricli/core';
+import { capabilityTable } from '../cli/capabilities.ts';
+import { printJson, type HactlContext } from '../cli/context.ts';
+import { listFlags, type ListFlags } from '../core/list.ts';
+import { kinds } from '../kinds/index.ts';
+import type { Kind } from '../kinds/kind.ts';
 
+function buildGet(get: Kind['get']) {
+  return buildCommand<ListFlags, [string | undefined], HactlContext>({
+    docs: {
+      brief: get.brief,
+      fullDescription: `${get.brief}\n\n${get.help}`
+    },
+    parameters: {
+      flags: { ...get.flags, ...listFlags },
+      positional: {
+        kind: 'tuple',
+        parameters: [
+          {
+            brief: get.idBrief,
+            placeholder: get.idPlaceholder ?? 'id',
+            parse: String,
+            optional: true
+          }
+        ]
+      }
+    },
+    async func(this: HactlContext, flags, id) {
+      printJson(this, await get.run(this, flags, id));
+    }
+  });
+}
 export const getRoutes = buildRouteMap<string, HactlContext>({
-  routes: Object.fromEntries(kinds.map((kind) => [kind.plural, kind.get.command])),
+  routes: Object.fromEntries(kinds.map((kind) => [kind.plural, buildGet(kind.get)])),
   docs: {
     brief: 'Read resources from Home Assistant',
     fullDescription: `Read resources from Home Assistant

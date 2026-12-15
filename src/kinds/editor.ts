@@ -9,7 +9,7 @@ import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import { entityIds } from './entity.ts';
 import { referenceRules } from './index.ts';
-import { defineKind, type Kind, type WriteEnv, type WriteMethods } from './kind.ts';
+import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
 
 /** The three automation-layer config kinds HA's editor UI manages. */
 const configKinds = ['automation', 'script', 'scene'] as const;
@@ -312,7 +312,7 @@ async function mapWithLimit<T, R>(
   return results;
 }
 
-const resources: Record<'automations' | 'scripts' | 'scenes', ConfigResource> = {
+const resources = {
   automations: {
     kind: 'automation',
     plural: 'automations',
@@ -332,7 +332,7 @@ const resources: Record<'automations' | 'scripts' | 'scenes', ConfigResource> = 
     plural: 'scenes',
     followUp: 'Pass the returned "entity", not the config "id", to `hactl related scene <entity>`.'
   }
-};
+} as const satisfies Record<'automations' | 'scripts' | 'scenes', ConfigResource>;
 
 interface EditorSummary {
   readonly id?: string | undefined;
@@ -343,12 +343,12 @@ interface EditorSummary {
   readonly hash?: string;
 }
 
-const editorKind = (
-  resource: ConfigResource,
+const editorKind = <N extends ConfigKind>(
+  resource: ConfigResource & { kind: N },
   order: number,
   syncOrder: number,
   provides?: (id: string) => readonly { readonly kind: string; readonly id: string }[]
-): Kind => {
+) => {
   const { kind, plural } = resource;
   return defineKind({
     name: kind,

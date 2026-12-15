@@ -12,7 +12,7 @@ import { toAreas } from './area.ts';
 import { areaTexts } from './area.ts';
 import { toDevices } from './device.ts';
 import { toFloors } from './floor.ts';
-import { defineKind, type GetEnv, type HaEnv } from './kind.ts';
+import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
 import { toLabels } from './label.ts';
 import { registryMetaHelp, registrySync, registryWrite } from './registry.ts';
 
@@ -191,8 +191,8 @@ async function listEntities(
   );
 }
 
-export const entity = defineKind<EntityFlags, Entity>({
-  name: 'entity',
+export const entity = defineKind({
+  name: 'entity' as const,
   plural: 'entities',
   get: {
     brief: 'List entities with a state, or show one',
@@ -266,4 +266,4 @@ its device's. "areaFrom" says which.
       texts: texts(entry.area)
     }));
   }
-});
+} satisfies KindDefinition<EntityFlags, Entity>);

@@ -6,7 +6,7 @@ import { parseResult, type HaReader } from '../ha/http.ts';
 import type { serviceField } from '../ha/schemas.ts';
 import { type services, translations } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { defineKind } from './kind.ts';
+import { type KindDefinition, defineKind } from './kind.ts';
 
 export interface ServiceId {
   readonly domain: string;
@@ -292,8 +292,8 @@ interface ServiceListFlags extends ListFlags {
 
 const serviceShape = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
-export const service = defineKind<ServiceListFlags, Service>({
-  name: 'service',
+export const service = defineKind({
+  name: 'service' as const,
   plural: 'services',
   get: {
     brief: 'List services, or show one with its fields',
@@ -352,4 +352,4 @@ used with an ID, and they cannot be combined.
       texts: [item.description]
     }));
   }
-});
+} satisfies KindDefinition<ServiceListFlags, Service>);

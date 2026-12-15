@@ -15,7 +15,13 @@ import { getDiagnostics, getJson, parseResult, readHa } from '../ha/http.ts';
 import type { configEntries } from '../ha/schemas.ts';
 import { nullableText } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { defineKind, type GetEnv, type WriteEnv, type WriteMethods } from './kind.ts';
+import {
+  type KindDefinition,
+  defineKind,
+  type GetEnv,
+  type WriteEnv,
+  type WriteMethods
+} from './kind.ts';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 const configEntry = type({
@@ -247,8 +253,8 @@ export function isUnhealthyEntry(entry: (typeof configEntries.infer)[number]): b
 const ids = async (env: { read: GetEnv['read'] }): Promise<ReadonlySet<string>> =>
   new Set((await env.read('configEntries')).map((entry) => entry.entry_id));
 
-export const integration = defineKind<IntegrationFlags, Integration>({
-  name: 'integration',
+export const integration = defineKind({
+  name: 'integration' as const,
   plural: 'integrations',
   get: {
     brief: 'List integration config entries and their states, or show one entry',
@@ -321,4 +327,4 @@ impact in the preview and reports requireRestart`,
       texts: [entry.domain]
     }));
   }
-});
+} satisfies KindDefinition<IntegrationFlags, Integration>);
