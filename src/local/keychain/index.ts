@@ -1,4 +1,4 @@
-import { KeychainUnavailableError } from '../../cli/errors.ts';
+import { KeychainUnavailableError } from '../../core/errors.ts';
 import { findOnPath } from '../../ha/run.ts';
 import type { Secret } from '../secret.ts';
 import { linuxKeychain } from './linux.ts';

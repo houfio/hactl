@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
-import { optionalRead, pick } from '../cli/list.ts';
+import { optionalRead, pick } from '../core/list.ts';
 import { withHa } from '../ha/http.ts';
 import { isUnhealthyEntry, toIntegrations } from '../kinds/integration.ts';
 import { toServices } from '../kinds/service.ts';

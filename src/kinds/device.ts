@@ -1,6 +1,6 @@
-import { NotFoundError } from '../cli/errors.ts';
-import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../cli/list.ts';
-import { byId, compact, flag, text } from '../cli/util.ts';
+import { NotFoundError } from '../core/errors.ts';
+import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../core/list.ts';
+import { byId, compact, flag, text } from '../core/util.ts';
 import { getDiagnostics } from '../ha/http.ts';
 import type { deviceRegistry } from '../ha/schemas.ts';
 import { toAreas } from './area.ts';

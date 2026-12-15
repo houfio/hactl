@@ -1,10 +1,10 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
-import { TimeoutError } from '../cli/errors.ts';
-import { listFlags } from '../cli/list.ts';
-import { compact } from '../cli/util.ts';
-import { iso, parseWindow, windowHelp } from '../cli/window.ts';
+import { TimeoutError } from '../core/errors.ts';
+import { listFlags } from '../core/list.ts';
+import { compact } from '../core/util.ts';
+import { iso, parseWindow, windowHelp } from '../core/window.ts';
 import { parseResult, withHa } from '../ha/http.ts';
 import { checkTargets } from '../kinds/service.ts';
 

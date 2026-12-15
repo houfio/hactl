@@ -1,8 +1,8 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
-import { NotFoundError, UsageError } from '../cli/errors.ts';
-import { joinOr } from '../cli/util.ts';
+import { NotFoundError, UsageError } from '../core/errors.ts';
+import { joinOr } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { relatedOf, renameKinds } from '../ha/related.ts';
 import { relatedKinds, relatedKindNames } from '../kinds/index.ts';

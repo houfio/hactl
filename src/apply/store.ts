@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
-import { compact } from '../cli/util.ts';
-import { isObject, sha256, strings } from '../cli/util.ts';
+import { compact } from '../core/util.ts';
+import { isObject, sha256, strings } from '../core/util.ts';
 
 const canonicalize = (value: unknown): unknown =>
   Array.isArray(value)

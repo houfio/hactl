@@ -2,13 +2,13 @@ import { homedir } from 'node:os';
 import { isSea } from 'node:sea';
 import { text } from 'node:stream/consumers';
 import type { CommandContext } from '@stricli/core';
+import { jsonText } from '../core/util.ts';
 import { connectWebSocket, type Connect } from '../ha/socket.ts';
 import { createSshRunner, type SshRunner } from '../ha/ssh.ts';
 import { openHttpStream, type HttpStream } from '../ha/stream.ts';
 import { createKeychain, type Keychain } from '../local/keychain/index.ts';
 import { hidden, type Secret } from '../local/secret.ts';
 import { readTokenInput } from '../local/token-input.ts';
-import { jsonText } from './util.ts';
 
 interface Output {
   readonly write: (text: string) => void;
@@ -45,6 +45,7 @@ export function tokenScrubbedOutput(streams: {
 /** Injected so tests can fake everything outside a command's arguments. */
 export interface HactlContext extends CommandContext {
   readonly process: ProcessOutput;
+  readonly scrubToken: ProcessOutput['scrubToken'];
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly cwd: string;
   readonly homedir: string;
@@ -92,6 +93,7 @@ export function buildProcessContext(): HactlContext {
   };
   return {
     process: stricliProcess,
+    scrubToken: scrubbed.scrubToken,
     env: process.env,
     cwd: process.cwd(),
     homedir: homedir(),

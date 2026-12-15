@@ -1,4 +1,4 @@
-import { KeychainUnavailableError } from '../../cli/errors.ts';
+import { KeychainUnavailableError } from '../../core/errors.ts';
 import type { ToolResult } from '../../ha/run.ts';
 
 export function toolFailed(

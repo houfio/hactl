@@ -2,8 +2,8 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import type { HactlContext } from '../../cli/context.ts';
 import { printJson } from '../../cli/context.ts';
-import { UsageError } from '../../cli/errors.ts';
 import { contextNameParameter } from '../../cli/flags.ts';
+import { UsageError } from '../../core/errors.ts';
 import {
   contextDefinition,
   findContext,

@@ -1,9 +1,9 @@
 import { type } from 'arktype';
 import { configHash, formDiff } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
-import { ConflictError, HaError, UsageError, NotFoundError } from '../cli/errors.ts';
-import { compact } from '../cli/util.ts';
-import { isObject } from '../cli/util.ts';
+import { ConflictError, HaError, UsageError, NotFoundError } from '../core/errors.ts';
+import { compact } from '../core/util.ts';
+import { isObject } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import { entityRegistry, states } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';

@@ -1,4 +1,4 @@
-type ErrorCode =
+export type ErrorCode =
   | 'config_error'
   | 'context_not_found'
   | 'no_context'
@@ -21,37 +21,6 @@ type ErrorCode =
   | 'download_failed'
   | 'conflict';
 
-export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string>> = {
-  usage_error: 'Wrong command, flag or argument',
-  config_error:
-    'A context, settings or sync file is invalid or unreadable. The message names its path',
-  context_not_found: 'The selected or named context is not defined',
-  no_context: 'No context is selected',
-  token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
-  keychain_unavailable:
-    'The OS keychain is unsupported, its tool is missing or an operation failed. ' +
-    'HACTL_CONTEXT and HACTL_TOKEN bypass it for authentication only',
-  unreachable: 'A connection or HTTP request failed, closed early or got no timely reply',
-  timeout: 'An operation took too long or got no answer, including `hactl watch --until`',
-  unauthorized: 'Home Assistant rejected the token',
-  config_invalid:
-    'Home Assistant reported a configuration invalid: the YAML it would load, or an automation or script it would store',
-  ha_error:
-    'A Home Assistant operation failed, was refused, returned an unexpected response or failed read-back verification',
-  ssh_not_configured: 'The context has no SSH target (`ctx verify` skips SSH when none is set)',
-  ssh_failed: 'The ssh executable is missing, or SSH failed to connect or authenticate',
-  install_mismatch: "The context's install type does not match what Home Assistant reports",
-  container_not_running: 'The Docker container is not running or could not be inspected',
-  config_dir_missing: 'The config folder has no readable .HA_VERSION',
-  not_found: 'A named thing, such as an entity, service or stored run, does not exist',
-  not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',
-  upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
-  download_failed: 'The binary could not be downloaded or failed its digest or version check',
-  conflict:
-    'A guard refused an operation, such as a stale --if-hash, an existing YAML definition, an unreloadable entry or a sync conflict. `sync push` checks conflicts before writing, but a conflict raised during the writes can still follow earlier operations',
-  internal_error: 'An unexpected error occurred. The hint links to the issue tracker'
-};
-
 /** An expected failure: a stable code for machines, a message, and a hint when the next step isn't obvious. */
 export abstract class HactlError extends Error {
   abstract readonly code: ErrorCode;
@@ -60,12 +29,6 @@ export abstract class HactlError extends Error {
   constructor(message: string, hint?: string) {
     super(message);
     this.hint = hint;
-  }
-
-  format(): string {
-    return this.hint === undefined
-      ? `${this.code}: ${this.message}`
-      : `${this.code}: ${this.message}\nhint: ${this.hint}`;
   }
 }
 

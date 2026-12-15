@@ -9,7 +9,7 @@ import {
   NoContextError,
   TokenMissingError,
   UsageError
-} from '../src/cli/errors.ts';
+} from '../src/core/errors.ts';
 import { resolveActiveContext } from '../src/local/active.ts';
 import { contextDefinition, loadContexts } from '../src/local/contexts.ts';
 import { writeJsonFile } from '../src/local/json-file.ts';
@@ -329,12 +329,12 @@ async function activeSetup(context?: string) {
 }
 
 async function useHa(
-  environment: Omit<Parameters<typeof resolveActiveContext>[0], 'process'>,
+  environment: Omit<Parameters<typeof resolveActiveContext>[0], 'scrubToken'>,
   transport: StubTransport
 ) {
   const active = await resolveActiveContext({
     ...environment,
-    process: { scrubToken: () => {} }
+    scrubToken: () => {}
   });
   await transport.send();
   return active;

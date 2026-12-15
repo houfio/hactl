@@ -1,9 +1,9 @@
 import { type } from 'arktype';
 import { configHash, formDiff, type Reference } from '../apply/store.ts';
 import type { Desired, LiveRead, PresentLive } from '../apply/types.ts';
-import { ConflictError, ConfigError, HaCommandError, UsageError } from '../cli/errors.ts';
-import { compact } from '../cli/util.ts';
-import { text } from '../cli/util.ts';
+import { ConflictError, ConfigError, HaCommandError, UsageError } from '../core/errors.ts';
+import { compact } from '../core/util.ts';
+import { text } from '../core/util.ts';
 import { parseResult, readHa, type ReadName } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
 import type { HaSession } from '../ha/websocket.ts';

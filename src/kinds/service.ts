@@ -1,7 +1,7 @@
 import { type } from 'arktype';
-import { NotFoundError, UsageError, HaCommandError } from '../cli/errors.ts';
-import { filterFlag, type ListFlags } from '../cli/list.ts';
-import { strings, compact, byId } from '../cli/util.ts';
+import { NotFoundError, UsageError, HaCommandError } from '../core/errors.ts';
+import { filterFlag, type ListFlags } from '../core/list.ts';
+import { strings, compact, byId } from '../core/util.ts';
 import { parseResult, type HaReader } from '../ha/http.ts';
 import type { serviceField } from '../ha/schemas.ts';
 import { type services, translations } from '../ha/schemas.ts';

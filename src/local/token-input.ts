@@ -1,4 +1,4 @@
-import { UsageError } from '../cli/errors.ts';
+import { UsageError } from '../core/errors.ts';
 
 interface Input extends NodeJS.ReadableStream {
   readonly isTTY?: boolean;

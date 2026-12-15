@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { KeychainUnavailableError } from '../src/cli/errors.ts';
+import { KeychainUnavailableError } from '../src/core/errors.ts';
 import { contextEntry, tokenState } from '../src/local/entry.ts';
 import type { Keychain } from '../src/local/keychain/index.ts';
 import { FakeKeychain } from './helpers.ts';

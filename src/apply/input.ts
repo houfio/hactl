@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
 import type { HactlContext } from '../cli/context.ts';
-import { UsageError } from '../cli/errors.ts';
-import { errorMessage } from '../cli/util.ts';
+import { UsageError } from '../core/errors.ts';
+import { errorMessage } from '../core/util.ts';
 import { isNotFound } from '../local/json-file.ts';
 
 const MAX_INPUT_BYTES = 1024 * 1024;

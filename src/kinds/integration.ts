@@ -8,9 +8,9 @@ import {
   TimeoutError,
   UnreachableError,
   UsageError
-} from '../cli/errors.ts';
-import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../cli/list.ts';
-import { byId, compact, flag } from '../cli/util.ts';
+} from '../core/errors.ts';
+import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../core/list.ts';
+import { byId, compact, flag } from '../core/util.ts';
 import { getDiagnostics, getJson, parseResult, readHa } from '../ha/http.ts';
 import type { configEntries } from '../ha/schemas.ts';
 import { nullableText } from '../ha/schemas.ts';

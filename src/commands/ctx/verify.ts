@@ -5,7 +5,7 @@ import {
   ConfigDirMissingError,
   ContainerNotRunningError,
   InstallMismatchError
-} from '../../cli/errors.ts';
+} from '../../core/errors.ts';
 import { getConfig, type HaConfig } from '../../ha/http.ts';
 import { runRemote, shellQuote, type SshRunner } from '../../ha/ssh.ts';
 import { openHa } from '../../ha/websocket.ts';

@@ -1,5 +1,5 @@
 import { subscribe, unsubscribe } from 'node:diagnostics_channel';
-import { causeMessage } from '../cli/errors.ts';
+import { causeMessage } from '../core/errors.ts';
 
 /** Events of one socket; `closed` may fire more than once and only the first counts. */
 interface SocketEvents {

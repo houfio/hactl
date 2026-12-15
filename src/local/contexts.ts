@@ -1,5 +1,5 @@
 import { type } from 'arktype';
-import { ConfigError, ContextNotFoundError, definedNamesHint, UsageError } from '../cli/errors.ts';
+import { ConfigError, ContextNotFoundError, definedNamesHint, UsageError } from '../core/errors.ts';
 import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { contextsPath } from './paths.ts';
 

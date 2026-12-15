@@ -1,11 +1,15 @@
-import type { HactlContext } from '../cli/context.ts';
+import type { SshRunner } from '../ha/ssh.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import type { Reference } from './store.ts';
 
 /** Everything a kind's write methods need besides their own arguments. */
 export interface ApplyEnv {
-  readonly context: HactlContext;
+  readonly context: {
+    readonly ssh: SshRunner;
+    readonly fetch: typeof fetch;
+    readonly now: () => Date;
+  };
   readonly active: ActiveContext;
   /** Always open for apply and sync; `get` may leave it unset for kinds that don't need it. */
   readonly session?: HaSession | undefined;

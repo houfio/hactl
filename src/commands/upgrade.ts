@@ -12,8 +12,8 @@ import {
   UnreachableError,
   UpgradeNotWritableError,
   UsageError
-} from '../cli/errors.ts';
-import { errorMessage, sha256 } from '../cli/util.ts';
+} from '../core/errors.ts';
+import { errorMessage, sha256 } from '../core/util.ts';
 import { runTool } from '../ha/run.ts';
 
 export const upgradeCommand = buildCommand<{}, [string?], HactlContext>({

@@ -8,7 +8,7 @@ import type {
   WriteResult
 } from '../apply/types.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
-import { checkListFlags, findById, listFlags, pick, type ListFlags } from '../cli/list.ts';
+import { checkListFlags, findById, listFlags, pick, type ListFlags } from '../core/list.ts';
 import { withHa, type HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { resolveActiveContext } from '../local/active.ts';

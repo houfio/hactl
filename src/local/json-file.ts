@@ -3,8 +3,8 @@ import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { lstat } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { type } from 'arktype';
-import { ConfigError } from '../cli/errors.ts';
-import { errorMessage, jsonText } from '../cli/util.ts';
+import { ConfigError } from '../core/errors.ts';
+import { errorMessage, jsonText } from '../core/util.ts';
 
 export type Schema<T> = (data: unknown) => T | type.errors;
 

@@ -11,7 +11,7 @@ import {
   TimeoutError,
   UnauthorizedError,
   UnreachableError
-} from '../src/cli/errors.ts';
+} from '../src/core/errors.ts';
 import { getConfig, getJson } from '../src/ha/http.ts';
 import { createSshRunner, requireSshTarget, runRemote, shellQuote } from '../src/ha/ssh.ts';
 import { openHa } from '../src/ha/websocket.ts';

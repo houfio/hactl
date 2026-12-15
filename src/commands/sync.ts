@@ -14,8 +14,8 @@ import { liveReferences, type ReferenceSets } from '../apply/refs.ts';
 import { configHash } from '../apply/store.ts';
 import type { LiveRead, PresentLive } from '../apply/types.ts';
 import { type HactlContext, printJson } from '../cli/context.ts';
-import { UsageError, ConfigError, ConflictError, HaError, NotFoundError } from '../cli/errors.ts';
-import { errorMessage, joinAnd, joinOr, wrapText } from '../cli/util.ts';
+import { UsageError, ConfigError, ConflictError, HaError, NotFoundError } from '../core/errors.ts';
+import { errorMessage, joinAnd, joinOr, wrapText } from '../core/util.ts';
 import { withHa, type Ha } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import {

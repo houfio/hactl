@@ -24,18 +24,16 @@ import { templateCommand } from '../commands/template.ts';
 import { tracesCommand } from '../commands/traces.ts';
 import { upgradeCommand } from '../commands/upgrade.ts';
 import { watchCommand } from '../commands/watch.ts';
+import { HactlError, UsageError } from '../core/errors.ts';
+import { errorMessage } from '../core/util.ts';
 import type { HactlContext } from './context.ts';
-import { errorMeanings, HactlError, UsageError } from './errors.ts';
-import { errorMessage } from './util.ts';
+import { errorMeanings, formatError } from './diagnostics.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
 function formatFailure(exc: unknown): string {
-  if (exc instanceof UsageError) {
-    return exc.format();
-  }
   if (exc instanceof HactlError) {
-    return exc.format();
+    return formatError(exc);
   }
   const message = errorMessage(exc);
   return `internal_error: ${message}\nhint: Report it at https://github.com/houfio/hactl/issues.`;
@@ -46,7 +44,7 @@ const text: ApplicationText = {
   ...text_en,
   exceptionWhileParsingArguments(exc, ansiColor) {
     if (exc instanceof ArgumentParseError && exc.exception instanceof HactlError) {
-      return exc.exception.format();
+      return formatError(exc.exception);
     }
     return `usage_error: ${text_en.exceptionWhileParsingArguments.call(this, exc, ansiColor)}\n${usageHint}`;
   },

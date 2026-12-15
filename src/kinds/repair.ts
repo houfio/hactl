@@ -1,5 +1,5 @@
-import { filterFlag, type ListFlags } from '../cli/list.ts';
-import { byId, compact } from '../cli/util.ts';
+import { filterFlag, type ListFlags } from '../core/list.ts';
+import { byId, compact } from '../core/util.ts';
 import type { repairIssues } from '../ha/schemas.ts';
 import { defineKind } from './kind.ts';
 

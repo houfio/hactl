@@ -2,7 +2,7 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
-import { ConfigInvalidError, HaError } from '../cli/errors.ts';
+import { ConfigInvalidError, HaError } from '../core/errors.ts';
 import { getConfig, getJson } from '../ha/http.ts';
 import { resolveActiveContext } from '../local/active.ts';
 

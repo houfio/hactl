@@ -1,8 +1,8 @@
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { type } from 'arktype';
-import { ConfigError } from '../cli/errors.ts';
-import { errorMessage } from '../cli/util.ts';
+import { ConfigError } from '../core/errors.ts';
+import { errorMessage } from '../core/util.ts';
 import { isNotFound, readJsonFile, writeJsonFile } from './json-file.ts';
 import { configFolder, globalSettingsPath } from './paths.ts';
 

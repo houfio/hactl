@@ -1,4 +1,4 @@
-import { SshFailedError, SshNotConfiguredError } from '../cli/errors.ts';
+import { SshFailedError, SshNotConfiguredError } from '../core/errors.ts';
 import type { ContextDefinition } from '../local/contexts.ts';
 import { findOnPath, runTool, type ToolResult } from './run.ts';
 

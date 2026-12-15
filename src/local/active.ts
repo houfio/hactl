@@ -1,4 +1,4 @@
-import { definedNamesHint, NoContextError, TokenMissingError, UsageError } from '../cli/errors.ts';
+import { definedNamesHint, NoContextError, TokenMissingError, UsageError } from '../core/errors.ts';
 import { loadContexts, requireContext, type ContextDefinition } from './contexts.ts';
 import type { Keychain } from './keychain/index.ts';
 import { configFolder } from './paths.ts';
@@ -36,13 +36,13 @@ export function unauthorizedHint(active: ActiveContext): string {
     : `Store a new token with \`hactl ctx token-set ${active.context.name}\`.`;
 }
 
-type Environment = SettingsEnvironment & {
+export type SelectionEnv = SettingsEnvironment & {
   readonly keychain: Keychain;
-  readonly process: { readonly scrubToken: (token: Secret) => void };
+  readonly scrubToken: (token: Secret) => void;
 };
 
 /** Fails before any network or SSH call when the context or its token is missing. */
-export async function resolveActiveContext(environment: Environment): Promise<ActiveContext> {
+export async function resolveActiveContext(environment: SelectionEnv): Promise<ActiveContext> {
   if (
     (environment.env['HACTL_TOKEN'] ?? '') !== '' &&
     (environment.env['HACTL_CONTEXT'] ?? '') === ''
@@ -63,7 +63,7 @@ export async function resolveActiveContext(environment: Environment): Promise<Ac
   const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
   const definition = requireContext(contexts, selection.name, selectionSource(selection));
   const resolved = (token: Secret, source: ActiveContext['source']): ActiveContext => {
-    environment.process.scrubToken(token);
+    environment.scrubToken(token);
     return { context: definition, token, source };
   };
   const fromEnv = envToken(environment.env, definition.name);

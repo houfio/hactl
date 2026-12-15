@@ -1,9 +1,9 @@
 import { type } from 'arktype';
 import { configHash, referencesOf } from '../apply/store.ts';
 import type { ConfigProblem, Desired, LiveRead } from '../apply/types.ts';
-import { ConflictError, HaError, NotFoundError, UsageError } from '../cli/errors.ts';
-import { isObject, text } from '../cli/util.ts';
-import { compact } from '../cli/util.ts';
+import { ConflictError, HaError, NotFoundError, UsageError } from '../core/errors.ts';
+import { isObject, text } from '../core/util.ts';
+import { compact } from '../core/util.ts';
 import { getJson, parseResult, readHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';

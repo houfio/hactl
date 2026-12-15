@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { run } from '@stricli/core';
 import { app } from '../src/cli/app.ts';
 import { tokenScrubbedOutput, type HactlContext } from '../src/cli/context.ts';
-import { sha256 } from '../src/cli/util.ts';
+import { sha256 } from '../src/core/util.ts';
 import type { ToolResult } from '../src/ha/run.ts';
 import type { Connect } from '../src/ha/socket.ts';
 import type { SshRunner } from '../src/ha/ssh.ts';
@@ -906,6 +906,7 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
   });
   const context: HactlContext = {
     process: proc,
+    scrubToken: proc.scrubToken,
     env: options.env ?? {},
     cwd: options.cwd ?? options.home,
     homedir: options.home,

@@ -1,4 +1,4 @@
-import { byId, compact } from '../cli/util.ts';
+import { byId, compact } from '../core/util.ts';
 import type { floorRegistry } from '../ha/schemas.ts';
 import { defineKind, type HaEnv } from './kind.ts';
 import { registryHelp, registryRecordHelp, registrySync, registryWrite } from './registry.ts';

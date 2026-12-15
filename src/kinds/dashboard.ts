@@ -7,9 +7,9 @@ import {
   HaError,
   UsageError,
   NotFoundError
-} from '../cli/errors.ts';
-import { compact } from '../cli/util.ts';
-import { isObject } from '../cli/util.ts';
+} from '../core/errors.ts';
+import { compact } from '../core/util.ts';
+import { isObject } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { entityReference } from './entity.ts';

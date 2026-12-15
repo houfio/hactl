@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { runApply, type ApplyFlags } from '../apply/apply.ts';
 import type { HactlContext } from '../cli/context.ts';
-import { UsageError } from '../cli/errors.ts';
+import { UsageError } from '../core/errors.ts';
 import {
   applyKinds,
   applyKindsTable,

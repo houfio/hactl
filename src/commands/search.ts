@@ -1,8 +1,8 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
-import { UsageError } from '../cli/errors.ts';
-import { listFlags } from '../cli/list.ts';
+import { UsageError } from '../core/errors.ts';
+import { listFlags } from '../core/list.ts';
 import { withHa, type HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { searchKinds, searchKindNames } from '../kinds/index.ts';

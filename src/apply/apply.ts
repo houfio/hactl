@@ -6,8 +6,8 @@ import {
   HaError,
   NotFoundError,
   UsageError
-} from '../cli/errors.ts';
-import { compact } from '../cli/util.ts';
+} from '../core/errors.ts';
+import { compact } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { writableKind, writableKinds, type ApplyKind } from '../kinds/index.ts';
@@ -206,7 +206,7 @@ export async function commitPlan(
 
 /** The full apply pipeline once flags, input and environment are set. */
 async function applyItem(
-  env: WriteEnv,
+  env: WriteEnv & { context: HactlContext },
   kind: Writable,
   flags: ApplyFlags,
   id: string,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { KeychainUnavailableError, UsageError } from '../src/cli/errors.ts';
+import { KeychainUnavailableError, UsageError } from '../src/core/errors.ts';
 import { createKeychain } from '../src/local/keychain/index.ts';
 import { Secret } from '../src/local/secret.ts';
 import { fakeTool, tempDir } from './helpers.ts';

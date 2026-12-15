@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
-import { HaError, TimeoutError, UsageError } from '../cli/errors.ts';
+import { HaError, TimeoutError, UsageError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { resolveActiveContext } from '../local/active.ts';

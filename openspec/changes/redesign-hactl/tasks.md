@@ -8,10 +8,10 @@
 
 ## 2. Isolate process and transport dependencies
 
-- [ ] 2.1 Move shared errors and non-CLI primitives to defining modules; render diagnostics at the CLI boundary. Verify stable codes, hints, exit statuses and redaction with errors, entry and token-scrub tests.
-- [ ] 2.2 Narrow context selection and transport inputs without changing authentication or cleanup. Verify context precedence, keychain bypass, connection failures and SSH routing with existing suites.
-- [ ] 2.3 Separate streaming sinks and cancellation from terminal output in watch and logs. Verify interruption, early pipe closure, timeout and partial-output failure paths with stream and entry tests.
-- [ ] 2.4 Separate trace transformation and service execution from output formatting; verify trace summary/detail and call preview, state and response fixtures still match.
+- [x] 2.1 Move shared errors and non-CLI primitives to defining modules; render diagnostics at the CLI boundary. Verify stable codes, hints, exit statuses and redaction with errors, entry and token-scrub tests.
+- [x] 2.2 Narrow context selection and transport inputs without changing authentication or cleanup. Verify context precedence, keychain bypass, connection failures and SSH routing with existing suites.
+- [x] 2.3 Separate streaming sinks and cancellation from terminal output in watch and logs. Verify interruption, early pipe closure, timeout and partial-output failure paths with stream and entry tests.
+- [x] 2.4 Separate trace transformation and service execution from output formatting; verify trace summary/detail and call preview, state and response fixtures still match.
 
 ## 3. Separate resource facts from get commands
 

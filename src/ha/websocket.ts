@@ -6,7 +6,7 @@ import {
   TimeoutError,
   UnauthorizedError,
   UnreachableError
-} from '../cli/errors.ts';
+} from '../core/errors.ts';
 import { adminHint, unauthorizedHint, type ActiveContext } from '../local/active.ts';
 import { baseUrl, type ContextDefinition } from '../local/contexts.ts';
 import type { Connect, Socket } from './socket.ts';

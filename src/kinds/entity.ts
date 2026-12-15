@@ -1,6 +1,6 @@
 import type { ReferenceRule } from '../apply/store.ts';
-import { filterFlag, findById, type ListFlags } from '../cli/list.ts';
-import { byId, compact, flag } from '../cli/util.ts';
+import { filterFlag, findById, type ListFlags } from '../core/list.ts';
+import { byId, compact, flag } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import {
   entityEntries,

@@ -1,6 +1,5 @@
 import { type } from 'arktype';
-import type { HactlContext } from '../cli/context.ts';
-import { causeMessage } from '../cli/errors.ts';
+import { causeMessage } from '../core/errors.ts';
 import {
   AdminRequiredError,
   HaError,
@@ -8,13 +7,14 @@ import {
   TimeoutError,
   UnauthorizedError,
   UnreachableError
-} from '../cli/errors.ts';
-import { isObject } from '../cli/util.ts';
+} from '../core/errors.ts';
+import { isObject } from '../core/util.ts';
 import {
   adminHint,
   resolveActiveContext,
   unauthorizedHint,
-  type ActiveContext
+  type ActiveContext,
+  type SelectionEnv
 } from '../local/active.ts';
 import { baseUrl, type ContextDefinition } from '../local/contexts.ts';
 import type { Schema } from '../local/json-file.ts';
@@ -33,6 +33,7 @@ import {
   type ReadName,
   type ReadResults
 } from './schemas.ts';
+import type { Connect } from './socket.ts';
 import { openHa, type HaSession } from './websocket.ts';
 
 const timeoutMs = 10_000;
@@ -258,9 +259,11 @@ export interface Ha {
   readonly read: HaReader;
 }
 
+export type ConnectionEnv = SelectionEnv & { readonly connect: Connect };
+
 /** Runs `use` with one WebSocket session to the active context, always closing it. */
 export async function withHa<T>(
-  context: HactlContext,
+  context: ConnectionEnv,
   use: (ha: Ha) => Promise<T>,
   active?: ActiveContext
 ): Promise<T> {

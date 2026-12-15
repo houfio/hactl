@@ -1,4 +1,4 @@
-import { UsageError } from '../../cli/errors.ts';
+import { UsageError } from '../../core/errors.ts';
 import { runTool } from '../../ha/run.ts';
 import { Secret } from '../secret.ts';
 import type { Keychain } from './index.ts';

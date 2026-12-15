@@ -6,7 +6,7 @@ import {
   TimeoutError,
   UnreachableError,
   UsageError
-} from '../cli/errors.ts';
+} from '../core/errors.ts';
 import { readHa } from '../ha/http.ts';
 import type { Connect } from '../ha/socket.ts';
 import { openHa } from '../ha/websocket.ts';
