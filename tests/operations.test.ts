@@ -1,9 +1,16 @@
 import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { runApply } from '../src/apply/apply.ts';
 import { capabilityTable } from '../src/cli/capabilities.ts';
+import { withHa } from '../src/ha/http.ts';
 import { kinds, validateRoutes, type ApplyKind, type SyncKind } from '../src/kinds/index.ts';
 import { getResource } from '../src/operations/get.ts';
+import { readLock } from '../src/sync/lock.ts';
+import { planPush } from '../src/sync/plan.ts';
+import { syncPull } from '../src/sync/pull.ts';
+import { syncPush } from '../src/sync/push.ts';
 import { setup } from './helpers.ts';
 
 async function environment() {
@@ -42,6 +49,71 @@ test('direct apply returns previews and verified results without terminal I/O', 
   assert.equal((await runApply(input, file, 'script', 'sample')).operation, 'noop');
   assert.equal((await runApply(input, { delete: true }, 'script', 'sample')).operation, 'delete');
   assert.ok(!store.configs.has('script:sample'));
+});
+
+test('sync previews the execution order without touching live or workspace state', async () => {
+  const { context, store } = await environment();
+  const id = 'input_boolean.guest_mode';
+  const root = context.cwd;
+  await mkdir(join(root, 'helpers'));
+  await mkdir(join(root, 'entities'));
+  await writeFile(join(root, 'helpers', `${id}.yaml`), 'name: Guest mode\n');
+  const file = join(root, 'entities', `${id}.yaml`);
+  const original = 'aliases: [night]\n';
+  await writeFile(file, original);
+  const preview = await syncPush(context, { dryRun: true });
+  assert.ok(Array.isArray(preview));
+  assert.partialDeepStrictEqual(preview, [{ kind: 'helper' }, { kind: 'entity', pending: true }]);
+  assert.equal(await readLock(root), undefined);
+  assert.equal(await readFile(file, 'utf8'), original);
+  assert.equal(store.helpers.size, 0);
+  const result = await syncPush(context, {});
+  assert.ok(!Array.isArray(result));
+  assert.deepEqual(
+    result.operations,
+    preview.map(({ kind, id: item, operation }) => ({ kind, id: item, operation }))
+  );
+  const locked = await readLock(root);
+  assert.ok(locked?.entity?.[id]?.id);
+  await syncPull(context, undefined, false);
+  assert.deepEqual(await readLock(root), locked);
+  assert.deepEqual(await syncPush(context, {}), { operations: [], restartRequired: false });
+});
+
+test('push planning resolves new references and puts missing items in reverse order', async () => {
+  const { context, store } = await environment();
+  store.configs.set('script:old', { alias: 'Old', sequence: [] });
+  store.configs.set('automation:old', { id: 'old', alias: 'Old', triggers: [], actions: [] });
+  const plan = await withHa(context, async ({ session, active }) =>
+    planPush(
+      { context, active, session },
+      [
+        { type: 'missing', kind: 'script', id: 'old' },
+        { type: 'missing', kind: 'automation', id: 'old' },
+        { type: 'missing', kind: 'scene', id: 'gone' },
+        {
+          type: 'file',
+          kind: 'automation',
+          id: 'new',
+          input: {
+            alias: 'New',
+            actions: [{ action: 'input_boolean.turn_on', entity_id: 'input_boolean.guest' }]
+          }
+        },
+        { type: 'file', kind: 'helper', id: 'input_boolean.guest', input: { name: 'Guest' } }
+      ],
+      {}
+    )
+  );
+  assert.deepEqual(
+    plan.ordered.map((step) => `${step.type}:${step.op.kind}`),
+    ['write:helper', 'write:automation', 'delete:automation', 'unlock:scene', 'delete:script']
+  );
+  assert.ok(
+    !plan.checks
+      .flatMap((check) => check.issues)
+      .some((issue) => issue.id === 'input_boolean.guest')
+  );
 });
 
 test('the capability index excludes unsupported operations and rejects collisions', () => {

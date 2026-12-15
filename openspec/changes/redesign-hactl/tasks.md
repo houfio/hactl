@@ -27,12 +27,12 @@
 
 ## 5. Extract workspace and reconciliation operations
 
-- [ ] 5.1 Isolate workspace scanning and v1 lock persistence. Round-trip existing fixtures including registry IDs, order and hashes; reject malformed paths and locks before HA access.
-- [ ] 5.2 Extract serialization and pull. Test ambiguous strings, generated header refresh, untouched matching files, entity renames, targeted conflicts and bulk skips.
-- [ ] 5.3 Build discriminated push steps from live reads, inputs and lock entries. Directly test same-push references, deferred entities, dependency order, reverse deletes and lock-only steps.
-- [ ] 5.4 Render dry runs from the ordered plan. Compare operation order with actual execution on identical fake states and verify preview never changes HA, files or lock.
-- [ ] 5.5 Execute and checkpoint verified steps, re-planning deferred inputs. Test a missing deferred entity, assigned-ID mismatch, interrupted push and successful retry; verify completed count and v1 lock contents.
-- [ ] 5.6 Leave only route binding and output in the sync adapter. Run the full git-sync suite and call pull and push directly without constructing a CLI process.
+- [x] 5.1 Isolate workspace scanning and v1 lock persistence. Round-trip existing fixtures including registry IDs, order and hashes; reject malformed paths and locks before HA access.
+- [x] 5.2 Extract serialization and pull. Test ambiguous strings, generated header refresh, untouched matching files, entity renames, targeted conflicts and bulk skips.
+- [x] 5.3 Build discriminated push steps from live reads, inputs and lock entries. Directly test same-push references, deferred entities, dependency order, reverse deletes and lock-only steps.
+- [x] 5.4 Render dry runs from the ordered plan. Compare operation order with actual execution on identical fake states and verify preview never changes HA, files or lock.
+- [x] 5.5 Execute and checkpoint verified steps, re-planning deferred inputs. Test a missing deferred entity, assigned-ID mismatch, interrupted push and successful retry; verify completed count and v1 lock contents.
+- [x] 5.6 Leave only route binding and output in the sync adapter. Run the full git-sync suite and call pull and push directly without constructing a CLI process.
 
 ## 6. Build offline help and navigation
 
