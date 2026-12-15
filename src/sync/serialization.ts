@@ -1,4 +1,3 @@
-import { readFile, writeFile } from 'node:fs/promises';
 import { Document, Scalar, parse, visit } from 'yaml';
 import type { PresentLive } from '../apply/types.ts';
 import type { Syncable } from '../kinds/index.ts';
@@ -25,12 +24,11 @@ export function pulledText(kind: Syncable, live: PresentLive, token: Secret): st
 }
 
 /** Rewrites only the first line, so a matching file keeps every other byte. */
-export async function refreshHeader(
-  file: string,
+export function refreshHeader(
+  text: string,
   header: string | undefined,
   token: Secret
-): Promise<void> {
-  const text = await readFile(file, 'utf8');
+): string | undefined {
   const start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const nl = text.indexOf('\n', start);
   const end = nl === -1 ? text.length : nl;
@@ -48,9 +46,7 @@ export async function refreshHeader(
   } else {
     next = `${text.slice(0, start)}${line}${eol === '' ? '\n' : eol}${text.slice(start)}`;
   }
-  if (next !== text) {
-    await writeFile(file, next);
-  }
+  return next === text ? undefined : next;
 }
 
 /** Whether YAML 1.1 or 1.2 reads the string as another value; silent as `parse` warns on `!foo`. */

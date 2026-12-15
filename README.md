@@ -101,6 +101,21 @@ or substitute another writable kind, such as `entity` or `component`.
 ### Sync a workspace
 
 `hactl sync` keeps a folder of config files in Git and Home Assistant in step.
+It never runs Git. Check the selected context before syncing.
+
+```bash
+hactl sync pull automation evening --dry-run
+hactl sync pull automation evening
+hactl sync status
+hactl sync pull --dry-run
+hactl sync push --dry-run
+```
+
+`sync status [<kind> [<id>]]` compares workspace files, the version 1 lock and
+live HA. It lists differences, not proposed operations or unrelated HA items.
+Use `--all` to include clean items. Pull previews show local effects, including
+header changes and skips. Push previews show HA writes, not lock-only changes.
+
 `sync pull <kind> <id>` writes the live item to `automations/<id>.yaml`,
 `scripts/<id>.yaml`, `scenes/<id>.yaml`, `helpers/<domain>.<id>.yaml`,
 `dashboards/<url-path>.yaml` or `custom_components/<domain>/`, and to
@@ -108,11 +123,18 @@ or substitute another writable kind, such as `entity` or `component`.
 and records the hash of its file form in `hactl-lock.json`; `sync pull`
 refreshes every locked ID, leaves files that already match untouched and lists
 files with local edits in `skipped`. `sync push` applies the workspace back:
-new files create or take over existing items, locked files update, and locked
+new files create missing items or adopt identical ones, locked files update, and locked
 IDs without a file are deleted — except entities and devices, which sync never
-creates or deletes. To stop managing an item, move its file or directory out
-of the workspace **and** remove its lock entry before the next push. Review
-`hactl sync push --dry-run` first.
+creates or deletes. **Breaking change:** a different unlocked file now blocks
+the push instead of silently taking over an existing item. Review the whole
+`hactl sync push --dry-run` before considering `--force`: it accepts all known
+content conflicts in that batch, not just the takeover.
+
+To stop managing an item without changing HA, preview `hactl sync forget
+automation evening --dry-run`, then omit `--dry-run`. This removes the file
+or tree and lock entry offline. To keep a copy, move it outside the managed
+folders first, then forget before pushing. Comments, formatting and ignored
+component files aren't protected by canonical hashes.
 
 Registry files (areas, floors, labels, devices and entities) describe the
 whole record: a field the file omits is cleared on push. An entity file sets
@@ -127,10 +149,16 @@ targeted pull refuses to replace a locally edited file. Move the edited item
 outside the workspace, retry the pull and compare the two versions. Committing
 alone does not change the lock hash. A forced pull can discard local edits;
 it cannot resolve an occupied rename destination. See `hactl sync pull entity --help`.
-`sync push --dry-run` previews everything and marks conflicts. Before its first
+`sync push --dry-run` marks conflicts. Before its first
 write, push also has Home Assistant validate automation and script configs:
 the problems show as `errors` in the preview and stop the push with
 `config_invalid`. See `hactl sync --help`.
+
+Previews reserve nothing. Writers exclude each other in one workspace and
+checkpoint progress, but HA and disk changes are not one transaction. After
+an interruption, confirm the writer stopped before removing a stale
+`.hactl-sync.guard`. Inspect partial changes and uncertain writes in HA, run
+`hactl sync status`, then preview again before retrying.
 
 ### Troubleshoot
 

@@ -145,10 +145,10 @@ test('short root help points to the complete offline error reference', async () 
   const stdout = await offline(['--help']);
   const groups = stdout.split('\n\n');
   for (const [label, commands] of [
-    ['Explore (read only)', ['overview', 'search']],
+    ['Explore (read only)', ['overview', 'search', 'sync status']],
     ['Troubleshoot (read only)', ['watch']],
     ['Change Home Assistant', ['call', 'restart', 'apply', 'sync push']],
-    ['Manage locally', ['ctx', 'sync pull']]
+    ['Manage locally', ['ctx', 'sync pull', 'sync forget']]
   ] as const) {
     const group = groups.find((block) => block.startsWith(label)) ?? '';
     for (const command of commands)

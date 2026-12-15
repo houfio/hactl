@@ -89,6 +89,7 @@ For containers, SSH and profile selection see hactl ctx --help.
 Explore (read only)
   overview    Instance health and counts     search    Find IDs
   get         List or inspect resources      related   Follow links between IDs
+  sync status Compare workspace with HA
 
 Troubleshoot (read only)
   history     Recorded states                logbook   Activity by time
@@ -103,6 +104,7 @@ Change Home Assistant
 
 Manage locally
   ctx         Connection profiles            sync pull Export to a workspace
+  sync forget Stop managing an item
   upgrade     Replace the standalone binary
 
 Use hactl <command> --help for examples. Use -- to end option parsing.

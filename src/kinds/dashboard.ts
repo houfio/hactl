@@ -248,7 +248,7 @@ const dashboardWrite: WriteMethods<
 
   read: dashboardRead,
 
-  async prepare(_env, _id, file, _live, referenceRules) {
+  async prepare(_id, file, _live, referenceRules) {
     for (const key of Object.keys(file)) {
       if (!dashboardFileFields.has(key)) {
         throw new UsageError(

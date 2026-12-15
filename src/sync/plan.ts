@@ -10,11 +10,11 @@ import { itemPath } from './workspace.ts';
 type Target = { kind: SyncKind; id: string };
 export type Candidate = Target & ({ type: 'file'; input: unknown } | { type: 'missing' });
 export type Step =
-  | { type: 'unlock'; op: Target; plan: undefined }
-  | { type: 'refresh' | 'write' | 'delete'; op: Target; plan: ApplyPlan }
+  | { type: 'unlock'; op: Candidate; plan: undefined }
+  | { type: 'refresh' | 'write' | 'delete'; op: Candidate; plan: ApplyPlan }
   | {
       type: 'deferred';
-      op: Target;
+      op: Candidate;
       plan: ApplyPlan;
       input: unknown;
       refSets: ReferenceSets | undefined;
@@ -31,6 +31,11 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
     }
     const target = syncKind(op.kind);
     const at = await locate(env, target, op.id, lock[op.kind]?.[op.id]?.id);
+    if (at.id !== op.id)
+      throw new ConflictError(
+        `${op.kind} "${op.id}" was renamed to "${at.id}" in Home Assistant`,
+        'Run `hactl sync pull` to move its file and lock entry.'
+      );
     if (at.live.absent) {
       gone.add(op);
       continue;
@@ -38,7 +43,7 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
     if (target.sync.keep === true) {
       throw new ConfigError(
         `${op.kind} "${at.id}" is locked but "${itemPath(op.kind, op.id)}" is missing: sync never deletes it`,
-        `Restore the file, or remove "${op.id}" from the ${op.kind} lock entries to stop managing it.`
+        `Restore the file, or remove "${op.id}" from the ${op.kind} lock entries using hactl sync forget ${op.kind} ${op.id}.`
       );
     }
     liveOf.set(op, at.live);
@@ -139,15 +144,12 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
       .sort((a, b) => rank(b.op.kind) - rank(a.op.kind))
   ];
 
-  // A locked item conflicts when its live hash moved — including its deletion in HA.
+  // Only a matching file can silently adopt an existing live ID.
   const conflicts = ordered.filter(({ op, plan }) => {
+    if (!plan || plan.operation === 'noop') return false;
     const locked = lock[op.kind]?.[op.id];
-    return (
-      locked !== undefined &&
-      plan !== undefined &&
-      plan.operation !== 'noop' &&
-      (plan.live.absent || lockHashOf(syncKind(op.kind), plan.live) !== locked.hash)
-    );
+    if (!locked) return !plan.live.absent;
+    return plan.live.absent || lockHashOf(syncKind(op.kind), plan.live) !== locked.hash;
   });
   return { ordered, conflicts, checks: planned.flatMap((step) => (step.plan ? [step.plan] : [])) };
 }

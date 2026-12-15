@@ -46,12 +46,12 @@ export function pullHelp(name: SyncKind) {
     .filter(Boolean)
     .join('\n\n');
   return {
-    flags: ['force'],
+    flags: ['dryRun', 'force'],
     text: `Export one ${name} to the workspace
 
-Usage: hactl sync pull ${name} <id> [--force]
+Usage: hactl sync pull ${name} <id> [--dry-run] [--force]
 
-${page({ examples: [`hactl sync pull ${name} ${id}`], notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`, details })}`
+${page({ examples: [`hactl sync pull ${name} ${id} --dry-run`, `hactl sync pull ${name} ${id}`], notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`, details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}` })}`
   };
 }
 

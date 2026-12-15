@@ -172,9 +172,7 @@ export async function planApply(
   if (live.absent && !remove && !kind.write.canCreate && options.pending !== true) {
     throw notFound();
   }
-  const desired = remove
-    ? undefined
-    : await kind.write.prepare(env, id, input, live, referenceRules);
+  const desired = remove ? undefined : await kind.write.prepare(id, input, live, referenceRules);
   const errors = desired === undefined ? undefined : await kind.write.validate?.(env, id, desired);
   const issues =
     desired === undefined || desired.refs.length === 0

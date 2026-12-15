@@ -1,9 +1,16 @@
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseYamlMapping } from '../apply/input.ts';
+import { configHash } from '../apply/store.ts';
 import { UsageError, ConfigError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
-import { syncKind, syncKinds, type Syncable, type SyncKind } from '../kinds/index.ts';
+import {
+  referenceRules,
+  syncKind,
+  syncKinds,
+  type Syncable,
+  type SyncKind
+} from '../kinds/index.ts';
 import { isNotFound } from '../local/json-file.ts';
 
 export const itemPath = (name: SyncKind, id: string): string => {
@@ -13,13 +20,17 @@ export const itemPath = (name: SyncKind, id: string): string => {
     : `${kind.sync.folder}/${id}.yaml`;
 };
 
-interface WorkspaceItem {
+export interface WorkspaceItem {
   readonly kind: SyncKind;
   readonly id: string;
   readonly path: string;
 }
 
 const genericId = /^[a-z0-9_.-]+$/i;
+
+export function checkTarget(kind: SyncKind, id: string) {
+  if (!validId(syncKind(kind), id)) throw new UsageError(`Invalid ${kind} id "${id}"`);
+}
 
 /** The filesystem safety check plus the kind's own `write.checkId`. */
 export function validId(kind: Syncable, name: string): boolean {
@@ -114,5 +125,23 @@ export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
       throw new ConfigError(exc.message);
     }
     throw exc;
+  }
+}
+
+export async function localHash(item: WorkspaceItem): Promise<string> {
+  const kind = syncKind(item.kind);
+  try {
+    if ('localHash' in kind.sync) {
+      const hash = await kind.sync.localHash(item.path);
+      if (hash === undefined) throw new ConfigError(`Missing "${item.path}"`);
+      return hash;
+    }
+    // Unlike apply, sync fills every omitted registry field before preparation.
+    const input = await readSyncInput(item);
+    const { form } = await kind.write.prepare(item.id, input, { absent: true }, referenceRules);
+    return configHash(form);
+  } catch (error) {
+    if (error instanceof UsageError) throw new ConfigError(`${item.path}: ${error.message}`);
+    throw error;
   }
 }

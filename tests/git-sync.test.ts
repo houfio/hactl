@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { configHash } from '../src/apply/store.ts';
 import { parseTar } from '../src/ha/tar.ts';
+import { withWorkspace } from '../src/sync/guard.ts';
+import { classify } from '../src/sync/status.ts';
 import type { FakeSsh } from './helpers.ts';
 import { jsonResponse, remoteComponent, saveAsHa, setup as baseSetup, tempDir } from './helpers.ts';
 
@@ -101,6 +106,171 @@ const lockedIds = (lock: LockItems, kind: string): string[] => {
   return Object.keys(lock[kind] ?? {}).sort();
 };
 const someHash = '0'.repeat(64);
+
+test('status separates drift from ownership and convergence', () => {
+  for (const [base, local, live, status] of [
+    ['a', 'a', 'a', 'clean'],
+    ['a', 'b', 'a', 'local_modified'],
+    ['a', 'a', 'b', 'remote_modified'],
+    ['a', undefined, 'a', 'local_deleted'],
+    ['a', 'a', undefined, 'remote_deleted'],
+    ['a', 'b', 'b', 'converged'],
+    ['a', undefined, undefined, 'converged_deleted'],
+    ['a', 'b', 'c', 'conflict'],
+    ['a', 'b', undefined, 'conflict'],
+    ['a', undefined, 'b', 'conflict'],
+    [undefined, 'a', undefined, 'local_added'],
+    [undefined, 'a', 'a', 'untracked_match'],
+    [undefined, 'a', 'b', 'takeover']
+  ] as const)
+    assert.equal(classify(base, local, live), status);
+});
+
+test('status scopes HA reads, ignores comments and never establishes ownership', async () => {
+  const { run, cwd, ha, store, ssh } = await setup(
+    new Map([['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]])
+  );
+  assert.match((await run(['sync', 'status'])).stderr, /^config_error/);
+  assert.equal(ha.urls.length, 0);
+  await mkdir(join(cwd, 'scripts'));
+  const file = join(cwd, 'scripts', 'wake_up.yaml');
+  await writeFile(file, JSON.stringify(scriptConfig));
+  const args = ['sync', 'status', 'script', 'wake_up'];
+  assert.deepEqual((await run(args)).json(), [
+    { kind: 'script', id: 'wake_up', status: 'untracked_match' }
+  ]);
+  assert.deepEqual(await readdir(cwd), ['scripts']);
+  await run(['sync', 'pull', 'script', 'wake_up']);
+  await mkdir(join(cwd, 'custom_components', 'demo'), { recursive: true });
+  const lock = await readFile(lockPath(cwd));
+  await writeFile(file, `# comment\n${JSON.stringify(scriptConfig)}`);
+  assert.deepEqual((await run(args)).json(), []);
+  assert.deepEqual((await run([...args, '--all'])).json(), [
+    { kind: 'script', id: 'wake_up', status: 'clean' }
+  ]);
+  assert.equal(ssh.calls.length, 0);
+  assert.equal(store.events.filter((x) => x.startsWith('POST')).length, 0);
+  assert.deepEqual(await readFile(lockPath(cwd)), lock);
+  assert.match((await run(['sync', 'status', 'script', 'unknown'])).stderr, /^not_found/);
+  assert.deepEqual((await run(['sync', 'status', 'automation'])).json(), []);
+});
+
+test('writer guard refuses overlap and external changes, then releases on failure', async () => {
+  const { cwd, run } = await setup();
+  await writeLock(cwd, {});
+  await assert.rejects(
+    withWorkspace(cwd, false, async () => {
+      for (const args of [['status'], ['forget', 'script', 'one', '--force']]) {
+        // eslint-disable-next-line no-await-in-loop -- Exercise both paths under one guard.
+        assert.match((await run(['sync', ...args])).stderr, /^conflict: workspace busy/);
+      }
+      await writeFile(lockPath(cwd), '{"version":1,"items":{}}\n');
+    }),
+    /changed during sync/
+  );
+  assert.deepEqual(await readdir(cwd), ['hactl-lock.json']);
+});
+
+test('independent CLI process cannot write a busy workspace, including with force', async () => {
+  const { cwd } = await setup();
+  const other = await tempDir();
+  const cli = join(import.meta.dirname, '../src/cli.ts');
+  await withWorkspace(cwd, false, async () => {
+    await assert.rejects(
+      promisify(execFile)(process.execPath, [cli, 'sync', 'push', '--force'], { cwd }),
+      /workspace busy/
+    );
+    await withWorkspace(other, false, async () => {});
+  });
+  await writeFile(join(cwd, '.hactl-sync.guard'), 'abandoned');
+  await assert.rejects(
+    withWorkspace(cwd, false, async () => {}),
+    /workspace busy/
+  );
+});
+
+test('forget refuses malformed input and symlinks, then cancels a missing-file deletion', async () => {
+  const { cwd, run } = await setup();
+  const path = join(cwd, 'scripts', 'sample.yaml');
+  await mkdir(join(cwd, 'scripts'));
+  await writeLock(cwd, { script: { sample: someHash } });
+  const args = ['sync', 'forget', 'script', 'sample', '--force'];
+  await writeFile(path, '[broken');
+  assert.match((await run(args)).stderr, /^config_error/);
+  await rm(path);
+  await symlink(lockPath(cwd), path);
+  assert.match((await run(args)).stderr, /^config_error/);
+  await rm(path);
+  assert.deepEqual((await run(args)).json(), {
+    kind: 'script',
+    id: 'sample',
+    path: 'scripts/sample.yaml',
+    removeLocal: false,
+    dryRun: false
+  });
+  assert.deepEqual(await readLock(cwd), {});
+});
+
+test('status reports renamed paths, not two unrelated HA items', async () => {
+  const { run, cwd } = await renamedLamp();
+  await writeFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'name: Other\n');
+  assert.deepEqual((await run(['sync', 'status', 'entity', 'light.lamp'])).json(), [
+    {
+      kind: 'entity',
+      id: 'light.lamp',
+      status: 'remote_renamed',
+      newId: 'light.reading_lamp',
+      local: 'unchanged',
+      occupied: true
+    }
+  ]);
+});
+
+test('a failed second read leaves no partial status and checkpoints only completed pulls', async () => {
+  const { cwd, run, fetch } = await setup(
+    new Map([['script:a', saveAsHa('script', 'a', scriptConfig)]])
+  );
+  await writeLock(cwd, { script: { a: someHash, b: someHash } });
+  const respond = fetch.respond;
+  fetch.respond = (req) =>
+    req.url.endsWith('/script/config/b') ? jsonResponse({}, 500) : respond(req);
+  const status = await run(['sync', 'status']);
+  assert.equal(status.stdout, '');
+  assert.match(status.stderr, /^ha_error/);
+  const result = await run(['sync', 'pull']);
+  assert.match(result.stderr, /^ha_error/);
+  const lock = await readLock(cwd);
+  assert.notEqual(lock['script']?.['a']?.hash, someHash);
+  assert.equal(lock['script']?.['b']?.hash, someHash);
+  assert.deepEqual(await readdir(join(cwd, 'scripts')), ['a.yaml']);
+});
+
+test('forget previews offline, protects edits and prevents the next push from deleting HA', async () => {
+  const { run, cwd, ha, store } = await setup(
+    new Map([['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]])
+  );
+  await run(['sync', 'pull', 'script', 'wake_up']);
+  const connections = ha.urls.length;
+  const file = join(cwd, 'scripts', 'wake_up.yaml');
+  const args = ['sync', 'forget', 'script', 'wake_up'];
+  await writeFile(file, 'alias: Changed\nsequence: []\n');
+  assert.match((await run(args)).stderr, /^conflict/);
+  assert.deepEqual((await run([...args, '--dry-run', '--force'])).json(), {
+    kind: 'script',
+    id: 'wake_up',
+    path: 'scripts/wake_up.yaml',
+    dryRun: true,
+    removeLocal: true
+  });
+  assert.ok((await readLock(cwd))['script']);
+  assert.equal((await run([...args, '--force'])).exitCode, 0);
+  assert.deepEqual(await readdir(join(cwd, 'scripts')), []);
+  assert.deepEqual(await readLock(cwd), {});
+  assert.equal(ha.urls.length, connections);
+  assert.match((await run(args)).stderr, /^not_found/);
+  assert.equal((await run(['sync', 'push'])).exitCode, 0);
+  assert.ok(store.configs.has('script:wake_up'));
+});
 
 // --- workspace layout ---
 
@@ -223,7 +393,12 @@ test('sync pull automation writes the file and adds it to the lock', async () =>
 test('sync pull component mirrors the live tree', async () => {
   const { run, cwd, ssh } = await setup();
   const live = remoteComponent({ 'a.py': 'alpha', 'sub/b.py': 'beta' });
-  answerManifests(ssh, { code: 0, stdout: live.manifestOut });
+  ssh.respond = () => ({ code: 0, stdout: live.manifestOut });
+  assert.deepEqual((await run(['sync', 'pull', 'component', 'my_int', '--dry-run'])).json(), [
+    { kind: 'component', id: 'my_int', action: 'create' }
+  ]);
+  assert.deepEqual(await readdir(cwd), []);
+  assert.equal(ssh.calls.length, 1);
   ssh.respondBytes = () => ({ code: 0, stdout: live.archive });
   const result = await run(['sync', 'pull', 'component', 'my_int']);
   assert.equal(result.exitCode, 0, result.stderr);
@@ -233,6 +408,12 @@ test('sync pull component mirrors the live tree', async () => {
     'beta'
   );
   assert.deepEqual(await readLock(cwd), { component: { my_int: { hash: live.hash } } });
+  const count = ssh.calls.length;
+  await mkdir(join(cwd, 'custom_components', 'my_int', '__pycache__'));
+  await writeFile(join(cwd, 'custom_components', 'my_int', '__pycache__', 'test.pyc'), 'ignored');
+  assert.equal((await run(['sync', 'forget', 'component', 'my_int'])).exitCode, 0);
+  assert.deepEqual(await readdir(join(cwd, 'custom_components')), []);
+  assert.equal(ssh.calls.length, count);
 });
 
 test('sync pull quotes a string a YAML 1.1 parser reads as a sexagesimal number', async () => {
@@ -321,6 +502,12 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
   store.helpers.delete('input_boolean.guest_mode');
   await mkdir(join(cwd, 'dashboards'), { recursive: true });
   await writeFile(join(cwd, 'dashboards', 'keep-board.yaml'), 'title: Keep\n');
+  const before = await readFile(lockPath(cwd));
+  assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
+    { kind: 'script', id: 'wake_up', action: 'replace' },
+    { kind: 'helper', id: 'input_boolean.guest_mode', action: 'remove' }
+  ]);
+  assert.deepEqual(await readFile(lockPath(cwd)), before);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
@@ -340,6 +527,48 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
 
 // --- push ---
 
+test('pull preview separates lock-only, unchanged and protected local changes', async () => {
+  const { cwd, run } = await setup(
+    new Map([['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]])
+  );
+  const target = ['sync', 'pull', 'script', 'wake_up'];
+  const file = join(cwd, 'scripts', 'wake_up.yaml');
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(file, JSON.stringify(scriptConfig));
+  const row = { kind: 'script', id: 'wake_up' };
+  assert.deepEqual((await run([...target, '--dry-run'])).json(), [{ ...row, action: 'lock' }]);
+  assert.deepEqual(await readdir(cwd), ['scripts']);
+  await run(target);
+  const preview = ['sync', 'pull', '--dry-run'];
+  assert.deepEqual((await run(preview)).json(), [{ ...row, action: 'noop' }]);
+  await writeFile(file, 'alias: Local\nsequence: []\n');
+  assert.deepEqual((await run(preview)).json(), [
+    { ...row, action: 'skip', reason: 'local_edits' }
+  ]);
+  assert.match((await run([...target, '--dry-run'])).stderr, /^conflict/);
+  assert.deepEqual((await run([...preview, '--force'])).json(), [{ ...row, action: 'replace' }]);
+  assert.match(await readFile(file, 'utf8'), /^alias: Local/);
+});
+
+test('a byte-only edit during pull prevents even a forced overwrite', async () => {
+  const { run, cwd, fetch } = await setup(
+    new Map([['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]])
+  );
+  await mkdir(join(cwd, 'scripts'));
+  const path = join(cwd, 'scripts', 'wake_up.yaml');
+  const text = 'alias: Local\nsequence: []\n';
+  await writeFile(path, text);
+  const respond = fetch.respond;
+  fetch.respond = (request) => {
+    if (request.url.endsWith('/config/wake_up')) writeFileSync(path, '# new\n' + text);
+    return respond(request);
+  };
+  const result = await run(['sync', 'pull', 'script', 'wake_up', '--force']);
+  assert.match(result.stderr, /^conflict: .*changed during sync/);
+  assert.equal(await readFile(path, 'utf8'), '# new\n' + text);
+  assert.deepEqual(await readdir(cwd), ['scripts']);
+});
+
 test('push creates an unlocked file and locks the id', async () => {
   const { run, cwd, store } = await setup();
   await mkdir(join(cwd, 'scripts'), { recursive: true });
@@ -357,7 +586,7 @@ test('push creates an unlocked file and locks the id', async () => {
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['wake_up']);
 });
 
-test('push updates a locked file and takes over a live id for an unlocked one', async () => {
+test('a divergent takeover blocks the whole push unless explicitly forced', async () => {
   const liveEvening = saveAsHa('automation', 'evening', { ...automationConfig, alias: 'Old' });
   const configs = new Map<string, unknown>([
     ['automation:evening', liveEvening],
@@ -372,7 +601,18 @@ test('push updates a locked file and takes over a live id for an unlocked one', 
   await mkdir(join(cwd, 'scripts'), { recursive: true });
   await writeFile(join(cwd, 'scripts', 'take_over.yaml'), 'alias: Taken\nsequence: []\n');
   await writeLock(cwd, { automation: { evening: configHash(liveEvening) } });
-  const result = await run(['sync', 'push']);
+  const before = await readFile(lockPath(cwd));
+  const blocked = await run(['sync', 'push']);
+  assert.match(blocked.stderr, /^conflict: .*take_over.*takeover/);
+  assert.match(blocked.stderr, /--force.*entire batch/);
+  assert.deepEqual(await readFile(lockPath(cwd)), before);
+  assert.ok(!store.events.some((event) => event.startsWith('POST')));
+  const preview = await run(['sync', 'push', '--dry-run', '--force']);
+  assert.partialDeepStrictEqual(preview.json(), [
+    { id: 'take_over', conflict: true },
+    { id: 'evening' }
+  ]);
+  const result = await run(['sync', 'push', '--force']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
     operations: [
@@ -624,15 +864,17 @@ test('push stops at the first failure, naming the item and the completed count',
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a_first', 'fails', 'z_last']);
 });
 
-test('push updates a component and reports restartRequired', async () => {
+test('push rechecks a component and reports restartRequired', async () => {
   const { run, cwd, ssh, store } = await setup();
   const source = join(cwd, 'custom_components', 'my_int');
   await mkdir(source, { recursive: true });
   await writeFile(join(source, 'a.py'), 'new');
   const live = remoteComponent({ 'a.py': 'old', 'legacy.py': 'x' });
   const desired = remoteComponent({ 'a.py': 'new' });
+  await writeLock(cwd, { component: { my_int: live.hash } });
   answerManifests(
     ssh,
+    { code: 0, stdout: live.manifestOut },
     { code: 0, stdout: live.manifestOut },
     { code: 0, stdout: desired.manifestOut }
   );
@@ -658,6 +900,64 @@ test('push updates a component and reports restartRequired', async () => {
     store.events.filter((event) => event.includes('reload') || event.includes('restart')).length,
     0
   );
+});
+
+for (const scenario of ['appeared', 'deleted', 'changed'] as const) {
+  test(`even forced push stops when a script ${scenario} after planning`, async () => {
+    const { cwd, run, store, fetch } = await setup();
+    const key = 'script:sample';
+    const path = join(cwd, 'scripts');
+    await mkdir(path);
+    await writeFile(join(path, 'sample.yaml'), 'alias: Local\nsequence: []\n');
+    if (scenario !== 'appeared') store.configs.set(key, saveAsHa('script', 'sample', scriptConfig));
+    const respond = fetch.respond;
+    let reads = 0;
+    fetch.respond = (request) => {
+      if (
+        request.url.endsWith('/script/config/sample') &&
+        request.init?.method === 'GET' &&
+        ++reads === 2
+      ) {
+        if (scenario === 'deleted') store.configs.delete(key);
+        else
+          store.configs.set(
+            key,
+            saveAsHa('script', 'sample', { ...scriptConfig, alias: 'Late change' })
+          );
+      }
+      return respond(request);
+    };
+    const result = await run(['sync', 'push', '--force']);
+    assert.match(result.stderr, /^conflict: .*after 0 completed.*after planning/);
+    assert.equal(reads, 2);
+    assert.ok(!store.events.some((e) => e.startsWith('POST')));
+    assert.deepEqual(await readdir(cwd), ['scripts']);
+  });
+}
+
+test('lost create reply is uncertain; retry adopts without a second write', async () => {
+  const { run, cwd, store, fetch } = await setup();
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, 'scripts', 'sample.yaml'), 'alias: Local\nsequence: []\n');
+  const respond = fetch.respond;
+  fetch.respond = async (request) => {
+    const response = await respond(request);
+    if (request.init?.method === 'POST' && request.url.endsWith('/script/config/sample'))
+      throw new TypeError('lost reply');
+    return response;
+  };
+  const result = await run(['sync', 'push']);
+  assert.match(result.stderr, /^unreachable: .*outcome uncertain.*sync status/);
+  assert.deepEqual(await readdir(cwd), ['scripts']);
+  assert.deepEqual((await run(['sync', 'status'])).json(), [
+    { kind: 'script', id: 'sample', status: 'untracked_match' }
+  ]);
+  assert.deepEqual((await run(['sync', 'push'])).json(), {
+    operations: [],
+    restartRequired: false
+  });
+  assert.equal(store.events.filter((e) => e === 'POST script:sample').length, 1);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['sample']);
 });
 
 test('a component delete blocked by an integration entry fails the whole push', async () => {
@@ -1298,6 +1598,9 @@ async function renamedLamp() {
 
 test('pull moves the file and lock entry of an entity renamed in HA', async () => {
   const { run, cwd } = await renamedLamp();
+  assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
+    { kind: 'entity', id: 'light.lamp', action: 'rename', newId: 'light.reading_lamp' }
+  ]);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
@@ -1606,6 +1909,9 @@ test('pull replaces a stale header and keeps every other byte', async () => {
   const file = join(cwd, 'devices', 'dev-lamp.yaml');
   const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
   await writeFile(file, `# hactl: Acme X1 Lamp, Old name (zha)\n# my shelf spot\n${body}`);
+  assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
+    { kind: 'device', id: 'dev-lamp', action: 'header' }
+  ]);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {

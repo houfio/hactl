@@ -1,0 +1,133 @@
+import { randomUUID } from 'node:crypto';
+import { lstat, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { ConfigError, ConflictError } from '../core/errors.ts';
+import { errorMessage, jsonText, sha256 } from '../core/util.ts';
+import { isNotFound, writeJsonFile } from '../local/json-file.ts';
+import { readLock, lockDocument, type SyncLock } from './lock.ts';
+
+const guardName = '.hactl-sync.guard';
+const busy = () =>
+  new ConflictError(
+    `workspace busy: ${guardName}`,
+    `Wait for the writer. If it stopped, inspect partial changes before removing only ${guardName} and running hactl sync status.`
+  );
+
+export async function inspectPath(path: string) {
+  return lstat(path).catch((error: unknown) => {
+    if (isNotFound(error)) return undefined;
+    throw new ConfigError(`Cannot inspect "${path}": ${errorMessage(error)}`);
+  });
+}
+
+// Canonical hashes intentionally ignore comments and caches; late edits must not.
+async function fingerprint(path: string): Promise<string | undefined> {
+  const stat = await inspectPath(path);
+  if (!stat) return undefined;
+  if (stat.isFile()) return sha256(await readFile(path));
+  if (!stat.isDirectory()) throw new ConfigError(`Unsafe workspace path "${path}"`);
+  const entries = [];
+  for (const name of (await readdir(path)).sort()) {
+    // eslint-disable-next-line no-await-in-loop -- Bound open files in component trees.
+    entries.push([name, await fingerprint(join(path, name))]);
+  }
+  return sha256(JSON.stringify(entries));
+}
+
+export async function watchPath(path: string, expectedPresent?: boolean) {
+  const before = await fingerprint(path);
+  if (expectedPresent !== undefined && expectedPresent !== (before !== undefined)) {
+    throw new ConflictError(
+      `"${path}" appeared or disappeared during workspace scan`,
+      'Inspect the workspace and preview again.'
+    );
+  }
+  return async () => {
+    if (before !== (await fingerprint(path))) {
+      throw new ConflictError(
+        `"${path}" changed during sync`,
+        'Inspect the local changes and preview again.'
+      );
+    }
+  };
+}
+
+export async function removeLocal(root: string, path: string) {
+  const stat = await inspectPath(path);
+  if (!stat) return;
+  if (stat.isFile()) return rm(path);
+  if (!stat.isDirectory()) throw new ConfigError(`Unsafe workspace path "${path}"`);
+  const detached = join(root, `.hactl-removed-${randomUUID()}`);
+  await rename(path, detached);
+  await rm(detached, { recursive: true }).catch((error: unknown) => {
+    throw new ConfigError(`Inspect leftover tree "${detached}": ${errorMessage(error)}`);
+  });
+}
+
+export interface Workspace {
+  root: string;
+  stored: SyncLock | undefined;
+  check(): Promise<void>;
+  save(lock: SyncLock): Promise<void>;
+}
+
+export async function withWorkspace<T>(
+  root: string,
+  readOnly: boolean,
+  run: (workspace: Workspace) => Promise<T>
+) {
+  const guard = join(root, guardName);
+  const owner = `${process.pid} ${randomUUID()}`;
+  const ownsGuard = async () =>
+    (await inspectPath(guard))?.isFile() && (await readFile(guard, 'utf8')) === owner;
+  if (!readOnly) {
+    await writeFile(guard, owner, { flag: 'wx', mode: 0o600 }).catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'EEXIST') throw busy();
+        throw new ConfigError(`Cannot guard workspace: ${error.message}`);
+      }
+    );
+  }
+  try {
+    const lockPath = join(root, 'hactl-lock.json');
+    const stat = await inspectPath(lockPath);
+    if (stat && !stat.isFile()) throw new ConfigError('hactl-lock.json must be a regular file');
+    let expected = await fingerprint(lockPath);
+    const check = async () => {
+      if (readOnly ? await inspectPath(guard) : !(await ownsGuard())) throw busy();
+      if (expected !== (await fingerprint(lockPath)))
+        throw new ConflictError(
+          'hactl-lock.json changed during sync',
+          'Inspect the lock and run hactl sync status before retrying.'
+        );
+    };
+    await check();
+    const stored = await readLock(root);
+    const result = await run({
+      root,
+      stored,
+      check,
+      async save(lock) {
+        if (readOnly) throw new Error('Cannot checkpoint a preview');
+        await check();
+        const document = lockDocument(lock);
+        const next = sha256(jsonText(document));
+        if (next === expected) return;
+        try {
+          await writeJsonFile(lockPath, document, 0o666);
+        } catch (error) {
+          throw new ConfigError(
+            `Cannot checkpoint hactl-lock.json: ${errorMessage(error)}`,
+            'Inspect hactl sync status before retrying.'
+          );
+        }
+        expected = next;
+        await check();
+      }
+    });
+    await check();
+    return result;
+  } finally {
+    if (!readOnly && (await ownsGuard())) await rm(guard);
+  }
+}

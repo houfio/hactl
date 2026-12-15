@@ -11,7 +11,7 @@ import type { HaSession } from '../ha/websocket.ts';
 import type { ContextDefinition } from '../local/contexts.ts';
 import { pathExists } from '../local/json-file.ts';
 import { scrubBytes } from '../local/secret.ts';
-import { defineKind, type GetEnv, type PullOutcome, type WriteMethods } from './kind.ts';
+import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
 
 const componentDomainPattern = /^[a-z0-9_]+$/;
 
@@ -340,15 +340,16 @@ function diffManifests(desired: ComponentManifest, live: ComponentManifest): Com
   };
 }
 
-/** Writes `files` to a hidden sibling, verifies the tree against `hash`, then moves it to `target`. */
+/** Stage outside managed folders so an interrupted swap cannot become a push candidate. */
 async function writeComponentTree(
   target: string,
   files: ReadonlyMap<string, Buffer>,
   hash: string,
-  existing: 'replace' | Error
+  check: () => Promise<void>
 ): Promise<void> {
+  await check();
   await mkdir(dirname(target), { recursive: true });
-  const temp = await mkdtemp(join(dirname(target), `.hactl-tree-${basename(target)}-`));
+  const temp = await mkdtemp(join(dirname(dirname(target)), `.hactl-tree-${basename(target)}-`));
   try {
     await Promise.all(
       [...files.entries()].map(async ([path, bytes]) => {
@@ -361,14 +362,18 @@ async function writeComponentTree(
     if (written.absent || written.hash !== hash) {
       throw new HaError('the exported files did not match the remote manifest');
     }
+    await check();
     if (await pathExists(target)) {
-      if (existing !== 'replace') throw existing;
       const trash = `${temp}-old`;
       await rename(target, trash);
       try {
         await rename(temp, target);
       } catch (error) {
-        await rename(trash, target);
+        if (await pathExists(target))
+          throw new ConflictError(`Cannot restore "${target}"; old tree preserved at "${trash}"`);
+        await rename(trash, target).catch((cause: unknown) => {
+          throw new HaError(`Cannot restore "${target}" from "${trash}": ${errorMessage(cause)}`);
+        });
         throw error;
       }
       await rm(trash, { recursive: true, force: true });
@@ -484,7 +489,7 @@ const componentWrite: WriteMethods<ComponentForm, ComponentLive, ComponentInput,
 
   read: componentRead,
 
-  async prepare(_env, _id, input) {
+  async prepare(_id, input) {
     const { manifest } = input;
     return { form: formOf(manifest), write: input, refs: [] };
   },
@@ -541,28 +546,13 @@ async function pullComponent(
   env: GetEnv,
   dir: string,
   id: string,
-  locked: string | undefined,
-  force: boolean
-): Promise<PullOutcome> {
+  hash: string,
+  check: () => Promise<void>
+) {
   const { context, active } = env;
   const scope = componentScope(active.context);
-  const manifest = await remoteManifest(context.ssh, scope, id);
-  const local = await localManifest(dir).catch(() => undefined);
-  if (manifest.absent) {
-    const safe = force === true || (local !== undefined && (local.absent || local.hash === locked));
-    return { result: 'gone', safe };
-  }
-  // A matching manifest skips the tree fetch entirely.
-  if (local !== undefined && !local.absent && local.hash === manifest.hash) {
-    return { result: 'pull', hash: manifest.hash };
-  }
-  const edited =
-    local === undefined || (!local.absent && (locked === undefined || local.hash !== locked));
-  if (edited && force !== true) {
-    return { result: 'skip' };
-  }
   const entries = await fetchComponentTree(context.ssh, scope, id);
-  if (manifestHash(componentBytesManifest(entries)) !== manifest.hash) {
+  if (manifestHash(componentBytesManifest(entries)) !== hash) {
     throw new ConflictError(`component "${id}" changed while it was being exported`);
   }
   const files = entries.map((entry) => ({
@@ -573,9 +563,8 @@ async function pullComponent(
     dir,
     new Map(files.map((entry) => [entry.path, entry.bytes])),
     manifestHash(componentBytesManifest(files)),
-    'replace'
+    check
   );
-  return { result: 'pull', hash: manifest.hash };
 }
 
 export const component = defineKind({
@@ -642,6 +631,10 @@ works with a domain, and they cannot be combined.`,
     order: 10,
     item: '<domain>',
     lockHash: (live) => live.hash,
+    async localHash(path) {
+      const local = await localManifest(path);
+      return local.absent ? undefined : local.hash;
+    },
     pull: pullComponent
   }
 });

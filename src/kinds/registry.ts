@@ -404,7 +404,7 @@ export const registryWrite = (
     return { absent: false, form, hash: configHash(form), raw: record };
   },
 
-  async prepare(_env, id, input, live) {
+  async prepare(id, input, live) {
     return prepareRegistry(kind, id, input, live);
   },
 

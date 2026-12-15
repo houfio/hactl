@@ -356,7 +356,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
     return readHelper(session, parseHelperId(id)!);
   },
 
-  async prepare(_env, id, input) {
+  async prepare(id, input) {
     const target = parseHelperId(id)!;
     const settings = normalizeHelper(target.domain, target.itemId, input);
     return { form: settings, write: settings, refs: [] };

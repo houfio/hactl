@@ -109,7 +109,6 @@ interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = un
   read(env: WriteEnv, id: string): Promise<LiveRead<Form, Raw>>;
   /** Turns the parsed input plus the live item into the desired file form and write payload. */
   prepare(
-    env: WriteEnv,
     id: string,
     input: Input,
     live: LiveRead<Form, Raw>,
@@ -153,12 +152,6 @@ export type WriteMethods<Form = unknown, Raw = unknown, Payload = unknown, Input
   'order' | 'note' | 'exampleId' | 'help' | 'input' | 'usesSsh'
 >;
 
-/** One pulled item's outcome, reported back to the sync engine. */
-export type PullOutcome =
-  | { readonly result: 'pull'; readonly hash: string }
-  | { readonly result: 'gone'; readonly safe: boolean }
-  | { readonly result: 'skip' };
-
 /** The kind's sync side: folder layout, ordering and the lock/provides hooks. */
 interface KindSyncBase {
   readonly representation: string;
@@ -200,15 +193,15 @@ export interface FileSync extends KindSyncBase {
 
 /** A dir kind pulls its own remote tree. */
 interface DirSync extends KindSyncBase {
+  localHash(path: string): Promise<string | undefined>;
   readonly fileInput?: never;
-  /** `locked` is the stored lock hash, `force` overrides the local-edit check. */
   pull(
     env: GetEnv,
     dir: string,
     id: string,
-    locked: string | undefined,
-    force: boolean
-  ): Promise<PullOutcome>;
+    hash: string,
+    check: () => Promise<void>
+  ): Promise<void>;
 }
 
 export type KindSync = FileSync | DirSync;

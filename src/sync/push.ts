@@ -1,14 +1,22 @@
+import { join } from 'node:path';
 import { commitPlan, validatePlans, planApply, previewPlan } from '../apply/apply.ts';
 import type { ResourceEnv } from '../apply/types.ts';
-import { ConflictError, HaError } from '../core/errors.ts';
+import {
+  ConflictError,
+  HaError,
+  SshFailedError,
+  TimeoutError,
+  UnreachableError
+} from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
-import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
+import { syncKind, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { notAWorkspace, type SyncLock, readLock, writeLock, lockEntryOf } from './lock.ts';
+import { watchPath, withWorkspace, type Workspace } from './guard.ts';
+import { type SyncLock, workspaceItems, lockEntryOf, locate } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
-import { itemPath, scanWorkspace, readSyncInput } from './workspace.ts';
+import { inspectFolder, itemPath, readSyncInput, localHash } from './workspace.ts';
 
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(
@@ -19,56 +27,90 @@ export async function syncPush(
     readonly force?: boolean;
   }
 ) {
-  const root = context.cwd;
-  const items = await scanWorkspace(root);
-  const stored = await readLock(root);
-  if (stored === undefined && items.length === 0) {
-    throw notAWorkspace();
-  }
-  const lock = stored ?? {};
-
-  const present = new Set(items.map((item) => `${item.kind}:${item.id}`));
-  const ops: Candidate[] = [];
-  /* eslint-disable no-await-in-loop -- File parse errors surface in scan order. */
-
-  for (const item of items) {
-    ops.push({ kind: item.kind, id: item.id, type: 'file', input: await readSyncInput(item) });
-  }
-  /* eslint-enable no-await-in-loop */
-  for (const kind of syncKinds) {
-    for (const id of Object.keys(lock[kind] ?? {})) {
-      if (!present.has(`${kind}:${id}`)) {
-        ops.push({ kind, id, type: 'missing' });
-      }
+  return withWorkspace(context.cwd, flags.dryRun === true, async (workspace) => {
+    const { root, stored } = workspace;
+    const items = await workspaceItems(root, stored);
+    const lock = stored ?? {};
+    const ops: Candidate[] = [];
+    const snapshots = new Map<Candidate, () => Promise<void>>();
+    /* eslint-disable no-await-in-loop -- Parse files in scan order and capture inputs before contacting HA. */
+    for (const { kind, id, path } of items) {
+      const check = await watchPath(join(root, itemPath(kind, id)), path !== undefined);
+      const op: Candidate =
+        path === undefined
+          ? { kind, id, type: 'missing' }
+          : { kind, id, type: 'file', input: await readSyncInput({ kind, id, path }) };
+      ops.push(op);
+      snapshots.set(op, check);
     }
-  }
+    /* eslint-enable no-await-in-loop */
+    async function checkLocal(op: Candidate) {
+      await workspace.check();
+      await inspectFolder(root, syncKind(op.kind));
+      const check = snapshots.get(op);
+      if (!check) throw new Error('Missing workspace snapshot');
+      await check();
+    }
+    const active = await resolveActiveContext(context);
+    if (ops.some((op) => syncKind(op.kind).write.usesSsh === true)) {
+      requireSshTarget(active.context);
+    }
 
-  const active = await resolveActiveContext(context);
-  if (ops.some((op) => syncKind(op.kind).write.usesSsh === true)) {
-    requireSshTarget(active.context);
-  }
+    return withHa(
+      context,
+      async ({ session }) => {
+        const env: WriteEnv = { context, active, session };
+        const plan = await planPush(env, ops, lock);
+        if (flags.dryRun) return previewPush(env, plan);
+        const { conflicts, checks, ordered } = plan;
+        if (conflicts.length > 0 && flags.force !== true) {
+          const reasons = await Promise.all(
+            conflicts.map(async ({ op, plan: item }) => {
+              const { kind, id } = op;
+              const base = lock[kind]?.[id];
+              const label = `${kind} "${id}"`;
+              if (!base) return `${label} (untracked live ID: takeover)`;
+              if (item?.live.absent) return `${label} (deleted in Home Assistant)`;
+              const unchanged =
+                op.type === 'file' &&
+                (await localHash({ kind, id, path: join(root, itemPath(kind, id)) })) === base.hash;
+              return `${label} (${unchanged ? 'remote edit' : 'divergent changes'})`;
+            })
+          );
+          throw new ConflictError(
+            `push blocked: ${reasons.join(', ')}`,
+            'Back up local work. Inspect `hactl sync status` and `hactl sync push --dry-run`. Reconcile with `hactl sync pull` and `git diff`. --force accepts conflicts across the entire batch.'
+          );
+        }
 
-  return withHa(
-    context,
-    async ({ session }) => {
-      const env: WriteEnv = { context, active, session };
-      const plan = await planPush(env, ops, lock);
-      if (flags.dryRun) return previewPush(env, plan);
-      const { conflicts, checks, ordered } = plan;
-      if (conflicts.length > 0 && flags.force !== true) {
-        throw new ConflictError(
-          `changed in Home Assistant since the lock recorded them: ${conflicts
-            .map(({ op }) => `${op.kind} "${op.id}"`)
-            .join(', ')}`,
-          'Back up local work, review `hactl sync push --dry-run`, then reconcile with `hactl sync pull` and `git diff`. A forced push (--force) can overwrite remote edits.'
-        );
-      }
+        validatePlans(checks, flags.allowUnknownRefs);
+        return executePush(env, workspace, lock, ordered, checkLocal, flags.allowUnknownRefs);
+      },
+      active
+    );
+  });
+}
 
-      validatePlans(checks, flags.allowUnknownRefs);
-      return executePush(env, root, lock, ordered, flags.allowUnknownRefs);
-    },
-    active
-  );
+async function recheckLive(env: WriteEnv, step: Step, lock: SyncLock) {
+  const { kind, id } = step.op;
+  const target = syncKind(kind);
+  const planned = step.plan?.live;
+  const stable =
+    planned && !planned.absent ? target.sync.tracking?.stableId(planned) : lock[kind]?.[id]?.id;
+  const current = await locate(env, target, id, stable);
+  const live = current.live;
+  const matches =
+    !planned || planned.absent
+      ? live.absent
+      : !live.absent &&
+        live.hash === planned.hash &&
+        live.readOnly === planned.readOnly &&
+        target.sync.tracking?.stableId(live) === stable;
+  if (current.id !== id || !matches)
+    throw new ConflictError(
+      `${kind} "${id}" changed in Home Assistant after planning`,
+      'Review hactl sync status and preview again. --force cannot bypass a stale plan.'
+    );
 }
 async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan) {
   const previews = [];
@@ -86,9 +128,10 @@ async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan) {
 }
 async function executePush(
   env: WriteEnv,
-  root: string,
+  workspace: Workspace,
   lock: SyncLock,
   ordered: readonly Step[],
+  checkLocal: (op: Candidate) => Promise<void>,
   allowUnknownRefs = false
 ) {
   const operations: { kind: SyncKind; id: string; operation: string }[] = [];
@@ -96,7 +139,15 @@ async function executePush(
   /* eslint-disable no-await-in-loop -- Writes run one at a time in dependency order, stopping at the first failure. */
   for (const step of ordered) {
     const { op } = step;
+    let writing = false;
     try {
+      if (step.type === 'refresh' && !step.plan.live.absent) {
+        const old = lock[op.kind]?.[op.id];
+        const next = lockEntryOf(syncKind(op.kind), step.plan.live);
+        if (old?.hash === next.hash && old.id === next.id) continue;
+      }
+      if (step.type !== 'deferred') await recheckLive(env, step, lock);
+      await checkLocal(op);
       if (step.type === 'unlock') {
         delete lock[op.kind]?.[op.id];
       } else if (step.type !== 'refresh') {
@@ -108,13 +159,18 @@ async function executePush(
                 refSets: step.refSets
               })
             : step.plan;
-        if (step.type === 'deferred') validatePlans([ready], allowUnknownRefs);
+        if (step.type === 'deferred') {
+          validatePlans([ready], allowUnknownRefs);
+          await checkLocal(op);
+        }
         if (ready.operation === 'noop') {
           if (ready.live.absent === false) {
             (lock[op.kind] ??= {})[op.id] = lockEntryOf(syncKind(op.kind), ready.live);
           }
         } else {
+          writing = true;
           const { id: writtenId, back, extras } = await commitPlan(env, ready);
+          writing = false;
           if (extras['restartRequired'] === true) {
             restartRequired = true;
           }
@@ -135,9 +191,19 @@ async function executePush(
         // A noop still records the live hash: takeovers and same edits on both sides.
         (lock[op.kind] ??= {})[op.id] = lockEntryOf(syncKind(op.kind), step.plan.live);
       }
-      await writeLock(root, lock);
+      await checkLocal(op);
+      await workspace.save(lock);
     } catch (error) {
       if (error instanceof Error) {
+        if (
+          writing &&
+          (error instanceof UnreachableError ||
+            error instanceof TimeoutError ||
+            error instanceof SshFailedError)
+        ) {
+          error.message +=
+            '; write outcome uncertain. Inspect Home Assistant, hactl sync status and hactl sync push --dry-run before retrying.';
+        }
         error.message = `sync push failed at ${op.kind} "${op.id}" after ${operations.length} completed operation(s): ${error.message}`;
       }
       throw error;

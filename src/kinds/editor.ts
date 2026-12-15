@@ -249,7 +249,7 @@ const editorWrite = (
 
     read: (env, id) => editorRead(env, kind, id),
 
-    async prepare(_env, id, input, _live, referenceRules) {
+    async prepare(id, input, _live, referenceRules) {
       return {
         form: storedForm(kind, id, input),
         write: input,
