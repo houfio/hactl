@@ -12,7 +12,7 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
   docs: {
     brief: 'Create or update a context',
     fullDescription: page({
-      notice: `Saves a local profile. Select it with hactl ctx use, then run hactl ctx verify.`,
+      notice: `Saves a local profile without selecting it or testing the connection.`,
       examples: [
         `hactl ctx set home --url https://ha.example.com --install haos`,
         `hactl ctx set lab --url http://ha.example.com --install docker --container ha`
@@ -20,17 +20,14 @@ export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
       details: `Creating requires --url and --install: haos for Home Assistant OS, docker for Home
 Assistant Container. A docker context needs --container unless one is saved. Updating
 keeps values you do not supply, except switching to haos drops the container name.
-The command does not select the context or verify its connection.
+
 
 Context names start with a lowercase letter or digit and can also contain dashes.
 --url must be an HTTP or HTTPS base URL, optionally with a path, but without
 credentials, a query or a fragment. --no-ssh removes the SSH target and cannot be
 combined with --ssh.
 
-Prints the saved context as JSON (see \`hactl ctx list --help\` for its fields). A
-missing token adds a hint on standard error. Store the token with \`hactl ctx token-set\`
-and select the context with \`hactl ctx use\`. For a headless run set HACTL_CONTEXT
-and HACTL_TOKEN instead.`
+Returns the saved profile as JSON (see hactl ctx list --help). A missing token adds a hint on stderr. For the first example, run hactl ctx token-set home, hactl ctx use home, then hactl ctx verify. For headless use see hactl ctx --help.`
     })
   },
   parameters: {
@@ -38,7 +35,10 @@ and HACTL_TOKEN instead.`
       url: text('Home Assistant base URL', 'url'),
       install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
       container: text('Container name for docker, required if none is saved', 'name'),
-      ssh: text('SSH target for verification, e.g. operator@ha.example.com', 'target'),
+      ssh: text(
+        'SSH target for components and verification, e.g. operator@ha.example.com',
+        'target'
+      ),
       noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
     },
     positional: {

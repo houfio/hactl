@@ -66,7 +66,9 @@ function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
   const hasInput = input.type === 'dir' ? flags.dir !== undefined : flags.file !== undefined;
   if (hasInput === (flags.delete === true)) {
     throw new UsageError(
-      `apply ${kind.name} ${id} requires exactly one of ${inputFlag} or --delete`
+      kind.write.canDelete
+        ? `apply ${kind.name} ${id} requires exactly one of ${inputFlag} or --delete`
+        : `apply ${kind.name} ${id} requires ${inputFlag}`
     );
   }
 }

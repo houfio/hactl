@@ -10,7 +10,7 @@ export const searchCommand = buildCommand<SearchFlags, [string], HactlContext>({
   docs: {
     brief: 'Search Home Assistant resources by text',
     fullDescription: page({
-      notice: `Use the returned type and id with hactl related or inspect an ID with hactl get.`,
+      notice: `Use hactl get --help to match each result type to a collection. For links, see hactl related --help.`,
       examples: [
         `hactl search kitchen`,
         `hactl search "kitchen ceiling" --type entity`,

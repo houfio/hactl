@@ -17,7 +17,7 @@ export const logsCommand = buildCommand<LogFlags, [string | undefined], HactlCon
   docs: {
     brief: 'Print or follow Home Assistant logs',
     fullDescription: page({
-      notice: `Requires an admin token. Supervisor and app logs also require Supervisor.`,
+      notice: `Requires an admin token. Supervisor and app logs require Supervisor. --follow streams until Ctrl+C or a closed pipe.`,
       examples: [
         `hactl logs --lines 20`,
         `hactl logs --integration zha --follow`,

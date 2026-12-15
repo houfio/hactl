@@ -164,6 +164,7 @@ export type PullOutcome =
 
 /** The kind's sync side: folder layout, ordering and the lock/provides hooks. */
 interface KindSyncBase {
+  readonly representation: string;
   /** Folder under the workspace root that holds this kind's items. */
   readonly folder: string;
   /** Write rank: creates/updates ascending, deletes descending. */

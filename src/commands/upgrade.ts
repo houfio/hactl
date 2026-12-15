@@ -15,8 +15,7 @@ already-installed release replaces nothing. A downloaded binary must match
 GitHub's SHA-256 digest and report the expected version before replacing the
 current binary.
 
-Only works on a release binary and needs write access to its directory. No
-context is used. The GitHub lookup times out after 10 seconds and the download
+A non-binary install fails with not_a_binary. If the directory is not writable (upgrade_not_writable), reinstall in a directory you own. The GitHub lookup times out after 10 seconds and the download
 after 5 minutes. On success prints {"from", "to"} as JSON version strings, even
 when equal. Update an npm install with \`npm install -g hactl@latest\` instead.`
     })

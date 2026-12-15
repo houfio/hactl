@@ -434,6 +434,8 @@ ${resource.followUp}
     },
     sync: {
       folder: plural,
+      representation:
+        'Stored editor config as YAML. Use the config id, not the runtime entity ID. YAML-defined items cannot be exported.',
       order: syncOrder,
       ...(provides === undefined ? {} : { provides }),
       createsEntities: true

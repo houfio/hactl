@@ -28,8 +28,8 @@ import { watchCommand } from '../commands/watch.ts';
 import { HactlError, UsageError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import type { HactlContext } from './context.ts';
-import { errorMeanings, formatError } from './diagnostics.ts';
-import { helpIntegration, helpRow } from './help.ts';
+import { formatError } from './diagnostics.ts';
+import { helpIntegration } from './help.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
@@ -79,12 +79,12 @@ const root = buildRouteMap({
   },
   docs: {
     brief: 'Manage Home Assistant instances',
-    fullDescription: `Connect Home Assistant OS
+    fullDescription: `Connect Home Assistant OS (create a long-lived token in your HA profile first)
   hactl ctx set home --url https://ha.example.com --install haos
   hactl ctx token-set home
   hactl ctx use home
   hactl ctx verify
-Create a long-lived token in your profile. For containers see hactl ctx --help.
+For containers, SSH and profile selection see hactl ctx --help.
 
 Explore (read only)
   overview    Instance health and counts     search    Find IDs
@@ -116,12 +116,7 @@ Output and errors
 
 Headless use
   Set HACTL_CONTEXT to a saved profile. A non-empty HACTL_TOKEN overrides
-  its keychain token. See hactl ctx --help for selection rules.
-
-Error codes
-${Object.entries(errorMeanings)
-  .map(([code, meaning]) => helpRow(code, meaning))
-  .join('\n')}`
+  its keychain token. See hactl ctx --help for selection rules.`
   }
 });
 

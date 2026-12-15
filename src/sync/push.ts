@@ -60,7 +60,7 @@ export async function syncPush(
           `changed in Home Assistant since the lock recorded them: ${conflicts
             .map(({ op }) => `${op.kind} "${op.id}"`)
             .join(', ')}`,
-          'Run `hactl sync pull <kind> <id>` and inspect `git diff`, or pass --force.'
+          'Back up local work, review `hactl sync push --dry-run`, then reconcile with `hactl sync pull` and `git diff`. A forced push (--force) can overwrite remote edits.'
         );
       }
 

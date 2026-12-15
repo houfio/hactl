@@ -680,6 +680,7 @@ test('a targeted pull refuses to replace a locally edited file', async () => {
   assert.equal(result.exitCode, 1);
   assert.match(result.stderr, /conflict/);
   assert.match(result.stderr, /scripts\/wake_up\.yaml/);
+  assert.match(result.stderr, /outside the workspace and retry.*--force.*discard/);
   // File and lock entry are untouched.
   assert.equal(await readFile(file, 'utf8'), 'alias: Edited locally\nsequence: []\n');
   assert.equal(await readFile(lockPath(cwd), 'utf8'), lockBefore);
@@ -1392,6 +1393,10 @@ test('pull skips a renamed entity whose new id already has a file', async () => 
   const record = store.entities.find((e) => e['id'] === 'e9')!;
   record['entity_id'] = 'light.reading_lamp';
   await writeFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'name: Other\n');
+  const blocked = await run(['sync', 'pull', 'entity', 'light.lamp', '--force']);
+  assert.equal(blocked.exitCode, 1);
+  assert.match(blocked.stderr, /^conflict: .*\nhint: .*destination file.*lock entry/);
+  assert.doesNotMatch(blocked.stderr, /--force/);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {

@@ -22,7 +22,7 @@ export const restartCommand = buildCommand<RestartFlags, [], HactlContext>({
 
 Output: { restarted: true, seconds, version }. Seconds measures the time from the call to the first RUNNING response.
 
-A refused restart fails with ha_error. --timeout covers the entire restart (default 300 seconds). On timeout check the last reported state and hactl logs before trying again.`
+A refused restart fails with ha_error. --timeout starts when the restart call is sent (default ${defaultTimeout} seconds). On timeout check the last reported state and hactl logs before trying again.`
     })
   },
   parameters: {

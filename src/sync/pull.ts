@@ -116,7 +116,11 @@ async function pullItem(
         reason: occupied
           ? `${name} "${id}" was renamed to "${at.id}" in Home Assistant, but "${itemPath(name, at.id)}" is taken`
           : `${name} "${id}" was renamed to "${at.id}" in Home Assistant, but "${itemPath(name, id)}" has local edits`,
-        ...(occupied ? { hint: 'Move or delete the other file (or its lock entry) first.' } : {})
+        ...(occupied
+          ? {
+              hint: 'Inspect the destination file and its lock entry. Resolve the name collision before retrying.'
+            }
+          : {})
       };
     }
     await mkdir(dir, { recursive: true });
@@ -188,7 +192,8 @@ export async function syncPull(
         if (wanted !== undefined) {
           throw new ConflictError(
             outcome.reason,
-            outcome.hint ?? 'Commit or stash them, or pass --force.'
+            outcome.hint ??
+              'Move the edited item outside the workspace and retry. Use --force only to discard local edits.'
           );
         }
         skipped.push(target);

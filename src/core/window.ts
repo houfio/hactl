@@ -94,7 +94,7 @@ export const windowHelp = `--since and --until bound the window. Each accepts a 
 now (a whole number with s, m, h or d, such as 30m or 7d), a date like
 2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00,
 local time unless it carries Z or an offset. The end defaults to now and may be
-in the future. Without --since the window is the last hour. An unreadable
+in the future. Omit --since to start one hour before the chosen end. An unreadable
 value, a future start or a start not before the end fails usage_error.`;
 
 /** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */

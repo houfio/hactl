@@ -11,7 +11,7 @@ export const tracesCommand = buildCommand<
   docs: {
     brief: 'Read automation and script runs',
     fullDescription: page({
-      notice: `Requires an admin token. Stored variables can contain credentials.`,
+      notice: `Use the entity ID, not the editor config ID. Requires an admin token. Stored variables can contain credentials.`,
       examples: [
         `hactl traces automation.evening`,
         `hactl traces automation.evening last --summary`,

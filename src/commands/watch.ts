@@ -20,7 +20,7 @@ export const watchCommand = buildCommand<WatchFlags, [], HactlContext>({
   docs: {
     brief: 'Stream live events as one JSON line each',
     fullDescription: page({
-      notice: `Read only. Stop with Ctrl+C, --count or --timeout.`,
+      notice: `Streams NDJSON until Ctrl+C or a closed pipe. Bound it with --count, --timeout or --until.`,
       examples: [
         `hactl watch --count 5`,
         `hactl watch --entity light.desk --until on --timeout 1m`,

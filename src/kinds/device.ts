@@ -103,6 +103,8 @@ from the device's identifiers), "via" (the parent device's ID, for one behind a
 bridge) and "entryType" (e.g. "service"). Unavailable fields are omitted. An ID adds
 "labels" when available and "disabled": true if the device is disabled.
 
+Use a domain with hactl get integrations --domain <domain> to find config entry IDs.
+
 --area keeps devices assigned to that area. An unknown area fails with not_found.
 --limit caps the list. --count prints {"count": n} for all matches. Neither can be used
 with an ID, and they cannot be combined.

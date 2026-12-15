@@ -637,6 +637,8 @@ works with a domain, and they cannot be combined.`,
   },
   sync: {
     folder: 'custom_components',
+    representation:
+      'Pull mirrors the remote directory. Push mirrors it back, removing omitted files. Restart separately after component changes.',
     order: 10,
     item: '<domain>',
     lockHash: (live) => live.hash,

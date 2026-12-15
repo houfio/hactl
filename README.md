@@ -123,8 +123,10 @@ new id.
 
 The lock hashes guard both directions — push refuses with `conflict` when an
 item changed or vanished in Home Assistant since its hash was recorded, and a
-targeted pull refuses to replace a locally edited file. Resolve with
-`sync pull <kind> <id>` and `git diff`, or pass `--force` to overwrite anyway.
+targeted pull refuses to replace a locally edited file. Move the edited item
+outside the workspace, retry the pull and compare the two versions. Committing
+alone does not change the lock hash. A forced pull can discard local edits;
+it cannot resolve an occupied rename destination. See `hactl sync pull entity --help`.
 `sync push --dry-run` previews everything and marks conflicts. Before its first
 write, push also has Home Assistant validate automation and script configs:
 the problems show as `errors` in the preview and stop the push with
@@ -185,7 +187,7 @@ hactl get entities --domain light
 ```
 
 Start with `hactl --help`, or add `--help` to any command or command group for
-details.
+details. `hactl --help-all` includes the complete error reference.
 
 ## Local Home Assistant for manual testing
 

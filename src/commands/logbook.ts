@@ -9,7 +9,7 @@ export const logbookCommand = buildCommand<LogbookFlags, [], HactlContext>({
   docs: {
     brief: 'Read logbook entries over a time window',
     fullDescription: page({
-      notice: `Read activity. For continuous sensor values, use hactl history.`,
+      notice: `Defaults to the last hour. For continuous sensor values, use hactl history.`,
       examples: [
         `hactl logbook`,
         `hactl logbook --entity light.kitchen --since 24h`,

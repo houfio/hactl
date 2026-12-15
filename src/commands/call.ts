@@ -45,7 +45,7 @@ export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
         `hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'`,
         `hactl call script.report --response`
       ],
-      details: `Find service IDs with
+      details: `Find service IDs and accepted --data fields with
 \`hactl get services\`. A service Home Assistant marks as requiring a response,
 such as weather.get_forecasts or calendar.get_events, is called and its
 response data printed, as with --response. Reloading an integration is a
@@ -66,7 +66,7 @@ with \`hactl watch --entity <id> --until <state> --timeout <duration>\`.
 service whose "response" is "optional"; on a service that returns none it fails
 ha_error with Home Assistant's message.
 
---dry-run calls nothing. It checks targets, then prints {"service", "data",
+--dry-run does not invoke the service or validate its data. It checks targets, then prints {"service", "data",
 "entities"}: the ID, the data that would be sent and the resolved entity IDs
 sorted, group and scene members included. "data" is omitted when empty.
 --dry-run cannot combine with --response.

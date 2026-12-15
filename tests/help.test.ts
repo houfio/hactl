@@ -4,7 +4,8 @@ import { buildApplication, run, type Command, type RouteMap } from '@stricli/cor
 import { app } from '../src/cli/app.ts';
 import type { HactlContext } from '../src/cli/context.ts';
 import { errorMeanings } from '../src/cli/diagnostics.ts';
-import { writableKinds } from '../src/kinds/index.ts';
+import { writableKinds, syncKinds, syncKind } from '../src/kinds/index.ts';
+import { itemPath, validId } from '../src/sync/workspace.ts';
 import { hactl, tempDir } from './helpers.ts';
 
 type Target = Command<HactlContext> | RouteMap<HactlContext>;
@@ -82,6 +83,8 @@ function checkPage(target: Target, path: string[]) {
       checkPage(entry.target, [...path, entry.name.original]);
   } else if (path.join(' ') === 'apply') {
     for (const kind of Object.keys(writableKinds)) checkPage(target, [...path, kind]);
+  } else if (path.join(' ') === 'sync pull') {
+    for (const kind of syncKinds) checkPage(target, [...path, kind]);
   }
 }
 checkPage(app.root, []);
@@ -91,6 +94,17 @@ test('help explains the choices between related workflows', async () => {
   const ctx = await read('ctx');
   assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
   assert.match(ctx, /--install docker --container/);
+  assert.match(await read('ctx', 'set'), /ctx token-set home.*ctx use home.*ctx verify/);
+  assert.match(await read('ctx', 'token-set'), /HACTL_CONTEXT.*HACTL_TOKEN/);
+  assert.match(await read('get', 'integrations'), /entry ID.*domain.*hactl related integration/);
+  assert.match(await read('get', 'devices'), /domains.*hactl get integrations --domain/);
+  assert.match(await read('search'), /default 20/);
+  assert.match(await read('apply', 'entity'), /Omitted fields are preserved/);
+  assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
+  assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);
+  const device = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
+  assert.match(device.stderr, /requires --file/);
+  assert.doesNotMatch(device.stderr, /--delete/);
   assert.match(
     await read('get', 'automations'),
     /without a config ID.*hactl apply automation.*hactl traces/
@@ -108,12 +122,17 @@ test('help explains the choices between related workflows', async () => {
   assert.match(await read('sync', 'push'), /omitted fields are cleared.*rename.*completed count/i);
 });
 
-test('root setup precedes reference material and describes every error', async () => {
+test('short root help points to the complete offline error reference', async () => {
   const home = await tempDir();
   const { stdout } = await hactl(['--help'], { home });
   assert.match(stdout.split('\n').slice(0, 24).join('\n'), /hactl ctx verify/);
   for (const key of [
-    ...Object.keys(errorMeanings),
+    '--help-all',
+    '--version',
+    'watch',
+    'logs',
+    'template',
+    '--dry-run',
     'HACTL_CONTEXT',
     'HACTL_TOKEN',
     'NDJSON',
@@ -124,9 +143,60 @@ test('root setup precedes reference material and describes every error', async (
     'sync push'
   ])
     assert.ok(stdout.includes(key), key);
-  assert.ok(stdout.indexOf('Change Home Assistant') < stdout.indexOf('Error codes'));
-  assert.match((await hactl(['-H'], { home })).stdout, /--help-all/);
+  assert.ok(stdout.trimEnd().split('\n').length <= 48);
+  assert.doesNotMatch(stdout, /Error codes|internal_error/);
+  const extended = await offline(['--help-all']);
+  assert.equal(extended, await offline(['-H']));
+  assert.ok(extended.indexOf('Change Home Assistant') < extended.indexOf('Error codes'));
+  for (const line of extended.split('\n')) assert.ok(line.length <= 80, line);
+  for (const [code, meaning] of Object.entries(errorMeanings)) {
+    assert.ok(extended.replace(/\s+/g, ' ').includes(`${code} ${meaning}`), code);
+  }
   assert.match((await hactl(['ctx', 'set', '--help'], { home })).stdout, /--no-ssh/);
+});
+
+test('pull help follows the workspace contract and fails offline for unsupported kinds', async () => {
+  const general = await offline(['sync', 'pull', '--help']);
+  assert.match(general, /hactl sync pull <kind> --help/);
+  assert.equal(await offline(['sync', 'pull', '--force', '--help']), general);
+  await Promise.all(
+    syncKinds.map(async (name) => {
+      const kind = syncKind(name);
+      const id = kind.write.exampleId;
+      assert.ok(validId(kind, id));
+      assert.ok(general.includes(name));
+      const args = ['sync', 'pull', name];
+      const help = await offline([...args, '-h']);
+      assert.equal(help, await offline([...args, '--help']));
+      for (const fact of [
+        `hactl get ${kind.plural}`,
+        itemPath(name, id),
+        'hactl-lock.json',
+        '--force',
+        'conflict',
+        '--dry-run'
+      ])
+        assert.ok(help.includes(fact), fact);
+      const text = help.replace(/\s+/g, ' ');
+      if (kind.sync.keep) assert.match(text, /never creates or deletes/);
+      if (kind.sync.tracking) assert.match(text, /registry.*rename/);
+      if (kind.sync.fileInput) assert.match(text, /omitted fields are cleared/);
+      if (kind.write.usesSsh) {
+        assert.match(text, /SSH.*mirror.*omitted files/i);
+        assert.doesNotMatch(text, /YAML|\.yaml/);
+      }
+    })
+  );
+  const home = await tempDir();
+  await Promise.all(
+    ['service', 'integration', 'missing'].map(async (name) => {
+      const result = await hactl(['sync', 'pull', name, '--help'], { home });
+      assert.equal(result.stdout, '');
+      assert.equal(result.exitCode, -4);
+      assert.match(result.stderr, /^usage_error: .*\nhint: See hactl sync pull --help/);
+      assert.ok(result.stderr.includes(name));
+    })
+  );
 });
 
 test('help respects escaped arguments and does not mistake a flag value for a kind', async () => {

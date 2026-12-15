@@ -1,5 +1,6 @@
-import { kinds } from '../kinds/index.ts';
+import { kinds, syncKind, type SyncKind } from '../kinds/index.ts';
 import type { Writable } from '../kinds/kind.ts';
+import { itemPath } from '../sync/workspace.ts';
 import { page } from './page.ts';
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
@@ -25,6 +26,33 @@ export function capabilityTable(): string {
       .join('  ')
       .trimEnd();
   return [line(header), ...rows.map(line)].join('\n');
+}
+
+export function pullHelp(name: SyncKind) {
+  const { plural, sync, write, withReader } = syncKind(name);
+  const id = write.exampleId;
+  const details = [
+    `ID: ${withReader((get) => get.idBrief)}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
+    `Path: ${itemPath(name, id)} in the current directory. ${sync.representation}`,
+    'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
+    'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
+    sync.tracking &&
+      'Requires a registry entry. Pull follows renames by registry ID. Resolve an occupied destination first, even with --force. Rename in HA, not via entityId in the file.',
+    sync.keep
+      ? 'Sync never creates or deletes these records. A missing locked file blocks push.'
+      : 'Removing a locked item from the workspace can delete it in HA on push.',
+    'Review with git diff and hactl sync push --dry-run before pushing.'
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+  return {
+    flags: ['force'],
+    text: `Export one ${name} to the workspace
+
+Usage: hactl sync pull ${name} <id> [--force]
+
+${page({ examples: [`hactl sync pull ${name} ${id}`], notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`, details })}`
+  };
 }
 
 export function applyHelp({ name, plural, write }: Writable) {

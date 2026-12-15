@@ -126,6 +126,7 @@ const folders: Record<RegistryKind, string> = {
 /** The sync spec of the registry kinds; `order` is its write rank. */
 export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
   folder: folders[kind],
+  representation: `Registry metadata as YAML (${fieldDefs[kind].map((field) => field.file).join(', ')}). Push replaces the record: omitted fields are cleared.`,
   order,
   fileInput: registryFileInput(kind),
   ...(creatable.has(kind) ? { provides: (id: string) => [{ kind, id }] } : {}),

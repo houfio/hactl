@@ -9,12 +9,9 @@ export const verifyCommand = buildCommand<{}, [], HactlContext>({
     brief: 'Verify connections and install type for the active context',
     fullDescription: page({
       examples: [`hactl ctx verify`],
-      details: `Checks that /api/config answers without a redirect and accepts the token, that the
-install type matches (the hassio component for haos, its absence for docker, a
-mismatch fails with install_mismatch), and that WebSocket authentication works. With
-an SSH target it also checks noninteractive login with a known host key and a readable
-/config/.HA_VERSION. For docker, inside a running container your SSH user may inspect.
-Without an SSH target those checks are skipped. Checks stop at the first failure.
+      details: `Checks HTTP authentication without redirects, install type (hassio must be present for haos and absent for docker), then WebSocket authentication. Checks stop at the first failure. For install_mismatch, check the URL and install type with hactl ctx list before editing the profile.
+
+SSH is tested only if configured. It needs a known host key, noninteractive login and a readable /config/.HA_VERSION. For docker, the SSH user must be able to inspect and execute commands in the running container.
 
 Prints {"http": true, "websocket": true} as JSON, plus "ssh": true when SSH is
 configured. \`hactl overview\` reports the instance's state.`

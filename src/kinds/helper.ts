@@ -467,7 +467,7 @@ Pass "hash" as --if-hash <sha256> to \`hactl apply helper <domain>.<id>\`.
 
 Review the output before sharing it.`,
     examples: [`hactl get helpers`, `hactl get helpers input_number.target_temp`],
-    idBrief: 'Helper id <domain>.<id> from `hactl get helpers`',
+    idBrief: 'Helper ID in <domain>.<id> form',
     list: async (env) =>
       (await listHelpers(env.session)).map((entry) =>
         compact({
@@ -497,6 +497,8 @@ Review the output before sharing it.`,
   },
   sync: {
     folder: 'helpers',
+    representation:
+      'Stored settings of a UI-created helper as YAML without id. Use the helper id, not its runtime entity.',
     order: 3,
     item: '<domain>.<id>',
     provides: (id) => [{ kind: 'entity', id }],

@@ -373,7 +373,7 @@ Review the output before sharing it.`,
       `hactl get dashboards --limit 5`,
       `hactl get dashboards energy-overview`
     ],
-    idBrief: 'Dashboard URL path from `hactl get dashboards`',
+    idBrief: 'Dashboard URL path',
     idPlaceholder: 'url-path',
     list: async (env) => {
       await assertNotRecoveryMode(env.session);
@@ -405,5 +405,11 @@ Review the output before sharing it.`,
     input: { type: 'file', example: 'title: Wall panel' },
     ...dashboardWrite
   },
-  sync: { folder: 'dashboards', order: 9, item: '<url-path>' }
+  sync: {
+    folder: 'dashboards',
+    representation:
+      'Storage dashboard settings and saved body as YAML. Use the URL path of a named dashboard, not the default or a YAML dashboard.',
+    order: 9,
+    item: '<url-path>'
+  }
 });

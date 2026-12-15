@@ -9,7 +9,7 @@ export const historyCommand = buildCommand<HistoryFlags, string[], HactlContext>
   docs: {
     brief: 'Read recorded state changes of entities over a time window',
     fullDescription: page({
-      notice: `Read recorded states. For events and causes, use hactl logbook.`,
+      notice: `Defaults to the last hour. For events and causes, use hactl logbook.`,
       examples: [
         `hactl history sensor.kitchen_temp`,
         `hactl history sensor.kitchen_temp --since 7d --attributes`,

@@ -18,9 +18,7 @@ It reads stdin to EOF and drops one trailing line ending. Empty input and --toke
 rejected. The token is stored for the named context without checking it against Home
 Assistant.
 
-Prints the context as JSON with its token status (see \`hactl ctx list --help\`), never
-the token. A set HACTL_TOKEN still wins over the stored one. Unset it to test the
-keychain token with \`hactl ctx verify\`.`
+Returns the profile and token status as JSON, never the token. HACTL_CONTEXT selects the profile; a non-empty HACTL_TOKEN overrides its saved token. To test the example, unset HACTL_TOKEN and run HACTL_CONTEXT=home hactl ctx verify.`
     })
   },
   parameters: {

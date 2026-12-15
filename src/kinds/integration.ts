@@ -263,6 +263,8 @@ entries. Fields: "id", "domain", "title", "state", "reason" and "disabled", when
 available. With an entry ID, prints one object plus "source", "supportsUnload" and
 "supportsReconfigure". An ID not found after filtering fails with not_found.
 
+Pass the entry ID, not the domain, to hactl related integration <id>.
+
 --domain and --status match exact values and combine. No matches give []. --limit
 caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
 cannot be combined.
@@ -275,7 +277,7 @@ no config entry diagnostics.`,
     examples: [
       `hactl get integrations --status setup_error`,
       `hactl get integrations --domain mqtt --count`,
-      `hactl get integrations 01Jexample --diagnostics`
+      `hactl get integrations 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --diagnostics`
     ],
     idBrief: 'Config entry ID',
     flags: {
