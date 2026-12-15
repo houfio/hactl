@@ -51,7 +51,7 @@ const layoutItems = syncKinds.map((name) => {
 const layout = wrapText(
   `The workspace is the current directory: ${joinAnd(
     layoutItems
-  )}. Each file holds what \`hactl apply --file\` accepts for its kind, and storage configs cannot use \`!secret\`, so pulled files may hold credentials such as webhook IDs. Registry files — areas, floors, labels, devices and entities — describe the whole record: a field the file omits is cleared on push, and \`entityId\` is refused (renames happen in Home Assistant or with \`hactl apply entity\`). \`hactl-lock.json\` holds \`version: 1\` and \`items\` mapping each managed kind and id to a \`{ "hash" }\` entry — the sha256 of its file form as last pulled or pushed — plus \`"id"\`, the internal registry id, for entities so a rename in Home Assistant can be followed. The lock is how sync sees edits made on the other side. Remove an ID from the lock by hand to stop managing it; every other file is ignored. Without \`hactl-lock.json\` the directory is not a workspace: a bare pull, or a push with no item files, fails with config_error — \`hactl sync pull <kind> <id>\` starts one. Committing a \`.hactl.json\` ("context") in the workspace pins the target context for every clone.`,
+  )}. Each file holds what \`hactl apply --file\` accepts for its kind, and storage configs cannot use \`!secret\`, so pulled files may hold credentials such as webhook IDs. Registry files — areas, floors, labels, devices and entities — describe the whole record: a field the file omits is cleared on push, and \`entityId\` is refused (renames happen in Home Assistant or with \`hactl apply entity\`). \`hactl-lock.json\` holds \`version: 1\` and \`items\` mapping each managed kind and id to a \`{ "hash" }\` entry — the sha256 of its file form as last pulled or pushed — plus \`"id"\`, the internal registry id, for entities so a rename in Home Assistant can be followed. The lock is how sync sees edits made on the other side. To stop managing an item, move its file or directory outside the workspace and remove its lock entry before pushing. An unlocked file can take ownership again. A missing locked file can delete the live item or fail for protected records. Without \`hactl-lock.json\` the directory is not a workspace: a bare pull, or a push with no item files, fails with config_error — \`hactl sync pull <kind> <id>\` starts one. Committing a \`.hactl.json\` ("context") in the workspace pins the target context for every clone.`,
   80
 );
 
@@ -172,8 +172,8 @@ planned non-noop operations as a JSON array of
 reports them, adding "conflict": true to each one push would refuse and
 "pending": true to an entity write planned again right before it runs.
 
-  hactl sync push
-  hactl sync push --dry-run`
+  hactl sync push --dry-run
+  hactl sync push`
   },
   parameters: {
     flags: {

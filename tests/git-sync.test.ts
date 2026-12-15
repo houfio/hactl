@@ -539,7 +539,7 @@ async function invalidAutomationWorkspace(
   await mkdir(join(cwd, 'automations'), { recursive: true });
   await writeFile(
     join(cwd, 'automations', 'bad.yaml'),
-    'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
+    'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n  - action: light.turn_on\n    entity_id: light.nonexistent\n'
   );
   await writeLock(cwd, {});
 }
@@ -571,6 +571,7 @@ test('push --dry-run lists the automation validation errors', async () => {
   assert.equal(result.exitCode, 0, result.stderr);
   const preview = result.json() as Record<string, unknown>[];
   const automation = preview.find((entry) => entry['kind'] === 'automation');
+  assert.partialDeepStrictEqual(automation?.['issues'], [{ reference: 'light.nonexistent' }]);
   assert.deepEqual(automation?.['errors'], [
     { path: 'actions[0].repeat.alias', message: 'not a valid option' }
   ]);
@@ -601,6 +602,16 @@ test('push stops at the first failure, naming the item and the completed count',
   assert.equal(store.configs.has('script:z_last'), false);
   // The first create was already locked.
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a_first']);
+  assert.equal(result.stdout, '');
+  fetch.respond = respond;
+  store.events.length = 0;
+  const retry = await run(['sync', 'push']);
+  assert.equal(retry.exitCode, 0, retry.stderr);
+  assert.deepEqual(
+    store.events.filter((e) => e.startsWith('POST')),
+    ['POST script:fails', 'POST script:z_last']
+  );
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a_first', 'fails', 'z_last']);
 });
 
 test('push updates a component and reports restartRequired', async () => {

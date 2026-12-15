@@ -2,9 +2,9 @@
 
 ## 1. Pin observable behaviour and fix misleading guidance
 
-- [ ] 1.1 Extend CLI fixtures for missing coverage of no-op hash guards, validation versus reference failures and interrupted pushes. Assert request order, stderr codes, stdout and persisted progress, not implementation calls.
-- [ ] 1.2 Fix hash-conflict hints for files, stdin, directories and deletes. Trigger each conflict with test adapters and verify the recommended preview parses with the original input and writes nothing.
-- [ ] 1.3 Correct sync ownership guidance and put dry-run examples first. Test group and push help against unlocked takeover, missing locked files and protected records in the git-sync suite.
+- [x] 1.1 Extend CLI fixtures for missing coverage of no-op hash guards, validation versus reference failures and interrupted pushes. Assert request order, stderr codes, stdout and persisted progress, not implementation calls.
+- [x] 1.2 Fix hash-conflict hints for files, stdin, directories and deletes. Trigger each conflict with test adapters and verify the recommended preview parses with the original input and writes nothing.
+- [x] 1.3 Correct sync ownership guidance and put dry-run examples first. Test group and push help against unlocked takeover, missing locked files and protected records in the git-sync suite.
 
 ## 2. Isolate process and transport dependencies
 

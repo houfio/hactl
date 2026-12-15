@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { join } from 'node:path';
 import { describe, it } from 'node:test';
-import { setup } from './helpers.ts';
+import { setup, tree } from './helpers.ts';
 
 const automationFile = `alias: Kitchen motion
 triggers:
@@ -12,6 +13,35 @@ actions:
 `;
 
 describe('apply editor configs', () => {
+  it('does not rewrite an identical item even with a stale guard', async () => {
+    const { run, fetch } = await setup();
+    const args = ['apply', 'automation', 'a', '--file', '-'];
+    await run(args, automationFile);
+    fetch.requests.length = 0;
+    const result = await run([...args, '--if-hash', '0'.repeat(64)], automationFile);
+    assert.equal(result.stderr, '');
+    assert.equal(JSON.parse(result.stdout).operation, 'noop');
+    assert.ok(!fetch.requests.some((r) => r.init?.method === 'POST'));
+  });
+
+  it('explains how to preview the original input after a conflict', async () => {
+    const { run, store } = await setup();
+    const args = ['apply', 'automation', 'a'];
+    await run([...args, '--file', '-'], automationFile);
+    const changed = automationFile.replace('Kitchen motion', 'Updated');
+    const path = join(await tree({ 'new.yaml': changed }), 'new.yaml');
+    /* eslint-disable no-await-in-loop -- Each conflict and preview share the same instance. */
+    for (const input of [['--file', path], ['--file', '-'], ['--delete']]) {
+      const result = await run([...args, ...input, '--if-hash', '0'.repeat(64)], changed);
+      assert.match(result.stderr, /^conflict:.*\nhint: .*--dry-run/);
+      assert.ok(result.stderr.includes(input[0]!));
+      if (input[1] === '-') assert.match(result.stderr, /again/);
+      const preview = await run([...args, ...input, '--dry-run'], changed);
+      /* eslint-enable no-await-in-loop */
+      assert.equal(preview.exitCode, 0, preview.stderr);
+      assert.partialDeepStrictEqual(store.configs.get('automation:a'), { alias: 'Kitchen motion' });
+    }
+  });
   it('creates an automation, then reports noop for the same file', async () => {
     const { run, store } = await setup();
     const created = await run(

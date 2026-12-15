@@ -103,6 +103,14 @@ test('sync help documents the layout, the lock and the push caveats', async () =
     /floors, labels, areas, helpers, scripts, scenes, automations,\s*devices, entities, dashboards, components/
   );
   const overview = await hactl(['sync', '--help'], { home });
+  for (const page of [overview, push]) {
+    assert.match(page.stdout, /unlocked file can take ownership/);
+    assert.match(page.stdout.replace(/\s+/g, ' '), /missing locked file can delete/);
+    assert.ok(
+      page.stdout.indexOf('  hactl sync push --dry-run') <
+        page.stdout.indexOf('  hactl sync push\n')
+    );
+  }
   assert.match(overview.stdout, /never invokes Git/);
   const pull = await hactl(['sync', 'pull', '--help'], { home });
   assert.match(pull.stdout, /changes only\s+this machine/);

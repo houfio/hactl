@@ -236,7 +236,7 @@ async function applyItem(
   ) {
     throw new ConflictError(
       `${kind.name} "${id}" changed since the --if-hash hash was read`,
-      `Preview it again with \`hactl apply ${kind.name} ${id} --dry-run\`.`
+      `Repeat with ${flags.delete ? '--delete' : flags.dir !== undefined ? 'the same --dir' : flags.file === '-' ? '--file - (pipe the input again)' : 'the same --file'} and --dry-run, omitting --if-hash.`
     );
   }
   if (operation === 'noop') {

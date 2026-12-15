@@ -60,6 +60,16 @@ describe('apply component', () => {
     const { run, ssh } = await componentSetup();
     remote(ssh, { 'manifest.json': '{"domain":"my_int"}', 'legacy.py': 'old\n' });
     const dir = await tree(files);
+    const stale = await run([
+      'apply',
+      'component',
+      'my_int',
+      '--dir',
+      dir,
+      '--if-hash',
+      '0'.repeat(64)
+    ]);
+    assert.match(stale.stderr, /^conflict:.*\nhint: .*--dir.*--dry-run/);
     const result = await run(['apply', 'component', 'my_int', '--dir', dir, '--dry-run']);
     const body = JSON.parse(result.stdout);
     assert.partialDeepStrictEqual(body, { operation: 'update', kind: 'component' });
