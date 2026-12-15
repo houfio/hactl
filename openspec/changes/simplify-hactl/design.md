@@ -12,7 +12,17 @@ At `da9acfe`, tracked TypeScript totals 12,531 lines in 99 source files and 9,23
 
 ## Decisions
 
-### Review tests before changing the implementation
+### Establish an equivalent behavioural reference first
+
+The 17 active specifications contain 133 requirements, 324 scenarios and 20,294 whitespace-delimited words. Review all of them, but edit only where clarity improves. Keep archives as historical records.
+
+Give each shared rule one owner. For example, keep general help content in the CLI Help requirement and ordering in Examples before reference. Follow history's link to logbook for shared window semantics rather than repeating defaults. Keep local exceptions explicit. Use tables when they make combinations easier to check, especially precedence and conflicts. Do not collapse targeted pull failures, bare pull skips and occupied rename destinations into one force rule.
+
+Compare each edited requirement and scenario against its original in Git, including defaults, negative guarantees, conditions, exact outputs and examples that add obligations. Retain at least one meaningful scenario per requirement. Check links after heading changes. If the original, tests and implementation disagree, flag the discrepancy and leave the disputed rule intact. Strict validation checks structure, not equivalence.
+
+Commit the verified editorial changes before editing application code. Then run the original suite against the refactor before pruning tests. This keeps an independent reference at each phase without a second change or archive.
+
+### Review tests before pruning
 
 Review every suite, including generated cases, helpers and type assertions. For each test identify a plausible fault, what would fail and whether a cheaper existing test already detects it. Judge overlapping tests by the distinct boundary they exercise, not by the number of lines they share.
 
@@ -37,6 +47,8 @@ Run existing tests against refactored behaviour before removing redundant covera
 - **Fixtures:** Start with repeated entity rename setup and divergent edit cases in `git-sync.test.ts`. Share setup, not the action or expected outcome. Keep the initial on-disk state, triggering change and assertions visible. Remove helpers made unused by pruning.
 
 ### Project guidance
+
+Include specification economy: describe observable behaviour, define shared rules once, keep distinct scenarios and explicit safety guarantees, and prefer clear structure over word-count goals. Refactors alone do not justify changing behavioural requirements.
 
 Add a short section to `AGENTS.md`: prefer simple local code; justify abstractions by duplication, invariants or independent responsibilities; avoid speculative helpers or files for symmetry; aim for neutral or negative source growth in refactors and explain significant increases. Keep tests for distinct regressions, not implementation mirrors. Report source and test deltas separately after substantial changes. No hard quotas.
 
