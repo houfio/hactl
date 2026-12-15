@@ -1,18 +1,15 @@
 import { stripVTControlCharacters } from 'node:util';
 import { type } from 'arktype';
-import { causeMessage } from '../core/errors.ts';
 import {
+  causeMessage,
   AdminRequiredError,
   HaCommandError,
   HaError,
   NotFoundError,
   UnreachableError
 } from '../core/errors.ts';
-import { getConfig } from '../ha/http.ts';
-import { parseResult, withHa } from '../ha/http.ts';
-import type { ConnectionEnv } from '../ha/http.ts';
-import type { HttpResponse } from '../ha/stream.ts';
-import type { HttpStream } from '../ha/stream.ts';
+import { getConfig, parseResult, withHa, type ConnectionEnv } from '../ha/http.ts';
+import type { HttpResponse, HttpStream } from '../ha/stream.ts';
 import { openHaUnlessClosed, type HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import { baseUrl } from '../local/contexts.ts';

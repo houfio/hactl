@@ -1,8 +1,10 @@
+import type { ConnectionEnv } from '../ha/http.ts';
 import type { SshRunner } from '../ha/ssh.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import type { Reference } from './store.ts';
 
+export type ResourceEnv = ConnectionEnv & ApplyEnv['context'];
 /** Everything a kind's write methods need besides their own arguments. */
 export interface ApplyEnv {
   readonly context: {

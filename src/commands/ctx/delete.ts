@@ -3,11 +3,7 @@ import type { HactlContext } from '../../cli/context.ts';
 import { printJson } from '../../cli/context.ts';
 import { contextNameParameter } from '../../cli/flags.ts';
 import { page } from '../../cli/page.ts';
-import { loadContexts, requireContext, saveContexts } from '../../local/contexts.ts';
-import { loadEntry } from '../../local/entry.ts';
-import { NoKeychainError } from '../../local/keychain/index.ts';
-import { configFolder } from '../../local/paths.ts';
-import { clearGlobalContext } from '../../local/settings.ts';
+import { deleteContext } from '../../operations/profiles.ts';
 
 export const deleteCommand = buildCommand<{}, [string], HactlContext>({
   docs: {
@@ -31,23 +27,6 @@ context as JSON as it was before deletion (see \`hactl ctx list --help\`).`
     }
   },
   async func(_flags, name) {
-    const folder = configFolder(this.env, this.homedir);
-    const contexts = await loadContexts(folder);
-    const entry = await loadEntry(this, requireContext(contexts, name));
-
-    try {
-      await this.keychain.delete(name);
-    } catch (exc) {
-      // Without a keychain, hactl cannot have stored a token for this context.
-      if (!(exc instanceof NoKeychainError)) {
-        throw exc;
-      }
-    }
-    await saveContexts(
-      folder,
-      contexts.filter((definition) => definition.name !== name)
-    );
-    await clearGlobalContext(folder, name);
-    printJson(this, entry);
+    printJson(this, await deleteContext(this, name));
   }
 });

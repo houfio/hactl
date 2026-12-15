@@ -1,20 +1,8 @@
 import { buildCommand } from '@stricli/core';
-import { type } from 'arktype';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
-import { ConfigInvalidError, HaError } from '../core/errors.ts';
-import { getConfig, getJson } from '../ha/http.ts';
-import { resolveActiveContext } from '../local/active.ts';
-
-const checkTimeoutMs = 60_000;
-
-/** HA's `check_config` answer; errors and warnings are each one text, one message per line. */
-const checkResult = type({
-  result: "'valid' | 'invalid'",
-  'errors?': 'string | null',
-  'warnings?': 'string | null'
-});
+import { checkConfig } from '../operations/check.ts';
 
 export const checkCommand = buildCommand<{}, [], HactlContext>({
   docs: {
@@ -37,31 +25,6 @@ homeassistant.restart\` sends one and \`hactl restart\` waits it out.`
   },
   parameters: {},
   async func() {
-    const active = await resolveActiveContext(this);
-    const config = await getConfig(this.fetch, active);
-    if (!config.components.includes('config')) {
-      throw new HaError('the instance has no `config` integration, so it cannot check its YAML');
-    }
-    const body = await getJson(this.fetch, active, '/api/config/core/check_config', {
-      method: 'POST',
-      timeoutMs: checkTimeoutMs,
-      onTimeout: 'timeout'
-    });
-    const result = checkResult(body);
-    if (result instanceof type.errors) {
-      throw new HaError('/api/config/core/check_config did not answer like Home Assistant');
-    }
-    if (result.result === 'invalid') {
-      throw new ConfigInvalidError(
-        result.errors
-          ? `the configuration is not valid: ${result.errors}`
-          : 'the configuration is not valid',
-        'Fix the YAML configuration and run `hactl check` again.'
-      );
-    }
-    printJson(this, {
-      valid: true,
-      ...(result.warnings ? { warnings: result.warnings } : {})
-    });
+    printJson(this, await checkConfig(this));
   }
 });

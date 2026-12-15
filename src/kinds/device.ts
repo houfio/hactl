@@ -121,8 +121,7 @@ not_found when no entry of the device offers device diagnostics.`,
     flags: {
       area: filterFlag('Only devices in this area', 'id'),
       diagnostics: {
-        kind: 'boolean',
-        optional: true,
+        type: 'switch',
         brief: "Print the device's diagnostics downloads (admin token, needs an ID)"
       }
     },

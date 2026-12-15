@@ -1,9 +1,9 @@
-import type { ApplyEnv } from '../apply/types.ts';
+import type { ResourceEnv } from '../apply/types.ts';
 import { checkListFlags, findById, pick, type ListFlags } from '../core/list.ts';
-import { withHa, type ConnectionEnv } from '../ha/http.ts';
+import { withHa } from '../ha/http.ts';
 import type { KindGet, KindGetBase } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-export type ResourceEnv = ConnectionEnv & ApplyEnv['context'];
+
 export function getResource<F extends ListFlags, I extends { readonly id?: string | undefined }>(
   name: string,
   get: KindGet<F, I>

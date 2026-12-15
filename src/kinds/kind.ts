@@ -1,4 +1,4 @@
-import type { FlagParametersForType } from '@stricli/core';
+import type { ReferenceRule } from '../apply/store.ts';
 import type {
   ApplyEnv,
   ConfigProblem,
@@ -10,7 +10,6 @@ import type {
 import type { ListFlags } from '../core/list.ts';
 import type { HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { getResource, type ResourceEnv } from '../operations/get.ts';
 
 /** The env write specs run in: apply and sync always open a session. */
 export interface WriteEnv extends ApplyEnv {
@@ -31,7 +30,20 @@ export interface HaEnv {
 /** The env `get` hooks run in for `ssh` kinds: no WebSocket session is opened. */
 export type SshGetEnv = ApplyEnv;
 
-/** The declarative `hactl get <plural>` spec; `defineKind` binds the operation. */
+export type ResourceFilter = { readonly brief: string } & (
+  | { type: 'switch' }
+  | { type: 'text'; placeholder: string }
+  | { type: 'choice'; values: readonly string[] }
+);
+type Filter<T> = ResourceFilter &
+  ([T] extends [boolean]
+    ? { type: 'switch' }
+    : string extends T
+      ? { type: 'text' }
+      : { type: 'choice'; values: readonly T[] });
+export type Filters<F> = {
+  readonly [K in Exclude<keyof F, keyof ListFlags>]-?: Filter<NonNullable<F[K]>>;
+};
 export interface KindGetBase<
   F extends ListFlags,
   I extends { readonly id?: string | undefined },
@@ -48,8 +60,7 @@ export interface KindGetBase<
   readonly idPlaceholder?: string;
   /** The noun in `not_found` errors; defaults to the kind name. */
   readonly itemLabel?: string;
-  /** Extra stricli flags; the engine adds --limit and --count. */
-  readonly flags?: FlagParametersForType<Omit<F, keyof ListFlags>>;
+  readonly flags?: Filters<F>;
   /** Pre-connection validation beyond the built-in checkListFlags, e.g. diagnostics rules. */
   check?(flags: F, id: string | undefined): void;
   /** The full items, sorted; `id` is set for single-item mode and may steer the reads. */
@@ -104,7 +115,8 @@ export interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Inp
     env: WriteEnv,
     id: string,
     input: Input,
-    live: LiveRead<Form, Raw>
+    live: LiveRead<Form, Raw>,
+    rules: Readonly<Record<string, ReferenceRule>>
   ): Promise<Desired<Form, Payload>>;
   /** Kind guards beyond references: collisions, read-only items, delete blocks. */
   check?(
@@ -268,21 +280,14 @@ export type KindDefinition<F extends ListFlags, I extends { readonly id?: string
   readonly related?: KindRelated;
 } & WriteSection;
 
-/** A definition after `defineKind` bound its get operation; the registry erases per-kind generics. */
+type ReaderVisitor<R> = <F extends ListFlags, I extends { readonly id?: string | undefined }>(
+  get: KindGet<F, I>
+) => R;
 export type Kind = {
   readonly name: string;
   readonly plural: string;
   readonly brief?: string | undefined;
-  readonly get: {
-    readonly brief: string;
-    readonly help: string;
-    readonly examples?: readonly string[];
-    readonly notice?: string;
-    readonly idBrief: string;
-    readonly idPlaceholder?: string;
-    readonly flags?: object;
-    run(context: ResourceEnv, flags: ListFlags, id?: string): Promise<unknown>;
-  };
+  withReader<R>(visit: ReaderVisitor<R>): R;
   readonly write?: KindWrite | undefined;
   readonly sync?: KindSync | undefined;
   readonly reference?: KindReference | undefined;
@@ -300,5 +305,10 @@ export function defineKind<
 >(definition: KindDefinition<F, I> & D) {
   const { get } = definition;
   const details: D = definition;
-  return { ...details, get: { ...get, run: getResource(definition.name, get) } };
+  return {
+    ...details,
+    withReader<R>(visit: ReaderVisitor<R>) {
+      return visit(get);
+    }
+  };
 }

@@ -3,12 +3,10 @@ import { type } from 'arktype';
 import { AdminRequiredError, NotFoundError, TimeoutError, UsageError } from '../core/errors.ts';
 import { compact } from '../core/util.ts';
 import { startDurationTimer } from '../core/window.ts';
-import { haReader, parseResult } from '../ha/http.ts';
-import type { ConnectionEnv } from '../ha/http.ts';
+import { haReader, parseResult, type ConnectionEnv } from '../ha/http.ts';
 import { openHa } from '../ha/websocket.ts';
 import { checkTargets, targetedEntities, type ServiceFlags } from '../kinds/service.ts';
-import { resolveActiveContext } from '../local/active.ts';
-import { adminHint } from '../local/active.ts';
+import { resolveActiveContext, adminHint } from '../local/active.ts';
 
 const currentStates = type({
   entity_id: 'string',

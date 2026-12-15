@@ -8,7 +8,6 @@ import { getJson, parseResult, readHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import { entityIds } from './entity.ts';
-import { referenceRules } from './index.ts';
 import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
 
 /** The three automation-layer config kinds HA's editor UI manages. */
@@ -250,7 +249,7 @@ const editorWrite = (
 
     read: (env, id) => editorRead(env, kind, id),
 
-    async prepare(_env, id, input) {
+    async prepare(_env, id, input, _live, referenceRules) {
       return {
         form: storedForm(kind, id, input),
         write: input,

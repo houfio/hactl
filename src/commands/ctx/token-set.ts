@@ -4,11 +4,7 @@ import { printJson } from '../../cli/context.ts';
 import { contextNameParameter } from '../../cli/flags.ts';
 import { page } from '../../cli/page.ts';
 import { UsageError } from '../../core/errors.ts';
-import { loadContexts, requireContext } from '../../local/contexts.ts';
-import { contextEntry, tokenState } from '../../local/entry.ts';
-import { configFolder } from '../../local/paths.ts';
-import { Secret } from '../../local/secret.ts';
-import { loadSelection } from '../../local/settings.ts';
+import { storeToken } from '../../operations/profiles.ts';
 
 export const tokenSetCommand = buildCommand<{ readonly token?: string }, [string], HactlContext>({
   docs: {
@@ -44,26 +40,6 @@ keychain token with \`hactl ctx verify\`.`
         'Paste it at the prompt or pipe it to standard input.'
       );
     }
-    const definition = requireContext(
-      await loadContexts(configFolder(this.env, this.homedir)),
-      name
-    );
-
-    const token = (await this.readToken()).replace(/\r?\n$/, '');
-    if (token === '') {
-      throw new UsageError(
-        'no token was given',
-        'Paste it at the prompt or pipe it to standard input.'
-      );
-    }
-    const selection = await loadSelection(this);
-    await this.keychain.set(name, new Secret(token));
-    printJson(
-      this,
-      contextEntry(definition, {
-        selection,
-        token: await tokenState(this.keychain, this.env, name)
-      })
-    );
+    printJson(this, await storeToken(this, name));
   }
 });

@@ -1,10 +1,8 @@
 import { type } from 'arktype';
 import { HaCommandError, NotFoundError, UsageError } from '../core/errors.ts';
 import { compact } from '../core/util.ts';
-import { parseResult, withHa } from '../ha/http.ts';
-import type { ConnectionEnv } from '../ha/http.ts';
-import type { entityRegistry } from '../ha/schemas.ts';
-import { nullableText, type states as stateList } from '../ha/schemas.ts';
+import { parseResult, withHa, type ConnectionEnv } from '../ha/http.ts';
+import { type entityRegistry, nullableText, type states as stateList } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
 
 const traceItem = type({

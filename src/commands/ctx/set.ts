@@ -1,51 +1,12 @@
 import { buildCommand } from '@stricli/core';
-import { type } from 'arktype';
 import type { HactlContext } from '../../cli/context.ts';
 import { printJson } from '../../cli/context.ts';
 import { contextNameParameter } from '../../cli/flags.ts';
 import { page } from '../../cli/page.ts';
-import { UsageError } from '../../core/errors.ts';
-import {
-  contextDefinition,
-  findContext,
-  loadContexts,
-  saveContexts,
-  type ContextDefinition
-} from '../../local/contexts.ts';
-import { contextEntry, tokenState } from '../../local/entry.ts';
-import { configFolder } from '../../local/paths.ts';
-import { loadSelection } from '../../local/settings.ts';
-
-interface SetFlags {
-  readonly url?: string;
-  readonly install?: 'haos' | 'docker';
-  readonly container?: string;
-  readonly ssh?: string;
-  readonly noSsh?: boolean;
-}
+import { setContext, type SetFlags } from '../../operations/profiles.ts';
 
 const text = (brief: string, placeholder: string) =>
   ({ kind: 'parsed', parse: String, optional: true, brief, placeholder }) as const;
-
-function buildInstall(
-  flags: SetFlags,
-  existing: ContextDefinition | undefined
-): ContextDefinition['install'] {
-  const kind = flags.install ?? existing?.install.type;
-  if (kind === 'haos') {
-    if (flags.container !== undefined) {
-      throw new UsageError('--container only applies to docker contexts');
-    }
-    return { type: 'haos' };
-  }
-  const container =
-    flags.container ??
-    (existing?.install.type === 'docker' ? existing.install.container : undefined);
-  if (container === undefined) {
-    throw new UsageError('docker contexts require --container');
-  }
-  return { type: 'docker', container };
-}
 
 export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
   docs: {
@@ -86,46 +47,7 @@ and HACTL_TOKEN instead.`
     }
   },
   async func(flags, name) {
-    const folder = configFolder(this.env, this.homedir);
-    const contexts = await loadContexts(folder);
-    const existing = findContext(contexts, name);
-
-    if (existing === undefined) {
-      const missing = [
-        flags.url === undefined ? '--url' : undefined,
-        flags.install === undefined ? '--install' : undefined
-      ].filter((flag) => flag !== undefined);
-      if (missing.length > 0) {
-        throw new UsageError(`creating context "${name}" requires ${missing.join(' and ')}`);
-      }
-    }
-    if (flags.noSsh === true && flags.ssh !== undefined) {
-      throw new UsageError('--ssh and --no-ssh cannot be combined');
-    }
-
-    const ssh = flags.noSsh === true ? undefined : (flags.ssh ?? existing?.ssh);
-    const definition = contextDefinition({
-      name,
-      url: flags.url ?? existing?.url,
-      install: buildInstall(flags, existing),
-      ...(ssh === undefined ? {} : { ssh })
-    });
-    if (definition instanceof type.errors) {
-      throw new UsageError(`invalid context "${name}": ${definition.summary}`);
-    }
-
-    const selection = await loadSelection(this);
-    await saveContexts(
-      folder,
-      existing === undefined
-        ? [...contexts, definition]
-        : contexts.map((context) => (context.name === name ? definition : context))
-    );
-
-    const entry = contextEntry(definition, {
-      selection,
-      token: await tokenState(this.keychain, this.env, name)
-    });
+    const entry = await setContext(this, flags, name);
     printJson(this, entry);
     if (entry.token === 'missing') {
       this.process.stderr.write(`hint: Store a token with \`hactl ctx token-set ${name}\`.\n`);

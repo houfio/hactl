@@ -1,11 +1,11 @@
 import { commitPlan, validatePlans, planApply, previewPlan } from '../apply/apply.ts';
+import type { ResourceEnv } from '../apply/types.ts';
 import { ConflictError, HaError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import type { ResourceEnv } from '../operations/get.ts';
 import { notAWorkspace, type SyncLock, readLock, writeLock, lockEntryOf } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
 import { itemPath, scanWorkspace, readSyncInput } from './workspace.ts';

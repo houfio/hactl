@@ -5,13 +5,33 @@ import { test } from 'node:test';
 import { runApply } from '../src/apply/apply.ts';
 import { capabilityTable } from '../src/cli/capabilities.ts';
 import { withHa } from '../src/ha/http.ts';
-import { kinds, validateRoutes, type ApplyKind, type SyncKind } from '../src/kinds/index.ts';
+import {
+  kinds,
+  relatedKinds,
+  validateRoutes,
+  type ApplyKind,
+  type SyncKind
+} from '../src/kinds/index.ts';
+import type { Filters, KindGet } from '../src/kinds/kind.ts';
 import { getResource } from '../src/operations/get.ts';
+import { overview } from '../src/operations/overview.ts';
+import { relatedResources } from '../src/operations/related.ts';
+import { search } from '../src/operations/search.ts';
 import { readLock } from '../src/sync/lock.ts';
 import { planPush } from '../src/sync/plan.ts';
 import { syncPull } from '../src/sync/pull.ts';
 import { syncPush } from '../src/sync/push.ts';
-import { setup } from './helpers.ts';
+import { haFixtures, setup } from './helpers.ts';
+
+type AssertFalse<T extends false> = T;
+type Domain = Filters<{ domain?: string }>['domain'];
+type Reader = KindGet<{ limit?: number; domain?: string }, { id: string }>;
+export type InvalidFilters = [
+  AssertFalse<{ type: 'switch'; brief: string } extends Domain ? true : false>,
+  AssertFalse<
+    ((env: unknown, flags: { domain: number }) => Promise<[]>) extends Reader['list'] ? true : false
+  >
+];
 
 async function environment() {
   const { home, keychain, ha, fetch, ssh, store } = await setup();
@@ -31,6 +51,29 @@ async function environment() {
     }
   };
 }
+
+test('discovery without a CLI preserves partial reads, ranking and ID validation', async () => {
+  const { context, ha } = await environment();
+  ha.results = { ...(await haFixtures()), get_config: { version: '2026.12.0', state: 'RUNNING' } };
+  ha.failures['config_entries/get'] = { code: 'unauthorized', message: 'denied' };
+  ha.failures['repairs/list_issues'] = { code: 'unknown_command', message: 'unavailable' };
+  const automation = relatedKinds.find((kind) => kind.name === 'automation');
+  assert.ok(automation);
+  await assert.rejects(relatedResources(context, automation, 'light.desk'));
+  assert.deepEqual(ha.urls, []);
+  assert.deepEqual((await overview(context)).unavailable, ['integrations', 'repairs']);
+  const hits = await search(context, { type: ['entity', 'area'], limit: 1 }, 'kitchen');
+  assert.deepEqual(
+    hits.map(({ id, score }) => [id, score]),
+    [['kitchen', 4]]
+  );
+  const ties = await search(context, { type: ['entity'] }, 'sensor.');
+  assert.equal(ties.length, 2);
+  assert.equal(ties[0]?.score, ties[1]?.score);
+  const ids = ties.map((hit) => hit.id);
+  assert.deepEqual(ids, ids.toSorted());
+  assert.equal(ha.closes, 3);
+});
 
 test('direct apply returns previews and verified results without terminal I/O', async () => {
   const { context, store, ha } = await environment();

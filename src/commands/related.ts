@@ -2,14 +2,10 @@ import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
-import { NotFoundError, UsageError } from '../core/errors.ts';
+import { UsageError } from '../core/errors.ts';
 import { joinOr } from '../core/util.ts';
-import { withHa } from '../ha/http.ts';
-import { relatedOf, renameKinds } from '../ha/related.ts';
 import { relatedKinds, relatedKindNames } from '../kinds/index.ts';
-import type { Kind } from '../kinds/kind.ts';
-
-type RelatedKind = Kind & { readonly related: NonNullable<Kind['related']> };
+import { relatedResources, type RelatedKind } from '../operations/related.ts';
 
 function parseKind(input: string): RelatedKind {
   const kind = relatedKinds.find((entry) => entry.name === input);
@@ -53,16 +49,6 @@ mismatched domain fails usage_error. An unknown ID fails not_found.`
     }
   },
   async func(_flags, kind, id) {
-    kind.related.checkId?.(id);
-    await withHa(this, async ({ session, read }) => {
-      if (!(await kind.related.ids({ session, read })).has(id)) {
-        throw new NotFoundError(`${kind.name} "${id}" does not exist`);
-      }
-      const related = renameKinds(await relatedOf(session, kind.related.itemType ?? kind.name, id));
-      printJson(
-        this,
-        Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0))
-      );
-    });
+    printJson(this, await relatedResources(this, kind, id));
   }
 });

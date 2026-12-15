@@ -2,15 +2,20 @@ import { lstat, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseYamlMapping } from '../apply/input.ts';
 import { configHash } from '../apply/store.ts';
-import type { LiveRead } from '../apply/types.ts';
+import type { LiveRead, ResourceEnv } from '../apply/types.ts';
 import { ConflictError, NotFoundError } from '../core/errors.ts';
 import { withHa, type Ha } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
-import { syncKind, syncKinds, type Syncable, type SyncKind } from '../kinds/index.ts';
+import {
+  referenceRules,
+  syncKind,
+  syncKinds,
+  type Syncable,
+  type SyncKind
+} from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { isNotFound } from '../local/json-file.ts';
-import type { ResourceEnv } from '../operations/get.ts';
 import { notAWorkspace, type LockEntry, readLock, writeLock, lockEntryOf, locate } from './lock.ts';
 import { headerText, pulledText, refreshHeader } from './serialization.ts';
 import { itemPath, assertFolder } from './workspace.ts';
@@ -42,7 +47,7 @@ async function workspaceFileState(
   try {
     const input = parseYamlMapping(text, `"${itemPath(name, id)}"`);
     const filled = kind.sync.fileInput?.(input, itemPath(name, id)) ?? input;
-    const { form } = await kind.write.prepare(env, id, filled, live);
+    const { form } = await kind.write.prepare(env, id, filled, live, referenceRules);
     return { exists: true, hash: configHash(form) };
   } catch {
     return { exists: true };

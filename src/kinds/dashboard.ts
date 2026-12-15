@@ -13,7 +13,6 @@ import { isObject } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { entityReference } from './entity.ts';
-import { referenceRules } from './index.ts';
 import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
 
 const dashboardEntrySchema = type({
@@ -227,7 +226,9 @@ const dashboardRead = async (
 };
 
 /** Cards name entities in `entity`/`entities` too; in automations `entity` is arbitrary event data. */
-const dashboardRules = (): Readonly<Record<string, ReferenceRule>> => ({
+const dashboardRules = (
+  referenceRules: Readonly<Record<string, ReferenceRule>>
+): Readonly<Record<string, ReferenceRule>> => ({
   ...referenceRules,
   entity: entityReference,
   entities: entityReference
@@ -247,7 +248,7 @@ const dashboardWrite: WriteMethods<
 
   read: dashboardRead,
 
-  async prepare(_env, _id, file) {
+  async prepare(_env, _id, file, _live, referenceRules) {
     for (const key of Object.keys(file)) {
       if (!dashboardFileFields.has(key)) {
         throw new UsageError(
@@ -261,7 +262,7 @@ const dashboardWrite: WriteMethods<
     return {
       form: dashboardForm(desired),
       write: desired,
-      refs: isObject(body) ? referencesOf(body, dashboardRules()) : []
+      refs: isObject(body) ? referencesOf(body, dashboardRules(referenceRules)) : []
     };
   },
 

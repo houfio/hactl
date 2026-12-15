@@ -1,39 +1,63 @@
-import { buildCommand, buildRouteMap } from '@stricli/core';
+import { type FlagParametersForType, buildCommand, buildRouteMap } from '@stricli/core';
 import { capabilityTable } from '../cli/capabilities.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { listFlags } from '../cli/list.ts';
 import { page } from '../cli/page.ts';
-import { listFlags, type ListFlags } from '../core/list.ts';
+import type { ListFlags } from '../core/list.ts';
 import { kinds } from '../kinds/index.ts';
-import type { Kind } from '../kinds/kind.ts';
+import type { Kind, KindGet, ResourceFilter } from '../kinds/kind.ts';
+import { getResource } from '../operations/get.ts';
 
-function buildGet({ get, plural }: Kind) {
-  return buildCommand<ListFlags, [string | undefined], HactlContext>({
-    docs: {
-      brief: get.brief,
-      fullDescription: page({
-        examples: get.examples ?? [`hactl get ${plural}`],
-        notice: get.notice,
-        details: get.help
-      })
-    },
-    parameters: {
-      flags: { ...get.flags, ...listFlags },
-      positional: {
-        kind: 'tuple',
-        parameters: [
-          {
-            brief: get.idBrief,
-            placeholder: get.idPlaceholder ?? 'id',
-            parse: String,
-            optional: true
+function buildGet({ name, withReader, plural }: Kind) {
+  return withReader(
+    <F extends ListFlags, I extends { readonly id?: string | undefined }>(get: KindGet<F, I>) => {
+      const run = getResource(name, get);
+      const filters = Object.fromEntries(
+        Object.entries((get.flags as Record<string, ResourceFilter> | undefined) ?? {}).map(
+          ([key, f]) => [
+            key,
+            {
+              optional: true,
+              brief: f.brief,
+              ...(f.type === 'text'
+                ? { kind: 'parsed', parse: String, placeholder: f.placeholder }
+                : f.type === 'choice'
+                  ? { kind: 'enum', values: f.values }
+                  : { kind: 'boolean' })
+            }
+          ]
+        )
+      );
+      return buildCommand<F, [string | undefined], HactlContext>({
+        docs: {
+          brief: get.brief,
+          fullDescription: page({
+            examples: get.examples ?? [`hactl get ${plural}`],
+            notice: get.notice,
+            details: get.help
+          })
+        },
+        parameters: {
+          // Object.fromEntries loses the correspondence between each key and its parser.
+          flags: { ...filters, ...listFlags } as FlagParametersForType<F, HactlContext>,
+          positional: {
+            kind: 'tuple',
+            parameters: [
+              {
+                brief: get.idBrief,
+                placeholder: get.idPlaceholder ?? 'id',
+                parse: String,
+                optional: true
+              }
+            ]
           }
-        ]
-      }
-    },
-    async func(this: HactlContext, flags, id) {
-      printJson(this, await get.run(this, flags, id));
+        },
+        async func(this: HactlContext, flags, id) {
+          printJson(this, await run(this, flags, id));
+        }
+      });
     }
-  });
+  );
 }
 export const getRoutes = buildRouteMap<string, HactlContext>({
   routes: Object.fromEntries(kinds.map((kind) => [kind.plural, buildGet(kind)])),

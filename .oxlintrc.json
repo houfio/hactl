@@ -10,6 +10,40 @@
     "typescript/consistent-type-imports": "error",
     "typescript/no-import-type-side-effects": "error"
   },
+  "overrides": [
+    {
+      "files": ["src/{apply,core,ha,kinds,local,operations,sync}/**/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": ["@stricli/*", "**/commands/**", "**/cli/**", "**/cli.ts"]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/kinds/*.ts"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              "@stricli/*",
+              "**/commands/**",
+              "**/cli/**",
+              "**/cli.ts",
+              "**/operations/**",
+              "../apply/apply.ts",
+              "../sync/**",
+              "./index.ts",
+              "../kinds/index.ts"
+            ]
+          }
+        ]
+      }
+    }
+  ],
   "env": {
     "builtin": true
   }

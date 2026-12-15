@@ -233,7 +233,7 @@ its device's. "areaFrom" says which.`,
         'Only entities whose ID, name, area ID or integration contains this',
         'text'
       ),
-      all: { kind: 'boolean', optional: true, brief: 'Also list registry-only entities' }
+      all: { type: 'switch', brief: 'Also list registry-only entities' }
     },
     list: listEntities,
     summary: ['id', 'name', 'state', 'area', 'areaFrom', 'device', 'integration', 'disabled']

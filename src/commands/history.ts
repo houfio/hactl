@@ -1,31 +1,9 @@
 import { buildCommand } from '@stricli/core';
-import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { listFlags } from '../cli/list.ts';
 import { page } from '../cli/page.ts';
-import { TimeoutError } from '../core/errors.ts';
-import { listFlags } from '../core/list.ts';
-import { compact } from '../core/util.ts';
-import { iso, parseWindow, windowHelp } from '../core/window.ts';
-import { parseResult, withHa } from '../ha/http.ts';
-import { checkTargets } from '../kinds/service.ts';
-
-// history/history_during_period always answers with the compressed state keys.
-const historyChange = type({
-  s: 'string',
-  lu: 'number',
-  'a?': 'unknown',
-  'lc?': 'number'
-});
-
-const historyResult = type({ '[string]': historyChange.array() });
-
-interface HistoryFlags {
-  readonly since?: string;
-  readonly until?: string;
-  readonly allChanges?: boolean;
-  readonly attributes?: boolean;
-  readonly limit?: number;
-}
+import { windowHelp } from '../core/window.ts';
+import { history, type HistoryFlags } from '../operations/history.ts';
 
 export const historyCommand = buildCommand<HistoryFlags, string[], HactlContext>({
   docs: {
@@ -99,43 +77,6 @@ A window Home Assistant cannot answer within 10 seconds fails timeout.`
     }
   },
   async func(flags, ...entityIds) {
-    const window = parseWindow(this.now(), flags);
-    await withHa(this, async ({ session, read }) => {
-      await checkTargets(read, { entity: entityIds });
-      const parameters: Record<string, unknown> = {
-        start_time: window.start.toISOString(),
-        end_time: window.end.toISOString(),
-        entity_ids: entityIds,
-        significant_changes_only: !flags.allChanges,
-        minimal_response: flags.attributes !== true,
-        no_attributes: flags.attributes !== true
-      };
-      let result: unknown;
-      try {
-        result = await session.send('history/history_during_period', parameters);
-      } catch (error) {
-        throw error instanceof TimeoutError
-          ? new TimeoutError(
-              error.message,
-              'Narrow the window with --since/--until or pass fewer entity IDs.'
-            )
-          : error;
-      }
-      const output = Object.entries(
-        parseResult(historyResult, result, 'history/history_during_period')
-      ).map(([id, states]) => ({
-        id,
-        changes: states
-          .map((change) =>
-            compact({
-              time: iso(change.lu),
-              state: change.s,
-              attributes: flags.attributes === true ? change.a : undefined
-            })
-          )
-          .slice(flags.limit === undefined ? 0 : -flags.limit)
-      }));
-      printJson(this, output);
-    });
+    printJson(this, await history(this, flags, entityIds));
   }
 });

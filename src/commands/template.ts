@@ -1,68 +1,7 @@
 import { buildCommand } from '@stricli/core';
-import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
-import { HaError, TimeoutError, UsageError } from '../core/errors.ts';
-import { withHa } from '../ha/http.ts';
-import type { HaSession } from '../ha/websocket.ts';
-import { resolveActiveContext } from '../local/active.ts';
-
-// Below the reply timeout, so HA gets to report that it gave up.
-const renderSeconds = 5;
-const answerMs = 10_000;
-
-const rendered = type({ result: 'unknown' });
-const report = type({ error: 'string', level: 'string' });
-
-interface Rendering {
-  readonly result: unknown;
-  readonly warnings: readonly string[];
-}
-
-/** Resolves with HA's first render, or fails with the first error it reports. */
-async function render(session: HaSession, template: string): Promise<Rendering> {
-  const warnings = new Set<string>();
-  const outcome = Promise.withResolvers<Rendering>();
-  // Errors can arrive before the command is accepted, which is when this is first awaited.
-  outcome.promise.catch(() => undefined);
-  await session.stream(
-    'render_template',
-    { template, timeout: renderSeconds, report_errors: true },
-    (event) => {
-      const success = rendered(event);
-      if (!(success instanceof type.errors)) {
-        outcome.resolve({ result: success.result, warnings: [...warnings] });
-        return;
-      }
-      const problem = report(event);
-      if (problem instanceof type.errors) {
-        outcome.reject(new HaError('render_template sent an unexpected event'));
-      } else if (problem.level === 'WARNING') {
-        warnings.add(problem.error);
-      } else {
-        outcome.reject(new HaError(problem.error));
-      }
-    }
-  );
-  return Promise.race([
-    outcome.promise,
-    session.wait(answerMs).then(() => {
-      throw new TimeoutError('render_template sent no result');
-    })
-  ]);
-}
-
-function explain(error: Error): Error {
-  if (
-    error instanceof HaError &&
-    /^(?:render_template failed: )?Exceeded maximum execution time of \d+(?:\.\d+)?s\.?$/.test(
-      error.message
-    )
-  ) {
-    return new TimeoutError(`the template did not finish within ${renderSeconds} seconds`);
-  }
-  return error;
-}
+import { renderTemplate, renderSeconds, answerMs } from '../operations/template.ts';
 
 export const templateCommand = buildCommand<{}, [string], HactlContext>({
   docs: {
@@ -102,28 +41,14 @@ print their values, credentials included.`
   },
   async func(_flags, argument) {
     const template = argument === '-' ? await this.readStdin() : argument;
-    if (template.trim() === '') {
-      throw new UsageError('the template is empty');
+    const { result, warnings } = await renderTemplate(this, template);
+    for (const warning of warnings) {
+      this.process.stderr.write(`warning: ${warning}\n`);
     }
-    const active = await resolveActiveContext(this);
-    await withHa(
-      this,
-      async ({ session }) => {
-        try {
-          const { result, warnings } = await render(session, template);
-          for (const warning of warnings) {
-            this.process.stderr.write(`warning: ${warning}\n`);
-          }
-          if (typeof result !== 'string') {
-            printJson(this, result);
-          } else if (result !== '') {
-            this.process.stdout.write(result.endsWith('\n') ? result : `${result}\n`);
-          }
-        } catch (error) {
-          throw explain(error as Error);
-        }
-      },
-      active
-    );
+    if (typeof result !== 'string') {
+      printJson(this, result);
+    } else if (result !== '') {
+      this.process.stdout.write(result.endsWith('\n') ? result : `${result}\n`);
+    }
   }
 });

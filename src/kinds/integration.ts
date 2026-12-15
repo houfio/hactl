@@ -282,8 +282,7 @@ no config entry diagnostics.`,
       domain: filterFlag('Only entries of this integration domain, e.g. mqtt', 'domain'),
       status: filterFlag('Only entries in this state, e.g. loaded, setup_error', 'state'),
       diagnostics: {
-        kind: 'boolean',
-        optional: true,
+        type: 'switch',
         brief: "Print the entry's diagnostics download (admin token, needs an ID)"
       }
     },

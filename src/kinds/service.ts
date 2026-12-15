@@ -13,7 +13,7 @@ export interface ServiceId {
   readonly service: string;
 }
 
-function parseServiceId(input: string): ServiceId {
+export function parseServiceId(input: string): ServiceId {
   const [, domain, service] = /^([a-z0-9_]+)\.([a-z0-9_]+)$/.exec(input) ?? [];
   if (domain === undefined || service === undefined) {
     throw new UsageError(`"${input}" is not a service ID like \`light.turn_on\``);
@@ -21,7 +21,7 @@ function parseServiceId(input: string): ServiceId {
   return { domain, service };
 }
 
-function parseData(input: string): Record<string, unknown> {
+export function parseData(input: string): Record<string, unknown> {
   let data: unknown;
   try {
     data = JSON.parse(input);
@@ -177,16 +177,6 @@ export async function responseSupport(
   return response.optional ? 'optional' : 'required';
 }
 
-const targetFlag = (kind: string) =>
-  ({
-    kind: 'parsed',
-    parse: String,
-    variadic: true,
-    optional: true,
-    brief: `Target ${kind} ID (repeatable)`,
-    placeholder: 'id'
-  }) as const;
-
 interface ServiceField {
   readonly id: string;
   readonly name?: string;
@@ -204,27 +194,6 @@ export interface Service {
   readonly response?: 'optional' | 'required';
   readonly fields: readonly ServiceField[];
 }
-
-export const serviceFlags = {
-  entity: targetFlag('entity'),
-  area: targetFlag('area'),
-  device: targetFlag('device'),
-  floor: targetFlag('floor'),
-  label: targetFlag('label'),
-  data: {
-    kind: 'parsed',
-    parse: parseData,
-    optional: true,
-    brief: 'Service fields as a JSON object',
-    placeholder: 'json'
-  }
-} as const;
-
-export const serviceParameter = {
-  brief: 'Service ID in <domain>.<service> form',
-  placeholder: 'service',
-  parse: parseServiceId
-} as const;
 
 /** `texts` holds HA's translations, which carry the names the registry mostly lacks. */
 export function toServices(

@@ -9,14 +9,20 @@ import {
 import { compact } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
-import { writableKind, writableKinds, type ApplyKind } from '../kinds/index.ts';
+import { referenceRules, writableKind, writableKinds, type ApplyKind } from '../kinds/index.ts';
 import type { Writable, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import type { ResourceEnv } from '../operations/get.ts';
 import { readYamlInput } from './input.ts';
 import { liveReferences, unknownRefs, type ReferenceSets } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
-import type { ConfigProblem, Desired, LiveRead, PresentLive, WriteResult } from './types.ts';
+import type {
+  ResourceEnv,
+  ConfigProblem,
+  Desired,
+  LiveRead,
+  PresentLive,
+  WriteResult
+} from './types.ts';
 
 export interface ApplyFlags {
   readonly file?: string;
@@ -164,7 +170,9 @@ export async function planApply(
   if (live.absent && !remove && !kind.write.canCreate && options.pending !== true) {
     throw notFound();
   }
-  const desired = remove ? undefined : await kind.write.prepare(env, id, input, live);
+  const desired = remove
+    ? undefined
+    : await kind.write.prepare(env, id, input, live, referenceRules);
   const errors = desired === undefined ? undefined : await kind.write.validate?.(env, id, desired);
   const issues =
     desired === undefined || desired.refs.length === 0

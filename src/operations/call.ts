@@ -1,7 +1,6 @@
 import { type } from 'arktype';
 import { HaError, NotFoundError, TimeoutError, UsageError } from '../core/errors.ts';
-import { getJson, parseResult, withHa } from '../ha/http.ts';
-import type { ConnectionEnv } from '../ha/http.ts';
+import { getJson, parseResult, withHa, type ConnectionEnv } from '../ha/http.ts';
 import {
   buildServiceData,
   checkTargets,

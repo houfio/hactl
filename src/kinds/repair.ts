@@ -56,9 +56,8 @@ with an ID, and they cannot be combined.`,
     flags: {
       domain: filterFlag('Only issues of this domain, e.g. mqtt', 'domain'),
       severity: {
-        kind: 'enum',
+        type: 'choice',
         values: ['warning', 'error', 'critical'],
-        optional: true,
         brief: 'Only issues of this severity'
       }
     },

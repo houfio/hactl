@@ -3,10 +3,7 @@ import type { HactlContext } from '../../cli/context.ts';
 import { printJson } from '../../cli/context.ts';
 import { contextNameParameter } from '../../cli/flags.ts';
 import { page } from '../../cli/page.ts';
-import { loadContexts, requireContext } from '../../local/contexts.ts';
-import { contextEntry, tokenState } from '../../local/entry.ts';
-import { configFolder } from '../../local/paths.ts';
-import { loadSelection, setGlobalContext, setProjectContext } from '../../local/settings.ts';
+import { selectContext } from '../../operations/profiles.ts';
 
 export const useCommand = buildCommand<{ readonly project?: boolean }, [string], HactlContext>({
   docs: {
@@ -39,15 +36,7 @@ home with an existing context name.`
     }
   },
   async func(flags, name) {
-    const folder = configFolder(this.env, this.homedir);
-    const definition = requireContext(await loadContexts(folder), name);
-    let selection;
-    if (flags.project === true) {
-      selection = await setProjectContext(this, name);
-    } else {
-      selection = await loadSelection(this, { name, source: 'global' });
-      await setGlobalContext(folder, name);
-    }
+    const { entry, selection } = await selectContext(this, flags, name);
     if (selection !== undefined && selection.name !== name) {
       this.process.stderr.write(
         selection.source === 'env'
@@ -55,12 +44,6 @@ home with an existing context name.`
           : `warning: "${selection.name}" stays active here because of ${selection.path}\n`
       );
     }
-    printJson(
-      this,
-      contextEntry(definition, {
-        token: await tokenState(this.keychain, this.env, name),
-        selection
-      })
-    );
+    printJson(this, entry);
   }
 });
