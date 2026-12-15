@@ -1,7 +1,8 @@
 import { buildCommand } from '@stricli/core';
 import { runApply, type ApplyFlags } from '../apply/apply.ts';
-import { applyKindsTable, capabilityTable } from '../cli/capabilities.ts';
+import { capabilityTable } from '../cli/capabilities.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { applyKinds, isApplyKind, type ApplyKind } from '../kinds/index.ts';
 
@@ -22,75 +23,30 @@ const parseKind = (input: string): ApplyKind => {
 
 export const applyCommand = buildCommand<ApplyFlags, [ApplyKind, string], HactlContext>({
   docs: {
-    brief:
-      'Create, update or delete a stored item: config, registry record, dashboard, helper, integration or component',
-    fullDescription: `Create, update or delete a stored item: config, registry record, dashboard, helper, integration or component
+    brief: 'Create, update or delete one Home Assistant item',
+    fullDescription:
+      page({
+        notice: 'Most writes require an admin token. No automatic backup. Preview before writing.',
+        examples: [
+          'hactl apply automation evening --file item.yaml --dry-run',
+          'hactl apply entity --help'
+        ],
+        details: `Use hactl apply <kind> --help for accepted fields, an example and write rules.
 
-\`hactl apply <kind> <id>\` writes one Home Assistant item. Kinds:
+Input: choose exactly one of --file (YAML 1.2 or JSON mapping; - reads stdin), --dir (mirror a component over SSH, removing omitted files) or --delete. Invalid combinations, duplicate keys, custom tags, non-JSON values, oversized or deeply nested files fail with usage_error before connecting.
 
-${applyKindsTable()}
+Preview: { operation, kind, id, hash, diff, issues, "errors" }. Operations are create, update, delete or noop. The live hash is absent for new items. Diff shows live and local paths, file changes or deletion impact.
 
-Input: exactly one of --file <path|-> or --delete, as the kind allows.
---file holds one YAML 1.2 or JSON mapping of JSON-compatible values; - reads
-standard input. Duplicate keys, custom tags such as !include or !secret,
-non-JSON values, non-mapping documents and oversized or deeply nested input
-are usage_error before connecting. An unknown kind or disallowed flag fails
-the same way.
+Checks: HA validates automation triggers, conditions and actions and script sequences. The preview lists errors with paths and messages for these kinds. A rejected config blocks writing with config_invalid. Other fields may fail only when written.
 
-Before writing an automation, script, scene, dashboard, area, entity or
-device, apply checks literal entity, area, device, floor, label and service
-references against the live instance, skipping Jinja templates and the entity
-keywords all and none. An unknown reference fails with not_found unless
---allow-unknown-refs is given; --dry-run lists them in "issues".
+Unknown literal references appear in issues and block writes with not_found unless --allow-unknown-refs is given. Templates and entity keywords all and none are skipped.
 
-Before the reference check, apply has Home Assistant validate an automation's
-triggers, conditions and actions, or a script's sequence, without storing
-anything. A problem fails the write with config_invalid naming the first of
-them; no flag overrides it. --dry-run lists them in "errors" with paths in the
-file's own keys. Other kinds, and the top-level keys HA cannot dry-validate,
-fail only on the write itself, still with HA's message.
+Guard: pass the preview hash to --if-hash. A missing or changed target blocks a change with conflict. Without it changes are unconditional. Hashes use SHA-256 of canonical file JSON or the sorted component manifest.
 
-A submitted item equal to the live one is a noop that writes nothing. Without
---if-hash apply writes unconditionally; with it, the live hash must match or
-apply fails with conflict and writes nothing. The hash is the SHA-256 of the
-canonical JSON of the item in file form (a component: its sorted file
-manifest) and is printed by every preview, and by \`hactl get\` for configs,
-helpers, dashboards and components.
-
-After a write the item is read back and must match, after a delete it must be
-gone; the result is { operation, kind, id, hash, verified: true }, hash omitted
-after a delete. A component change adds restartRequired: true — apply does not
-restart; \`hactl restart\` does. An integration delete adds requireRestart.
-
---dry-run writes nothing and prints
-{ operation, kind, id, hash, diff, issues, errors }: operation is create,
-update, delete or noop, hash the live hash (omitted when absent), diff the
-changed paths with "live" and "local" values (added, changed and removed files
-for a component; owned entities and device impact for an integration), issues
-the unknown references, and errors the problems Home Assistant's validator
-reports for an automation or script (omitted for other kinds), each
-{ "path", "message" } with "path" in the file's own keys.
-
-Special rules: editor configs cannot be created over a same-id YAML-defined
-item; helpers and YAML-mode dashboards defined in YAML are read-only;
-dashboard creates need "title" and a hyphen in the path, and the path must not
-collide with a panel HA already serves; entity deletes only remove orphaned
-entries; a component --delete is conflict while an integration entry uses the
-domain. Reloading an integration is \`hactl call homeassistant.reload_config_entry\`.
-Most writes need an admin token; component writes need SSH
-(\`hactl ctx set --ssh\`). Nothing hactl writes is backed up: keep files in Git
-and review with \`hactl get\` and --dry-run.
-
-Per-kind capabilities:
-
-${capabilityTable()}
-
-  hactl apply automation evening_lights --file auto.yaml
-  hactl apply helper input_boolean.guest_mode --file guest.yaml --dry-run
-  hactl apply area kitchen --file -
-  hactl apply entity light.kitchen --file meta.yaml --if-hash 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
-  hactl apply integration 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --delete --dry-run
-  hactl apply component my_integration --dir ./my_integration`
+Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Deletes omit hash. Component changes add restartRequired; integration deletion adds requireRestart. Neither restarts HA.`
+      }) +
+      '\n\n' +
+      capabilityTable()
   },
   parameters: {
     flags: {

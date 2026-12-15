@@ -310,8 +310,8 @@ no config entry diagnostics.
   },
   write: {
     order: 10,
-    help: `a config entry id; only --delete, which lists the
-impact in the preview and reports requireRestart`,
+    exampleId: '01JGFNKZ2GMEHB2BFZ2FAEXAMPLE',
+    help: 'Use the config entry ID. Deletion only: preview affected entities and devices first. The result includes requireRestart. To reload instead, use hactl call homeassistant.reload_config_entry.',
     input: { type: 'none' },
     ...integrationWrite
   },

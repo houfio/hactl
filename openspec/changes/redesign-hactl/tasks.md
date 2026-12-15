@@ -36,10 +36,10 @@
 
 ## 6. Build offline help and navigation
 
-- [ ] 6.1 Wire a Stricli help integration and shared bare-group renderer. Test root, explicit and implicit group help, `-h`, hidden help, `--version`, escaped arguments and command errors without running operations.
-- [ ] 6.2 Introduce typed sections and examples derived from route, flag and kind facts. Verify 80-column wrapping, required arguments, defaults and meaningful negative options such as `--no-ssh`.
-- [ ] 6.3 Render setup and task groups before reference material. Test first-screen setup, all command effects, output exceptions, environment, redaction, exit statuses and error meanings against the root page.
-- [ ] 6.4 Render shared apply help and all writable kind pages from kind-owned guidance. Test both help spellings, rejection of unknown/read-only kinds, applicable input modes, prerequisites, example validity and result fields; move kind-specific prose assertions to the corresponding pages.
+- [x] 6.1 Wire a Stricli help integration and shared bare-group renderer. Test root, explicit and implicit group help, `-h`, hidden help, `--version`, escaped arguments and command errors without running operations.
+- [x] 6.2 Introduce typed sections and examples derived from route, flag and kind facts. Verify 80-column wrapping, required arguments, defaults and meaningful negative options such as `--no-ssh`.
+- [x] 6.3 Render setup and task groups before reference material. Test first-screen setup, all command effects, output exceptions, environment, redaction, exit statuses and error meanings against the root page.
+- [x] 6.4 Render shared apply help and all writable kind pages from kind-owned guidance. Test both help spellings, rejection of unknown/read-only kinds, applicable input modes, prerequisites, example validity and result fields; move kind-specific prose assertions to the corresponding pages.
 
 ## 7. Edit the remaining routes by workflow
 

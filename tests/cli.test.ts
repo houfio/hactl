@@ -123,7 +123,8 @@ test('apply help states the special write rules', async () => {
   assert.match(result.stdout, /orphaned/);
   assert.match(result.stdout, /restartRequired/);
   assert.match(result.stdout, /requireRestart/);
-  assert.match(result.stdout, /homeassistant\.reload_config_entry/);
+  const entry = await hactl(['apply', 'integration', '--help'], { home });
+  assert.match(entry.stdout, /homeassistant\.reload_config_entry/);
   assert.match(result.stdout, /--if-hash/);
   assert.match(result.stdout, /--allow-unknown-refs/);
   assert.match(result.stdout, /config_invalid/);

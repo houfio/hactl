@@ -434,8 +434,16 @@ Review the output before sharing it.
     },
     write: {
       order,
-      help: 'editor-managed configs; the file is the config\nHA stores, e.g. {"trigger": ..., "action": ...}',
-      input: { type: 'file' },
+      exampleId: 'evening',
+      help: `Use the editor config id, not the entity ID. Supply the stored config object, not the full get result. An existing YAML definition blocks creation.${kind === 'scene' ? '' : ' HA validation failures appear in errors and block writes with config_invalid.'}`,
+      input: {
+        type: 'file',
+        example: {
+          automation: 'alias: Evening\ntriggers: []\nactions: []',
+          script: 'alias: Evening\nsequence: []',
+          scene: 'name: Evening\nentities: {light.desk: {state: "on"}}'
+        }[kind]
+      },
       ...editorWrite(kind)
     },
     sync: {

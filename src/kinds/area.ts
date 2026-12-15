@@ -2,7 +2,7 @@ import { byId, compact } from '../core/util.ts';
 import type { HaReader } from '../ha/http.ts';
 import type { areaRegistry } from '../ha/schemas.ts';
 import { defineKind, type HaEnv } from './kind.ts';
-import { registryHelp, registryRecordHelp, registrySync, registryWrite } from './registry.ts';
+import { registryHelp, registryEditHelp, registrySync, registryWrite } from './registry.ts';
 
 interface Area {
   readonly id: string;
@@ -51,8 +51,9 @@ export const area = defineKind({
   },
   write: {
     order: 5,
-    help: registryRecordHelp,
-    input: { type: 'file' },
+    exampleId: 'office',
+    help: registryEditHelp('area'),
+    input: { type: 'file', example: 'name: Office' },
     ...registryWrite('area')
   },
   sync: registrySync('area', 2),

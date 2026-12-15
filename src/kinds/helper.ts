@@ -492,12 +492,9 @@ Review the output before sharing it.
   },
   write: {
     order: 3,
-    help: `<domain>.<id>: a UI-created helper of
-input_boolean, input_button, input_datetime,
-input_number, input_select, input_text, counter,
-timer or schedule; the file is its stored settings
-without "id" (\`hactl get helpers <id>\` prints them)`,
-    input: { type: 'file' },
+    exampleId: 'input_boolean.guest',
+    help: `Use a UI-created <domain>.<id> (${helperDomains.join(', ')}). Supply its stored settings without id, as returned in config. YAML-defined helpers are read-only.`,
+    input: { type: 'file', example: 'name: Guest' },
     ...helperWrite
   },
   sync: {

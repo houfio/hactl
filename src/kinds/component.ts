@@ -624,9 +624,8 @@ works with a domain, and they cannot be combined.
   },
   write: {
     order: 11,
-    help: `a custom_components/<domain> tree; takes
---dir <path> instead of --file and mirrors it
-exactly, removing live files the tree omits`,
+    exampleId: 'example',
+    help: 'Use the custom_components domain. The directory mirrors exactly: omitted files are removed. Delete is blocked while an integration entry uses this domain. Changes return restartRequired: true; run hactl restart separately.',
     input: {
       type: 'dir',
       read: async (dir) => {

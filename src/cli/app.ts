@@ -4,6 +4,7 @@ import {
   buildRouteMap,
   ExitCode,
   text_en,
+  version,
   type ApplicationText
 } from '@stricli/core';
 import pkg from '../../package.json' with { type: 'json' };
@@ -28,6 +29,7 @@ import { HactlError, UsageError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import type { HactlContext } from './context.ts';
 import { errorMeanings, formatError } from './diagnostics.ts';
+import { helpIntegration, helpRow } from './help.ts';
 
 const usageHint = 'hint: Add `--help` to see the usage.';
 
@@ -77,49 +79,65 @@ const root = buildRouteMap({
   },
   docs: {
     brief: 'Manage Home Assistant instances',
-    fullDescription: `Manage Home Assistant instances
-
-A context is a named Home Assistant connection profile. The active context is the
-profile selected for the command. Create a long-lived access token in your Home
-Assistant profile, then set up a context (see \`hactl ctx --help\`).
-
-\`hactl get\`, \`overview\`, \`search\`, \`related\`, \`logs\`, \`logbook\`, \`history\`,
-\`traces\`, \`watch\`, \`template\` and \`check\` only read.
-\`hactl call\`, \`restart\`, \`apply\` and \`sync push\` change the instance, except
-with \`--dry-run\`; \`call\` also runs services that only return data. \`ctx\`,
-\`upgrade\` and \`sync pull\` change only this machine. Every command and group
-has its own \`--help\`.
-
-Results print as JSON, except \`logs\` (plain text), \`watch\` (one JSON object per
-line) and \`template\` (string results as text). A failure prints nothing on
-standard output, except a broken \`logs --follow\` or \`watch\` stream keeps the
-lines it already printed. hactl prints instance data as is; only occurrences of
-the active context's own token print as REDACTED. Standard error starts with a
-stable code and a message, sometimes a \`hint:\` line. Exit status: 252 for bad
-flags or arguments, 251 for an unknown command, 1 for other failures.
-
-For headless runs, set HACTL_CONTEXT to an existing context. A non-empty HACTL_TOKEN
-then replaces the keychain token for that context only (see \`hactl ctx --help\`).
-
-Error codes:
-${Object.entries(errorMeanings)
-  .map(([code, meaning]) => `  ${code.padEnd(23)}${meaning}`)
-  .join('\n')}
-
-To get started:
-
+    fullDescription: `Connect Home Assistant OS
   hactl ctx set home --url https://ha.example.com --install haos
   hactl ctx token-set home
   hactl ctx use home
-  hactl ctx verify`
+  hactl ctx verify
+Create a long-lived token in your profile. For containers see hactl ctx --help.
+
+Explore (read only)
+  overview    Instance health and counts     search    Find IDs
+  get         List or inspect resources      related   Follow links between IDs
+
+Troubleshoot (read only)
+  history     Recorded states                logbook   Activity by time
+  traces      Automation and script runs     watch     Live events
+  logs        System and app logs            check     Validate YAML
+  template    Render Jinja
+
+Change Home Assistant
+  call        Run a service                  restart   Restart and wait
+  apply       Edit one item                  sync push Apply workspace changes
+  Preview with --dry-run except for restart. Some services only return data.
+
+Manage locally
+  ctx         Connection profiles            sync pull Export to a workspace
+  upgrade     Replace the standalone binary
+
+Use hactl <command> --help for examples and options. Use --version for the build.
+
+Output and errors
+  JSON except logs (text), watch (NDJSON) and string template results (text).
+  Only the active token is redacted. Review output before sharing it.
+  Failures leave stdout empty except lines already streamed by watch or logs
+  --follow. Stderr starts with a code and message, then an optional hint.
+  Exit: 0 success, 251 unknown command, 252 invalid input, 1 other failure.
+
+Headless use
+  Set HACTL_CONTEXT to a saved profile. A non-empty HACTL_TOKEN overrides
+  its keychain token. See hactl ctx --help for selection rules.
+
+Error codes
+${Object.entries(errorMeanings)
+  .map(([code, meaning]) => helpRow(code, meaning))
+  .join('\n')}`
   }
 });
 
-export const app = buildApplication<HactlContext>(root, {
-  name: 'hactl',
-  scanner: { caseStyle: 'allow-kebab-for-camel' },
-  localization: { text },
-  versionInfo: { currentVersion: pkg.version },
-  determineExitCode: (exc) =>
-    exc instanceof UsageError ? ExitCode.InvalidArgument : ExitCode.CommandRunError
-});
+export const app = buildApplication<HactlContext>(
+  root,
+  {
+    name: 'hactl',
+    scanner: { caseStyle: 'allow-kebab-for-camel', allowArgumentEscapeSequence: true },
+    localization: { text },
+
+    determineExitCode: (exc) =>
+      exc instanceof UsageError ? ExitCode.InvalidArgument : ExitCode.CommandRunError
+  },
+  {
+    help: helpIntegration(),
+    helpAll: helpIntegration(true),
+    version: version({ brief: 'Print version', info: { currentVersion: pkg.version } })
+  }
+);

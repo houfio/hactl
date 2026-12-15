@@ -14,7 +14,7 @@ import { toDevices } from './device.ts';
 import { toFloors } from './floor.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
 import { toLabels } from './label.ts';
-import { registryMetaHelp, registrySync, registryWrite } from './registry.ts';
+import { registryEditHelp, registrySync, registryWrite } from './registry.ts';
 
 export interface Entity {
   readonly id: string;
@@ -240,8 +240,9 @@ its device's. "areaFrom" says which.
   write: {
     order: 8,
     note: 'deletes orphaned entries only',
-    help: registryMetaHelp,
-    input: { type: 'file' },
+    exampleId: 'light.desk',
+    help: registryEditHelp('entity'),
+    input: { type: 'file', example: 'name: Desk lamp' },
     ...registryWrite('entity')
   },
   sync: registrySync('entity', 8),

@@ -398,10 +398,9 @@ Review the output before sharing it.
   },
   write: {
     order: 4,
-    help: `a named storage dashboard's URL path; the file is
-{ title, icon, sidebar, requireAdmin, config },
-"config" the body, omitted for no saved body`,
-    input: { type: 'file' },
+    exampleId: 'wall-panel',
+    help: 'Use the URL path of a storage dashboard. Supply title, icon, sidebar, requireAdmin and config (omit config for no saved body). Creation needs a title and a hyphenated path not used by another panel. YAML dashboards are read-only.',
+    input: { type: 'file', example: 'title: Wall panel' },
     ...dashboardWrite
   },
   sync: { folder: 'dashboards', order: 9, item: '<url-path>' }

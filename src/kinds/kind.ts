@@ -71,7 +71,7 @@ export type KindGet<F extends ListFlags, I extends { readonly id?: string | unde
 
 /** What apply input the kind takes; 'none' kinds accept only --delete. */
 export type WriteInput<I = unknown> =
-  | { readonly type: 'file' }
+  | { readonly type: 'file'; readonly example: string }
   | {
       readonly type: 'dir';
       /** Resolves the --dir path into the value prepare() gets; undefined when the path is absent. */
@@ -89,7 +89,7 @@ export interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Inp
   readonly order: number;
   /** Extra capability-table note, e.g. an orphan-only delete. */
   readonly note?: string;
-  /** This kind's row text in the `hactl apply --help` kinds table; equal texts merge rows. */
+  readonly exampleId: string;
   readonly help: string;
   readonly input: WriteInput<Input>;
   readonly canCreate: boolean;
@@ -140,7 +140,7 @@ export interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Inp
 /** The KindWrite callbacks, for helpers that build the write spec of one kind. */
 export type WriteMethods<Form = unknown, Raw = unknown, Payload = unknown, Input = unknown> = Omit<
   KindWrite<Form, Raw, Payload, Input>,
-  'order' | 'note' | 'help' | 'input' | 'usesSsh'
+  'order' | 'note' | 'exampleId' | 'help' | 'input' | 'usesSsh'
 >;
 
 /** One pulled item's outcome, reported back to the sync engine. */
@@ -240,7 +240,7 @@ type DirWrite = KindWrite & {
 };
 
 type FileWrite = KindWrite & {
-  readonly input: { readonly type: 'file' } | { readonly type: 'none' };
+  readonly input: { readonly type: 'file'; readonly example: string } | { readonly type: 'none' };
 };
 
 /**

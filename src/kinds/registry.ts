@@ -363,18 +363,15 @@ const dependents: Record<
   }
 };
 
-/** The shared `hactl apply --help` row of the record kinds (area, floor, label). */
-export const registryRecordHelp = `registry records; the file holds the fields
-\`hactl get\` prints except id. Fields present are
-set, null clears, omitted fields are kept. When <id>
-does not exist the item is created from "name" and
-the output's id is the one HA assigned`;
-
-/** The shared `hactl apply --help` row of the metadata kinds (entity, device). */
-export const registryMetaHelp = `registry metadata: name, icon, area, labels,
-aliases, hidden, disabled for entities (plus
-entityId to rename); name, area, labels, disabled
-for devices. Merged like areas; neither creates`;
+export function registryEditHelp(kind: RegistryKind) {
+  const fields = fieldDefs[kind].map((field) => field.file).join(', ');
+  const note = creatable.has(kind)
+    ? 'Create with name. Use the ID assigned by Home Assistant in the result.'
+    : kind === 'entity'
+      ? 'Use entityId to rename the entity. Only orphaned entries can be deleted.'
+      : 'Devices must already exist and cannot be deleted here.';
+  return `Editable fields: ${fields}. Omitted fields are preserved; null clears a nullable field. ${note}`;
+}
 
 export const registryWrite = (
   kind: RegistryKind

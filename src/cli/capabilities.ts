@@ -1,4 +1,6 @@
-import { kinds, byApplyOrder } from '../kinds/index.ts';
+import { kinds } from '../kinds/index.ts';
+import type { Writable } from '../kinds/kind.ts';
+import { page } from './page.ts';
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
 /** The capability table printed by `hactl get --help` and `hactl apply --help`. */
@@ -25,28 +27,44 @@ export function capabilityTable(): string {
   return [line(header), ...rows.map(line)].join('\n');
 }
 
-/** The `hactl apply --help` kinds table; consecutive kinds with equal help share a row. */
-export function applyKindsTable(): string {
-  const rows: { names: string; help: string }[] = [];
-  for (const kind of byApplyOrder) {
-    const last = rows[rows.length - 1];
-    if (last !== undefined && last.help === kind.write.help) {
-      last.names += `, ${kind.name}`;
-    } else {
-      rows.push({ names: kind.name, help: kind.write.help });
-    }
+export function applyHelp({ name, plural, write }: Writable) {
+  const { input, canCreate, canDelete, exampleId } = write;
+  const flags = ['dryRun', 'ifHash'];
+  const actions = [];
+  if (canCreate) actions.push('create');
+  if (input.type !== 'none') {
+    actions.push('update');
+    flags.push(input.type, 'allowUnknownRefs');
   }
-  return rows
-    .map(({ names, help }) =>
-      help
-        .split('\n')
-        .map((text, index) =>
-          // Shared rows keep at least three spaces before the description column.
-          index === 0
-            ? `  ${names.padEnd(Math.max(26, names.length + 3))}${text}`
-            : `${' '.repeat(28)}${text}`
-        )
-        .join('\n')
-    )
-    .join('\n');
+  if (canDelete) {
+    flags.push('delete');
+    actions.push('delete');
+  }
+  const argument =
+    input.type === 'file'
+      ? '--file item.yaml'
+      : input.type === 'dir'
+        ? `--dir ./${exampleId}`
+        : '--delete';
+  const example = `hactl apply ${name} ${exampleId} ${argument} --dry-run`;
+  const sample =
+    input.type === 'file'
+      ? `\n\nitem.yaml\n${input.example
+          .split('\n')
+          .map((line) => `  ${line}`)
+          .join('\n')}`
+      : '';
+  const details = `ID: hactl get ${plural}. ${write.help}${sample}
+
+Preview: operation, kind, id, live hash (if present), diff, issues and any validation errors. Nothing is written.
+
+Write: operation, kind, id, verified and the resulting hash unless deleted. A stale --if-hash blocks changes with conflict. See hactl apply --help for shared checks and failures.`;
+  return {
+    flags,
+    text: `Apply ${name}: ${actions.join(', ')}
+
+Usage: hactl apply ${name} <id> ${[input.type === 'file' ? '--file <path|->' : input.type === 'dir' ? '--dir <path>' : '', canDelete ? '--delete' : ''].filter(Boolean).join(' | ')} [options]
+
+${page({ examples: [example], notice: write.usesSsh ? 'Requires SSH. A mirror removes omitted files.' : 'Use an admin token. Without --dry-run this changes Home Assistant.', details })}`
+  };
 }
