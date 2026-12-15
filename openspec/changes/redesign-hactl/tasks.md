@@ -54,4 +54,4 @@
 
 - [x] 8.1 Run `npm run check` and compare built and source CLI output for setup, contextual help, invalid usage and a piped read. Confirm no unexpected changes to flags, operational JSON or exit status.
 - [x] 8.2 On a disposable HA instance verify a read, apply preview and verified edit, pull, push preview, push and repeat no-op. Compare the lock to v1 fixtures and confirm previews leave state untouched.
-- [ ] 8.3 On a separate read-only HA context verify overview, discovery and an ID-based read against the documented outputs. Record unavailable checks as blocked, not passed.
+- [x] 8.3 On a separate read-only HA context verify overview, discovery and an ID-based read against the documented outputs. Record unavailable checks as blocked, not passed.
