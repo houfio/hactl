@@ -21,9 +21,9 @@
 
 ## 4. Extract the single-item write operation
 
-- [ ] 4.1 Separate input decoding, plan construction and result rendering. Test malformed input before connection and valid typed preview/no-op/write/delete results without a process context.
-- [ ] 4.2 Share validation and reference rejection primitives with sync while keeping policy ordering distinct. Verify mixed failure fixtures and dry-run issue and error reporting.
-- [ ] 4.3 Exercise verified commits for storage, registry, integration and component kinds. Assert read-back mismatch handling, assigned IDs, patch semantics and exact restart field names with apply suites.
+- [x] 4.1 Separate input decoding, plan construction and result rendering. Test malformed input before connection and valid typed preview/no-op/write/delete results without a process context.
+- [x] 4.2 Share validation and reference rejection primitives with sync while keeping policy ordering distinct. Verify mixed failure fixtures and dry-run issue and error reporting.
+- [x] 4.3 Exercise verified commits for storage, registry, integration and component kinds. Assert read-back mismatch handling, assigned IDs, patch semantics and exact restart field names with apply suites.
 
 ## 5. Extract workspace and reconciliation operations
 

@@ -253,7 +253,7 @@ entities:
       result.stderr,
       /^config_invalid: automation "bad" is invalid: actions\[0\]\.repeat\.alias: not a valid option \(and 1 more\)/
     );
-    assert.match(result.stderr, /hactl apply automation bad --dry-run/);
+    assert.match(result.stderr, /same command with --dry-run/);
     assert.equal(store.configs.has('automation:bad'), false);
   });
 

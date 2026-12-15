@@ -1,5 +1,4 @@
 import { resolve } from 'node:path';
-import { printJson, type HactlContext } from '../cli/context.ts';
 import {
   ConflictError,
   ConfigInvalidError,
@@ -13,6 +12,7 @@ import { requireSshTarget } from '../ha/ssh.ts';
 import { writableKind, writableKinds, type ApplyKind } from '../kinds/index.ts';
 import type { Writable, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
+import type { ResourceEnv } from '../operations/get.ts';
 import { readYamlInput } from './input.ts';
 import { liveReferences, unknownRefs, type ReferenceSets } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
@@ -107,14 +107,29 @@ export interface ApplyPlan {
 }
 
 /** The `config_invalid` an invalid plan refuses with; `sync push` reuses it for the same error. */
-export function invalidConfigError(plan: ApplyPlan): ConfigInvalidError {
+function invalidConfigError(plan: ApplyPlan): ConfigInvalidError {
   const problems = plan.errors ?? [];
   const first = problems[0]!;
   const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : '';
   return new ConfigInvalidError(
     `${plan.kind.name} "${plan.id}" is invalid: ${first.path}: ${first.message}${more}`,
-    `Preview it with \`hactl apply ${plan.kind.name} ${plan.id} --dry-run\`.`
+    'Repeat the same command with --dry-run to inspect validation errors.'
   );
+}
+
+// Check the entire batch for invalid configs before rejecting a missing reference.
+export function validatePlans(plans: readonly ApplyPlan[], allowUnknownRefs = false): void {
+  const invalid = plans.find((plan) => plan.errors?.length);
+  if (invalid) throw invalidConfigError(invalid);
+  if (allowUnknownRefs) return;
+  for (const plan of plans) {
+    const ref = plan.issues[0];
+    if (ref)
+      throw new NotFoundError(
+        `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
+        'Pass --allow-unknown-refs to write it anyway.'
+      );
+  }
 }
 
 /** Options `sync push` passes to planApply; `hactl apply` uses none. */
@@ -170,10 +185,7 @@ export async function planApply(
 }
 
 /** The dry-run preview object for a plan, as `apply --dry-run` prints it. */
-export async function previewPlan(
-  env: WriteEnv,
-  plan: ApplyPlan
-): Promise<Record<string, unknown>> {
+export async function previewPlan(env: WriteEnv, plan: ApplyPlan) {
   const { kind, id, live, desired, operation, issues, errors } = plan;
   const { diff, ...extras } =
     kind.write.diff === undefined
@@ -206,29 +218,18 @@ export async function commitPlan(
 
 /** The full apply pipeline once flags, input and environment are set. */
 async function applyItem(
-  env: WriteEnv & { context: HactlContext },
+  env: WriteEnv,
   kind: Writable,
   flags: ApplyFlags,
   id: string,
   input: unknown
-): Promise<void> {
-  const { context } = env;
+) {
   const plan = await planApply(env, kind, flags.delete === true, id, input);
-  const { live, operation, issues } = plan;
+  const { live, operation } = plan;
   if (flags.dryRun === true) {
-    printJson(context, await previewPlan(env, plan));
-    return;
+    return previewPlan(env, plan);
   }
-  if (plan.errors !== undefined && plan.errors.length > 0) {
-    throw invalidConfigError(plan);
-  }
-  if (issues.length > 0 && flags.allowUnknownRefs !== true) {
-    const ref = issues[0]!;
-    throw new NotFoundError(
-      `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
-      'Pass --allow-unknown-refs to write it anyway.'
-    );
-  }
+  validatePlans([plan], flags.allowUnknownRefs);
   if (
     flags.ifHash !== undefined &&
     operation !== 'noop' &&
@@ -240,35 +241,28 @@ async function applyItem(
     );
   }
   if (operation === 'noop') {
-    printJson(
-      context,
-      compact({
-        operation,
-        kind: kind.name,
-        id,
-        hash: live.absent ? undefined : live.hash,
-        verified: true
-      })
-    );
-    return;
-  }
-  const { id: writtenId, back, extras } = await commitPlan(env, plan);
-  printJson(
-    context,
-    compact({
+    return compact({
       operation,
       kind: kind.name,
-      id: writtenId,
-      hash: back?.hash,
-      verified: true,
-      ...extras
-    })
-  );
+      id,
+      hash: live.absent ? undefined : live.hash,
+      verified: true
+    });
+  }
+  const { id: writtenId, back, extras } = await commitPlan(env, plan);
+  return compact({
+    operation,
+    kind: kind.name,
+    id: writtenId,
+    hash: back?.hash,
+    verified: true,
+    ...extras
+  });
 }
 
 /** Parses --file/--dir before connecting so input refusals are usage_error. */
 async function readInput(
-  context: HactlContext,
+  context: ResourceEnv & { readStdin: () => Promise<string> },
   kind: Writable,
   flags: ApplyFlags
 ): Promise<unknown> {
@@ -287,11 +281,11 @@ async function readInput(
 }
 
 export async function runApply(
-  context: HactlContext,
+  context: ResourceEnv & { readStdin: () => Promise<string> },
   flags: ApplyFlags,
   name: ApplyKind,
   id: string
-): Promise<void> {
+) {
   // The positional parser validated `name` with isApplyKind.
   const kind = writableKind(name);
   checkFlags(kind, flags, id);
@@ -301,7 +295,7 @@ export async function runApply(
   if (kind.write.usesSsh === true) {
     requireSshTarget(active.context);
   }
-  await withHa(
+  return withHa(
     context,
     async ({ session }) => applyItem({ context, active, session }, kind, flags, id, input),
     active

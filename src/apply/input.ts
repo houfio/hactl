@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
-import type { HactlContext } from '../cli/context.ts';
 import { UsageError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import { isNotFound } from '../local/json-file.ts';
@@ -121,7 +120,7 @@ export function parseYamlMapping(text: string, source: string): Record<string, u
 
 /** Reads a --file argument (or standard input for `-`) and parses its YAML/JSON mapping. */
 export async function readYamlInput(
-  context: HactlContext,
+  context: { cwd: string; readStdin: () => Promise<string> },
   path: string
 ): Promise<Record<string, unknown>> {
   let text: string;

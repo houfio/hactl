@@ -1,7 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { runApply, type ApplyFlags } from '../apply/apply.ts';
 import { applyKindsTable, capabilityTable } from '../cli/capabilities.ts';
-import type { HactlContext } from '../cli/context.ts';
+import { printJson, type HactlContext } from '../cli/context.ts';
 import { UsageError } from '../core/errors.ts';
 import { applyKinds, isApplyKind, type ApplyKind } from '../kinds/index.ts';
 
@@ -140,6 +140,6 @@ ${capabilityTable()}
     }
   },
   async func(this: HactlContext, flags, kind, id) {
-    await runApply(this, flags, kind, id);
+    printJson(this, await runApply(this, flags, kind, id));
   }
 });

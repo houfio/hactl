@@ -4,7 +4,7 @@ import { buildCommand, buildRouteMap } from '@stricli/core';
 import { Document, Scalar, parse, visit } from 'yaml';
 import {
   commitPlan,
-  invalidConfigError,
+  validatePlans,
   planApply,
   previewPlan,
   type ApplyPlan
@@ -980,7 +980,7 @@ export async function syncPush(
       /* eslint-disable no-await-in-loop -- Previews print in write order. */
       for (const { op, plan } of ordered) {
         if (plan !== undefined && plan.operation !== 'noop' && op.alreadyGone !== true) {
-          const preview = await previewPlan(env, plan);
+          const preview: Record<string, unknown> = await previewPlan(env, plan);
           if (conflicted.has(`${op.kind}:${op.id}`)) {
             preview['conflict'] = true;
           }
@@ -1004,24 +1004,10 @@ export async function syncPush(
       );
     }
 
-    for (const { plan } of planned) {
-      if (plan !== undefined && plan.errors !== undefined && plan.errors.length > 0) {
-        throw invalidConfigError(plan);
-      }
-    }
-
-    if (flags.allowUnknownRefs !== true) {
-      for (const { plan } of planned) {
-        const ref = plan?.issues[0];
-        if (ref !== undefined) {
-          throw new NotFoundError(
-            `${ref.kind} "${ref.id}" referenced at ${ref.path} does not exist`,
-            'Pass --allow-unknown-refs to write it anyway.'
-          );
-        }
-      }
-    }
-
+    validatePlans(
+      planned.flatMap(({ plan }) => (plan ? [plan] : [])),
+      flags.allowUnknownRefs
+    );
     const operations: { kind: SyncKind; id: string; operation: string }[] = [];
     let restartRequired = false;
     /* eslint-disable no-await-in-loop -- Writes run one at a time in dependency order, stopping at the first failure. */
