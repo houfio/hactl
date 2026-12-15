@@ -72,7 +72,7 @@ type DashboardReadResult =
       readonly hash: string;
     };
 
-export async function listDashboards(session: HaSession): Promise<DashboardSummary[]> {
+async function listDashboards(session: HaSession): Promise<DashboardSummary[]> {
   const raw = await session.send('lovelace/dashboards/list');
   const entries = parseResult(dashboardListSchema, raw, 'lovelace/dashboards/list');
   return entries
@@ -91,7 +91,7 @@ export async function listDashboards(session: HaSession): Promise<DashboardSumma
 }
 
 /** HA hides stored dashboard bodies in recovery mode. */
-export async function assertNotRecoveryMode(session: HaSession): Promise<void> {
+async function assertNotRecoveryMode(session: HaSession): Promise<void> {
   const config = parseResult(recoveryConfigSchema, await session.send('get_config'), 'get_config');
   if (config.recovery_mode === true) {
     throw new HaError(
@@ -102,7 +102,7 @@ export async function assertNotRecoveryMode(session: HaSession): Promise<void> {
 }
 
 /** Only HA's exact `config_not_found` on a storage dashboard establishes a missing body. */
-export async function readDashboardBody(
+async function readDashboardBody(
   session: HaSession,
   dashboard: DashboardSummary,
   checkRecovery = true

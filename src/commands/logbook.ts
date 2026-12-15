@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { targetFlag, windowFlags } from '../cli/flags.ts';
 import { listFlags } from '../cli/list.ts';
 import { page } from '../cli/page.ts';
 import { windowHelp } from '../core/window.ts';
@@ -45,36 +46,9 @@ within 10 seconds fails timeout.`
   },
   parameters: {
     flags: {
-      since: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Window start: duration, date or date-time (default one hour before the end)',
-        placeholder: 'time'
-      },
-      until: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Window end: duration, date or date-time (default now)',
-        placeholder: 'time'
-      },
-      entity: {
-        kind: 'parsed',
-        parse: String,
-        variadic: true,
-        optional: true,
-        brief: 'Entity ID to filter by (repeatable)',
-        placeholder: 'id'
-      },
-      device: {
-        kind: 'parsed',
-        parse: String,
-        variadic: true,
-        optional: true,
-        brief: 'Device ID for entries recorded against that device (repeatable)',
-        placeholder: 'id'
-      },
+      ...windowFlags,
+      entity: targetFlag('Entity ID to filter by (repeatable)'),
+      device: targetFlag('Device ID for entries recorded against that device (repeatable)'),
       context: {
         kind: 'parsed',
         parse: String,

@@ -27,9 +27,6 @@ export interface HaEnv {
   readonly read: HaReader;
 }
 
-/** The env `get` hooks run in for `ssh` kinds: no WebSocket session is opened. */
-export type SshGetEnv = ApplyEnv;
-
 export type ResourceFilter = { readonly brief: string } & (
   | { type: 'switch' }
   | { type: 'text'; placeholder: string }
@@ -79,10 +76,10 @@ export interface KindGetBase<
 /** Session kinds read over WebSocket + cached reads; `ssh` kinds open no session at all. */
 export type KindGet<F extends ListFlags, I extends { readonly id?: string | undefined }> =
   | (KindGetBase<F, I, GetEnv> & { readonly ssh?: false })
-  | (KindGetBase<F, I, SshGetEnv> & { readonly ssh: true });
+  | (KindGetBase<F, I, ApplyEnv> & { readonly ssh: true });
 
 /** What apply input the kind takes; 'none' kinds accept only --delete. */
-export type WriteInput<I = unknown> =
+type WriteInput<I = unknown> =
   | { readonly type: 'file'; readonly example: string }
   | {
       readonly type: 'dir';
@@ -96,7 +93,7 @@ export type WriteInput<I = unknown> =
  * Form is the canonical file form, Raw the kind-private live state, Payload the
  * `Desired.write` payload and Input what `write.input.read` produces.
  */
-export interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = unknown> {
+interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = unknown> {
   /** Position in `hactl apply`'s kind list and the capability table. */
   readonly order: number;
   /** Extra capability-table note, e.g. an orphan-only delete. */
@@ -202,7 +199,7 @@ export interface FileSync extends KindSyncBase {
 }
 
 /** A dir kind pulls its own remote tree. */
-export interface DirSync extends KindSyncBase {
+interface DirSync extends KindSyncBase {
   readonly fileInput?: never;
   /** `locked` is the stored lock hash, `force` overrides the local-edit check. */
   pull(
@@ -237,7 +234,7 @@ export interface SearchItem {
 }
 
 /** The kind as a `hactl related` target. */
-export interface KindRelated {
+interface KindRelated {
   /** HA's search/related item_type; defaults to the kind name. */
   readonly itemType?: string;
   /** ID shape check, e.g. an entity ID in the kind's domain. */
@@ -262,39 +259,35 @@ type FileWrite = KindWrite & {
  * carry `sync.pull` — both enforced by this union, not at runtime.
  */
 type WriteSection =
-  | { readonly write: DirWrite; readonly sync: DirSync }
-  | { readonly write: DirWrite; readonly sync?: undefined }
+  | { readonly write: DirWrite; readonly sync?: DirSync }
   | { readonly write: FileWrite; readonly sync?: FileSync }
   | { readonly write?: undefined; readonly sync?: undefined };
 
-/** What a kind declares; every engine stays kind-agnostic. */
-export type KindDefinition<F extends ListFlags, I extends { readonly id?: string | undefined }> = {
+interface KindInfo {
   /** Singular: apply kind, sync lock kind, capability-table row. */
   readonly name: string;
   /** The `hactl get <plural>` route name. */
   readonly plural: string;
   /** Capability-table note: a constraint the columns don't already show. */
   readonly brief?: string;
-  readonly get: KindGet<F, I>;
   readonly reference?: KindReference;
   search?(env: HaEnv): Promise<readonly SearchItem[]>;
   readonly related?: KindRelated;
-} & WriteSection;
+}
+
+export type KindDefinition<
+  F extends ListFlags,
+  I extends { readonly id?: string | undefined }
+> = KindInfo & WriteSection & { readonly get: KindGet<F, I> };
 
 type ReaderVisitor<R> = <F extends ListFlags, I extends { readonly id?: string | undefined }>(
   get: KindGet<F, I>
 ) => R;
-export type Kind = {
-  readonly name: string;
-  readonly plural: string;
-  readonly brief?: string | undefined;
+export interface Kind extends KindInfo {
   withReader<R>(visit: ReaderVisitor<R>): R;
   readonly write?: KindWrite | undefined;
   readonly sync?: KindSync | undefined;
-  readonly reference?: KindReference | undefined;
-  search?(env: HaEnv): Promise<readonly SearchItem[]>;
-  readonly related?: KindRelated | undefined;
-};
+}
 
 /** A kind with a write spec; what apply and sync operate on. */
 export type Writable = Kind & { readonly write: KindWrite };
@@ -304,12 +297,12 @@ export function defineKind<
   I extends { readonly id?: string | undefined },
   const D extends { name: string }
 >(definition: KindDefinition<F, I> & D) {
-  const { get } = definition;
+  // Spreading the intersection would give read-only kinds the union's write variants.
   const details: D = definition;
   return {
     ...details,
     withReader<R>(visit: ReaderVisitor<R>) {
-      return visit(get);
+      return visit(definition.get);
     }
   };
 }

@@ -27,7 +27,7 @@ function entityConfigId(
 }
 
 /** Refuses a create over a same-id YAML-defined entity. */
-export async function rejectYamlCollision(
+async function rejectYamlCollision(
   session: HaSession,
   kind: ConfigKind,
   id: string

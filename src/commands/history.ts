@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { windowFlags } from '../cli/flags.ts';
 import { listFlags } from '../cli/list.ts';
 import { page } from '../cli/page.ts';
 import { windowHelp } from '../core/window.ts';
@@ -45,20 +46,7 @@ A window Home Assistant cannot answer within 10 seconds fails timeout.`
       minimum: 1
     },
     flags: {
-      since: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Window start: duration, date or date-time (default one hour before the end)',
-        placeholder: 'time'
-      },
-      until: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Window end: duration, date or date-time (default now)',
-        placeholder: 'time'
-      },
+      ...windowFlags,
       allChanges: {
         kind: 'boolean',
         optional: true,

@@ -186,7 +186,7 @@ interface ServiceField {
   readonly selector?: unknown;
 }
 
-export interface Service {
+interface Service {
   readonly id: string;
   readonly name?: string;
   readonly description?: string;
@@ -243,7 +243,7 @@ export function toServices(
 const translationCommand = 'frontend/get_translations';
 
 /** Empty when HA runs without the frontend. */
-export async function serviceTexts(session: HaSession): Promise<Record<string, string>> {
+async function serviceTexts(session: HaSession): Promise<Record<string, string>> {
   try {
     const result = await session.send(translationCommand, { language: 'en', category: 'services' });
     return parseResult(translations, result, translationCommand).resources;

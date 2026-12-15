@@ -8,7 +8,7 @@ import { areaTexts } from './area.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
 import { registryEditHelp, registrySync, registryWrite } from './registry.ts';
 
-export interface Device {
+interface Device {
   readonly id: string;
   readonly name?: string;
   readonly area?: string;

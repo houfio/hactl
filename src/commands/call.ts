@@ -1,25 +1,18 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { targetFlag } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { parseData, parseServiceId, type ServiceId } from '../kinds/service.ts';
 import { runCall, type CallFlags } from '../operations/call.ts';
 
-const targetFlag = (kind: string) =>
-  ({
-    kind: 'parsed',
-    parse: String,
-    variadic: true,
-    optional: true,
-    brief: `Target ${kind} ID (repeatable)`,
-    placeholder: 'id'
-  }) as const;
+const target = (kind: string) => targetFlag(`Target ${kind} ID (repeatable)`);
 
 const serviceFlags = {
-  entity: targetFlag('entity'),
-  area: targetFlag('area'),
-  device: targetFlag('device'),
-  floor: targetFlag('floor'),
-  label: targetFlag('label'),
+  entity: target('entity'),
+  area: target('area'),
+  device: target('device'),
+  floor: target('floor'),
+  label: target('label'),
   data: {
     kind: 'parsed',
     parse: parseData,

@@ -7,7 +7,7 @@ import type { WriteEnv } from '../kinds/kind.ts';
 import { type SyncLock, lockHashOf, locate } from './lock.ts';
 import { itemPath } from './workspace.ts';
 
-export type Target = { kind: SyncKind; id: string };
+type Target = { kind: SyncKind; id: string };
 export type Candidate = Target & ({ type: 'file'; input: unknown } | { type: 'missing' });
 export type Step =
   | { type: 'unlock'; op: Target; plan: undefined }

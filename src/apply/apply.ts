@@ -38,7 +38,7 @@ const sameForm = (a: unknown, b: unknown): boolean => configHash(a) === configHa
 const issueList = (issues: readonly { path: string; kind: string; id: string }[]) =>
   issues.map((issue) => compact({ path: issue.path, kind: issue.kind, reference: issue.id }));
 
-const dirKinds = Object.values(writableKinds)
+const dirKinds = writableKinds
   .filter((kind) => kind.write.input.type === 'dir')
   .map((kind) => kind.name);
 
@@ -141,7 +141,7 @@ export function validatePlans(plans: readonly ApplyPlan[], allowUnknownRefs = fa
 }
 
 /** Options `sync push` passes to planApply; `hactl apply` uses none. */
-export interface PlanOptions {
+interface PlanOptions {
   /** Reference id sets including the ids the same push provides. */
   readonly refSets?: ReferenceSets | undefined;
   /** A live read the caller already made; skips the read. */

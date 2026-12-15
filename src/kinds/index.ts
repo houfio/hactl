@@ -41,23 +41,19 @@ export function validateRoutes(entries: readonly Pick<Kind, 'name' | 'plural'>[]
 }
 validateRoutes(definitions);
 export const kinds: readonly Kind[] = definitions;
-const writable = kinds.filter(
+export const writableKinds = kinds.filter(
   (kind): kind is Writable & { name: ApplyKind } => kind.write !== undefined
 );
-export const byApplyOrder = [...writable].sort((a, b) => a.write.order - b.write.order);
+const byApplyOrder = writableKinds.toSorted((a, b) => a.write.order - b.write.order);
 
 export const applyKinds = byApplyOrder.map((kind) => kind.name);
-
-export const writableKinds = Object.fromEntries(
-  writable.map((kind) => [kind.name, kind])
-) as Record<ApplyKind, Writable>;
 
 export const isApplyKind = (kind: string): kind is ApplyKind =>
   applyKinds.some((name) => name === kind);
 
 /** The writable kind of a validated `ApplyKind` name; throws on an unknown one. */
 export function writableKind(name: ApplyKind): Writable {
-  const kind = writableKinds[name];
+  const kind = writableKinds.find((item) => item.name === name);
   if (kind === undefined) {
     throw new Error(`unknown writable kind "${name}"`);
   }
@@ -70,7 +66,6 @@ export type Syncable = Writable & { readonly sync: KindSync };
 const syncable = byApplyOrder.filter(
   (kind): kind is Syncable & { name: SyncKind } => kind.sync !== undefined
 );
-const bySyncOrder = [...syncable].sort((a, b) => a.sync.order - b.sync.order);
 
 /** Lock order follows the apply kind order. */
 export const syncKinds = syncable.map((kind) => kind.name);
@@ -78,14 +73,9 @@ export const syncKinds = syncable.map((kind) => kind.name);
 export const isSyncKind = (kind: string): kind is SyncKind =>
   syncKinds.some((name) => name === kind);
 
-const syncableKinds = Object.fromEntries(syncable.map((kind) => [kind.name, kind])) as Record<
-  SyncKind,
-  Syncable
->;
-
 /** The syncable kind of a validated `SyncKind` name; throws on an unknown one. */
 export function syncKind(name: SyncKind): Syncable {
-  const kind = syncableKinds[name];
+  const kind = syncable.find((item) => item.name === name);
   if (kind === undefined) {
     throw new Error(`unknown sync kind "${name}"`);
   }
@@ -93,7 +83,9 @@ export function syncKind(name: SyncKind): Syncable {
 }
 
 /** Creates and updates run in this order, deletes in reverse. */
-export const syncWriteOrder = bySyncOrder.map((kind) => kind.name) as readonly SyncKind[];
+export const syncWriteOrder: readonly SyncKind[] = syncable
+  .toSorted((a, b) => a.sync.order - b.sync.order)
+  .map((kind) => kind.name);
 
 /** Config keys holding an ID of some kind, built from the kinds' `reference.keys`. */
 export const referenceRules: Readonly<Record<string, ReferenceRule>> = Object.fromEntries(

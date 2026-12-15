@@ -1,17 +1,10 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
+import { positiveInteger } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { coreLog, sourceLog, type LogFlags } from '../operations/logs.ts';
-
-function parseLines(input: string): number {
-  const lines = Number(input);
-  if (!/^\d+$/.test(input) || !Number.isSafeInteger(lines) || lines < 1) {
-    throw new UsageError('--lines must be a whole number, 1 or more');
-  }
-  return lines;
-}
 
 export const logsCommand = buildCommand<LogFlags, [string | undefined], HactlContext>({
   docs: {
@@ -55,7 +48,7 @@ hold secrets, so review output before sharing it.`
     flags: {
       lines: {
         kind: 'parsed',
-        parse: parseLines,
+        parse: positiveInteger('--lines'),
         optional: true,
         brief: 'Print at most this many existing lines',
         placeholder: 'lines'

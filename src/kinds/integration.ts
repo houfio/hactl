@@ -43,14 +43,14 @@ const singleEntry = type({ config_entry: configEntry });
 const restartBody = type({ require_restart: 'boolean' });
 
 /** The entry in `get integrations <id>` print form, which is also its file form. */
-const entryForm = (entry: ConfigEntry): Record<string, unknown> =>
+const entryForm = (entry: (typeof configEntries.infer)[number]) =>
   compact({
     id: entry.entry_id,
     domain: entry.domain,
     title: entry.title,
     state: entry.state,
     reason: entry.reason ?? undefined,
-    disabled: entry.disabled_by == null ? undefined : true,
+    disabled: flag(entry.disabled_by),
     source: entry.source,
     supportsUnload: entry.supports_unload ?? undefined,
     supportsReconfigure: entry.supports_reconfigure ?? undefined
@@ -215,34 +215,10 @@ interface IntegrationFlags extends ListFlags {
   readonly diagnostics?: boolean;
 }
 
-export interface Integration {
-  readonly id: string;
-  readonly domain: string;
-  readonly title?: string;
-  readonly state?: string;
-  readonly reason?: string;
-  readonly disabled?: true;
-  readonly source?: string;
-  readonly supportsUnload?: boolean;
-  readonly supportsReconfigure?: boolean;
-}
+type Integration = ReturnType<typeof entryForm>;
 
 export function toIntegrations(entries: typeof configEntries.infer): Integration[] {
-  return entries
-    .map((entry) =>
-      compact({
-        id: entry.entry_id,
-        domain: entry.domain,
-        title: entry.title,
-        state: entry.state,
-        reason: entry.reason ?? undefined,
-        disabled: flag(entry.disabled_by),
-        source: entry.source,
-        supportsUnload: entry.supports_unload ?? undefined,
-        supportsReconfigure: entry.supports_reconfigure ?? undefined
-      })
-    )
-    .sort(byId);
+  return entries.map(entryForm).sort(byId);
 }
 
 /** Not loaded and not user-disabled: an entry HA could not set up. */

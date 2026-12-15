@@ -203,7 +203,7 @@ export function parseResult<T>(schema: Schema<T>, data: unknown, command: string
 
 export type { ReadName };
 
-export type ReadResult<N extends ReadName> = ReadResults[N];
+type ReadResult<N extends ReadName> = ReadResults[N];
 
 /** Sends `name`'s command once and returns its parsed result. */
 export function readHa<N extends ReadName>(session: HaSession, name: N): Promise<ReadResult<N>> {

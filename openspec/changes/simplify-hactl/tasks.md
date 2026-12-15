@@ -9,13 +9,13 @@
 
 ## 2. Simplify application code
 
-- [ ] 2.1 Simplify the resource contracts and get binding where possible without widening types, adding casts or moving framework dependencies into kinds. Verify incompatible filters and unsupported capabilities still fail type checks.
-- [ ] 2.2 Reduce registry intermediates and redundant lookups. Verify duplicate name detection, route order, lock serialization order, dependency writes and reverse deletion.
-- [ ] 2.3 Share equivalent CLI window flags and positive-integer validators. Consolidate compatible target definitions only. Verify exact errors, help defaults, count semantics and distinct history/logbook limits.
-- [ ] 2.4 Consolidate workspace folder inspection and input error translation. Exercise missing folders, wrong types, symlinks, unreadable or invalid inputs and deterministic failures before writes.
-- [ ] 2.5 Share integration field mapping while retaining endpoint validation and exact canonical hash inputs. Check absent, nullable, disabled and optional fields against independent expectations.
-- [ ] 2.6 Remove unnecessary exports and pass-throughs. Review small operation modules for actual independent behaviour, retain useful boundaries and explain any proposed simplifications rejected as less clear.
-- [ ] 2.7 Run the original behavioural suite against the refactor before pruning. Account for any changes to internal test imports and resolve regressions rather than removing failing coverage.
+- [x] 2.1 Simplify the resource contracts and get binding where possible without widening types, adding casts or moving framework dependencies into kinds. Verify incompatible filters and unsupported capabilities still fail type checks.
+- [x] 2.2 Reduce registry intermediates and redundant lookups. Verify duplicate name detection, route order, lock serialization order, dependency writes and reverse deletion.
+- [x] 2.3 Share equivalent CLI window flags and positive-integer validators. Consolidate compatible target definitions only. Verify exact errors, help defaults, count semantics and distinct history/logbook limits.
+- [x] 2.4 Consolidate workspace folder inspection and input error translation. Exercise missing folders, wrong types, symlinks, unreadable or invalid inputs and deterministic failures before writes.
+- [x] 2.5 Share integration field mapping while retaining endpoint validation and exact canonical hash inputs. Check absent, nullable, disabled and optional fields against independent expectations.
+- [x] 2.6 Remove unnecessary exports and pass-throughs. Review small operation modules for actual independent behaviour, retain useful boundaries and explain any proposed simplifications rejected as less clear.
+- [x] 2.7 Run the original behavioural suite against the refactor before pruning. Account for any changes to internal test imports and resolve regressions rather than removing failing coverage.
 
 ## 3. Prune tests by regression value
 

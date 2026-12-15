@@ -82,7 +82,7 @@ function checkPage(target: Target, path: string[]) {
     for (const entry of target.getAllEntries())
       checkPage(entry.target, [...path, entry.name.original]);
   } else if (path.join(' ') === 'apply') {
-    for (const kind of Object.keys(writableKinds)) checkPage(target, [...path, kind]);
+    for (const { name } of writableKinds) checkPage(target, [...path, name]);
   } else if (path.join(' ') === 'sync pull') {
     for (const kind of syncKinds) checkPage(target, [...path, kind]);
   }
@@ -214,7 +214,7 @@ test('help respects escaped arguments and does not mistake a flag value for a ki
   }
 });
 
-for (const { name, plural, write } of Object.values(writableKinds)) {
+for (const { name, plural, write } of writableKinds) {
   test(`contextual help for ${name}`, async () => {
     const home = await tempDir();
     const { stdout, exitCode } = await hactl(['apply', name, '--help'], { home });

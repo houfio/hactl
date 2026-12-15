@@ -16,7 +16,7 @@ import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind
 import { toLabels } from './label.ts';
 import { registryEditHelp, registrySync, registryWrite } from './registry.ts';
 
-export interface Entity {
+interface Entity {
   readonly id: string;
   readonly name?: string;
   readonly state?: string;

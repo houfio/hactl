@@ -18,7 +18,7 @@ import { resolveActiveContext } from '../local/active.ts';
 import { isNotFound } from '../local/json-file.ts';
 import { notAWorkspace, type LockEntry, readLock, writeLock, lockEntryOf, locate } from './lock.ts';
 import { headerText, pulledText, refreshHeader } from './serialization.ts';
-import { itemPath, assertFolder } from './workspace.ts';
+import { itemPath, inspectFolder } from './workspace.ts';
 
 interface WorkspaceFileState {
   readonly exists: boolean;
@@ -75,7 +75,7 @@ async function pullItem(
 ): Promise<PullResult> {
   const kind = syncKind(name);
   const { active } = env;
-  const dir = await assertFolder(root, kind);
+  const { dir } = await inspectFolder(root, kind);
   const locked = lockIds?.[id];
   const pull = kind.sync.pull;
   if (pull !== undefined) {

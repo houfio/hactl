@@ -70,7 +70,7 @@ export async function syncPush(
     active
   );
 }
-export async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan) {
+async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan) {
   const previews = [];
   for (const step of ordered) {
     if (step.type === 'refresh' || step.type === 'unlock') continue;

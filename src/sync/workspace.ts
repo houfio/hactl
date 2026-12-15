@@ -13,7 +13,7 @@ export const itemPath = (name: SyncKind, id: string): string => {
     : `${kind.sync.folder}/${id}.yaml`;
 };
 
-export interface WorkspaceItem {
+interface WorkspaceItem {
   readonly kind: SyncKind;
   readonly id: string;
   readonly path: string;
@@ -47,19 +47,8 @@ export async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
   for (const name of syncKinds) {
     const kind = syncKind(name);
     const { folder } = kind.sync;
-    const dir = join(root, folder);
-    const stat = await lstat(dir).catch((exc: unknown) => {
-      if (isNotFound(exc)) {
-        return undefined;
-      }
-      throw exc;
-    });
-    if (stat === undefined) {
-      continue;
-    }
-    if (!stat.isDirectory() || stat.isSymbolicLink()) {
-      throw new ConfigError(`"${folder}" is not a directory in this workspace`);
-    }
+    const { dir, exists } = await inspectFolder(root, kind);
+    if (!exists) continue;
     for (const entry of (await readdir(dir)).sort()) {
       const path = join(dir, entry);
       const item = await lstat(path);
@@ -88,7 +77,7 @@ export async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
 /* eslint-enable no-await-in-loop */
 
 /** The kind folder, refusing a symlink or file that would redirect writes outside it. */
-export async function assertFolder(root: string, kind: Syncable): Promise<string> {
+export async function inspectFolder(root: string, kind: Syncable) {
   const dir = join(root, kind.sync.folder);
   const stat = await lstat(dir).catch((exc: unknown) => {
     if (isNotFound(exc)) {
@@ -99,36 +88,27 @@ export async function assertFolder(root: string, kind: Syncable): Promise<string
   if (stat !== undefined && (stat.isSymbolicLink() || !stat.isDirectory())) {
     throw new ConfigError(`"${kind.sync.folder}" is not a directory in this workspace`);
   }
-  return dir;
+  return { dir, exists: stat !== undefined };
 }
 
 /** The parsed workspace input for one op: a YAML mapping, or a dir kind's `input.read`. */
 export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
   const kind = syncKind(item.kind);
   const input = kind.write.input;
-  if (input.type === 'dir') {
-    try {
+  try {
+    if (input.type === 'dir') {
       const source = await input.read(item.path);
       if (source === undefined) {
         throw new ConfigError(`"${kind.sync.folder}/${item.id}" does not exist`);
       }
       return source;
-    } catch (exc) {
-      if (exc instanceof UsageError) {
-        throw new ConfigError(exc.message);
-      }
-      throw exc;
     }
-  }
-  let text: string;
-  try {
-    text = await readFile(item.path, 'utf8');
-  } catch (exc) {
-    throw new ConfigError(`cannot read "${itemPath(item.kind, item.id)}": ${errorMessage(exc)}`);
-  }
-  try {
-    const parsed = parseYamlMapping(text, `"${itemPath(item.kind, item.id)}"`);
-    return kind.sync.fileInput?.(parsed, itemPath(item.kind, item.id)) ?? parsed;
+    const label = itemPath(item.kind, item.id);
+    const text = await readFile(item.path, 'utf8').catch((exc: unknown) => {
+      throw new ConfigError(`cannot read "${label}": ${errorMessage(exc)}`);
+    });
+    const parsed = parseYamlMapping(text, `"${label}"`);
+    return kind.sync.fileInput?.(parsed, label) ?? parsed;
   } catch (exc) {
     if (exc instanceof UsageError) {
       throw new ConfigError(exc.message);

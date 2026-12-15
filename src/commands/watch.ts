@@ -1,20 +1,9 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
+import { positiveInteger, targetFlag } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
-import { UsageError } from '../core/errors.ts';
 import { parseDuration } from '../core/window.ts';
 import { watch, type WatchFlags } from '../operations/watch.ts';
-
-const targetFlag = (brief: string, placeholder: string) =>
-  ({ kind: 'parsed', variadic: true, brief, parse: String, placeholder, optional: true }) as const;
-
-const parseCount = (input: string): number => {
-  const count = Number(input);
-  if (!/^\d+$/.test(input) || !Number.isSafeInteger(count) || count < 1) {
-    throw new UsageError('--count must be a whole number, 1 or more');
-  }
-  return count;
-};
 
 export const watchCommand = buildCommand<WatchFlags, [], HactlContext>({
   docs: {
@@ -73,7 +62,7 @@ A lost connection fails with unreachable. Watch does not reconnect. A line's
       count: {
         kind: 'parsed',
         brief: 'Stop after this many printed lines (positive whole number)',
-        parse: parseCount,
+        parse: positiveInteger('--count'),
         placeholder: 'n',
         optional: true
       },
