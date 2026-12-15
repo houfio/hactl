@@ -6,7 +6,7 @@ export function page({
   details
 }: {
   examples: readonly string[];
-  notice?: string;
+  notice?: string | undefined;
   details: string;
 }) {
   const reference = details

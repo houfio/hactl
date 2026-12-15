@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import {
   AdminRequiredError,
   HaCommandError,
@@ -125,28 +126,15 @@ async function restartAndWait(
 export const restartCommand = buildCommand<RestartFlags, [], HactlContext>({
   docs: {
     brief: 'Restart Home Assistant and wait until it runs again',
-    fullDescription: `Restart Home Assistant and wait until it runs again
+    fullDescription: page({
+      notice: `Restarts the instance immediately. Requires an admin token. No --dry-run.`,
+      examples: [`hactl restart`, `hactl restart --timeout 60`],
+      details: `Waits for the current WebSocket to close, then reconnects until HA reports RUNNING. Losing the connection before HA answers is normal. No SSH or Supervisor needed.
 
-Calls homeassistant.restart over the WebSocket API, waits for Home Assistant
-to close the connection, then reconnects until get_config reports RUNNING. A
-RUNNING answer before the original connection closed does not count, so a
-reported restart is always a new process. The call may go unanswered — Home
-Assistant can drop the connection first — which is normal. Needs an admin
-token; no SSH or Supervisor.
+Output: { restarted: true, seconds, version }. Seconds measures the time from the call to the first RUNNING response.
 
-Prints { "restarted": true, "seconds", "version" }: the seconds between the
-restart call and the first RUNNING answer, and the running version.
-
-A refused call, such as an invalid configuration, fails ha_error with Home
-Assistant's message and keeps Home Assistant running. --timeout <seconds>
-(default ${defaultTimeout}, a positive number) bounds the call, the disconnect
-and the startup together; on expiry the command fails timeout naming what was
-last observed — "unreachable", a startup state such as STARTING, or "the
-connection never closed" — hinting at \`hactl logs\`. An invalid --timeout
-fails usage_error before connecting.
-
-  hactl restart
-  hactl restart --timeout 60`
+A refused restart fails with ha_error. --timeout covers the entire restart (default 300 seconds). On timeout check the last reported state and hactl logs before trying again.`
+    })
   },
   parameters: {
     flags: {

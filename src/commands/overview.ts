@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { optionalRead, pick } from '../core/list.ts';
 import { withHa } from '../ha/http.ts';
 import { isUnhealthyEntry, toIntegrations } from '../kinds/integration.ts';
@@ -9,20 +10,19 @@ import { toServices } from '../kinds/service.ts';
 export const overviewCommand = buildCommand<{}, [], HactlContext>({
   docs: {
     brief: 'Print a read-only summary of the instance',
-    fullDescription: `Print a read-only summary of the instance
+    fullDescription: page({
+      examples: [`hactl overview`],
+      details: `JSON: version, state and counts for entities with a state, devices, areas, floors, labels and services.
 
-One JSON object: "version" and "state", "counts" of entities (with a state),
-devices, areas, floors, labels and services, "domains" (each entity domain with
-its "total" and, when nonzero, "unavailable" and "unknown" state counts, sorted
-by domain), "unhealthyIntegrations" (config entries not loaded and not manually
-disabled, sorted by ID, with "id", "domain", "title", "state" and "reason" when
-available) and "repairs" ("total" non-ignored issues plus "bySeverity" when any
-exist, unstated severity counts as warning).
 
-If Home Assistant refuses a read or reports it missing or unsupported, that
-section is omitted and "unavailable" lists "integrations" and/or "repairs".
-Any other read error stops the command. Unavailable entity IDs:
-\`hactl get entities --state unavailable\`; error lines: \`hactl logs\`.`
+domains: total per domain plus nonzero unavailable and unknown counts, sorted by domain.
+
+unhealthyIntegrations: entries neither loaded nor manually disabled, sorted by ID. Fields: id, domain, title, state and reason when known.
+
+repairs: non-ignored total and bySeverity counts when available. Missing severity counts as warning.
+
+Denied, missing or unsupported sections are omitted and named in unavailable (integrations or repairs). Other errors stop the command. Try hactl get entities --state unavailable or hactl logs.`
+    })
   },
   parameters: {},
   async func() {

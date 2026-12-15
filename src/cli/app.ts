@@ -105,7 +105,7 @@ Manage locally
   ctx         Connection profiles            sync pull Export to a workspace
   upgrade     Replace the standalone binary
 
-Use hactl <command> --help for examples and options. Use --version for the build.
+Use hactl <command> --help for examples. Use -- to end option parsing.
 
 Output and errors
   JSON except logs (text), watch (NDJSON) and string template results (text).

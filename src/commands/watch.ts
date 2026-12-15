@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { parseDuration } from '../core/window.ts';
 import { watch, type WatchFlags } from '../operations/watch.ts';
@@ -18,13 +19,14 @@ const parseCount = (input: string): number => {
 export const watchCommand = buildCommand<WatchFlags, [], HactlContext>({
   docs: {
     brief: 'Stream live events as one JSON line each',
-    customUsage: [
-      '[target filters] [--until <state>] [--count <n>] [--timeout <duration>]',
-      '--event <type> [--count <n>] [--timeout <duration>]'
-    ],
-    fullDescription: `Stream live events as one JSON line each
-
-Without --event it streams state_changed. Each line is
+    fullDescription: page({
+      notice: `Read only. Stop with Ctrl+C, --count or --timeout.`,
+      examples: [
+        `hactl watch --count 5`,
+        `hactl watch --entity light.desk --until on --timeout 1m`,
+        `hactl watch --event automation_triggered --count 1`
+      ],
+      details: `Without --event it streams state_changed. Each line is
 { "time", "id", "from", "state", "attributes", "context", "parentContext" },
 omitting fields with no value. "from" is the previous state. When both states
 exist, "attributes" holds only the keys that changed (a removed key is null).
@@ -50,14 +52,8 @@ timeout. Printed lines are kept.
 
 A lost connection fails with unreachable. Watch does not reconnect. A line's
 "context" can be passed to \`hactl logbook --context\` or
-\`hactl traces --context\`.
-
-  hactl watch
-  hactl watch --entity light.kitchen --until on
-  hactl watch --entity sensor.flood --until wet --timeout 10m
-  hactl watch --area kitchen --count 20
-  hactl watch --domain light
-  hactl watch --event automation_triggered`
+\`hactl traces --context\`.`
+    })
   },
   parameters: {
     flags: {

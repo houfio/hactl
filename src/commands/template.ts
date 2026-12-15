@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { HaError, TimeoutError, UsageError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
@@ -66,12 +67,12 @@ function explain(error: Error): Error {
 export const templateCommand = buildCommand<{}, [string], HactlContext>({
   docs: {
     brief: 'Render a Jinja template on Home Assistant',
-    fullDescription: `Render a Jinja template on Home Assistant
-
-Renders <template> on the active context to try it before putting it in the
-configuration. - reads the template from standard input to EOF. Empty templates
-are rejected. A template cannot call services, so nothing on the instance
-changes.
+    fullDescription: page({
+      examples: [
+        `hactl template "{{ states('sensor.outside_temperature') }}"`,
+        `hactl template - < sensor.jinja`
+      ],
+      details: `Read a template from the argument or use - for stdin. Empty input is invalid. Templates cannot call services.
 
 Output: a string is printed as text with a final newline if needed. An empty
 string prints nothing. Other results, such as a number, boolean, list or
@@ -88,12 +89,8 @@ ${answerMs / 1000} seconds of acknowledgement fails timeout. An expensive
 template slows Home Assistant while it runs.
 
 Results print as Home Assistant renders them; a template that reads states can
-print their values, credentials included.
-
-  hactl template "{{ states('sensor.outside_temperature') }}"
-  hactl template "{{ states.light | selectattr('state', 'eq', 'on') | map(attribute='entity_id') | list }}"
-  hactl template - < sensor.jinja
-  hactl template "{% set trigger = {'to_state': {'state': 'on'}} %}{{ trigger.to_state.state }}"`
+print their values, credentials included.`
+    })
   },
   parameters: {
     positional: {

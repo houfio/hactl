@@ -584,19 +584,18 @@ export const component = defineKind({
   get: {
     ssh: true,
     brief: 'List installed custom components, or show the file manifest of one',
+    notice: 'Requires SSH. Use the component domain, not an integration entry ID.',
     help: `Without a domain, prints a JSON array sorted by "id" of the domain directories
 under custom_components on the instance, or [] if none exist. With a domain,
 prints { "id", "hash", "files" }: "files" is the sorted manifest of
 { "path", "sha256" } entries, ignoring __pycache__ folders and *.pyc files, and
-"hash" the SHA-256 of it — the value "verified" hashes in \`hactl apply
+"hash" the SHA-256 of it — the guard for \`hactl apply
 component\`. An absent domain fails with not_found.
 
 Both reads need the context's SSH route: a context without ssh fails with
 ssh_not_configured. --limit caps the list. --count prints {"count": n}. Neither
-works with a domain, and they cannot be combined.
-
-  hactl get components
-  hactl get components my_integration`,
+works with a domain, and they cannot be combined.`,
+    examples: [`hactl get components`, `hactl get components my_integration`],
     idBrief: 'Component domain under custom_components',
     idPlaceholder: 'domain',
     check: (_flags, domain) => {

@@ -357,7 +357,7 @@ targeted. For a listed dashboard, prints { "id", "mode", "hash", "title", "icon"
 "sidebar", "requireAdmin", "config" }: everything after "hash" is exactly the file
 \`hactl apply dashboard <url-path> --file\` accepts — "config" is the saved body
 (a mapping, or a raw string if HA stored one), omitted when no body is saved. "hash"
-is the SHA-256 of that file form's canonical JSON — the value "verified" hashes in
+is the SHA-256 of that file form's canonical JSON — the guard for
 apply. Unset fields are left out. Any other read error fails.
 
 In Home Assistant's recovery mode, reading a body fails with ha_error because HA
@@ -366,11 +366,12 @@ hides stored bodies. YAML-mode dashboards are readable here but cannot be edited
 
 Pass "hash" as --if-hash <sha256> to \`hactl apply dashboard <url-path>\`.
 
-Review the output before sharing it.
-
-  hactl get dashboards
-  hactl get dashboards --limit 5
-  hactl get dashboards energy-overview`,
+Review the output before sharing it.`,
+    examples: [
+      `hactl get dashboards`,
+      `hactl get dashboards --limit 5`,
+      `hactl get dashboards energy-overview`
+    ],
     idBrief: 'Dashboard URL path from `hactl get dashboards`',
     idPlaceholder: 'url-path',
     list: async (env) => {

@@ -271,11 +271,12 @@ cannot be combined.
 Home Assistant returns it — the same JSON the UI downloads, unredacted beyond
 what the integration itself redacts. The read needs an admin token, can be
 several megabytes, and fails with not_found when the entry's integration offers
-no config entry diagnostics.
-
-  hactl get integrations --status setup_error
-  hactl get integrations --domain mqtt --count
-  hactl get integrations 01Jexample --diagnostics`,
+no config entry diagnostics.`,
+    examples: [
+      `hactl get integrations --status setup_error`,
+      `hactl get integrations --domain mqtt --count`,
+      `hactl get integrations 01Jexample --diagnostics`
+    ],
     idBrief: 'Config entry ID',
     flags: {
       domain: filterFlag('Only entries of this integration domain, e.g. mqtt', 'domain'),

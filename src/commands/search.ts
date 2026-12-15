@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { listFlags } from '../core/list.ts';
 import { withHa, type HaReader } from '../ha/http.ts';
@@ -69,10 +70,14 @@ async function collect(
 export const searchCommand = buildCommand<SearchFlags, [string], HactlContext>({
   docs: {
     brief: 'Search Home Assistant resources by text',
-    fullDescription: `Search Home Assistant resources by text
-
-Searches entities, devices, areas, floors, labels, services and integrations by
-default. Every whitespace-separated word in <query> must occur in the result's
+    fullDescription: page({
+      notice: `Use the returned type and id with hactl related or inspect an ID with hactl get.`,
+      examples: [
+        `hactl search kitchen`,
+        `hactl search "kitchen ceiling" --type entity`,
+        `hactl search sensor --type entity --type service --limit 5`
+      ],
+      details: `Default kinds: ${searchKindNames.join(', ')}. Every whitespace-separated word in <query> must occur in the result's
 ID, name, area ID or name, description or aliases (area and floor results),
 matching case-insensitively. For an integration the entry ID, title or domain is
 searched. Scores: 4 for an exact ID, 3 for an ID prefix, 2 for an exact name, 1
@@ -82,11 +87,8 @@ Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with
 absent fields omitted, or []. "state" appears only for entities. "area" is the
 area ID. The entity set matches \`hactl get entities\` (entities with a state,
 hidden included).
---type narrows the kinds searched (repeatable).
-
-  hactl search kitchen
-  hactl search "kitchen ceiling" --type entity
-  hactl search sensor --type entity --type service --limit 5`
+--type narrows the kinds searched (repeatable).`
+    })
   },
   parameters: {
     flags: {

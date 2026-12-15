@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { TimeoutError } from '../core/errors.ts';
 import { listFlags } from '../core/list.ts';
 import { compact } from '../core/util.ts';
@@ -81,9 +82,15 @@ function mapEntry(entry: typeof logbookEntry.infer): Record<string, unknown> {
 export const logbookCommand = buildCommand<LogbookFlags, [], HactlContext>({
   docs: {
     brief: 'Read logbook entries over a time window',
-    fullDescription: `Read logbook entries over a time window
-
-Prints the logbook entries as a JSON array, oldest first,
+    fullDescription: page({
+      notice: `Read activity. For continuous sensor values, use hactl history.`,
+      examples: [
+        `hactl logbook`,
+        `hactl logbook --entity light.kitchen --since 24h`,
+        `hactl logbook --device thermostat --limit 20`,
+        `hactl logbook --context 01JR8YV3X5K9F2M7N1QWERTYUI`
+      ],
+      details: `Prints the logbook entries as a JSON array, oldest first,
 or []. Each entry has "time" (ISO 8601 UTC) and, when Home Assistant gives them,
 "name", "message", "entity", "state", "domain", "source", "context" and "run".
 When it names a cause, "cause" holds "event", "service" (<domain>.<service>),
@@ -107,12 +114,8 @@ narrow the window or filter for large spans.
 Sensors with a unit of measurement do not appear in the logbook. Read them with
 \`hactl history\`. How far back the logbook reaches depends on the recorder
 (purge_keep_days, 10 days by default). A window Home Assistant cannot answer
-within 10 seconds fails timeout.
-
-  hactl logbook
-  hactl logbook --entity light.kitchen --since 24h
-  hactl logbook --device thermostat --limit 20
-  hactl logbook --context 01JR8YV3X5K9F2M7N1QWERTYUI`
+within 10 seconds fails timeout.`
+    })
   },
   parameters: {
     flags: {

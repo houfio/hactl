@@ -3,6 +3,7 @@ import { type } from 'arktype';
 import type { HactlContext } from '../../cli/context.ts';
 import { printJson } from '../../cli/context.ts';
 import { contextNameParameter } from '../../cli/flags.ts';
+import { page } from '../../cli/page.ts';
 import { UsageError } from '../../core/errors.ts';
 import {
   contextDefinition,
@@ -49,9 +50,13 @@ function buildInstall(
 export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
   docs: {
     brief: 'Create or update a context',
-    fullDescription: `Create or update a context
-
-Creating requires --url and --install: haos for Home Assistant OS, docker for Home
+    fullDescription: page({
+      notice: `Saves a local profile. Select it with hactl ctx use, then run hactl ctx verify.`,
+      examples: [
+        `hactl ctx set home --url https://ha.example.com --install haos`,
+        `hactl ctx set lab --url http://ha.example.com --install docker --container ha`
+      ],
+      details: `Creating requires --url and --install: haos for Home Assistant OS, docker for Home
 Assistant Container. A docker context needs --container unless one is saved. Updating
 keeps values you do not supply, except switching to haos drops the container name.
 The command does not select the context or verify its connection.
@@ -64,10 +69,8 @@ combined with --ssh.
 Prints the saved context as JSON (see \`hactl ctx list --help\` for its fields). A
 missing token adds a hint on standard error. Store the token with \`hactl ctx token-set\`
 and select the context with \`hactl ctx use\`. For a headless run set HACTL_CONTEXT
-and HACTL_TOKEN instead.
-
-  hactl ctx set home --url https://ha.example.com --install haos --ssh operator@ha.example.com
-  hactl ctx set lab --url http://ha.example.com:8123 --install docker --container homeassistant`
+and HACTL_TOKEN instead.`
+    })
   },
   parameters: {
     flags: {

@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
 import { printJson } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { NotFoundError, UsageError } from '../core/errors.ts';
 import { joinOr } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
@@ -23,20 +24,20 @@ const kindBrief = `Resource kind: ${joinOr(relatedKindNames)}`;
 export const relatedCommand = buildCommand<{}, [RelatedKind, string], HactlContext>({
   docs: {
     brief: 'List resources related to a target',
-    fullDescription: `List resources related to a target
+    fullDescription: page({
+      examples: [
+        `hactl related entity light.kitchen`,
+        `hactl related device 3b85b62854284a0891d755d769367098`,
+        `hactl related automation automation.evening_lights`
+      ],
+      details: `JSON: a sorted ID array per related kind. Empty kinds are omitted; no relations gives {}.
 
-Asks Home Assistant which resources relate to <kind> <id> and prints one JSON
-object mapping each kind to a sorted array of related IDs. Kinds with nothing
-related are omitted. An item with no relations prints {}.
 For automation, script and scene give an entity ID in that domain, such as
 automation.evening_lights. For integration give a config entry ID from
 \`hactl get integrations\`. In the output, "integration" lists config entry IDs
 and "domain" lists integration domains such as "hue". An unsupported kind or a
-mismatched domain fails usage_error. An unknown ID fails not_found.
-
-  hactl related entity light.kitchen
-  hactl related device 3b85b62854284a0891d755d769367098
-  hactl related automation automation.evening_lights`
+mismatched domain fails usage_error. An unknown ID fails not_found.`
+    })
   },
   parameters: {
     positional: {

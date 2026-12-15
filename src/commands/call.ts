@@ -1,14 +1,20 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { serviceFlags, serviceParameter, type ServiceId } from '../kinds/service.ts';
 import { runCall, type CallFlags } from '../operations/call.ts';
 
 export const callCommand = buildCommand<CallFlags, [ServiceId], HactlContext>({
   docs: {
     brief: 'Call a service and print the reported state changes',
-    fullDescription: `Call a service and print the reported state changes
-
-Calls a service ID (<domain>.<service>) without confirmation. Find IDs with
+    fullDescription: page({
+      notice: `Runs without confirmation and can change Home Assistant. Preview the targets first.`,
+      examples: [
+        `hactl call light.turn_on --area kitchen --dry-run`,
+        `hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'`,
+        `hactl call script.report --response`
+      ],
+      details: `Find service IDs with
 \`hactl get services\`. A service Home Assistant marks as requiring a response,
 such as weather.get_forecasts or calendar.get_events, is called and its
 response data printed, as with --response. Reloading an integration is a
@@ -37,11 +43,8 @@ sorted, group and scene members included. "data" is omitted when empty.
 Home Assistant answers when the service is done. After 10 seconds without an
 answer the command fails with timeout and the call may still succeed, as with
 homeassistant.restart or a long script. For a restart, \`hactl restart\` waits
-until Home Assistant runs again.
-
-  hactl call light.turn_on --area kitchen --data '{"brightness_pct": 50}'
-  hactl call light.turn_off --entity all --dry-run
-  hactl call script.report --response`
+until Home Assistant runs again.`
+    })
   },
   parameters: {
     flags: {

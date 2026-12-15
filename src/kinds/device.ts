@@ -112,10 +112,11 @@ with an ID, and they cannot be combined.
 the device that offers device diagnostics — each diagnostics download as Home
 Assistant returns it, unredacted beyond what the integration itself redacts.
 The read needs an admin token, can be several megabytes, and fails with
-not_found when no entry of the device offers device diagnostics.
-
-  hactl get devices --area kitchen
-  hactl get devices 3f9c0b7e1a2d4c5e8f6a7b8c9d0e1f2a --diagnostics`,
+not_found when no entry of the device offers device diagnostics.`,
+    examples: [
+      `hactl get devices --area kitchen`,
+      `hactl get devices 3f9c0b7e1a2d4c5e8f6a7b8c9d0e1f2a --diagnostics`
+    ],
     idBrief: 'Device ID',
     flags: {
       area: filterFlag('Only devices in this area', 'id'),

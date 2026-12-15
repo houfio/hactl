@@ -1,8 +1,112 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { buildApplication, run, type Command, type RouteMap } from '@stricli/core';
+import { app } from '../src/cli/app.ts';
+import type { HactlContext } from '../src/cli/context.ts';
 import { errorMeanings } from '../src/cli/diagnostics.ts';
 import { writableKinds } from '../src/kinds/index.ts';
 import { hactl, tempDir } from './helpers.ts';
+
+type Target = Command<HactlContext> | RouteMap<HactlContext>;
+
+async function offline(args: string[], application = app) {
+  let stdout = '',
+    stderr = '';
+  const process: HactlContext['process'] = {
+    stdout: {
+      write: (text) => {
+        stdout += text;
+      }
+    },
+    stderr: {
+      write: (text) => {
+        stderr += text;
+      }
+    },
+    scrubToken: () => assert.fail('unexpected authentication')
+  };
+  const context = new Proxy({ process } as HactlContext, {
+    get(target, key) {
+      if (key === 'locale') return undefined;
+      assert.equal(key, 'process', `unexpected dependency ${String(key)}`);
+      return target.process;
+    }
+  });
+  await run(application, args, context);
+  assert.equal(process.exitCode, 0, `${args.join(' ')}: ${stderr}`);
+  assert.equal(stderr, '');
+  return stdout;
+}
+
+async function parseExample(line: string) {
+  // Examples use simple quoted words, never shell execution or expansion.
+  const words =
+    (line.split(' < ')[0] ?? '')
+      .match(/"[^"]*"|'[^']*'|\S+/g)
+      ?.map((w) => w.replace(/^(['"])(.*)\1$/, '$2')) ?? [];
+  assert.equal(words.shift(), 'hactl');
+  let target: Target = app.root;
+  while ('getAllEntries' in target) {
+    const next: Target | undefined = target.getRoutingTargetForInput(words.shift() ?? '');
+    assert.ok(next, line);
+    target = next;
+  }
+  const inert = buildApplication<HactlContext>(
+    { ...target, loader: async () => () => {} },
+    app.config,
+    app.integrations
+  );
+  await offline(words, inert);
+}
+
+function checkPage(target: Target, path: string[]) {
+  test(`offline help: hactl ${path.join(' ')}`, async () => {
+    const output = await offline([...path, '--help']);
+    for (const line of output.split('\n')) assert.ok(line.length <= 80, line);
+    if ('getAllEntries' in target) {
+      assert.equal(await offline(path), output);
+      for (const child of target.getAllEntries())
+        assert.ok(output.includes(child.name.original), child.name.original);
+    } else {
+      const screen = output.split('\n').slice(0, 24).join('\n');
+      assert.match(screen, /Usage: hactl /);
+      assert.match(screen, /Examples\n  hactl /);
+      if (target.parameters.flags?.['dryRun'])
+        assert.match(screen, /Examples\n  hactl .*--dry-run/);
+    }
+    const examples = output.match(/^  hactl [^\n]+$/gm) ?? [];
+    await Promise.all(examples.filter((line) => !line.trim().includes('  ')).map(parseExample));
+  });
+  if ('getAllEntries' in target) {
+    for (const entry of target.getAllEntries())
+      checkPage(entry.target, [...path, entry.name.original]);
+  } else if (path.join(' ') === 'apply') {
+    for (const kind of Object.keys(writableKinds)) checkPage(target, [...path, kind]);
+  }
+}
+checkPage(app.root, []);
+
+test('help explains the choices between related workflows', async () => {
+  const read = async (...path: string[]) => (await offline([...path, '-h'])).replace(/\s+/g, ' ');
+  const ctx = await read('ctx');
+  assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
+  assert.match(ctx, /--install docker --container/);
+  assert.match(
+    await read('get', 'automations'),
+    /without a config ID.*hactl apply automation.*hactl traces/
+  );
+  assert.match(await read('get', 'entities'), /registry-only.*--label.*areaFrom/);
+  assert.match(await read('restart'), /admin token.*No --dry-run.*Examples/);
+  assert.match(await read('call'), /--dry-run.*--response.*changed states/);
+  assert.match(await read('template'), /stdin.*text.*JSON/);
+  assert.match(await read('upgrade'), /standalone binary/);
+  assert.match(await read('history'), /--since.*--until.*per entity|per entity.*--since.*--until/);
+  assert.match(await read('logbook'), /--since.*--until/);
+  assert.match(await read('traces'), /last --summary.*--context/);
+  assert.match(await read('watch'), /Ctrl\+C.*--count.*--timeout/);
+  assert.match(await read('logs'), /Supervisor.*--lines.*plain text.*--follow/);
+  assert.match(await read('sync', 'push'), /omitted fields are cleared.*rename.*completed count/i);
+});
 
 test('root setup precedes reference material and describes every error', async () => {
   const home = await tempDir();

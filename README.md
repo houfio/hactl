@@ -95,6 +95,8 @@ or device metadata, deletes integration entries, and mirrors custom components
 over SSH. Reloading an integration is `hactl call homeassistant.reload_config_entry`.
 
 `hactl get --help` and `hactl apply --help` list what each kind supports.
+For a file example and a safe preview, run `hactl apply automation --help`
+or substitute another writable kind, such as `entity` or `component`.
 
 ### Sync a workspace
 
@@ -106,8 +108,11 @@ over SSH. Reloading an integration is `hactl call homeassistant.reload_config_en
 and records the hash of its file form in `hactl-lock.json`; `sync pull`
 refreshes every locked ID, leaves files that already match untouched and lists
 files with local edits in `skipped`. `sync push` applies the workspace back:
-new files create, locked files update, and locked IDs without a file are
-deleted — except entities and devices, which sync never creates or deletes.
+new files create or take over existing items, locked files update, and locked
+IDs without a file are deleted — except entities and devices, which sync never
+creates or deletes. To stop managing an item, move its file or directory out
+of the workspace **and** remove its lock entry before the next push. Review
+`hactl sync push --dry-run` first.
 
 Registry files (areas, floors, labels, devices and entities) describe the
 whole record: a field the file omits is cleared on push. An entity file sets

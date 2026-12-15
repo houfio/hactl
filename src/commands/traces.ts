@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { readTraces, type TraceFlags } from '../operations/traces.ts';
 
 export const tracesCommand = buildCommand<
@@ -9,9 +10,14 @@ export const tracesCommand = buildCommand<
 >({
   docs: {
     brief: 'Read automation and script runs',
-    fullDescription: `Read automation and script runs
-
-With an entity ID, prints the runs Home Assistant stored for that automation or
+    fullDescription: page({
+      notice: `Requires an admin token. Stored variables can contain credentials.`,
+      examples: [
+        `hactl traces automation.evening`,
+        `hactl traces automation.evening last --summary`,
+        `hactl traces --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
+      ],
+      details: `With an entity ID, prints the runs Home Assistant stored for that automation or
 script as a JSON array, oldest first, or []. Each run has "run", "start" and
 "state", plus "finish", "execution", "trigger", "lastStep", "error" and
 "notTriggered" when recorded. With <run> or last (the newest run), prints one
@@ -35,14 +41,8 @@ automations). Older runs are gone. An automation or script without an \`id\`
 has no registry entry and no traces, failing not_found. An entity in another
 domain is a usage_error. An unknown entity, run or context is not_found.
 
-Traces need an admin token: a valid token denied access fails ha_error. A
-request unanswered within 10 seconds fails timeout. Recorded variables print as
-stored, credentials included.
-
-  hactl traces automation.evening_lights
-  hactl traces automation.evening_lights last
-  hactl traces script.notify_all last --summary
-  hactl traces --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
+Access denied: ha_error. No answer within 10 seconds: timeout.`
+    })
   },
   parameters: {
     flags: {

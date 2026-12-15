@@ -84,8 +84,12 @@ test('sync help documents the layout, the lock and the push caveats', async () =
     const result = await hactl(args, { home });
     const command = args.join(' ');
     assert.equal(result.exitCode, 0, command);
-    assert.match(result.stdout, /automations\/<id>\.yaml/, command);
-    assert.match(result.stdout, /custom_components\/<domain>/, command);
+    if (args.length === 2) {
+      assert.match(result.stdout, /automations\/<id>\.yaml/, command);
+      assert.match(result.stdout, /custom_components\/<domain>/, command);
+    } else {
+      assert.match(result.stdout, /hactl sync --help/, command);
+    }
     assert.match(result.stdout, /hactl-lock\.json/, command);
     assert.match(result.stdout, /!secret/, command);
     assert.match(result.stdout, /webhook/, command);

@@ -21,48 +21,34 @@ export const ctxRoutes = buildRouteMap<
   },
   docs: {
     brief: 'Manage Home Assistant connection profiles',
-    fullDescription: `Manage Home Assistant connection profiles
+    fullDescription: `A context is a saved connection. Check selection with hactl ctx list.
 
-A context is a named connection profile for a Home Assistant instance: its URL, install
-type and optionally an SSH target. The active context is the profile selected for the
-command. \`hactl ctx verify\` checks it.
+Set up Home Assistant OS
+  hactl ctx set home --url https://ha.example.com --install haos
+  hactl ctx token-set home
+  hactl ctx use home
+  hactl ctx verify
+For Container use --install docker --container <name>. Optional SSH needs a
+known host key, noninteractive login and /config access in the app or container.
 
-Install types:
-  haos    Home Assistant OS. Over SSH, the app (add-on) must expose /config.
-  docker  Home Assistant Container, named with --container. SSH checks /config inside it.
+Selection (first match wins)
+  1. Non-empty HACTL_CONTEXT
+  2. Nearest .hactl.json, starting in the current directory
+  3. Global config.json
+A project can only select a name: {"context": "home"}. Other keys fail with
+config_error. An empty object uses the global choice, not a parent project.
 
-SSH is optional. When set, \`hactl ctx verify\` checks a noninteractive login with a
-known host key.
+Storage
+  $XDG_CONFIG_HOME/hactl or ~/.config/hactl holds contexts.json (profiles)
+  and config.json (global choice). Tokens use macOS Keychain or Linux Secret
+  Service with secret-tool (libsecret-tools on Debian and Ubuntu).
 
-Which context is active, first match wins:
-  1. a non-empty HACTL_CONTEXT in the environment
-  2. the nearest .hactl.json, searching upward from the current folder
-  3. the global config.json
+Headless use
+  HACTL_TOKEN overrides the keychain for HACTL_CONTEXT only. Empty values are
+  unset. A token without a context fails with usage_error when authentication
+  is required. Protect the environment; hactl strips the token from child tools.
 
-An empty project settings object ({}) falls back to the global selection, not another
-ancestor's .hactl.json. A .hactl.json can only select a name, never define a context
-or change where its token is sent. Any other key is a config_error:
-  {"context": "home"}
-
-Files, in $XDG_CONFIG_HOME/hactl or else ~/.config/hactl:
-  contexts.json  the context definitions
-  config.json    the globally selected context
-
-Tokens live in the OS keychain, not these files. Linux needs secret-tool
-(libsecret-tools on Debian and Ubuntu) and a working Secret Service. macOS uses
-Keychain. Give the token to \`hactl ctx token-set\` by prompt or standard input, never
-as an argument.
-
-A non-empty HACTL_TOKEN replaces the keychain token only for the context HACTL_CONTEXT
-names. Without HACTL_CONTEXT, commands that need a token fail with usage_error. Empty
-values count as unset. Keep HACTL_TOKEN in your CI secret store: anything that can
-read the process environment can read it. hactl removes HACTL_TOKEN from the
-environment of subprocesses it starts.
-
-Each context object has "name", "url", "install" and "token". "install" has "type"
-and, for "docker", "container". "ssh" is omitted without an SSH target. "token" is
-"set", "missing", "unknown" (keychain unavailable or failed) or "env" (HACTL_TOKEN
-applies). "active" appears only on the active context: "source" is env, project or
-global and "path" is the file that selected it, omitted for env.`
+JSON profiles include name, url, install (type and Docker container), optional
+ssh and token status. See hactl ctx list --help for active selection fields.`
   }
 });

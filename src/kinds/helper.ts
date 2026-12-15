@@ -465,10 +465,8 @@ YAML-defined id fails with not_found.
 
 Pass "hash" as --if-hash <sha256> to \`hactl apply helper <domain>.<id>\`.
 
-Review the output before sharing it.
-
-  hactl get helpers
-  hactl get helpers input_number.target_temp`,
+Review the output before sharing it.`,
+    examples: [`hactl get helpers`, `hactl get helpers input_number.target_temp`],
     idBrief: 'Helper id <domain>.<id> from `hactl get helpers`',
     list: async (env) =>
       (await listHelpers(env.session)).map((entry) =>

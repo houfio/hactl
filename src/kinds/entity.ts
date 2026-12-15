@@ -215,11 +215,12 @@ Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
 "entityCategory", "attributes", "lastChanged" and "hidden" when set — "icon" and
 "entityCategory" are the registry values, not state attributes. "area" is
 the entity's own area or
-its device's. "areaFrom" says which.
-
-  hactl get entities --domain light --area kitchen
-  hactl get entities --state unavailable
-  hactl get entities light.kitchen`,
+its device's. "areaFrom" says which.`,
+    examples: [
+      `hactl get entities --domain light --area kitchen`,
+      `hactl get entities --state unavailable`,
+      `hactl get entities light.kitchen`
+    ],
     idBrief: 'Entity ID',
     flags: {
       domain: filterFlag('Only entities in this domain, e.g. light', 'domain'),

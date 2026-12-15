@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { TimeoutError } from '../core/errors.ts';
 import { listFlags } from '../core/list.ts';
 import { compact } from '../core/util.ts';
@@ -29,9 +30,14 @@ interface HistoryFlags {
 export const historyCommand = buildCommand<HistoryFlags, string[], HactlContext>({
   docs: {
     brief: 'Read recorded state changes of entities over a time window',
-    fullDescription: `Read recorded state changes of entities over a time window
-
-Prints a JSON array with one object per entity Home Assistant returns: an entity
+    fullDescription: page({
+      notice: `Read recorded states. For events and causes, use hactl logbook.`,
+      examples: [
+        `hactl history sensor.kitchen_temp`,
+        `hactl history sensor.kitchen_temp --since 7d --attributes`,
+        `hactl history sensor.kitchen_temp sensor.hall_temp --limit 5`
+      ],
+      details: `Prints a JSON array with one object per entity Home Assistant returns: an entity
 "id" and a "changes" array, oldest first. Each change has "time" (ISO 8601 UTC)
 and "state", plus "attributes" when requested and returned. An entity can be
 absent even if its ID exists. No entities gives []. This covers continuous
@@ -47,11 +53,8 @@ ${windowHelp}
 
 An unknown <entity-id> fails not_found before the history is read. How far back
 history reaches depends on the recorder (purge_keep_days, 10 days by default).
-A window Home Assistant cannot answer within 10 seconds fails timeout.
-
-  hactl history sensor.kitchen_temp
-  hactl history sensor.kitchen_temp --since 7d --attributes
-  hactl history sensor.kitchen_temp sensor.hall_temp --limit 5`
+A window Home Assistant cannot answer within 10 seconds fails timeout.`
+    })
   },
   parameters: {
     positional: {

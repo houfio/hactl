@@ -1,5 +1,6 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { coreLog, sourceLog, type LogFlags } from '../operations/logs.ts';
@@ -15,14 +16,18 @@ function parseLines(input: string): number {
 export const logsCommand = buildCommand<LogFlags, [string | undefined], HactlContext>({
   docs: {
     brief: 'Print or follow Home Assistant logs',
-    fullDescription: `Print or follow Home Assistant logs
-
-Sources:
+    fullDescription: page({
+      notice: `Requires an admin token. Supervisor and app logs also require Supervisor.`,
+      examples: [
+        `hactl logs --lines 20`,
+        `hactl logs --integration zha --follow`,
+        `hactl logs supervisor`
+      ],
+      details: `Sources:
   (none)      the Core log, on every install type
   supervisor  the Supervisor's log
   <source>    the slug of an app (add-on), e.g. core_mosquitto
-Supervisor and app logs need an instance with Supervisor. An app that is not
-installed fails not_found. Every source needs an admin token.
+An unknown app fails not_found.
 
 Output is plain text, oldest line first, without color codes. A record spanning
 several lines counts as that many. Which levels are logged is up to Home
@@ -43,11 +48,8 @@ reconnect.
 
 --integration limits the Core log to one integration and its libraries. It
 cannot combine with a source. An unknown integration is not_found. Free text can
-hold secrets, so review output before sharing it.
-
-  hactl logs --lines 20
-  hactl logs --integration zha --follow
-  hactl logs supervisor`
+hold secrets, so review output before sharing it.`
+    })
   },
   parameters: {
     flags: {

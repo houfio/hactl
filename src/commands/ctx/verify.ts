@@ -1,6 +1,7 @@
 import { buildCommand } from '@stricli/core';
 import type { HactlContext } from '../../cli/context.ts';
 import { printJson } from '../../cli/context.ts';
+import { page } from '../../cli/page.ts';
 import {
   ConfigDirMissingError,
   ContainerNotRunningError,
@@ -70,9 +71,9 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
 export const verifyCommand = buildCommand<{}, [], HactlContext>({
   docs: {
     brief: 'Verify connections and install type for the active context',
-    fullDescription: `Verify connections and install type for the active context
-
-Checks that /api/config answers without a redirect and accepts the token, that the
+    fullDescription: page({
+      examples: [`hactl ctx verify`],
+      details: `Checks that /api/config answers without a redirect and accepts the token, that the
 install type matches (the hassio component for haos, its absence for docker, a
 mismatch fails with install_mismatch), and that WebSocket authentication works. With
 an SSH target it also checks noninteractive login with a known host key and a readable
@@ -81,6 +82,7 @@ Without an SSH target those checks are skipped. Checks stop at the first failure
 
 Prints {"http": true, "websocket": true} as JSON, plus "ssh": true when SSH is
 configured. \`hactl overview\` reports the instance's state.`
+    })
   },
   parameters: {},
   async func() {

@@ -39,7 +39,8 @@ export interface KindGetBase<
 > {
   /** First line of help; the stricli brief. */
   readonly brief: string;
-  /** The rest of fullDescription, verbatim. */
+  readonly examples?: readonly string[];
+  readonly notice?: string;
   readonly help: string;
   /** Positional id brief, e.g. 'Device ID'. */
   readonly idBrief: string;
@@ -275,6 +276,8 @@ export type Kind = {
   readonly get: {
     readonly brief: string;
     readonly help: string;
+    readonly examples?: readonly string[];
+    readonly notice?: string;
     readonly idBrief: string;
     readonly idPlaceholder?: string;
     readonly flags?: object;

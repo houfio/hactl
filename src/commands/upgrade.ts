@@ -5,6 +5,7 @@ import { buildCommand } from '@stricli/core';
 import { type } from 'arktype';
 import pkg from '../../package.json' with { type: 'json' };
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { page } from '../cli/page.ts';
 import {
   DownloadFailedError,
   NotABinaryError,
@@ -19,9 +20,10 @@ import { runTool } from '../ha/run.ts';
 export const upgradeCommand = buildCommand<{}, [string?], HactlContext>({
   docs: {
     brief: 'Upgrade hactl to the latest or a given release',
-    fullDescription: `Upgrade hactl to the latest or a given release
-
-Without a version, installs the latest release. A version like 0.9.0 or v0.9.0
+    fullDescription: page({
+      notice: `Replaces the local standalone binary. No Home Assistant connection required.`,
+      examples: [`hactl upgrade`, `hactl upgrade 0.9.0`],
+      details: `Without a version, installs the latest release. A version like 0.9.0 or v0.9.0
 installs that release, older ones included (three numeric components). An
 already-installed release replaces nothing. A downloaded binary must match
 GitHub's SHA-256 digest and report the expected version before replacing the
@@ -30,10 +32,8 @@ current binary.
 Only works on a release binary and needs write access to its directory. No
 context is used. The GitHub lookup times out after 10 seconds and the download
 after 5 minutes. On success prints {"from", "to"} as JSON version strings, even
-when equal. Update an npm install with \`npm install -g hactl@latest\` instead.
-
-  hactl upgrade
-  hactl upgrade 0.9.0`
+when equal. Update an npm install with \`npm install -g hactl@latest\` instead.`
+    })
   },
   parameters: {
     positional: {

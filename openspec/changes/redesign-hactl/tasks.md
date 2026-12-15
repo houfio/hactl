@@ -43,12 +43,12 @@
 
 ## 7. Edit the remaining routes by workflow
 
-- [ ] 7.1 Rewrite ctx and its six children, overview, search and related. Verify the setup sequence, install variants, context selection and ID handoffs with offline help tests.
-- [ ] 7.2 Rewrite get and all kind pages. Verify list versus detail fields, omitted values, filters, count/limit restrictions and editor ID versus runtime entity examples against resource fixtures.
-- [ ] 7.3 Rewrite call, template, check, restart and upgrade. Test preview ordering, response and text modes, follow-on commands, restart warning and release prerequisites.
-- [ ] 7.4 Rewrite history, logbook, traces, watch and logs. Test time windows, bounded stream examples, run identifiers, termination and output exceptions.
-- [ ] 7.5 Consolidate sync group and leaf reference text. Verify conflict resolution, context pinning, sensitive exports, whole-record semantics, ownership, order and partial recovery remain discoverable; update README quick-start links and check them against actual routes.
-- [ ] 7.6 Enumerate every route and contextual page in tests. Check offline success with fail-on-access dependencies, purpose/usage/example within 24 lines at 80 columns for commands, and example parsing with inert fixtures rather than live shell execution.
+- [x] 7.1 Rewrite ctx and its six children, overview, search and related. Verify the setup sequence, install variants, context selection and ID handoffs with offline help tests.
+- [x] 7.2 Rewrite get and all kind pages. Verify list versus detail fields, omitted values, filters, count/limit restrictions and editor ID versus runtime entity examples against resource fixtures.
+- [x] 7.3 Rewrite call, template, check, restart and upgrade. Test preview ordering, response and text modes, follow-on commands, restart warning and release prerequisites.
+- [x] 7.4 Rewrite history, logbook, traces, watch and logs. Test time windows, bounded stream examples, run identifiers, termination and output exceptions.
+- [x] 7.5 Consolidate sync group and leaf reference text. Verify conflict resolution, context pinning, sensitive exports, whole-record semantics, ownership, order and partial recovery remain discoverable; update README quick-start links and check them against actual routes.
+- [x] 7.6 Enumerate every route and contextual page in tests. Check offline success with fail-on-access dependencies, purpose/usage/example within 24 lines at 80 columns for commands, and example parsing with inert fixtures rather than live shell execution.
 
 ## 8. Integration verification
 

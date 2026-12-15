@@ -306,15 +306,13 @@ A service ID adds:
   "target"    true when Home Assistant declares a target. Omitted otherwise
   "response"  when it returns data: required (printed automatically) or optional
               (\`hactl call --response\`)
-  "fields"    the keys --data takes: "id", "name", "description", "required", "example"
-              and "selector" (the type and limits of the value). Sorted by field ID.
+  "fields"    keys for --data: id, name, description, required, example and
+              selector (value type and limits). Sorted by field ID.
               Missing field metadata is omitted. No fields gives [].
 
 --limit caps the sorted list. --count prints {"count": n} for all matches. Neither can be
-used with an ID, and they cannot be combined.
-
-  hactl get services --domain light
-  hactl get services light.turn_on`,
+used with an ID, and they cannot be combined.`,
+    examples: [`hactl get services --domain light`, `hactl get services light.turn_on`],
     idBrief: 'Service ID in <domain>.<service> form',
     flags: {
       domain: filterFlag('Only services in this domain, e.g. light', 'domain')

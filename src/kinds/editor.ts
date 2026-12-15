@@ -356,34 +356,21 @@ const editorKind = <N extends ConfigKind>(
     brief: 'editor-managed only',
     get: {
       brief: `List ${plural}, or show one's full config`,
-      help: `Without an ID, prints a JSON array of ${plural} sorted by "entity":
-{ "id", "entity", "name", "state", "lastTriggered", "hash" } with absent fields
-omitted, or [] if there are no matches. "id" is the editor config ID, "entity" the
-entity ID, and "hash" the SHA-256 of the stored config's canonical JSON (recursively
-sorted keys). Pass it as --if-hash <sha256> to \`hactl apply ${kind} <id>\`. Entities
-without an editor config, YAML-defined ones included, appear without "hash". An
-entity with no config ID appears without "id" too.
+      notice: 'Use id for edits and entity for runtime queries. Stored configs need admin access.',
+      help: `List: JSON array sorted by entity. Fields: id, entity, name, state, lastTriggered, hash. Absent fields are omitted. YAML-defined entries have no hash; entries without a config ID have no id.
 
---limit caps the sorted list before configs are fetched. --count prints {"count": n}
-without fetching configs. Neither works with an ID, and they cannot be combined.
+One: pass the editor config id to include config. Live fields are omitted if no entity matches. Missing or YAML-only configs fail with not_found. Check YAML with hactl check. HTTP 401 from the editor API is ha_error.
 
-With a config ID, prints { "id", "entity", "name", "state", "lastTriggered",
-"hash", "config" }: the ${kind}'s stored configuration plus the
-matching live entity's fields. All entity fields are omitted if no live entity
-matches. An ID with no editor config fails with not_found, including
-YAML-defined ${plural}. Use \`hactl check\` to validate YAML. \`hactl apply\`
-cannot update it.
-
-Fetching stored configs needs an admin token. An HTTP 401 from the editor config API
-fails with ha_error. --count does not call that API.
+Edit: use config as the file for hactl apply ${kind}. Pass hash (SHA-256 of canonical JSON) as --if-hash. Review output before sharing it.
 
 ${resource.followUp}
 
-Review the output before sharing it.
-
-  hactl get ${plural}
-  hactl get ${plural} --limit 5
-  hactl get ${plural} evening_lights`,
+--limit applies before fetching configs. --count returns {"count": n} without fetching any. Both are list-only and mutually exclusive.`,
+      examples: [
+        `hactl get ${plural}`,
+        `hactl get ${plural} --limit 5`,
+        `hactl get ${plural} evening_lights`
+      ],
       idBrief: `${kind} config ID`,
       list: async (env): Promise<EditorSummary[]> => {
         const current = await env.read('states');
