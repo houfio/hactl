@@ -8,7 +8,7 @@ import { kinds } from '../kinds/index.ts';
 import type { KindGet, ResourceFilter } from '../kinds/kind.ts';
 import { getResource } from '../operations/get.ts';
 
-export function get(parent: Command, ctx: HactlContext) {
+export function registerGet(parent: Command, ctx: HactlContext) {
   const group = parent.command('get').summary('Read resources from Home Assistant')
     .description(`Singletons take no ID and return one object. For collections:
 Without an ID: JSON summaries sorted by id, or by entity for automations,

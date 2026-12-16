@@ -4,7 +4,7 @@ import { page } from '../../cli/page.ts';
 import { parseContextName } from '../../local/contexts.ts';
 import { deleteContext } from '../../operations/profiles.ts';
 
-export function registerDelete(parent: Command, ctx: HactlContext) {
+export function registerContextDelete(parent: Command, ctx: HactlContext) {
   parent
     .command('delete')
     .summary('Delete a context and its stored token')

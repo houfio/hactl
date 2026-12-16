@@ -1,21 +1,13 @@
 import type { Command } from '@commander-js/extra-typings';
-import { runApply } from '../apply/apply.ts';
-import { applyHelp, capabilityTable, deleteHelp } from '../cli/capabilities.ts';
+import { runWrite } from '../apply/apply.ts';
+import { applyHelp, capabilityTable } from '../cli/capabilities.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
-import { checkKindHelp } from '../cli/flags.ts';
+import { checkKindHelp, parseHash } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { writableKinds } from '../kinds/index.ts';
 
-/** Parses an --if-hash value: the 64-digit hex SHA-256 a dry run or get printed, lowercased. */
-function parseHash(input: string): string {
-  if (!/^[a-f0-9]{64}$/i.test(input)) {
-    throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
-  }
-  return input.toLowerCase();
-}
-
-export function apply(parent: Command, ctx: HactlContext) {
+export function registerApply(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('apply')
     .usage('<kind> [id] [options]')
@@ -57,42 +49,8 @@ Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use 
   group.action(() => {
     throw new UsageError('apply requires a kind', 'See hactl apply --help.');
   });
-  const removal = parent
-    .command('delete')
-    .usage('<kind> <id> [options]')
-    .option('--dry-run', 'Preview removal and print the live hash without writing')
-    .option('--if-hash <sha256>', 'Only remove when the live hash still matches', parseHash)
-    .summary('Remove one Home Assistant item')
-    .description(
-      page({
-        notice: 'Removes the live item without confirmation or backup. Preview first.',
-        examples: ['hactl delete automation evening --dry-run', 'hactl delete integration --help'],
-        details: `Use hactl delete <kind> --help for IDs and restrictions. Use apply for complete replacement. To drop a local file and its lock without removing the HA item, use sync forget. ctx delete removes a local profile, not an HA resource.
-
-Preview returns operation, kind, id, live hash, diff and issues. Pass the preview hash to --if-hash to reject changes with conflict. Missing items fail with not_found without a guard. Success returns { operation: "delete", kind, id, verified: true } after checking absence. No restart is performed.`
-      })
-    );
-  checkKindHelp(removal, 'delete');
-  removal.action(() => {
-    throw new UsageError('delete requires a supported kind', 'See hactl delete --help.');
-  });
   for (const kind of writableKinds) {
     const { name, write, singleton } = kind;
-    if (write.canDelete) {
-      const command = removal
-        .command(name)
-        .summary(`Remove one ${name}`)
-        .description(deleteHelp(kind));
-      for (const option of removal.options) command.addOption(option);
-      command
-        .argument(
-          '<id>',
-          kind.withReader((get) => get.idBrief)
-        )
-        .action(async (id) => {
-          printJson(ctx, await runApply(ctx, { ...removal.opts(), delete: true }, name, id));
-        });
-    }
     if (!('prepare' in write)) continue;
     const { brief, fullDescription } = applyHelp({ ...kind, write });
     const command = group.command(name).summary(brief).description(fullDescription);
@@ -108,7 +66,7 @@ Preview returns operation, kind, id, live hash, diff and issues. Pass the previe
         command.addOption(option);
     }
     async function execute(id: string) {
-      printJson(ctx, await runApply(ctx, group.opts(), name, id));
+      printJson(ctx, await runWrite(ctx, group.opts(), name, id));
     }
     if (singleton) command.action(() => execute(singleton.id));
     else command.argument('<id>', 'Item ID').action(execute);

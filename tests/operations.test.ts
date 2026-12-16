@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { runApply } from '../src/apply/apply.ts';
+import { runWrite } from '../src/apply/apply.ts';
 import { capabilityTable } from '../src/cli/capabilities.ts';
 import { withHa } from '../src/ha/http.ts';
 import {
   kinds,
   relatedKinds,
   validateRoutes,
-  type ApplyKind,
+  type WritableKind,
   type SyncKind
 } from '../src/kinds/index.ts';
 import type { Filters, KindGet } from '../src/kinds/kind.ts';
@@ -27,9 +27,9 @@ type AssertFalse<T extends false> = T;
 type Domain = Filters<{ domain?: string }>['domain'];
 type Reader = KindGet<{ limit?: number; domain?: string }, { id: string }>;
 export type InvalidCapabilities = [
-  AssertFalse<'service' extends ApplyKind ? true : false>,
+  AssertFalse<'service' extends WritableKind ? true : false>,
   AssertFalse<'integration' extends SyncKind ? true : false>,
-  AssertFalse<'integration' extends ApplyKind ? false : true>,
+  AssertFalse<'integration' extends WritableKind ? false : true>,
   AssertFalse<'automation' extends SyncKind ? false : true>,
   AssertFalse<{ type: 'switch'; brief: string } extends Domain ? true : false>,
   AssertFalse<
@@ -84,17 +84,17 @@ test('direct apply returns previews and verified results without terminal I/O', 
   const input = { ...context, readStdin: async () => 'alias: Test\nsequence: []' };
   const file = { file: '-' };
   await assert.rejects(
-    runApply({ ...input, readStdin: async () => '[]' }, file, 'script', 'sample'),
+    runWrite({ ...input, readStdin: async () => '[]' }, file, 'script', 'sample'),
     /mapping/
   );
   assert.deepEqual(ha.urls, []);
-  const preview = await runApply(input, { ...file, dryRun: true }, 'script', 'sample');
+  const preview = await runWrite(input, { ...file, dryRun: true }, 'script', 'sample');
   assert.equal(preview.operation, 'create');
   assert.ok(!store.configs.has('script:sample'));
-  const written = await runApply(input, file, 'script', 'sample');
+  const written = await runWrite(input, file, 'script', 'sample');
   assert.partialDeepStrictEqual(written, { operation: 'create', verified: true });
-  assert.equal((await runApply(input, file, 'script', 'sample')).operation, 'noop');
-  assert.equal((await runApply(input, { delete: true }, 'script', 'sample')).operation, 'delete');
+  assert.equal((await runWrite(input, file, 'script', 'sample')).operation, 'noop');
+  assert.equal((await runWrite(input, { delete: true }, 'script', 'sample')).operation, 'delete');
   assert.ok(!store.configs.has('script:sample'));
 });
 

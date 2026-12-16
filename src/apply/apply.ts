@@ -9,7 +9,7 @@ import {
 import { compact } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
-import { referenceRules, writableKind, writableKinds, type ApplyKind } from '../kinds/index.ts';
+import { referenceRules, writableKind, writableKinds, type WritableKind } from '../kinds/index.ts';
 import type { Writable, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { readYamlInput } from './input.ts';
@@ -24,7 +24,7 @@ import type {
   WriteResult
 } from './types.ts';
 
-export interface ApplyFlags {
+export interface WriteFlags {
   readonly file?: string;
   readonly dir?: string;
   readonly delete?: boolean;
@@ -42,7 +42,7 @@ const dirKinds = writableKinds
   .filter((kind) => kind.write.input.type === 'dir')
   .map((kind) => kind.name);
 
-function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
+function checkFlags(kind: Writable, flags: WriteFlags, id: string): void {
   const { input } = kind.write;
   const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
   if (flags.delete) return;
@@ -212,11 +212,11 @@ export async function commitPlan(
   return { id: writtenId, back, extras: { ...(result.extras ?? {}) } };
 }
 
-/** The full apply pipeline once flags, input and environment are set. */
-async function applyItem(
+/** The shared write pipeline once flags, input and environment are set. */
+async function writeItem(
   env: WriteEnv,
   kind: Writable,
-  flags: ApplyFlags,
+  flags: WriteFlags,
   id: string,
   input: unknown
 ) {
@@ -271,7 +271,7 @@ async function applyItem(
 async function readInput(
   context: ResourceEnv & { readStdin: () => Promise<string> },
   kind: Writable,
-  flags: ApplyFlags
+  flags: WriteFlags
 ): Promise<unknown> {
   const { input } = kind.write;
   if (input.type === 'dir' && flags.dir !== undefined) {
@@ -287,10 +287,10 @@ async function readInput(
   return undefined;
 }
 
-export async function runApply(
+export async function runWrite(
   context: ResourceEnv & { readStdin: () => Promise<string> },
-  flags: ApplyFlags,
-  name: ApplyKind,
+  flags: WriteFlags,
+  name: WritableKind,
   id: string
 ) {
   const kind = writableKind(name);
@@ -303,7 +303,7 @@ export async function runApply(
   }
   return withHa(
     context,
-    async ({ session }) => applyItem({ context, active, session }, kind, flags, id, input),
+    async ({ session }) => writeItem({ context, active, session }, kind, flags, id, input),
     active
   );
 }

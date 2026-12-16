@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-export function profilesCommand(parent: Command) {
+export function registerContext(parent: Command) {
   return parent.command('ctx').summary('Manage Home Assistant connection profiles')
     .description(`A context is a saved connection. Check selection with hactl ctx list.
 

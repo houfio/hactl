@@ -42,7 +42,7 @@ const sensitive = `Storage configs cannot use !secret. Files may contain credent
 const layout = `Use the current directory. Files: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components need SSH and mirror exactly; stored configs need an admin token.`;
 const lock = `hactl-lock.json (version 1) maps kind and ID under items to the last pulled or pushed hash (sha256 of file form). Entities also record the internal registry id to follow renames. Start with hactl sync pull <kind> <id>. Without a lock, untargeted pull and push without files fail with config_error.`;
 
-export function sync(parent: Command, ctx: HactlContext) {
+export function registerSync(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('sync')
     .summary('Keep workspace files and Home Assistant items in sync')

@@ -3,7 +3,7 @@ import { type HactlContext, printJson } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
 import { listContexts } from '../../operations/profiles.ts';
 
-export function registerList(parent: Command, ctx: HactlContext) {
+export function registerContextList(parent: Command, ctx: HactlContext) {
   parent
     .command('list')
     .summary('List contexts and show which one is active')

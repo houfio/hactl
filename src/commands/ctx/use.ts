@@ -4,7 +4,7 @@ import { page } from '../../cli/page.ts';
 import { parseContextName } from '../../local/contexts.ts';
 import { selectContext } from '../../operations/profiles.ts';
 
-export function registerUse(parent: Command, ctx: HactlContext) {
+export function registerContextUse(parent: Command, ctx: HactlContext) {
   parent
     .command('use')
     .summary('Select a context globally or for this project')

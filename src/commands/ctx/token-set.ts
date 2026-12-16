@@ -5,7 +5,7 @@ import { UsageError } from '../../core/errors.ts';
 import { parseContextName } from '../../local/contexts.ts';
 import { storeToken } from '../../operations/profiles.ts';
 
-export function registerTokenSet(parent: Command, ctx: HactlContext) {
+export function registerContextTokenSet(parent: Command, ctx: HactlContext) {
   parent
     .command('token-set')
     .summary("Store a context's token in the OS keychain")

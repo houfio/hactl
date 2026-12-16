@@ -34,7 +34,7 @@ const definitions = [
   helper
 ] as const satisfies readonly Kind[];
 type Registered = (typeof definitions)[number];
-export type ApplyKind = Extract<Registered, { write: object }>['name'];
+export type WritableKind = Extract<Registered, { write: object }>['name'];
 export type SyncKind = Extract<Registered, { sync: object }>['name'];
 export function validateRoutes(entries: readonly Pick<Kind, 'name' | 'plural'>[]) {
   for (const key of ['name', 'plural'] as const) {
@@ -53,12 +53,12 @@ export function targetId(kind: Kind, id: string | undefined): string {
   return id;
 }
 export const writableKinds = kinds.filter(
-  (kind): kind is Writable & { name: ApplyKind } => kind.write !== undefined
+  (kind): kind is Writable & { name: WritableKind } => kind.write !== undefined
 );
 const byApplyOrder = writableKinds.toSorted((a, b) => a.write.order - b.write.order);
 
-/** The writable kind of a validated `ApplyKind` name; throws on an unknown one. */
-export function writableKind(name: ApplyKind): Writable {
+/** The writable kind of a validated `WritableKind` name; throws on an unknown one. */
+export function writableKind(name: WritableKind): Writable {
   const kind = writableKinds.find((item) => item.name === name);
   if (kind === undefined) {
     throw new Error(`unknown writable kind "${name}"`);

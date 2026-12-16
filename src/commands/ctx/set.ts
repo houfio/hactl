@@ -4,7 +4,7 @@ import { page } from '../../cli/page.ts';
 import { parseContextName } from '../../local/contexts.ts';
 import { setContext, type SetFlags } from '../../operations/profiles.ts';
 
-export function registerSet(parent: Command, ctx: HactlContext) {
+export function registerContextSet(parent: Command, ctx: HactlContext) {
   parent
     .command('set')
     .summary('Create or update a context')

@@ -9,6 +9,13 @@ export function checkKindHelp(group: CommandUnknownOpts, path: string) {
   });
 }
 
+export function parseHash(input: string): string {
+  if (!/^[a-f0-9]{64}$/i.test(input)) {
+    throw new UsageError('--if-hash must be a 64-digit hexadecimal SHA-256 hash');
+  }
+  return input.toLowerCase();
+}
+
 export const positiveInteger = (flag: string) => (input: string) => {
   const value = Number(input);
   if (!/^\d+$/.test(input) || !Number.isSafeInteger(value) || value < 1) {

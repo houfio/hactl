@@ -3,7 +3,7 @@ import { type HactlContext, printJson } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
 import { verifyContext } from '../../operations/verify.ts';
 
-export function registerVerify(parent: Command, ctx: HactlContext) {
+export function registerContextVerify(parent: Command, ctx: HactlContext) {
   parent
     .command('verify')
     .summary('Verify connections and install type for the active context')

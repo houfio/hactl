@@ -1,16 +1,17 @@
 import { Command, CommanderError, type CommandUnknownOpts } from '@commander-js/extra-typings';
 import pkg from '../../package.json' with { type: 'json' };
-import { apply } from '../commands/apply.ts';
+import { registerApply } from '../commands/apply.ts';
 import { registerCall } from '../commands/call.ts';
 import { registerCheck } from '../commands/check.ts';
-import { registerDelete } from '../commands/ctx/delete.ts';
-import { profilesCommand } from '../commands/ctx/index.ts';
-import { registerList } from '../commands/ctx/list.ts';
-import { registerSet } from '../commands/ctx/set.ts';
-import { registerTokenSet } from '../commands/ctx/token-set.ts';
-import { registerUse } from '../commands/ctx/use.ts';
-import { registerVerify } from '../commands/ctx/verify.ts';
-import { get } from '../commands/get.ts';
+import { registerContextDelete } from '../commands/ctx/delete.ts';
+import { registerContext } from '../commands/ctx/index.ts';
+import { registerContextList } from '../commands/ctx/list.ts';
+import { registerContextSet } from '../commands/ctx/set.ts';
+import { registerContextTokenSet } from '../commands/ctx/token-set.ts';
+import { registerContextUse } from '../commands/ctx/use.ts';
+import { registerContextVerify } from '../commands/ctx/verify.ts';
+import { registerDelete } from '../commands/delete.ts';
+import { registerGet } from '../commands/get.ts';
 import { registerHistory } from '../commands/history.ts';
 import { registerLogbook } from '../commands/logbook.ts';
 import { registerLogs } from '../commands/logs.ts';
@@ -18,7 +19,7 @@ import { registerOverview } from '../commands/overview.ts';
 import { registerRelated } from '../commands/related.ts';
 import { registerRestart } from '../commands/restart.ts';
 import { registerSearch } from '../commands/search.ts';
-import { sync } from '../commands/sync.ts';
+import { registerSync } from '../commands/sync.ts';
 import { registerTemplate } from '../commands/template.ts';
 import { registerTraces } from '../commands/traces.ts';
 import { registerUpgrade } from '../commands/upgrade.ts';
@@ -95,13 +96,13 @@ export function app(ctx: HactlContext) {
     .helpCommand(false)
     .configureOutput({ writeOut: (s) => ctx.process.stdout.write(s), writeErr: () => {} })
     .configureHelp({ helpWidth: 80 });
-  const profiles = profilesCommand(root);
-  registerList(profiles, ctx);
-  registerUse(profiles, ctx);
-  registerSet(profiles, ctx);
-  registerDelete(profiles, ctx);
-  registerTokenSet(profiles, ctx);
-  registerVerify(profiles, ctx);
+  const profiles = registerContext(root);
+  registerContextList(profiles, ctx);
+  registerContextUse(profiles, ctx);
+  registerContextSet(profiles, ctx);
+  registerContextDelete(profiles, ctx);
+  registerContextTokenSet(profiles, ctx);
+  registerContextVerify(profiles, ctx);
   registerCall(root, ctx);
   registerRestart(root, ctx);
   registerOverview(root, ctx);
@@ -115,9 +116,10 @@ export function app(ctx: HactlContext) {
   registerLogs(root, ctx);
   registerCheck(root, ctx);
   registerUpgrade(root, ctx);
-  get(root, ctx);
-  apply(root, ctx);
-  sync(root, ctx);
+  registerGet(root, ctx);
+  registerApply(root, ctx);
+  registerDelete(root, ctx);
+  registerSync(root, ctx);
   guardOptions(root);
   root.configureHelp({
     formatHelp: () =>
