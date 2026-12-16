@@ -38,7 +38,7 @@ Expected failures SHALL use stable codes: `usage_error`, `config_error`, `contex
 - **THEN** standard error starts with `internal_error`
 
 ### Requirement: Command effects
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `sync status` SHALL only read the instance. `ctx`, `upgrade`, `sync pull` and `sync forget` SHALL change only this machine. `call`, `restart`, `apply` and `sync push` can change HA, and every `--dry-run` SHALL only read. Root help SHALL state this classification and that `call` also runs services that only return data.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `sync status` SHALL only read the instance. `ctx`, `upgrade`, `sync pull` and `sync forget` SHALL change only this machine. `call`, `restart`, `apply`, `delete` and `sync push` can change HA, and every `--dry-run` SHALL only read. Root help SHALL state this classification and that `call` also runs services that only return data.
 
 #### Scenario: Dry-run never writes
 - **WHEN** a mutating command is run with `--dry-run`
@@ -95,7 +95,7 @@ Valid help SHALL print text to stdout and exit 0 without reading tokens or opera
 - **THEN** the extended root page lists every stable error code and its meaning after setup and command groups
 
 ### Requirement: Examples before reference
-Command help SHALL show purpose, usage and a valid invocation within the first 24 lines at 80 columns, before exhaustive options or field lists. `call`, `apply` and `sync push` SHALL show a dry run before a real write.
+Command help SHALL show purpose, usage and a valid invocation within the first 24 lines at 80 columns, before exhaustive options or field lists. `call`, `apply`, `delete` and `sync push` SHALL show a dry run before a real write.
 
 #### Scenario: Preview before applying
 - **WHEN** running `hactl apply --help`
@@ -115,7 +115,7 @@ Command help SHALL show purpose, usage and a valid invocation within the first 2
 - **AND** push help shows `hactl sync push --dry-run` before any live push example
 
 ### Requirement: Contextual apply help
-`hactl apply <kind> --help` and `-h` SHALL document only that kind's supported operations, identity, input, prerequisites, effects, preview, results and failures without requiring an ID. `apply --help` SHALL list supported kinds, advertise contextual help and explain complete replacement. Unknown or non-writable kinds SHALL fail `usage_error` (252) before connecting.
+`apply <kind>` and `delete <kind>` with `--help` or `-h` SHALL document only that kind's supported operations, identity, input, prerequisites, effects, preview, results and failures without requiring an ID. Both groups SHALL show supported kinds and distinguish complete replacement, removal and local `sync forget`. Unknown or non-writable kinds SHALL fail `usage_error` (252) before connecting.
 
 #### Scenario: Edit metadata
 - **WHEN** a user requests `hactl apply entity --help`
@@ -126,15 +126,15 @@ Command help SHALL show purpose, usage and a valid invocation within the first 2
 - **THEN** the page shows `--dir` rather than file input, SSH requirements, removal of omitted files and the restart consequence
 
 #### Scenario: Delete-only kind
-- **WHEN** a user requests `hactl apply integration --help`
-- **THEN** the example uses `--delete --dry-run` and the page explains impact and the `requireRestart` result without suggesting a file update
+- **WHEN** a user requests `hactl delete integration --help`
+- **THEN** the example uses `delete integration <entry-id> --dry-run` and the page explains impact and the `requireRestart` result without suggesting a file update
 
 #### Scenario: Unsupported kind
 - **WHEN** a user requests `hactl apply service --help`
 - **THEN** stderr names the unsupported kind and directs the user to `hactl apply --help`, and stdout is empty
 
 ### Requirement: Actionable recovery
-An `apply` hash conflict SHALL explain how to repeat the preview with the original input mode and without a stale guard. A hint SHALL NOT present an incomplete invocation as a runnable command or repeat stdin contents.
+An `apply` or `delete` hash conflict SHALL explain how to repeat the preview with the original input mode and without a stale guard. A hint SHALL NOT present an incomplete invocation as a runnable command or repeat stdin contents.
 
 #### Scenario: File input
 - **WHEN** an update using `--file` fails its hash guard
@@ -142,7 +142,7 @@ An `apply` hash conflict SHALL explain how to repeat the preview with the origin
 
 #### Scenario: Other input modes
 - **WHEN** a guarded directory mirror, deletion or stdin update fails its hash guard
-- **THEN** the hint retains `--dir`, `--delete` or `--file -` respectively and tells stdin users to supply the input again
+- **THEN** the hint retains `--dir`, the `delete` verb or `--file -` respectively and tells stdin users to supply the input again
 
 ### Requirement: Contextual pull help
 `hactl sync pull <kind> --help` and `-h` SHALL work offline without an ID for every syncable kind. The page SHALL show a targeted invocation, ID source, prerequisites, workspace path, representation, lock effects, conflict handling, result fields and the consequences of pushing the exported item. General pull help SHALL advertise these pages and list supported kinds.

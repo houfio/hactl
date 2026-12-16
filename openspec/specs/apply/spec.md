@@ -6,20 +6,28 @@ Lets a person, agent or `hactl sync` change Home Assistant's stored configuratio
 
 ## Requirements
 
-### Requirement: One write command
-`hactl apply <kind> <id>` SHALL write `automation`, `script`, `scene`, `helper`, `dashboard`, `area`, `floor`, `label`, `entity`, `device`, `integration` and `component`. `apply energy` SHALL take no ID. Take exactly one of `--file <path|->` (`--dir <path>` for `component`) or `--delete`, as the kind allows. Unknown kinds, wrong argument counts or disallowed input combinations SHALL fail `usage_error` before connecting.
+### Requirement: Separate resource verbs
+`apply <kind> <id>` SHALL require `--file <path|->` for automation, script, scene, helper, dashboard, area, floor, label, entity and device, or `--dir <path>` for component. Energy takes a file and no ID. `delete <kind> <id>` SHALL accept these collection kinds except device, plus integration. Delete takes only `--dry-run` and `--if-hash`. Unsupported kinds, ID counts and input combinations SHALL fail `usage_error` offline.
+
+#### Scenario: No legacy route
+- **WHEN** using `apply integration`, any `apply --delete`, or `delete helper input_boolean.guest --file -`
+- **THEN** fail before connecting or reading stdin
 
 #### Scenario: Both input and delete
 - **WHEN** running `hactl apply automation evening_lights --file auto.yaml --delete`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: Delete a device
-- **WHEN** running `hactl apply device 8f3c --delete`
+- **WHEN** running `hactl delete device 8f3c`
 - **THEN** it fails with `usage_error` and opens no connection
 
 #### Scenario: No reset command
-- **WHEN** running `apply energy --delete` or supplying an ID to `apply energy`
+- **WHEN** running `delete energy` or supplying an ID to `apply energy`
 - **THEN** reject before connecting
+
+#### Scenario: Guarded deletion
+- **WHEN** a target changes after `delete automation evening --dry-run` and the old hash is supplied to `delete automation evening --if-hash <hash>`
+- **THEN** fail with `conflict` without removing it; an unguarded delete of an absent item fails with `not_found`
 
 ### Requirement: File input
 `--file` SHALL hold one YAML 1.2 or JSON mapping of JSON-compatible values; `-` reads standard input. Duplicate keys, custom tags such as `!include` or `!secret`, non-JSON values, a non-mapping document and input over the documented size and nesting bounds SHALL fail with `usage_error` before connecting.
@@ -33,7 +41,7 @@ Lets a person, agent or `hactl sync` change Home Assistant's stored configuratio
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Dry-run preview
-`hactl apply --dry-run` SHALL NOT write. It SHALL print `kind` and `id` with these fields:
+`apply` and `delete` with `--dry-run` SHALL NOT write. Each SHALL print `kind` and `id` with these fields:
 
 | Field | Meaning |
 | --- | --- |
@@ -69,7 +77,7 @@ Apply SHALL have Home Assistant validate the triggers, conditions and actions (a
 - **THEN** those blocks are validated, and error paths start with the singular key as written
 
 ### Requirement: Optional hash guard
-The live hash SHALL be the SHA-256 of the canonical JSON of the item in its file form (for a component, of its sorted file manifest). With `--if-hash <sha256>`, apply SHALL compare it to the live hash immediately before writing and fail with `conflict` on a mismatch or when the item is absent. Without `--if-hash` it SHALL write unconditionally.
+The live hash SHALL be the SHA-256 of the canonical JSON of the item in its file form (for a component, of its sorted file manifest). With `--if-hash <sha256>`, both verbs SHALL compare it to the live hash immediately before writing and fail with `conflict` on a mismatch or when the item is absent. Without `--if-hash` it SHALL write unconditionally.
 
 #### Scenario: Edited in the UI since the preview
 - **GIVEN** `evening_lights` was changed in the HA UI after its hash was read
@@ -81,10 +89,10 @@ The live hash SHALL be the SHA-256 of the canonical JSON of the item in its file
 - **THEN** it writes the automation whatever its live hash
 
 ### Requirement: Verified writes
-A submitted item equal to the live one SHALL be a `noop` that writes nothing. After a write, apply SHALL read the item back, or confirm its absence after a delete, and print `{ operation, kind, id, hash, verified: true }`, omitting `hash` after a delete. A read-back that differs from the request after HA's own normalization SHALL fail with `ha_error` naming the differing paths. No local copy of the replaced item is kept.
+A submitted item equal to the live one SHALL be a `noop` that writes nothing. After a write, hactl SHALL read the item back, or confirm its absence after a delete, and print `{ operation, kind, id, hash, verified: true }`, omitting `hash` after a delete. A read-back that differs from the request after HA's own normalization SHALL fail with `ha_error` naming the differing paths. No local copy of the replaced item is kept.
 
 #### Scenario: Delete leaves no backup
-- **WHEN** the user deletes an automation with `hactl apply automation evening_lights --delete`
+- **WHEN** the user deletes an automation with `hactl delete automation evening_lights`
 - **THEN** hactl writes no local copy of the automation
 
 #### Scenario: Unchanged config
@@ -109,7 +117,7 @@ Before writing an automation, script, scene, dashboard, area, entity or device, 
 - **THEN** the template is not treated as an unknown entity ID
 
 ### Requirement: Editor configs
-For `automation`, `script` and `scene`, `<id>` SHALL be the config ID and the file the config as HA stores it. Apply SHALL create, update or delete it through HA's editor API. When no editor config exists but a YAML-defined item of that kind uses `<id>`, apply SHALL fail with `conflict` naming its entity, without writing. Deleting a missing config SHALL fail with `not_found`.
+For `automation`, `script` and `scene`, `<id>` SHALL be the config ID and the file the config as HA stores it. `apply` SHALL create or update and `delete` SHALL remove it through HA's editor API. When no editor config exists but a YAML-defined item of that kind uses `<id>`, apply SHALL fail with `conflict` naming its entity, without writing. Deleting a missing config SHALL fail with `not_found`.
 
 #### Scenario: YAML automation with the same ID
 - **GIVEN** automation `hall_motion` is defined in YAML
@@ -174,17 +182,17 @@ For `area`, `floor` and `label`, the file SHALL hold the writable fields of `get
 - **THEN** omit those reasons from user settings, never send a reset for them and reject attempts to take ownership with `conflict`
 
 ### Requirement: Delete orphaned entities
-`hactl apply entity <entity_id> --delete` SHALL delete only an orphaned registry entry: its state is restored, or it has no state and its config entry is absent or not loaded, or it has no config entry and is not disabled. Any other entity SHALL fail with `conflict` without writing, because HA would register it again.
+`hactl delete entity <entity_id>` SHALL delete only an orphaned registry entry: its state is restored, or it has no state and its config entry is absent or not loaded, or it has no config entry and is not disabled. Any other entity SHALL fail with `conflict` without writing, because HA would register it again.
 
 #### Scenario: Entity of a loaded integration
 - **WHEN** the user deletes an entity whose integration is loaded and provides it
 - **THEN** it fails with `conflict` and nothing changes
 
 ### Requirement: Integrations
-`hactl apply integration <entry-id>` SHALL accept only `--delete`. The preview's `diff` SHALL list the entities the entry owns, the devices removed because it is their only entry and the devices only unlinked. The result SHALL add HA's `requireRestart`. The removal cannot be undone and references to its entities stay.
+`hactl delete integration <entry-id>` SHALL remove the config entry by ID. The preview's `diff` SHALL list the entities the entry owns, the devices removed because it is their only entry and the devices only unlinked. The result SHALL add HA's `requireRestart`. The removal cannot be undone and references to its entities stay.
 
 #### Scenario: Preview a removal
-- **WHEN** running `hactl apply integration 01ABC --delete --dry-run`
+- **WHEN** running `hactl delete integration 01ABC --dry-run`
 - **THEN** it lists the entities and devices the removal affects, and HA is unchanged
 
 ### Requirement: Custom components
@@ -196,11 +204,11 @@ For `area`, `floor` and `label`, the file SHALL hold the writable fields of `get
 - **THEN** `legacy.py` is removed on the instance and the final manifest is verified
 
 ### Requirement: Component restart and removal
-A verified component change SHALL report `restartRequired: true`; apply SHALL NOT run the files, check the configuration or restart HA. `--delete` SHALL remove `custom_components/<domain>` and fail with `conflict`, without removing anything, while HA lists an integration entry for that domain. A failed transfer SHALL fail with `ha_error`; running the same apply again completes it.
+A verified component change SHALL report `restartRequired: true`; apply SHALL NOT run the files, check the configuration or restart HA. `delete component <domain>` SHALL remove `custom_components/<domain>` and fail with `conflict`, without removing anything, while HA lists an integration entry for that domain. A failed transfer SHALL fail with `ha_error`; running the same apply again completes it.
 
 #### Scenario: Component still configured
 - **GIVEN** HA lists an integration entry for `my_integration`
-- **WHEN** running `hactl apply component my_integration --delete`
+- **WHEN** running `hactl delete component my_integration`
 - **THEN** it fails with `conflict` naming the entry, and nothing is removed
 
 ### Requirement: Complete managed documents
