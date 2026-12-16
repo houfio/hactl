@@ -1,13 +1,13 @@
 import { join } from 'node:path';
 import type { ResourceEnv } from '../apply/types.ts';
-import { ConfigError, ConflictError, NotFoundError } from '../core/errors.ts';
+import { ConflictError, NotFoundError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { inspectPath, removeLocal, watchPath, withWorkspace } from './guard.ts';
+import { removeLocal, watchItem, withWorkspace } from './guard.ts';
 import { lockHashOf, locate, notAWorkspace, workspaceItems } from './lock.ts';
-import { checkTarget, inspectFolder, itemPath, localHash } from './workspace.ts';
+import { checkTarget, inspectPath, itemPath, localHash } from './workspace.ts';
 
 export function classify(
   base: string | undefined,
@@ -109,15 +109,8 @@ export async function forget(
     const entries = lock[kind];
     const entry = entries?.[id];
     if (!entries || !entry) throw new NotFoundError(`${kind} "${id}" is not tracked`);
-    const target = syncKind(kind);
-    await inspectFolder(root, target);
-    const path = itemPath(kind, id);
-    const file = join(root, path);
-    const check = await watchPath(file);
-    const stat = await inspectPath(file);
+    const { label: path, file, stat, check } = await watchItem(root, kind, id);
     if (stat) {
-      if (stat.isDirectory() !== (target.write.input.type === 'dir'))
-        throw new ConfigError(`Unexpected file type: ${path}`);
       const hash = await localHash({ kind, id, path: file });
       if (hash !== entry.hash && !flags.force)
         throw new ConflictError(
@@ -132,7 +125,6 @@ export async function forget(
       await workspace.save(lock);
       try {
         await workspace.check();
-        await inspectFolder(root, target);
         await check();
         if (stat) await removeLocal(root, file);
       } catch (error) {

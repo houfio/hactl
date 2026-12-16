@@ -1,6 +1,5 @@
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { parseYamlMapping } from '../apply/input.ts';
 import { configHash } from '../apply/store.ts';
 import { UsageError, ConfigError, ConflictError } from '../core/errors.ts';
 import { errorMessage, sha256 } from '../core/util.ts';
@@ -11,7 +10,15 @@ import {
   type Syncable,
   type SyncKind
 } from '../kinds/index.ts';
+import { parseYamlMapping } from '../local/input.ts';
 import { isNotFound } from '../local/json-file.ts';
+
+export async function inspectPath(path: string) {
+  return lstat(path).catch((error: unknown) => {
+    if (isNotFound(error)) return undefined;
+    throw new ConfigError(`Cannot inspect "${path}": ${errorMessage(error)}`);
+  });
+}
 
 export const itemPath = (name: SyncKind, id: string): string => {
   const kind = syncKind(name);
@@ -63,10 +70,7 @@ export async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
     const kind = syncKind(name);
     if (kind.singleton) {
       const path = join(root, kind.singleton.path);
-      const stat = await lstat(path).catch((error: unknown) => {
-        if (isNotFound(error)) return undefined;
-        throw new ConfigError(`Cannot inspect "${path}": ${errorMessage(error)}`);
-      });
+      const stat = await inspectPath(path);
       if (!stat) continue;
       if (!stat.isFile()) throw new ConfigError(`"${kind.singleton.path}" is not a file`);
       items.push({ kind: name, id: kind.singleton.id, path });

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { isScalar, parseAllDocuments, visit } from 'yaml';
 import { UsageError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
-import { isNotFound } from '../local/json-file.ts';
+import { isNotFound } from './json-file.ts';
 
 const MAX_INPUT_BYTES = 1024 * 1024;
 const MAX_INPUT_DEPTH = 32;
@@ -118,21 +118,36 @@ export function parseYamlMapping(text: string, source: string): Record<string, u
   return value;
 }
 
-/** Reads a --file argument (or standard input for `-`) and parses its YAML/JSON mapping. */
-export async function readYamlInput(
-  context: { cwd: string; readStdin: () => Promise<string> },
+type InputContext = { cwd: string; readStdin: (exact?: boolean) => Promise<string> };
+
+export function readFileInput(
+  context: InputContext,
   path: string
-): Promise<Record<string, unknown>> {
-  let text: string;
+): Promise<Record<string, unknown>>;
+export function readFileInput<T>(
+  context: InputContext,
+  path: string,
+  parseSource: (bytes: Buffer) => T
+): Promise<T>;
+export async function readFileInput(
+  context: InputContext,
+  path: string,
+  parseSource?: (bytes: Buffer) => unknown
+) {
+  let data: Buffer | string;
   try {
-    text =
-      path === '-' ? await context.readStdin() : await readFile(resolve(context.cwd, path), 'utf8');
+    data =
+      path === '-'
+        ? await context.readStdin(!!parseSource)
+        : await readFile(resolve(context.cwd, path));
   } catch (exc) {
+    if (parseSource) throw new UsageError('Cannot read --file as UTF-8 source');
     throw new UsageError(
       isNotFound(exc)
         ? `file "${path}" does not exist`
         : `cannot read "${path}": ${errorMessage(exc)}`
     );
   }
-  return parseYamlMapping(text, path === '-' ? 'standard input' : `"${path}"`);
+  if (parseSource) return parseSource(typeof data === 'string' ? Buffer.from(data) : data);
+  return parseYamlMapping(data.toString(), path === '-' ? 'standard input' : `"${path}"`);
 }

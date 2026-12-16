@@ -1,10 +1,9 @@
 import { type } from 'arktype';
-import { TimeoutError } from '../core/errors.ts';
 import { compact } from '../core/util.ts';
-import { iso, parseWindow } from '../core/window.ts';
-import { parseResult, withHa, type ConnectionEnv } from '../ha/http.ts';
+import { iso } from '../core/window.ts';
+import type { ConnectionEnv } from '../ha/http.ts';
 import { nullableText } from '../ha/schemas.ts';
-import { checkTargets } from '../kinds/service.ts';
+import { readRecorder, type RecorderFlags } from './recorder.ts';
 
 const logbookEntry = type({
   when: 'number',
@@ -29,13 +28,10 @@ const logbookEntry = type({
 
 const logbookEvents = logbookEntry.array();
 
-export interface LogbookFlags {
-  readonly since?: string;
-  readonly until?: string;
+interface LogbookFlags extends RecorderFlags {
   readonly entity?: readonly string[];
   readonly device?: readonly string[];
   readonly context?: string;
-  readonly limit?: number;
 }
 
 /** HA's context_* fields become "cause"; context_user_id is the causing user. */
@@ -76,40 +72,14 @@ function mapEntry(entry: typeof logbookEntry.infer): Record<string, unknown> {
 }
 
 export async function logbook(deps: ConnectionEnv & { now: () => Date }, flags: LogbookFlags) {
-  const window = parseWindow(deps.now(), flags);
-  return withHa(deps, async ({ session, read }) => {
-    await checkTargets(read, {
-      ...(flags.entity !== undefined ? { entity: flags.entity } : {}),
-      ...(flags.device !== undefined ? { device: flags.device } : {})
-    });
-    const parameters: Record<string, unknown> = {
-      start_time: window.start.toISOString(),
-      end_time: window.end.toISOString()
-    };
-    if (flags.entity !== undefined) {
-      parameters['entity_ids'] = flags.entity;
-    }
-    if (flags.device !== undefined) {
-      parameters['device_ids'] = flags.device;
-    }
-    if (flags.context !== undefined) {
-      parameters['context_id'] = flags.context;
-    }
-    let result: unknown;
-    try {
-      result = await session.send('logbook/get_events', parameters);
-    } catch (error) {
-      throw error instanceof TimeoutError
-        ? new TimeoutError(
-            error.message,
-            'Narrow the window with --since/--until or filter with --entity, --device or --context.'
-          )
-        : error;
-    }
-    const output = parseResult(logbookEvents, result, 'logbook/get_events')
-      .map((entry) => mapEntry(entry))
-      .sort((a, b) => String(a['time']).localeCompare(String(b['time'])))
-      .slice(flags.limit === undefined ? 0 : -flags.limit);
-    return output;
+  const result = await readRecorder(deps, flags, logbookEvents, {
+    command: 'logbook/get_events',
+    timeoutHint:
+      'Narrow the window with --since/--until or filter with --entity, --device or --context.',
+    parameters: { context_id: flags.context }
   });
+  return result
+    .map(mapEntry)
+    .sort((a, b) => String(a['time']).localeCompare(String(b['time'])))
+    .slice(flags.limit === undefined ? 0 : -flags.limit);
 }

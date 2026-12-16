@@ -1,7 +1,7 @@
 import { type } from 'arktype';
-import { causeMessage } from '../core/errors.ts';
 import {
   AdminRequiredError,
+  causeMessage,
   HaError,
   NotFoundError,
   TimeoutError,
@@ -54,6 +54,8 @@ interface JsonRequest {
   readonly onNotFound?: (response: Response) => unknown | Promise<unknown>;
   /** Maps a failed response other than 401 to the thrown error. */
   readonly onError?: (response: Response) => Error | Promise<Error>;
+  /** A stateful request may have succeeded despite a lost or unreadable reply. */
+  readonly onMissingReply?: () => Error;
 }
 
 function describeCause(exc: unknown, ms: number): string {
@@ -93,6 +95,8 @@ export async function getJson(
   const { context, token } = active;
   const { method = 'GET', body, timeoutMs: ms = timeoutMs, onTimeout = 'unreachable' } = request;
   const url = `${baseUrl(context)}${path}`;
+  const failed = (exc: unknown) =>
+    request.onMissingReply?.() ?? transportError(exc, active, method, path, url, ms, onTimeout);
   let response: Response;
   try {
     response = await fetchFn(url, {
@@ -107,7 +111,7 @@ export async function getJson(
       signal: AbortSignal.timeout(ms)
     });
   } catch (exc) {
-    throw transportError(exc, active, method, path, url, ms, onTimeout);
+    throw failed(exc);
   }
   if (response.status === 404 && request.onNotFound !== undefined) {
     const result = await request.onNotFound(response);
@@ -136,12 +140,12 @@ export async function getJson(
   try {
     text = await response.text();
   } catch (exc) {
-    throw transportError(exc, active, method, path, url, ms, onTimeout);
+    throw failed(exc);
   }
   try {
     return JSON.parse(text);
   } catch {
-    throw notHa(context, path);
+    throw request.onMissingReply?.() ?? notHa(context, path);
   }
 }
 

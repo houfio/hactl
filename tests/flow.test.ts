@@ -212,6 +212,17 @@ test('unknown outcome after a single start is never retried', async () => {
   assert.equal(fetch.requests.length, 2);
 });
 
+test('an unreadable success reply is uncertain, not a refusal or a retry', async () => {
+  const { run, fetch } = await fixture();
+  fetch.respond = ({ init }) =>
+    init?.method === 'GET' ? jsonResponse(['custom']) : new Response('{"private":');
+  const result = await run(['flow', 'start', 'custom']);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: Flow outcome uncertain/);
+  assert.doesNotMatch(result.stderr, /private/);
+  assert.equal(fetch.requests.length, 2);
+});
+
 test('flow usage failures are offline and do not echo malformed input', async () => {
   const { run, fetch, ha } = await fixture();
   await Promise.all(

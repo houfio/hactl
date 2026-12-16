@@ -9,10 +9,10 @@ import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { inspectPath, removeLocal, watchPath, withWorkspace, type Workspace } from './guard.ts';
+import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { notAWorkspace, type SyncLock, lockEntryOf, locate } from './lock.ts';
 import { headerText, pulledText, refreshHeader } from './serialization.ts';
-import { checkTarget, itemPath, inspectFolder, localHash } from './workspace.ts';
+import { checkTarget, itemPath, inspectPath, localHash } from './workspace.ts';
 
 type Target = { kind: SyncKind; id: string };
 type Preview = Target &
@@ -55,18 +55,11 @@ async function pullItem(
   const { root } = workspace;
   const kind = syncKind(name);
   const locked = lock[name]?.[id];
-  const label = itemPath(name, id);
-  const file = join(root, label);
-  await inspectFolder(root, kind);
-  const unchanged = await watchPath(file);
+  const { label, file, stat, check: unchanged } = await watchItem(root, name, id);
   const check = async () => {
     await workspace.check();
-    await inspectFolder(root, kind);
     await unchanged();
   };
-  const stat = await inspectPath(file);
-  if (stat && stat.isDirectory() !== (kind.write.input.type === 'dir'))
-    throw new ConfigError(`Unexpected file type: ${label}`);
   const at = await locate(env, kind, id, locked?.id);
   const live = at.live;
   if (live.absent && targeted)

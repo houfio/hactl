@@ -1,9 +1,9 @@
 import type { Command } from '@commander-js/extra-typings';
-import { readYamlInput } from '../apply/input.ts';
 import { type HactlContext, printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { parseRef } from '../ha/flow.ts';
+import { readFileInput } from '../local/input.ts';
 import { abortFlow, availableFlows, resumeFlow, startFlow } from '../operations/flow.ts';
 
 const effects = `Requires HA configuration permissions (normally admin). No --dry-run. Starting can immediately create an entry. Inspecting a step can advance it. Submitting options may reload an integration. Never retry blindly: a lost response can mean success and repeating a start can duplicate entries.`;
@@ -104,7 +104,7 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     )
     .action(async (id, { file }) => {
       const ref = parseRef(id);
-      const input = await readYamlInput(ctx, file).catch(() => {
+      const input = await readFileInput(ctx, file).catch(() => {
         throw new UsageError(
           'Expected --file with one readable JSON-compatible YAML or JSON mapping'
         );

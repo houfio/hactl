@@ -38,7 +38,7 @@ Guard: pass the preview hash to --if-hash. A missing or changed target blocks a 
 
 Replacement: like sync push, --file describes all managed settings. Omitted optional fields reset, not merge. Export first with hactl get <plural> <id> --config (packages: --source), then edit and preview.
 
-Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Component changes add restartRequired without restarting HA.
+Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Component and package changes add restartRequired without restarting HA.
 
 Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use sync forget to drop a local file and lock entry without changing HA.`
       }) +

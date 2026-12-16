@@ -40,12 +40,9 @@ const alarm = (state: string) => ({
 });
 
 async function setup() {
-  const env = await baseSetup();
-  const { ha } = env;
-  const { keychain } = env;
-  const { home } = env;
+  const { ha, keychain, home, run } = await baseSetup();
   ha.results = { ...(await haFixtures()), extract_from_target: { referenced_entities: [] } };
-  const watch = (...args: string[]) => hactl(['watch', ...args], { home, keychain, ha });
+  const watch = (...args: string[]) => run(['watch', ...args]);
   const lines = (result: { stdout: string }) =>
     result.stdout
       .split('\n')

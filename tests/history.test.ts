@@ -1,18 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
+import { haFixtures, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
 const now = new Date('2026-01-01T09:00:00.000Z');
 
-/** A home whose active context `home` has a token the fake HA accepts, with the standard registries. */
 async function setup() {
-  const env = await baseSetup();
-  const { ha } = env;
-  const { keychain } = env;
-  const { home } = env;
+  const { ha, run } = await baseSetup();
   ha.results = { ...fixtures, 'history/history_during_period': {} };
-  const history = (...args: string[]) => hactl(['history', ...args], { home, keychain, ha, now });
+  const history = (...args: string[]) => run(['history', ...args], undefined, { now });
   return { history, ha };
 }
 

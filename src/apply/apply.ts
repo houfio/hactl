@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
   ConflictError,
@@ -13,7 +12,7 @@ import { requireSshTarget } from '../ha/ssh.ts';
 import { referenceRules, writableKind, writableKinds, type WritableKind } from '../kinds/index.ts';
 import type { Writable, WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { readYamlInput } from './input.ts';
+import { readFileInput } from '../local/input.ts';
 import { liveReferences, unknownRefs, type ReferenceSets } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
 import type {
@@ -42,23 +41,6 @@ const issueList = (issues: readonly { path: string; kind: string; id: string }[]
 const dirKinds = writableKinds
   .filter((kind) => kind.write.input.type === 'dir')
   .map((kind) => kind.name);
-
-function checkFlags(kind: Writable, flags: WriteFlags, id: string): void {
-  const { input } = kind.write;
-  const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
-  if (flags.delete) return;
-  if (input.type === 'source' && flags.allowUnknownRefs)
-    throw new UsageError('--allow-unknown-refs does not apply to source files');
-  if (flags.dir !== undefined && input.type !== 'dir') {
-    throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
-  }
-  if (flags.file !== undefined && input.type === 'dir') {
-    throw new UsageError(`${kind.name} takes --dir <path>, not --file`);
-  }
-  const inputFlag = input.type === 'dir' ? '--dir <path>' : '--file <path|->';
-  const hasInput = input.type === 'dir' ? flags.dir !== undefined : flags.file !== undefined;
-  if (!hasInput) throw new UsageError(`apply ${target} requires ${inputFlag}`);
-}
 
 /** Compares the read-back (or a fresh live read) to the desired form; deletes must read absent. */
 async function verifyWrite(
@@ -271,47 +253,50 @@ async function writeItem(
 }
 
 /** Parses --file/--dir before connecting so input refusals are usage_error. */
-async function readInput(
-  context: ResourceEnv & { readStdin: (exact?: boolean) => Promise<string> },
-  kind: Writable,
-  flags: WriteFlags
-): Promise<unknown> {
+function inputPath(kind: Writable, id: string, flags: WriteFlags) {
+  if (flags.delete) return;
   const { input } = kind.write;
-  if (input.type === 'dir' && flags.dir !== undefined) {
-    const source = await input.read(resolve(context.cwd, flags.dir));
-    if (source === undefined) {
-      throw new UsageError(`${kind.name} source ${flags.dir}: does not exist`);
+  const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
+  if (input.type === 'dir') {
+    if (flags.file !== undefined)
+      throw new UsageError(`${kind.name} takes --dir <path>, not --file`);
+    if (flags.dir === undefined) throw new UsageError(`apply ${target} requires --dir <path>`);
+    return flags.dir;
+  }
+  if (input.type === 'source' && flags.allowUnknownRefs)
+    throw new UsageError('--allow-unknown-refs does not apply to source files');
+  if (flags.dir !== undefined) throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
+  if (flags.file === undefined) throw new UsageError(`apply ${target} requires --file <path|->`);
+  return flags.file;
+}
+
+type WriteContext = ResourceEnv & { readStdin: (exact?: boolean) => Promise<string> };
+
+async function readInput(context: WriteContext, kind: Writable, path: string) {
+  const { input } = kind.write;
+  switch (input.type) {
+    case 'file':
+      return readFileInput(context, path);
+    case 'source':
+      return readFileInput(context, path, input.parse);
+    case 'dir': {
+      const source = await input.read(resolve(context.cwd, path));
+      if (source === undefined) throw new UsageError(`${kind.name} source ${path}: does not exist`);
+      return source;
     }
-    return source;
   }
-  if (input.type === 'file' && flags.file !== undefined) {
-    return readYamlInput(context, flags.file);
-  }
-  if (input.type === 'source' && flags.file !== undefined) {
-    let bytes: Buffer;
-    try {
-      bytes =
-        flags.file === '-'
-          ? Buffer.from(await context.readStdin(true))
-          : await readFile(resolve(context.cwd, flags.file));
-    } catch {
-      throw new UsageError('Cannot read --file as UTF-8 source');
-    }
-    return input.parse(bytes);
-  }
-  return undefined;
 }
 
 export async function runWrite(
-  context: ResourceEnv & { readStdin: (exact?: boolean) => Promise<string> },
+  context: WriteContext,
   flags: WriteFlags,
   name: WritableKind,
   id: string
 ) {
   const kind = writableKind(name);
-  checkFlags(kind, flags, id);
+  const path = inputPath(kind, id, flags);
   kind.write.checkId(id);
-  const input = flags.delete === true ? undefined : await readInput(context, kind, flags);
+  const input = path === undefined ? undefined : await readInput(context, kind, path);
   const active = await resolveActiveContext(context);
   if (kind.write.usesSsh === true) {
     requireSshTarget(active.context);

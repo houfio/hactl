@@ -1,10 +1,8 @@
 import {
-  AdminRequiredError,
   ConfigInvalidError,
   ConflictError,
   HaError,
   NotFoundError,
-  UnauthorizedError,
   UsageError
 } from '../core/errors.ts';
 import { isObject } from '../core/util.ts';
@@ -107,49 +105,40 @@ type Request =
   | { action: 'show' | 'abort'; ref: FlowRef }
   | { action: 'submit'; ref: FlowRef; input: Record<string, unknown>; names: string[] };
 
-export async function flowRequest(env: FlowEnv, active: ActiveContext, request: Request) {
-  const namespace = request.action === 'start' ? request.namespace : request.ref.namespace;
-  const path = `${base}/${namespace === 'options' ? 'options/' : ''}flow${request.action === 'start' ? '' : `/${request.ref.id}`}`;
-  const method = request.action === 'abort' ? 'DELETE' : request.action === 'show' ? 'GET' : 'POST';
-  const body =
-    request.action === 'start'
-      ? { handler: request.handler }
-      : request.action === 'submit'
-        ? request.input
-        : undefined;
-  let response: unknown;
-  try {
-    response = await getJson(env.fetch, active, path, {
-      method,
-      body,
-      onError: async (r) => {
-        if (r.status === 404)
-          return new NotFoundError(
-            request.action === 'start' ? 'Flow handler unavailable' : 'Flow not found or expired'
-          );
-        if (r.status === 400 && request.action === 'submit') {
-          const payload: unknown = await r.json().catch(() => null);
-          if (isObject(payload) && isObject(payload['errors']))
-            return invalidFields(request.ref, payload['errors'], request.names, request.input);
-        }
-        if (r.status >= 500) return uncertain();
-        return new HaError(
-          `HA refused flow ${request.action} (HTTP ${r.status})`,
-          'Check integration dependencies and permissions in Home Assistant.'
-        );
-      }
-    });
-  } catch (error) {
-    if (
-      error instanceof UnauthorizedError ||
-      error instanceof AdminRequiredError ||
-      error instanceof NotFoundError ||
-      error instanceof ConfigInvalidError ||
-      (error instanceof HaError && error.hint)
-    )
-      throw error;
-    throw uncertain();
+async function refusal(request: Request, response: Response) {
+  if (response.status === 404)
+    return new NotFoundError(
+      request.action === 'start' ? 'Flow handler unavailable' : 'Flow not found or expired'
+    );
+  if (response.status === 400 && request.action === 'submit') {
+    const payload: unknown = await response.json().catch(() => null);
+    if (isObject(payload) && isObject(payload['errors']))
+      return invalidFields(request.ref, payload['errors'], request.names, request.input);
   }
+  if (response.status >= 500) return uncertain();
+  return new HaError(
+    `HA refused flow ${request.action} (HTTP ${response.status})`,
+    'Check integration dependencies and permissions in Home Assistant.'
+  );
+}
+
+const methods = { start: 'POST', show: 'GET', submit: 'POST', abort: 'DELETE' } as const;
+
+export async function flowRequest(env: FlowEnv, active: ActiveContext, request: Request) {
+  const target = request.action === 'start' ? request : request.ref;
+  const route = target.namespace === 'options' ? 'options/flow' : 'flow';
+  const path = `${base}/${route}${'id' in target ? `/${target.id}` : ''}`;
+  const response = await getJson(env.fetch, active, path, {
+    method: methods[request.action],
+    body:
+      request.action === 'start'
+        ? { handler: request.handler }
+        : 'input' in request
+          ? request.input
+          : undefined,
+    onError: (r) => refusal(request, r),
+    onMissingReply: uncertain
+  });
   if (!isObject(response)) throw uncertain();
   return response;
 }

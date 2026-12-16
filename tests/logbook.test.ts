@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeHa, FakeKeychain, haFixtures, hactl, tempDir, setup as baseSetup } from './helpers.ts';
+import { haFixtures, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
 const now = new Date('2026-01-01T09:00:00.000Z');
@@ -33,14 +31,10 @@ const entries = [
   }
 ];
 
-/** A home whose active context `home` has a token the fake HA accepts, with the standard registries. */
 async function setup() {
-  const env = await baseSetup();
-  const { ha } = env;
-  const { keychain } = env;
-  const { home } = env;
+  const { ha, run } = await baseSetup();
   ha.results = { ...fixtures, 'logbook/get_events': [] };
-  const logbook = (...args: string[]) => hactl(['logbook', ...args], { home, keychain, ha, now });
+  const logbook = (...args: string[]) => run(['logbook', ...args], undefined, { now });
   return { logbook, ha };
 }
 
@@ -188,20 +182,7 @@ test('--limit larger than the count returns all entries, and no --limit keeps al
 });
 
 test('a missing reply to the logbook query fails with timeout and a hint', async () => {
-  const home = await tempDir();
-  const folder = join(home, '.config', 'hactl');
-  await mkdir(folder, { recursive: true });
-  await writeFile(
-    join(folder, 'contexts.json'),
-    JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' } }]
-    })
-  );
-  await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
-  const keychain = new FakeKeychain();
-  const silent = new FakeHa();
-  keychain.tokens.set('home', silent.token);
-  silent.results = { ...fixtures };
+  const { ha: silent, logbook } = await setup();
   const connecting = silent.connect;
   silent.connect = (url, events) => {
     const socket = connecting(url, events);
@@ -210,7 +191,7 @@ test('a missing reply to the logbook query fails with timeout and a hint', async
       send: (data) => void (data.includes('logbook/get_events') || socket.send(data))
     };
   };
-  const result = await hactl(['logbook'], { home, keychain, ha: silent, now });
+  const result = await logbook();
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^timeout: /);
   assert.match(result.stderr, /hint: Narrow the window/);

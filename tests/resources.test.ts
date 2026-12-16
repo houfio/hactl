@@ -13,7 +13,7 @@ import { toDevices } from '../src/kinds/device.ts';
 import { toEntities } from '../src/kinds/entity.ts';
 import { toServices } from '../src/kinds/service.ts';
 import type { Schema } from '../src/local/json-file.ts';
-import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
+import { haFixtures, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
 const parse = <T>(schema: Schema<T>, data: unknown): T => {
@@ -122,16 +122,11 @@ test('services: flat ids, sorted fields lifted out of sections, absent fields le
   assert.equal(optional[0]?.response, 'optional');
 });
 
-/** A home whose active context `home` has no SSH and a token the fake HA accepts. */
 async function setup() {
-  const env = await baseSetup();
-  const { ha } = env;
-  const { ssh } = env;
-  const { keychain } = env;
-  const { home } = env;
+  const { ha, ssh, run } = await baseSetup();
   ha.results = { ...fixtures };
-  const get = (...args: string[]) => hactl(['get', ...args], { home, keychain, ha, ssh });
-  return { get, keychain, ha, ssh };
+  const get = (...args: string[]) => run(['get', ...args]);
+  return { get, ha, ssh };
 }
 
 const ids = (result: { json: () => unknown }) =>

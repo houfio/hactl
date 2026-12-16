@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { lstat, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ConfigError, ConflictError } from '../core/errors.ts';
 import { errorMessage, jsonText, sha256 } from '../core/util.ts';
-import { isNotFound, writeJsonFile } from '../local/json-file.ts';
+import { syncKind, type SyncKind } from '../kinds/index.ts';
+import { writeJsonFile } from '../local/json-file.ts';
 import { readLock, lockDocument, type SyncLock } from './lock.ts';
+import { inspectFolder, inspectPath, itemPath } from './workspace.ts';
 
 const guardName = '.hactl-sync.guard';
 const busy = () =>
@@ -13,11 +15,20 @@ const busy = () =>
     `Wait for the writer. If it stopped, inspect partial changes before removing only ${guardName} and running hactl sync status.`
   );
 
-export async function inspectPath(path: string) {
-  return lstat(path).catch((error: unknown) => {
-    if (isNotFound(error)) return undefined;
-    throw new ConfigError(`Cannot inspect "${path}": ${errorMessage(error)}`);
-  });
+export async function watchItem(root: string, name: SyncKind, id: string) {
+  const kind = syncKind(name);
+  await inspectFolder(root, kind);
+  const label = itemPath(name, id);
+  const file = join(root, label);
+  const unchanged = await watchPath(file);
+  const stat = await inspectPath(file);
+  if (stat && stat.isDirectory() !== (kind.write.input.type === 'dir'))
+    throw new ConfigError(`Unexpected file type: ${label}`);
+  const check = async () => {
+    await inspectFolder(root, kind);
+    await unchanged();
+  };
+  return { label, file, stat, check };
 }
 
 // Canonical hashes intentionally ignore comments and caches; late edits must not.

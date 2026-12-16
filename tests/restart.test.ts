@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { FakeHa } from './helpers.ts';
-import { hactl, setup as baseSetup } from './helpers.ts';
+import { type FakeHa, setup as baseSetup } from './helpers.ts';
 
 interface Outcome {
   readonly restarted?: boolean;
@@ -9,14 +8,10 @@ interface Outcome {
   readonly version?: string;
 }
 
-/** A home whose active context `home` has a token the fake HA accepts and a RUNNING get_config. */
 async function setup() {
-  const env = await baseSetup();
-  const { ha } = env;
-  const { keychain } = env;
-  const { home } = env;
+  const { ha, run } = await baseSetup();
   ha.results['get_config'] = { version: '2026.12.0', state: 'RUNNING' };
-  const restart = (...args: string[]) => hactl(['restart', ...args], { home, keychain, ha });
+  const restart = (...args: string[]) => run(['restart', ...args]);
   return { restart, ha };
 }
 

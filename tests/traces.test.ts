@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { haFixtures, hactl, setup as baseSetup } from './helpers.ts';
+import { haFixtures, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
 
@@ -63,14 +63,10 @@ const hallTrace = {
   }
 };
 
-/** A home whose active context `home` has a token the fake HA accepts, with the standard registries. */
 async function setup() {
-  const env = await baseSetup();
-  const { ha } = env;
-  const { keychain } = env;
-  const { home } = env;
+  const { ha, run } = await baseSetup();
   ha.results = { ...fixtures, 'trace/list': [], 'trace/contexts': {} };
-  const traces = (...args: string[]) => hactl(['traces', ...args], { home, keychain, ha });
+  const traces = (...args: string[]) => run(['traces', ...args]);
   return { traces, ha };
 }
 

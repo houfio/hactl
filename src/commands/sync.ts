@@ -16,6 +16,7 @@ import {
 import { syncPull } from '../sync/pull.ts';
 import { syncPush } from '../sync/push.ts';
 import { forget, syncStatus } from '../sync/status.ts';
+import { itemPath } from '../sync/workspace.ts';
 
 const kindNames = joinOr(syncKinds);
 const singletons = syncKinds.filter((name) => syncKind(name).singleton).join(', ');
@@ -30,11 +31,8 @@ const parseKind = (input: string): SyncKind => {
 
 const layoutItems = syncKinds.map((name) => {
   const kind = syncKind(name);
-  if (kind.singleton) return `\`${kind.singleton.path}\``;
-  const item = `${kind.sync.folder}/${kind.sync.item ?? '<id>'}`;
-  return `\`${kind.write.input.type === 'dir' ? `${item}/` : `${item}.yaml`}\`${
-    kind.write.input.type === 'dir' ? ' (mirrored exactly)' : ''
-  }`;
+  const item = itemPath(name, kind.sync.item ?? '<id>');
+  return kind.write.input.type === 'dir' ? `\`${item}/\` (mirrored exactly)` : `\`${item}\``;
 });
 
 const ownership = `An unlocked file can take ownership without writing if it matches HA. Different content blocks the batch unless forced. A missing locked file can delete the live item or fail for protected records. To stop managing an item, use hactl sync forget <kind> <id>.`;
