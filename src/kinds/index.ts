@@ -10,7 +10,7 @@ import { entity } from './entity.ts';
 import { floor } from './floor.ts';
 import { helper } from './helper.ts';
 import { integration } from './integration.ts';
-import type { Applicable, Kind, KindSync, Writable } from './kind.ts';
+import { canApply, type Applicable, type Kind, type KindSync, type Writable } from './kind.ts';
 import { label } from './label.ts';
 import { packageKind } from './package.ts';
 import { repair } from './repair.ts';
@@ -57,7 +57,8 @@ export function targetId(kind: Kind, id: string | undefined): string {
 export const writableKinds = kinds.filter(
   (kind): kind is Writable & { name: WritableKind } => kind.write !== undefined
 );
-const byApplyOrder = writableKinds.toSorted((a, b) => a.write.order - b.write.order);
+export const applicableKinds = writableKinds.filter(canApply);
+export const deletableKinds = writableKinds.filter((kind) => kind.write.canDelete);
 
 /** The writable kind of a validated `WritableKind` name; throws on an unknown one. */
 export function writableKind(name: WritableKind): Writable {
@@ -71,11 +72,11 @@ export function writableKind(name: WritableKind): Writable {
 /** A kind that syncs: writable with a `sync` spec. */
 export type Syncable = Applicable & { readonly sync: KindSync };
 
-const syncable = byApplyOrder.filter(
-  (kind): kind is Syncable & { name: SyncKind } => kind.sync !== undefined
-);
+const syncable = applicableKinds
+  .filter((kind): kind is Syncable & { name: SyncKind } => kind.sync !== undefined)
+  .toSorted((a, b) => a.write.order - b.write.order);
 
-/** Lock order follows the apply kind order. */
+/** Keep lock order stable even when push dependencies change. */
 export const syncKinds = syncable.map((kind) => kind.name);
 
 export const isSyncKind = (kind: string): kind is SyncKind =>

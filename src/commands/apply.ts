@@ -5,7 +5,7 @@ import { printJson, type HactlContext } from '../cli/context.ts';
 import { checkKindHelp, parseHash } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
-import { writableKinds } from '../kinds/index.ts';
+import { applicableKinds } from '../kinds/index.ts';
 
 export function registerApply(parent: Command, ctx: HactlContext) {
   const group = parent
@@ -49,10 +49,9 @@ Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use 
   group.action(() => {
     throw new UsageError('apply requires a kind', 'See hactl apply --help.');
   });
-  for (const kind of writableKinds) {
+  for (const kind of applicableKinds) {
     const { name, write, singleton } = kind;
-    if (!('prepare' in write)) continue;
-    const { brief, fullDescription } = applyHelp({ ...kind, write });
+    const { brief, fullDescription } = applyHelp(kind);
     const command = group.command(name).summary(brief).description(fullDescription);
     // The parent parses flags on either side of the kind; show only relevant options here.
     for (const option of group.options) {

@@ -139,12 +139,34 @@ test('nested forms preserve constraints and separate safe suggestions from defau
   }
 });
 
+test('visibility follows chained defaults regardless of field order and never submits them', () => {
+  const fields = formFields(
+    [
+      { name: 'detail', type: 'string', visible: { field: 'enabled', operator: 'exists' } },
+      {
+        name: 'enabled',
+        type: 'boolean',
+        default: true,
+        visible: { field: 'mode', operator: 'not_in', value: [0, 2] }
+      },
+      { name: 'mode', type: 'integer', default: 0 }
+    ],
+    ref
+  );
+  assert.throws(() => checkFields(fields, { detail: 'hidden' }, ref), { code: 'usage_error' });
+  const input = { mode: 1, detail: 'visible' };
+  checkFields(fields, input, ref);
+  assert.deepEqual(input, { mode: 1, detail: 'visible' });
+});
+
 test('sensitive or unknown fields block the entire form before submission', async () => {
   await Promise.all(
     [
       { type: 'string', secret: true },
       { selector: { text: { type: 'password' } } },
       { selector: { unfamiliar: {} } },
+      { selector: { number: {}, text: {} } },
+      { selector: { entity: { filter: [{ secret: true }] } } },
       { type: 'boolean', visible: { operator: 'unsupported' } }
     ].map(async (field) => {
       const { deps, fetch } = await fixture();

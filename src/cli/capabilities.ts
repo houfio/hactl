@@ -1,5 +1,5 @@
 import { kinds, syncKind, type SyncKind } from '../kinds/index.ts';
-import type { Applicable, Writable } from '../kinds/kind.ts';
+import { canApply, type Applicable, type Writable } from '../kinds/kind.ts';
 import { itemPath } from '../sync/workspace.ts';
 import { page } from './page.ts';
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
@@ -10,7 +10,7 @@ export function capabilityTable(): string {
     kind.name,
     'yes',
     yesNo(kind.write?.canCreate === true),
-    yesNo(kind.write !== undefined && kind.write.input.type !== 'none'),
+    yesNo(canApply(kind)),
     yesNo(kind.write?.canDelete === true),
     [kind.brief, kind.write?.usesSsh === true ? 'needs SSH' : '', kind.write?.note ?? '']
       .filter(Boolean)
@@ -29,13 +29,13 @@ export function capabilityTable(): string {
 }
 
 export function pullHelp(name: SyncKind) {
-  const { plural, sync, write, withReader, singleton } = syncKind(name);
+  const { plural, sync, write, get, singleton } = syncKind(name);
   const id = write.exampleId;
   const command = `hactl sync pull ${name}${singleton ? '' : ` ${id}`}`;
   const details = [
     singleton
       ? `No ID. Inspect with hactl get ${plural}. Unconfigured: not_found.`
-      : `ID: ${withReader((get) => get.idBrief)}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
+      : `ID: ${get.idBrief}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
     `Path: ${itemPath(name, id)} in the current directory. ${sync.representation}`,
     'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
     'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
@@ -60,11 +60,11 @@ export function pullHelp(name: SyncKind) {
   };
 }
 
-export function deleteHelp({ name, plural, write, withReader }: Writable) {
+export function deleteHelp({ name, plural, write, get }: Writable) {
   return page({
     notice: `${write.usesSsh ? 'Requires SSH.' : 'Use an admin token.'} Without --dry-run this removes the item without confirmation.`,
     examples: [`hactl delete ${name} ${write.exampleId} --dry-run`],
-    details: `${withReader((get) => get.idBrief)} from hactl get ${plural}. ${write.deleteHelp ?? ''}
+    details: `${get.idBrief} from hactl get ${plural}. ${write.deleteHelp ?? ''}
 
 Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.`
   });

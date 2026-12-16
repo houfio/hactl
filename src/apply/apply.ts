@@ -9,8 +9,13 @@ import {
 import { compact } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
-import { referenceRules, writableKind, writableKinds, type WritableKind } from '../kinds/index.ts';
-import type { Writable, WriteEnv } from '../kinds/kind.ts';
+import {
+  applicableKinds,
+  referenceRules,
+  writableKind,
+  type WritableKind
+} from '../kinds/index.ts';
+import { canApply, type Writable, type WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { readFileInput } from '../local/input.ts';
 import { liveReferences, unknownRefs, type ReferenceSets } from './refs.ts';
@@ -38,7 +43,7 @@ const sameForm = (a: unknown, b: unknown): boolean => configHash(a) === configHa
 const issueList = (issues: readonly { path: string; kind: string; id: string }[]) =>
   issues.map((issue) => compact({ path: issue.path, kind: issue.kind, reference: issue.id }));
 
-const dirKinds = writableKinds
+const dirKinds = applicableKinds
   .filter((kind) => kind.write.input.type === 'dir')
   .map((kind) => kind.name);
 
@@ -143,7 +148,7 @@ export async function planApply(
   }
   let desired: Desired | undefined;
   if (!remove) {
-    if (!('prepare' in kind.write)) throw new UsageError(`${kind.name} supports deletion only`);
+    if (!canApply(kind)) throw new UsageError(`${kind.name} supports deletion only`);
     desired = await kind.write.prepare(id, input, live, referenceRules);
   }
   const errors = desired === undefined ? undefined : await kind.write.validate?.(env, id, desired);

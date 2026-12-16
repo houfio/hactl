@@ -4,16 +4,14 @@ import {
   filterSearch,
   searchFlag,
   filterFlag,
-  findById,
   type ListFlags
 } from '../core/list.ts';
 import { byId, compact, flag, text } from '../core/util.ts';
 import { getDiagnostics } from '../ha/http.ts';
 import type { deviceRegistry } from '../ha/schemas.ts';
-import { toAreas } from './area.ts';
 import { areaTexts } from './area.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
-import { registryEditHelp, registrySync, registryWrite } from './registry.ts';
+import { checkRegistryFilter, registryEditHelp, registrySync, registryWrite } from './registry.ts';
 
 interface Device {
   readonly id: string;
@@ -99,7 +97,7 @@ async function diagnosticsOf(env: GetEnv, id: string): Promise<unknown> {
 const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
   new Set((await env.read('deviceRegistry')).map((device) => device.id));
 
-const searchItem = (texts: Awaited<ReturnType<typeof areaTexts>>) => (entry: Device) => ({
+const searchItem = (texts: ReturnType<typeof areaTexts>) => (entry: Device) => ({
   id: entry.id,
   name: entry.name,
   area: entry.area,
@@ -147,17 +145,15 @@ not_found when no entry of the device offers device diagnostics.`,
     list: async (env, flags) => {
       const [registry, areas] = await Promise.all([
         env.read('deviceRegistry'),
-        env.read('areaRegistry')
+        flags.area !== undefined || flags.search !== undefined ? env.read('areaRegistry') : []
       ]);
-      if (flags.area !== undefined) {
-        findById(toAreas(areas), flags.area, 'area');
-      }
+      checkRegistryFilter('area', flags.area, areas);
       const filtered = toDevices(registry).filter(
         (entry) => flags.area === undefined || entry.area === flags.area
       );
       return flags.search === undefined
         ? filtered
-        : filterSearch(filtered, flags.search, searchItem(await areaTexts(env.read)));
+        : filterSearch(filtered, flags.search, searchItem(areaTexts(areas)));
     },
     summary: ['id', 'name', 'area', 'manufacturer', 'model', 'integrations', 'via', 'entryType'],
     one: async (env, id, flags) => (flags.diagnostics === true ? diagnosticsOf(env, id) : undefined)
@@ -190,9 +186,12 @@ not_found when no entry of the device offers device diagnostics.`,
   reference: { keys: ['device_id'], ids },
   related: { ids },
   async search(env) {
-    const texts = await areaTexts(env.read);
-    return toDevices(await env.read('deviceRegistry'))
+    const [areas, devices] = await Promise.all([
+      env.read('areaRegistry'),
+      env.read('deviceRegistry')
+    ]);
+    return toDevices(devices)
       .filter((entry) => entry.disabled !== true)
-      .map(searchItem(texts));
+      .map(searchItem(areaTexts(areas)));
   }
 } satisfies KindDefinition<DeviceFlags, Device>);

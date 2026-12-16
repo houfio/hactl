@@ -2,15 +2,21 @@ import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
 import { configHash, formDiff, type Reference } from '../apply/store.ts';
 import type { Desired, LiveRead, PresentLive } from '../apply/types.ts';
-import { ConflictError, ConfigError, HaCommandError, UsageError } from '../core/errors.ts';
-import { compact } from '../core/util.ts';
-import { text } from '../core/util.ts';
-import { parseResult, readHa, type ReadName } from '../ha/http.ts';
+import {
+  ConflictError,
+  ConfigError,
+  HaCommandError,
+  NotFoundError,
+  UsageError
+} from '../core/errors.ts';
+import { compact, text } from '../core/util.ts';
+import { parseResult, readHa } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { FileSync, WriteEnv, WriteMethods } from './kind.ts';
 
-type RegistryKind = 'area' | 'floor' | 'label' | 'entity' | 'device';
+export type NamedRegistry = 'area' | 'floor' | 'label';
+type RegistryKind = NamedRegistry | 'entity' | 'device';
 
 type RawRecord = Record<string, unknown>;
 
@@ -58,25 +64,19 @@ const fieldDefs: Record<RegistryKind, readonly FieldDef[]> = {
   ]
 };
 
-/** The list field of a registry record: the id its delete/create/update calls address. */
-const idField: Record<RegistryKind, string> = {
-  area: 'area_id',
-  floor: 'floor_id',
-  label: 'label_id',
-  entity: 'entity_id',
-  device: 'id'
-};
+const idField = (kind: RegistryKind) => (kind === 'device' ? 'id' : `${kind}_id`);
 
-const listRead: Record<RegistryKind, ReadName> = {
-  area: 'areaRegistry',
-  floor: 'floorRegistry',
-  label: 'labelRegistry',
-  entity: 'entityRegistry',
-  device: 'deviceRegistry'
-};
+export function checkRegistryFilter(
+  kind: RegistryKind,
+  id: string | undefined,
+  records: readonly RawRecord[]
+) {
+  if (id !== undefined && !records.some((record) => record[idField(kind)] === id))
+    throw new NotFoundError(`${kind} "${id}" does not exist`);
+}
 
-const listOf = (session: HaSession, kind: RegistryKind) =>
-  readHa(session, listRead[kind]) as Promise<readonly RawRecord[]>;
+const listOf = (session: HaSession, kind: RegistryKind): Promise<readonly RawRecord[]> =>
+  readHa(session, `${kind}Registry`);
 
 function entityFileInput(input: Record<string, unknown>, path: string) {
   if ('entityId' in input) {
@@ -97,21 +97,14 @@ const entityTracking = {
   }
 };
 
-const folders: Record<RegistryKind, string> = {
-  floor: 'floors',
-  label: 'labels',
-  area: 'areas',
-  device: 'devices',
-  entity: 'entities'
-};
+const fieldNames = (kind: RegistryKind) => fieldDefs[kind].map((field) => field.file).join(', ');
 
 /** The sync spec of the registry kinds; `order` is its write rank. */
 export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
-  folder: folders[kind],
-  representation: `Registry metadata as YAML (${fieldDefs[kind].map((field) => field.file).join(', ')}). Push replaces the record: omitted fields are cleared.`,
+  folder: kind === 'entity' ? 'entities' : `${kind}s`,
+  representation: `Registry metadata as YAML (${fieldNames(kind)}). Push replaces the record: omitted fields are cleared.`,
   order,
-  ...(creatable.has(kind) ? { provides: (id: string) => [{ kind, id }] } : {}),
-  ...(kind === 'device' || kind === 'entity' ? { keep: true as const } : {}),
+  ...(creatable(kind) ? { provides: (id: string) => [{ kind, id }] } : { keep: true as const }),
   ...(kind === 'entity'
     ? {
         fileInput: entityFileInput,
@@ -309,7 +302,7 @@ function prepareRegistry(
       preview = { entityId: { new: value, references: 'not updated' } };
     }
   }
-  if (creatable.has(kind) && (typeof form['name'] !== 'string' || !form['name'].trim())) {
+  if (creatable(kind) && (typeof form['name'] !== 'string' || !form['name'].trim())) {
     throw new UsageError(`${kind} requires "name" in the file`);
   }
   return {
@@ -325,11 +318,12 @@ function prepareRegistry(
   };
 }
 
-const creatable = new Set<RegistryKind>(['area', 'floor', 'label']);
+const creatable = (kind: RegistryKind): kind is NamedRegistry =>
+  kind !== 'entity' && kind !== 'device';
 
 /** Records of other registries that lose the deleted record. */
 const dependents: Record<
-  'area' | 'floor' | 'label',
+  NamedRegistry,
   {
     readonly kinds: readonly RegistryKind[];
     readonly matches: (record: RawRecord, id: string) => boolean;
@@ -344,21 +338,20 @@ const dependents: Record<
 };
 
 export function registryEditHelp(kind: RegistryKind) {
-  const fields = fieldDefs[kind].map((field) => field.file).join(', ');
-  const note = creatable.has(kind)
+  const note = creatable(kind)
     ? 'A nonempty name is required even on update. Use the ID assigned by Home Assistant in the result.'
     : kind === 'entity'
       ? 'Use entityId to rename the entity. Only orphaned entries can be deleted.'
       : 'Devices must already exist and cannot be deleted here.';
-  return `Editable fields: ${fields}. Omitted fields are cleared, just like null for optional fields. ${note}${creatable.has(kind) ? '' : ' Only user overrides are editable. Omitting disabled may re-enable the item. HA-owned restrictions remain.'}`;
+  return `Editable fields: ${fieldNames(kind)}. Omitted fields are cleared, just like null for optional fields. ${note}${creatable(kind) ? '' : ' Only user overrides are editable. Omitting disabled may re-enable the item. HA-owned restrictions remain.'}`;
 }
 
 export const registryWrite = (
   kind: RegistryKind
 ): WriteMethods<Record<string, unknown>, RawRecord, RegistryWrite, Record<string, unknown>> => ({
-  canCreate: creatable.has(kind),
+  canCreate: creatable(kind),
   canDelete: kind !== 'device',
-  ...(creatable.has(kind) && {
+  ...(creatable(kind) && {
     deleteHelp:
       'Preview includes affected registry records that lose this assignment. Those records are not deleted.'
   }),
@@ -370,16 +363,10 @@ export const registryWrite = (
   },
 
   async read({ session }, id) {
-    if (kind === 'entity') {
-      const record = await getEntityRecord(session, id);
-      if (record === undefined) {
-        return { absent: true };
-      }
-      const form = fileForm('entity', record);
-      return { absent: false, form, hash: configHash(form), raw: record };
-    }
-    const records = await listOf(session, kind);
-    const record = records.find((item) => item[idField[kind]] === id);
+    const record =
+      kind === 'entity'
+        ? await getEntityRecord(session, id)
+        : (await listOf(session, kind)).find((item) => item[idField(kind)] === id);
     if (record === undefined) {
       return { absent: true };
     }
@@ -409,7 +396,7 @@ export const registryWrite = (
       });
       if (clash !== undefined) {
         throw new ConflictError(
-          `the name "${String(name)}" is already used by ${kind} "${String(clash[idField[kind]])}"`
+          `the name "${String(name)}" is already used by ${kind} "${String(clash[idField(kind)])}"`
         );
       }
       return;
@@ -436,7 +423,7 @@ export const registryWrite = (
       const lists = await Promise.all(kinds.map((dependent) => listOf(session, dependent)));
       for (const [index, dependent] of kinds.entries()) {
         const ids = lists[index]!.filter((record) => matches(record, id))
-          .map((record) => String(record[idField[dependent]]))
+          .map((record) => String(record[idField(dependent)]))
           .sort();
         if (ids.length > 0) {
           affected[dependent] = ids;
@@ -448,7 +435,7 @@ export const registryWrite = (
 
   async write({ session }, id, desired, live) {
     if (desired === undefined) {
-      const params = kind === 'entity' ? { entity_id: id } : { [idField[kind]]: id };
+      const params = { [idField(kind)]: id };
       const command =
         kind === 'entity' ? 'config/entity_registry/remove' : `config/${kind}_registry/delete`;
       await session.send(command, params);
@@ -461,13 +448,13 @@ export const registryWrite = (
         Object.entries(write.params).filter(([, value]) => value !== null)
       );
       const created = (await session.send(`config/${kind}_registry/create`, params)) as RawRecord;
-      return { id: String(created[idField[kind]]) };
+      return { id: String(created[idField(kind)]) };
     }
     const params = { ...write.params };
     if (write.newEntityId !== undefined) {
       params['new_entity_id'] = write.newEntityId;
     }
-    const idKey = kind === 'device' ? 'device_id' : idField[kind];
+    const idKey = `${kind}_id`;
     await session.send(`config/${kind}_registry/update`, {
       [idKey]: id,
       ...params
@@ -537,13 +524,3 @@ async function checkEntityRename(
     throw check('is already used by a live state');
   }
 }
-
-/** The shared `get <plural>` help body of the registry kinds. */
-export const registryHelp = (fields: readonly string[], details: string): string =>
-  `Prints a JSON array sorted by "id", or [] if none exist. With an ID, prints one
-object or fails with not_found.
-Fields: ${fields.map((field) => `"${field}"`).join(', ')}. An ID adds ${details}.
-Absent fields are omitted.
-
---limit caps the list. --count prints {"count": n}. Neither can be used with an ID,
-and they cannot be combined.`;

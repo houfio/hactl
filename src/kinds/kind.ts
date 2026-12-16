@@ -94,7 +94,7 @@ type WriteInput<I = unknown> =
  * `Desired.write` payload and Input what `write.input.read` produces.
  */
 interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = unknown> {
-  /** Position in `hactl apply`'s kind list and the capability table. */
+  /** Stable sync inventory order, independent of dependency order on push. */
   readonly order: number;
   /** Extra capability-table note, e.g. an orphan-only delete. */
   readonly note?: string;
@@ -233,15 +233,8 @@ interface KindRelated {
   ids(env: HaEnv): Promise<ReadonlySet<string>>;
 }
 
-type DirWrite = KindWrite & {
-  readonly input: {
-    readonly type: 'dir';
-    read(path: string): Promise<unknown>;
-  };
-};
-
-type FileWrite = KindWrite & {
-  readonly input: Exclude<WriteInput, { type: 'dir' }>;
+type WriteFor<T extends WriteInput['type']> = KindWrite & {
+  readonly input: Extract<WriteInput, { type: T }>;
 };
 
 type DeleteOnly = Omit<KindWrite, 'input' | 'prepare' | 'help'> & {
@@ -257,8 +250,8 @@ type DeleteOnly = Omit<KindWrite, 'input' | 'prepare' | 'help'> & {
  */
 type WriteSection =
   | { readonly write: DeleteOnly; readonly sync?: never }
-  | { readonly write: DirWrite; readonly sync?: DirSync }
-  | { readonly write: FileWrite; readonly sync?: FileSync }
+  | { readonly write: WriteFor<'dir'>; readonly sync?: DirSync }
+  | { readonly write: WriteFor<'file' | 'source'>; readonly sync?: FileSync }
   | { readonly write?: undefined; readonly sync?: undefined };
 
 interface KindInfo {
@@ -283,6 +276,7 @@ type ReaderVisitor<R> = <F extends ListFlags, I extends { readonly id?: string |
   get: KindGet<F, I>
 ) => R;
 export interface Kind extends KindInfo {
+  readonly get: { readonly idBrief: string };
   withReader<R>(visit: ReaderVisitor<R>): R;
   readonly write?: KindWrite | DeleteOnly | undefined;
   readonly sync?: KindSync | undefined;
@@ -291,6 +285,10 @@ export interface Kind extends KindInfo {
 /** A kind with a write spec; what apply and sync operate on. */
 export type Writable = Kind & { readonly write: KindWrite | DeleteOnly };
 export type Applicable = Kind & { readonly write: KindWrite };
+
+export function canApply<K extends Kind>(kind: K): kind is K & Applicable {
+  return kind.write !== undefined && 'prepare' in kind.write;
+}
 
 export function defineKind<
   F extends ListFlags,

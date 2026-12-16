@@ -1,5 +1,5 @@
 import type { ReferenceRule } from '../apply/store.ts';
-import { filterSearch, searchFlag, filterFlag, findById, type ListFlags } from '../core/list.ts';
+import { filterSearch, searchFlag, filterFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact, flag } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import {
@@ -8,13 +8,9 @@ import {
   type entityRegistry,
   type states
 } from '../ha/schemas.ts';
-import { toAreas } from './area.ts';
 import { areaTexts } from './area.ts';
-import { toDevices } from './device.ts';
-import { toFloors } from './floor.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
-import { toLabels } from './label.ts';
-import { registryEditHelp, registrySync, registryWrite } from './registry.ts';
+import { checkRegistryFilter, registryEditHelp, registrySync, registryWrite } from './registry.ts';
 
 interface Entity {
   readonly id: string;
@@ -129,14 +125,12 @@ async function listEntities(
     read('states'),
     read('entityRegistry'),
     read('deviceRegistry'),
-    read('areaRegistry'),
-    read('floorRegistry'),
-    read('labelRegistry')
+    flags.area !== undefined || flags.floor !== undefined || flags.search !== undefined
+      ? read('areaRegistry')
+      : [],
+    flags.floor !== undefined ? read('floorRegistry') : [],
+    flags.label !== undefined ? read('labelRegistry') : []
   ]);
-  const devices = toDevices(deviceRegistry);
-  const areasList = toAreas(areas);
-  const floorsList = toFloors(floors);
-  const labelsList = toLabels(labels);
   let aliases: ReadonlyMap<string, readonly string[]> | undefined;
   if (id !== undefined) {
     const command = 'config/entity_registry/get_entries';
@@ -155,21 +149,14 @@ async function listEntities(
       ]
     ]);
   }
-  if (flags.device !== undefined) {
-    findById(devices, flags.device, 'device');
-  }
-  if (flags.area !== undefined) {
-    findById(areasList, flags.area, 'area');
-  }
-  if (flags.floor !== undefined) {
-    findById(floorsList, flags.floor, 'floor');
-  }
-  if (flags.label !== undefined) {
-    findById(labelsList, flags.label, 'label');
-  }
-  const onFloor = new Set(
-    areasList.filter((item) => item.floor === flags.floor).map((item) => item.id)
-  );
+  checkRegistryFilter('device', flags.device, deviceRegistry);
+  checkRegistryFilter('area', flags.area, areas);
+  checkRegistryFilter('floor', flags.floor, floors);
+  checkRegistryFilter('label', flags.label, labels);
+  const onFloor =
+    flags.floor === undefined
+      ? undefined
+      : new Set(areas.filter((area) => area.floor_id === flags.floor).map((area) => area.area_id));
   const filtered = toEntities(current, registry, deviceRegistry, {
     // A single id is found whether or not it is disabled or registry-only.
     all: flags.all === true || id !== undefined,
@@ -178,17 +165,17 @@ async function listEntities(
     (entity) =>
       (flags.domain === undefined || entity.id.startsWith(`${flags.domain}.`)) &&
       (flags.area === undefined || entity.area === flags.area) &&
-      (flags.floor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
+      (onFloor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
       (flags.label === undefined || entity.labels?.includes(flags.label) === true) &&
       (flags.device === undefined || entity.device === flags.device) &&
       (flags.state === undefined || entity.state === flags.state)
   );
   return flags.search === undefined
     ? filtered
-    : filterSearch(filtered, flags.search, searchItem(await areaTexts(read)));
+    : filterSearch(filtered, flags.search, searchItem(areaTexts(areas)));
 }
 
-const searchItem = (texts: Awaited<ReturnType<typeof areaTexts>>) => (entry: Entity) => ({
+const searchItem = (texts: ReturnType<typeof areaTexts>) => (entry: Entity) => ({
   id: entry.id,
   name: entry.name,
   state: entry.state,
@@ -259,12 +246,12 @@ entry ID for hactl get integrations <entry-id> or hactl related integration <ent
   },
   related: { ids: entityIds },
   async search(env) {
-    const [texts, current, registry, devices] = await Promise.all([
-      areaTexts(env.read),
+    const [areas, current, registry, devices] = await Promise.all([
+      env.read('areaRegistry'),
       env.read('states'),
       env.read('entityRegistry'),
       env.read('deviceRegistry')
     ]);
-    return toEntities(current, registry, devices, { all: false }).map(searchItem(texts));
+    return toEntities(current, registry, devices, { all: false }).map(searchItem(areaTexts(areas)));
   }
 } satisfies KindDefinition<EntityFlags, Entity>);

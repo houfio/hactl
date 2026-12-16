@@ -5,7 +5,7 @@ import { printJson, type HactlContext } from '../cli/context.ts';
 import { checkKindHelp, parseHash } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
-import { writableKinds } from '../kinds/index.ts';
+import { deletableKinds } from '../kinds/index.ts';
 
 export function registerDelete(parent: Command, ctx: HactlContext) {
   const group = parent
@@ -27,18 +27,12 @@ Preview returns operation, kind, id, live hash, diff and issues. Pass the previe
   group.action(() => {
     throw new UsageError('delete requires a supported kind', 'See hactl delete --help.');
   });
-  for (const kind of writableKinds) {
-    if (!kind.write.canDelete) continue;
+  for (const kind of deletableKinds) {
     const { name } = kind;
     const command = group.command(name).summary(`Remove one ${name}`).description(deleteHelp(kind));
     for (const option of group.options) command.addOption(option);
-    command
-      .argument(
-        '<id>',
-        kind.withReader((get) => get.idBrief)
-      )
-      .action(async (id) => {
-        printJson(ctx, await runWrite(ctx, { ...group.opts(), delete: true }, name, id));
-      });
+    command.argument('<id>', kind.get.idBrief).action(async (id) => {
+      printJson(ctx, await runWrite(ctx, { ...group.opts(), delete: true }, name, id));
+    });
   }
 }

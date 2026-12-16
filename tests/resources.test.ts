@@ -494,6 +494,16 @@ test('get entities filters by floor through the area, and by own labels only', a
   assert.equal(label.stderr, 'not_found: label "nope" does not exist\n');
 });
 
+test('entity and device reads do not depend on unrelated registries', async () => {
+  const { get, ha } = await setup();
+  for (const kind of ['floor', 'area', 'label'])
+    ha.failures[`config/${kind}_registry/list`] = 'unavailable';
+  assert.deepEqual((await get('entities', '--domain', 'sensor', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('devices', '--count')).json(), { count: 2 });
+  assert.equal((await get('entities', '--floor', 'ground')).exitCode, 1);
+  assert.equal((await get('devices', '--area', 'hall')).exitCode, 1);
+});
+
 test('--limit truncates and --count counts the filtered list', async () => {
   const { get } = await setup();
   assert.deepEqual(ids(await get('entities', '--limit', '2')), [
