@@ -30,7 +30,7 @@ Lets a person or AI agent orient themselves in a Home Assistant instance in one 
 - **THEN** it succeeds without any SSH call
 
 ### Requirement: Cross-resource search
-`hactl search <query>` SHALL find entities, devices, areas, floors, labels, services and integrations in the active context. All whitespace-separated tokens must match substrings (ignoring case) in ids, names, areas, descriptions, area/floor aliases, or a config entry's ID, title or domain. It SHALL print a JSON array of `{ type, id, name, state, area, score }` (absent fields omitted), sorted by descending score then ascending id. A blank query SHALL fail with `usage_error` before connecting.
+`hactl search <query>` SHALL find entities, devices, areas, floors, labels, services and integrations in the active context. Match every word case-insensitively by substring across IDs, names, area IDs and names, entity integrations, descriptions, area/floor aliases and entry titles or domains. Return JSON `[{ type, id, name, state, area, score }]` omitting absent fields, by descending score then ascending ID. Blank queries SHALL fail with `usage_error` offline.
 
 #### Scenario: Multi-token search
 - **GIVEN** entity `light.kitchen_ceiling` named `Ceiling` in area `kitchen`
