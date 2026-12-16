@@ -6,6 +6,7 @@ import { errorMessage, jsonText, sha256 } from '../core/util.ts';
 import { syncKind, type SyncKind } from '../kinds/index.ts';
 import { writeJsonFile } from '../local/json-file.ts';
 import { readLock, lockDocument, type SyncLock } from './lock.ts';
+import { withRoot, type WorkspaceOptions } from './root.ts';
 import { inspectFolder, inspectPath, itemPath } from './workspace.ts';
 
 const guardName = '.hactl-sync.guard';
@@ -83,7 +84,18 @@ export interface Workspace {
 }
 
 export async function withWorkspace<T>(
+  cwd: string,
+  options: WorkspaceOptions,
+  run: (workspace: Workspace) => Promise<T>
+) {
+  return withRoot(cwd, options, (root, check) =>
+    guardWorkspace(root, check, options.readOnly, run)
+  );
+}
+
+async function guardWorkspace<T>(
   root: string,
+  checkRoot: () => Promise<void>,
   readOnly: boolean,
   run: (workspace: Workspace) => Promise<T>
 ) {
@@ -105,6 +117,7 @@ export async function withWorkspace<T>(
     if (stat && !stat.isFile()) throw new ConfigError('hactl-lock.json must be a regular file');
     let expected = await fingerprint(lockPath);
     const check = async () => {
+      await checkRoot();
       if (readOnly ? await inspectPath(guard) : !(await ownsGuard())) throw busy();
       if (expected !== (await fingerprint(lockPath)))
         throw new ConflictError(
@@ -139,6 +152,9 @@ export async function withWorkspace<T>(
     await check();
     return result;
   } finally {
-    if (!readOnly && (await ownsGuard())) await rm(guard);
+    if (!readOnly) {
+      await checkRoot();
+      if (await ownsGuard()) await rm(guard);
+    }
   }
 }

@@ -210,6 +210,10 @@ test('sync help explains workspace risks and shows previews before writes', asyn
       assert.ok(page.includes(fact), fact);
   }
   for (const fact of [
+    '{"workspace":"ha"}',
+    'nearest file',
+    'workspace-relative',
+    'omitting workspace',
     'automations/<id>.yaml',
     'custom_components/<domain>',
     'sha256',

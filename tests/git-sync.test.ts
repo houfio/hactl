@@ -224,7 +224,7 @@ test('writer guard refuses overlap and external changes, then releases on failur
   const { cwd, run } = await setup();
   await writeLock(cwd, {});
   await assert.rejects(
-    withWorkspace(cwd, false, async () => {
+    withWorkspace(cwd, { readOnly: false }, async () => {
       for (const args of [['status'], ['forget', 'script', 'one', '--force']]) {
         // eslint-disable-next-line no-await-in-loop -- Exercise both paths under one guard.
         assert.match((await run(['sync', ...args])).stderr, /^conflict: workspace busy/);
@@ -240,16 +240,16 @@ test('independent CLI process cannot write a busy workspace, including with forc
   const { cwd } = await setup();
   const other = await tempDir();
   const cli = join(import.meta.dirname, '../src/cli.ts');
-  await withWorkspace(cwd, false, async () => {
+  await withWorkspace(cwd, { readOnly: false }, async () => {
     await assert.rejects(
       promisify(execFile)(process.execPath, [cli, 'sync', 'push', '--force'], { cwd }),
       /workspace busy/
     );
-    await withWorkspace(other, false, async () => {});
+    await withWorkspace(other, { readOnly: false }, async () => {});
   });
   await writeFile(join(cwd, '.hactl-sync.guard'), 'abandoned');
   await assert.rejects(
-    withWorkspace(cwd, false, async () => {}),
+    withWorkspace(cwd, { readOnly: false }, async () => {}),
     /workspace busy/
   );
 });

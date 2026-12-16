@@ -3,12 +3,12 @@ import { dirname, join } from 'node:path';
 import { type } from 'arktype';
 import { ConfigError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
-import { isNotFound, readJsonFile, writeJsonFile } from './json-file.ts';
+import { isNotFound, readJsonFile, writeJsonFile, type Schema } from './json-file.ts';
 import { configFolder, globalSettingsPath } from './paths.ts';
 
 /** Any folder may set these, so nothing here may affect where a token goes, how a host is reached, or what runs. */
-const settingsSchema = type({ '+': 'reject', 'context?': 'string > 0' });
-type Settings = typeof settingsSchema.infer;
+const globalSchema = type({ '+': 'reject', 'context?': 'string > 0' });
+const projectSchema = type({ '+': 'reject', 'context?': 'string > 0', 'workspace?': 'string' });
 
 const projectFileName = '.hactl.json';
 
@@ -42,12 +42,29 @@ function settingsIoError(path: string, exc: unknown): ConfigError {
   return new ConfigError(`${path}: ${errorMessage(exc)}`);
 }
 
-async function loadSettingsFile(path: string): Promise<Settings | undefined> {
+async function loadSettingsFile<T>(path: string, schema: Schema<T>): Promise<T | undefined> {
   try {
-    return await readJsonFile(path, settingsSchema);
+    return await readJsonFile(path, schema);
   } catch (exc) {
     throw exc instanceof ConfigError ? exc : settingsIoError(path, exc);
   }
+}
+
+export async function readProject(path: string) {
+  const project = await loadSettingsFile(path, projectSchema);
+  const value = project?.workspace;
+  if (
+    value !== undefined &&
+    (!value.trim() ||
+      /^[~/]/.test(value) ||
+      /[\\:\0]/.test(value) ||
+      value.split('/').includes('..'))
+  ) {
+    throw new ConfigError(
+      `${path}: workspace must be "." or a relative directory inside the project; use / between directories`
+    );
+  }
+  return project;
 }
 
 export interface SettingsEnvironment {
@@ -76,8 +93,10 @@ export async function loadSelection(
     if (path === undefined) {
       return undefined;
     }
-    const name =
-      planned?.source === source ? planned.name : (await loadSettingsFile(path))?.context;
+    if (planned?.source === source) return { name: planned.name, source, path };
+    const settings =
+      source === 'project' ? await readProject(path) : await loadSettingsFile(path, globalSchema);
+    const name = settings?.context;
     return name === undefined ? undefined : { name, source, path };
   };
   const [project, global] = await Promise.all([
@@ -99,15 +118,15 @@ export async function setProjectContext(
 ): Promise<Selection | undefined> {
   const path = join(environment.cwd, projectFileName);
   // An invalid file is reported, not overwritten.
-  await loadSettingsFile(path);
+  const project = await readProject(path);
   const selection = await loadSelection(environment, { name, source: 'project', path });
   // Not secret, and often committed, so it gets the same mode as any other project file.
-  await writeJsonFile(path, { context: name }, 0o666);
+  await writeJsonFile(path, { ...project, context: name }, 0o666);
   return selection;
 }
 
 export async function clearGlobalContext(folder: string, name: string): Promise<void> {
-  if ((await loadSettingsFile(globalSettingsPath(folder)))?.context === name) {
+  if ((await loadSettingsFile(globalSettingsPath(folder), globalSchema))?.context === name) {
     await setGlobalContext(folder, undefined);
   }
 }

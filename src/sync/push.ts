@@ -27,7 +27,7 @@ export async function syncPush(
     readonly force?: boolean;
   }
 ) {
-  return withWorkspace(context.cwd, flags.dryRun === true, async (workspace) => {
+  return withWorkspace(context.cwd, { readOnly: flags.dryRun === true }, async (workspace) => {
     const { root, stored } = workspace;
     const items = await workspaceItems(root, stored);
     const lock = stored ?? {};

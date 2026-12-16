@@ -278,6 +278,21 @@ test('ctx use --project writes .hactl.json in the folder and leaves the global o
   });
 });
 
+test('ctx use --project preserves the local workspace without copying it to children', async () => {
+  const { home, keychain } = await withContexts('home-a');
+  const root = await tempDir();
+  const child = join(root, 'tools');
+  await mkdir(child);
+  await writeFile(join(root, '.hactl.json'), '{"workspace":"./ha"}');
+  const select = async (cwd: string) => {
+    const result = await hactl(['ctx', 'use', 'home-a', '--project'], { home, keychain, cwd });
+    assert.equal(result.exitCode, 0, result.stderr);
+    return readJson(join(cwd, '.hactl.json'));
+  };
+  assert.deepEqual(await select(root), { context: 'home-a', workspace: './ha' });
+  assert.deepEqual(await select(child), { context: 'home-a' });
+});
+
 test('ctx use --project writes nothing for an unknown context or over an invalid file', async () => {
   const { home, keychain } = await withContexts('home-a');
   const proj = await tempDir();

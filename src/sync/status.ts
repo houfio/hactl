@@ -29,7 +29,7 @@ export function classify(
 
 export async function syncStatus(context: ResourceEnv, name?: SyncKind, id?: string, all = false) {
   if (name && id !== undefined) checkTarget(name, id);
-  return withWorkspace(context.cwd, true, async ({ root, stored }) => {
+  return withWorkspace(context.cwd, { readOnly: true }, async ({ root, stored }) => {
     const items = await workspaceItems(root, stored);
     const selected = items.filter(
       (item) => (!name || name === item.kind) && (id === undefined || id === item.id)
@@ -96,15 +96,15 @@ export async function syncStatus(context: ResourceEnv, name?: SyncKind, id?: str
 }
 
 export async function forget(
-  root: string,
+  cwd: string,
   kind: SyncKind,
   id: string,
   flags: { force?: boolean; dryRun?: boolean }
 ) {
   checkTarget(kind, id);
   const dryRun = flags.dryRun === true;
-  return withWorkspace(root, dryRun, async (workspace) => {
-    const lock = workspace.stored;
+  return withWorkspace(cwd, { readOnly: dryRun }, async (workspace) => {
+    const { root, stored: lock } = workspace;
     if (!lock) throw notAWorkspace();
     const entries = lock[kind];
     const entry = entries?.[id];

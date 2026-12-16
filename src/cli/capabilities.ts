@@ -36,7 +36,7 @@ export function pullHelp(name: SyncKind) {
     singleton
       ? `No ID. Inspect with hactl get ${plural}. Unconfigured: not_found.`
       : `ID: ${get.idBrief}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
-    `Path: ${itemPath(name, id)} in the current directory. ${sync.representation}`,
+    `Path: ${itemPath(name, id)} in the sync workspace (see hactl sync --help). ${sync.representation}`,
     'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
     'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
     sync.tracking &&

@@ -30,6 +30,7 @@ async function install(
   mode?: number
 ) {
   const temp = join(root, `.hactl-pull-${randomUUID()}`);
+  await check();
   await writeFile(temp, text, { flag: 'wx', mode: mode ?? 0o600 });
   try {
     await check();
@@ -164,7 +165,8 @@ export async function syncPull(
   dryRun = false
 ) {
   if (wanted) checkTarget(wanted.kind, wanted.id);
-  return withWorkspace(context.cwd, dryRun, async (workspace) => {
+  const options = { readOnly: dryRun, targetedPull: wanted !== undefined };
+  return withWorkspace(context.cwd, options, async (workspace) => {
     if (!wanted && !workspace.stored) throw notAWorkspace();
     const lock = workspace.stored ?? {};
     const targets = wanted

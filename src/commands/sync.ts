@@ -37,7 +37,12 @@ const layoutItems = syncKinds.map((name) => {
 
 const ownership = `An unlocked file can take ownership without writing if it matches HA. Different content blocks the batch unless forced. A missing locked file can delete the live item or fail for protected records. To stop managing an item, use hactl sync forget <kind> <id>.`;
 const sensitive = `Storage configs cannot use !secret. Files may contain credentials such as webhook IDs. Check hactl ctx list before syncing. Commit .hactl.json to select a profile for the project; HACTL_CONTEXT takes precedence.`;
-const layout = `Use the current directory. Files: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components and packages need SSH. Components mirror exactly; packages track source bytes, not runtime entities. Stored configs need an admin token.`;
+const layout = `Files in the workspace: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components and packages need SSH. Components mirror exactly; packages track source bytes, not runtime entities. Stored configs need an admin token.`;
+const workspace = `By default sync uses the current directory. To run from anywhere in a project, put {"workspace":"ha"} in its .hactl.json. Only the nearest file applies. Paths start at that file's directory: "." selects it; omitting workspace keeps the caller's directory. Use / between folders. No absolute paths, .., home shortcuts or symlinks. HACTL_CONTEXT changes the context only.
+
+Start with hactl sync pull <kind> <id> (preview with --dry-run). Only a targeted pull creates missing directories; previews write nothing. Move existing managed files and hactl-lock.json together before switching. Check hactl sync status --all and preview push. Sync never searches for another lock.
+
+Pull and forget report workspace-relative paths. For scripts/evening.yaml in workspace ha, use --file ha/scripts/evening.yaml from the project root. Explicit --file and --dir paths stay relative to the caller.`;
 const lock = `hactl-lock.json (version 1) maps kind and ID under items to the last pulled or pushed hash (sha256 of file form). Entities also record the internal registry id to follow renames. Start with hactl sync pull <kind> <id>. Without a lock, untargeted pull and push without files fail with config_error.`;
 
 export function registerSync(parent: Command, ctx: HactlContext) {
@@ -58,6 +63,8 @@ Only one writer per workspace. If interrupted, confirm the writer stopped before
 
 Sync never invokes Git or restarts HA.
 
+${workspace}
+
 ${ownership}
 
 ${lock}
@@ -77,7 +84,7 @@ ${layout}`
         notice:
           'Read only. Compares files and locked IDs, not every HA item. Components and packages need SSH.',
         examples: ['hactl sync status', 'hactl sync status automation evening --all'],
-        details: `Use the current directory. Filter by kind or by kind and ID. Use an admin token for stored configs. No lock and no files: config_error. An unknown workspace ID fails not_found.
+        details: `Compare the workspace selected as in hactl sync --help. Filter by kind or by kind and ID. Use an admin token for stored configs. No lock and no files: config_error. An unknown workspace ID fails not_found.
 
 Returns JSON [{ kind, id, status }] in lock kind and ID order. Changes and conflicts exit 0. [] means no matching differences. Comments and formatting count for packages and mirrored files, not ordinary YAML documents.
 
@@ -103,9 +110,9 @@ Status does not validate writes. Preview with hactl sync pull --dry-run or hactl
           'hactl sync forget automation evening --dry-run',
           'hactl sync forget automation evening'
         ],
-        details: `Use a tracked ID from hactl-lock.json in the current directory. To keep a copy, move it outside managed folders first, then forget before pushing. Comments, formatting and ignored component files can be lost even without --force.
+        details: `Use a tracked ID from the workspace's hactl-lock.json (see hactl sync --help). To keep a copy, move it outside managed folders first, then forget before pushing. Comments, formatting and ignored component files can be lost even without --force.
 
-Prints JSON { kind, id, path, removeLocal, dryRun }. A missing path only drops the lock entry. No lock or unsafe input: config_error. Untracked ID: not_found. Local edits: conflict. No token or SSH required.`
+Prints JSON { kind, id, path, removeLocal, dryRun } with a workspace-relative path. A missing path only drops the lock entry. No lock or unsafe input: config_error. Untracked ID: not_found. Local edits: conflict. No token or SSH required.`
       })
     )
     .argument('<kind>', kindHelp, parseKind)
@@ -159,7 +166,7 @@ For workspace paths and prerequisites see hactl sync --help.`
 
 Preview returns [{ kind, id, action }]: create, replace, remove, rename (newId), header, lock, skip (reason: local_edits or occupied), or noop. Targeted previews fail on conflicts just like execution.
 
-One item: export the stored form, update hactl-lock.json and print { kind, id, path }. Items without a readable file form fail as in get. An entity needs a registry entry or fails with not_found.
+One item: create the workspace if missing, export the stored form, update hactl-lock.json and print { kind, id, path } with a workspace-relative path. Preview creates nothing. Items without a readable file form fail as in get. An entity needs a registry entry or fails with not_found.
 
 All tracked items: print { pulled, removed, renamed, skipped }. Items removed in HA lose their local files and lock entries unless edited. Entity renames move both and report from. Local edits cause a skip (conflict for targeted pull). Move edited items outside the workspace and retry, or use --force to discard edits. An occupied rename destination must be resolved separately, even with --force.
 

@@ -191,6 +191,44 @@ test('the global selection applies when the project file selects nothing', async
   });
 });
 
+test('workspace is project-only and does not choose a context', async () => {
+  const { environment, proj, folder } = await layout('home-a', {
+    context: 'outer',
+    workspace: '.'
+  });
+  const cwd = join(proj, 'tools');
+  await mkdir(cwd);
+  await writeJsonFile(join(cwd, '.hactl.json'), { workspace: './config/ha' });
+  assert.equal((await loadSelection({ ...environment, cwd }))?.name, 'home-a');
+  await writeJsonFile(join(folder, 'config.json'), { workspace: 'ha' });
+  await assert.rejects(loadSelection(environment), /config\.json.*workspace/);
+});
+
+test('invalid workspace syntax fails when project settings are read', async () => {
+  await Promise.all(
+    [
+      null,
+      1,
+      '',
+      '  ',
+      '../ha',
+      'ha/../other',
+      '/tmp/ha',
+      '~/ha',
+      'C:\\ha',
+      '..\\ha',
+      'ha\0dir'
+    ].map(async (workspace) => {
+      const { environment } = await layout(undefined, { workspace });
+      await assert.rejects(loadSelection(environment), /\.hactl\.json.*workspace/);
+      assert.equal(
+        (await loadSelection({ ...environment, env: { HACTL_CONTEXT: 'override' } }))?.name,
+        'override'
+      );
+    })
+  );
+});
+
 test('nothing is selected when no file selects a context', async () => {
   const { environment } = await layout(undefined, undefined);
   assert.equal(await loadSelection(environment), undefined);

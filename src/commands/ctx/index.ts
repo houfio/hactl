@@ -15,8 +15,10 @@ Selection (first match wins)
   1. Non-empty HACTL_CONTEXT
   2. Nearest .hactl.json, starting in the current directory
   3. Global config.json
-A project can only select a name: {"context": "home"}. Other keys fail with
-config_error. An empty object uses the global choice, not a parent project.
+Project example: {"context":"home","workspace":"ha"}. Both keys are optional.
+No context uses the global choice, not a parent project. Other keys fail with
+config_error. Only projects can set workspace. HACTL_CONTEXT overrides the
+name, not the sync directory. See hactl sync --help for path rules.
 
 Storage
   $XDG_CONFIG_HOME/hactl or ~/.config/hactl holds contexts.json (profiles)
