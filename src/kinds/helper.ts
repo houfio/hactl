@@ -515,7 +515,7 @@ source describes how to manage the helper:
 
 storage: <domain>.<id> stays stable across entity renames. Only these helpers add hash (SHA-256 of canonical settings) and config on detail. Use --config to export, then hactl apply helper --help. Only storage supports apply helper, delete helper and sync.
 
-config_entry: <domain>.<entry-id> represents one entry, even with disabled or no entities. Detail adds configEntry, state and supportsOptions when available. Pass configEntry to hactl get integrations <entry-id> or hactl related integration <entry-id>. Edit options in HA where supported.
+config_entry: <domain>.<entry-id> represents one entry, even with disabled or no entities. Detail adds configEntry, state and supportsOptions when available. Pass configEntry to hactl get integrations <entry-id> or hactl related integration <entry-id>. For native configuration see hactl flow available. If supportsOptions, use hactl flow options <entry-id> with configEntry, not the helper or entity ID.
 
 yaml: <domain>.<id> identifies a known YAML definition. Edit its YAML file.
 

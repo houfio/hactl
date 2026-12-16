@@ -11,6 +11,7 @@ import { registerContextTokenSet } from '../commands/ctx/token-set.ts';
 import { registerContextUse } from '../commands/ctx/use.ts';
 import { registerContextVerify } from '../commands/ctx/verify.ts';
 import { registerDelete } from '../commands/delete.ts';
+import { registerFlow } from '../commands/flow.ts';
 import { registerGet } from '../commands/get.ts';
 import { registerHistory } from '../commands/history.ts';
 import { registerInit } from '../commands/init.ts';
@@ -40,7 +41,7 @@ For containers, SSH and profile selection see hactl ctx --help.
 Explore (read only)
   overview    Instance health and counts     search    Find IDs
   get         List or inspect resources      related   Follow links between IDs
-  sync status Compare workspace with HA
+  sync status Compare workspace with HA      flow available  List handlers
 
 Troubleshoot (read only)
   history     Recorded states                logbook   Activity by time
@@ -52,7 +53,8 @@ Change Home Assistant
   call        Run a service                  restart   Restart and wait
   apply       Create or replace one item     delete    Remove one live item
   sync push   Apply workspace changes        init      Enable YAML packages
-  Preview with --dry-run except for restart. Some services only return data.
+  flow        Follow HA forms and menus (stateful except available)
+  Preview with --dry-run except for restart and flow (may create immediately).
 
 Manage locally
   ctx         Connection profiles            sync pull Export to a workspace
@@ -105,6 +107,7 @@ export function app(ctx: HactlContext) {
   registerContextTokenSet(profiles, ctx);
   registerContextVerify(profiles, ctx);
   registerCall(root, ctx);
+  registerFlow(root, ctx);
   registerRestart(root, ctx);
   registerOverview(root, ctx);
   registerSearch(root, ctx);
@@ -127,7 +130,7 @@ export function app(ctx: HactlContext) {
     formatHelp: () =>
       'hactl <command> [options] - Manage Home Assistant instances\n\n' +
       intro +
-      '\n\nFor error codes and their meanings: hactl --help-all\n\n-h, --help    -v, --version\n'
+      '\n\nFor error codes and their meanings: hactl --help-all\n-h, --help    -v, --version\n'
   });
   return root;
 }

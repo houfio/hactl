@@ -255,6 +255,8 @@ available. With an entry ID, prints one object plus "source", "supportsOptions",
 Pass the entry ID, not the domain, to hactl related integration <id>.
 "source" describes how HA created the entry, not helper ownership.
 "supportsOptions" means HA offers an options flow, not an editable export.
+Use hactl flow options <entry-id> to begin. See hactl flow available for
+creation handlers. Availability does not guarantee every step is supported.
 
 --domain and --status match exact values and combine. No matches give []. --limit
 caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
