@@ -1,9 +1,11 @@
 import type { ReferenceRule } from '../apply/store.ts';
+import { UsageError } from '../core/errors.ts';
 import { area } from './area.ts';
 import { component } from './component.ts';
 import { dashboard } from './dashboard.ts';
 import { device } from './device.ts';
 import { automation, scene, script } from './editor.ts';
+import { energy } from './energy.ts';
 import { entity } from './entity.ts';
 import { floor } from './floor.ts';
 import { helper } from './helper.ts';
@@ -27,6 +29,7 @@ const definitions = [
   script,
   scene,
   dashboard,
+  energy,
   component,
   helper
 ] as const satisfies readonly Kind[];
@@ -41,6 +44,14 @@ export function validateRoutes(entries: readonly Pick<Kind, 'name' | 'plural'>[]
 }
 validateRoutes(definitions);
 export const kinds: readonly Kind[] = definitions;
+export function targetId(kind: Kind, id: string | undefined): string {
+  if (kind.singleton) {
+    if (id !== undefined) throw new UsageError(`${kind.name} takes no ID`);
+    return kind.singleton.id;
+  }
+  if (id === undefined) throw new UsageError(`${kind.name} requires an ID`);
+  return id;
+}
 export const writableKinds = kinds.filter(
   (kind): kind is Writable & { name: ApplyKind } => kind.write !== undefined
 );

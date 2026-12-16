@@ -8,7 +8,7 @@ import { kinds } from '../kinds/index.ts';
 import type { Kind, KindGet, ResourceFilter } from '../kinds/kind.ts';
 import { getResource } from '../operations/get.ts';
 
-function buildGet({ name, withReader, plural, write }: Kind) {
+function buildGet({ name, withReader, plural, write, singleton }: Kind) {
   return withReader(
     <F extends ListFlags, I extends { readonly id?: string | undefined }>(get: KindGet<F, I>) => {
       const file = write?.input.type === 'file' ? write : undefined;
@@ -29,6 +29,30 @@ function buildGet({ name, withReader, plural, write }: Kind) {
           ]
         )
       );
+      if (singleton)
+        return buildCommand<{ config?: boolean }, [], HactlContext>({
+          docs: {
+            brief: get.brief,
+            fullDescription: page({
+              examples: get.examples ?? [`hactl get ${plural}`],
+              notice: get.notice,
+              details: get.help
+            })
+          },
+          parameters: {
+            flags: {
+              config: {
+                kind: 'boolean',
+                optional: true,
+                brief: 'Print only the editable JSON document for apply --file'
+              }
+            },
+            positional: { kind: 'tuple', parameters: [] }
+          },
+          async func(this: HactlContext, flags) {
+            printJson(this, await run(this, flags as F, singleton.id));
+          }
+        });
       return buildCommand<F, [string | undefined], HactlContext>({
         docs: {
           brief: get.brief,
@@ -77,7 +101,8 @@ export const getRoutes = buildRouteMap<string, HactlContext>({
   routes: Object.fromEntries(kinds.map((kind) => [kind.plural, buildGet(kind)])),
   docs: {
     brief: 'Read resources from Home Assistant',
-    fullDescription: `Without an ID: JSON summaries sorted by id, or by entity for automations,
+    fullDescription: `Singletons take no ID and return one object. For collections:
+Without an ID: JSON summaries sorted by id, or by entity for automations,
 scripts and scenes. Use --limit for a shorter list or --count for a total.
 With an ID: one JSON object or not_found. Neither list option accepts an ID.
 

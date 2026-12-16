@@ -44,6 +44,7 @@ const dirKinds = writableKinds
 
 function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
   const { input } = kind.write;
+  const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
   if (flags.dir !== undefined && input.type !== 'dir') {
     throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
   }
@@ -60,7 +61,7 @@ function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
     return;
   }
   if (flags.delete === true && !kind.write.canDelete) {
-    throw new UsageError(`apply ${kind.name} ${id} does not support --delete`);
+    throw new UsageError(`apply ${target} does not support --delete`);
   }
   const inputFlag = input.type === 'dir' ? '--dir <path>' : '--file <path|->';
   const hasInput = input.type === 'dir' ? flags.dir !== undefined : flags.file !== undefined;
@@ -68,7 +69,7 @@ function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
     throw new UsageError(
       kind.write.canDelete
         ? `apply ${kind.name} ${id} requires exactly one of ${inputFlag} or --delete`
-        : `apply ${kind.name} ${id} requires ${inputFlag}`
+        : `apply ${target} requires ${inputFlag}`
     );
   }
 }

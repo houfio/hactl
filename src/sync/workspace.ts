@@ -15,6 +15,7 @@ import { isNotFound } from '../local/json-file.ts';
 
 export const itemPath = (name: SyncKind, id: string): string => {
   const kind = syncKind(name);
+  if (kind.singleton) return kind.singleton.path;
   return kind.write.input.type === 'dir'
     ? `${kind.sync.folder}/${id}`
     : `${kind.sync.folder}/${id}.yaml`;
@@ -57,6 +58,17 @@ export async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
   const items: WorkspaceItem[] = [];
   for (const name of syncKinds) {
     const kind = syncKind(name);
+    if (kind.singleton) {
+      const path = join(root, kind.singleton.path);
+      const stat = await lstat(path).catch((error: unknown) => {
+        if (isNotFound(error)) return undefined;
+        throw new ConfigError(`Cannot inspect "${path}": ${errorMessage(error)}`);
+      });
+      if (!stat) continue;
+      if (!stat.isFile()) throw new ConfigError(`"${kind.singleton.path}" is not a file`);
+      items.push({ kind: name, id: kind.singleton.id, path });
+      continue;
+    }
     const { folder } = kind.sync;
     const { dir, exists } = await inspectFolder(root, kind);
     if (!exists) continue;

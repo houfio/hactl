@@ -3,12 +3,20 @@ import { type HactlContext, printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { joinAnd, joinOr } from '../core/util.ts';
-import { isSyncKind, syncKind, syncKinds, syncWriteOrder, type SyncKind } from '../kinds/index.ts';
+import {
+  isSyncKind,
+  syncKind,
+  syncKinds,
+  syncWriteOrder,
+  targetId,
+  type SyncKind
+} from '../kinds/index.ts';
 import { syncPull } from '../sync/pull.ts';
 import { syncPush } from '../sync/push.ts';
 import { forget, syncStatus } from '../sync/status.ts';
 
 const kindNames = joinOr(syncKinds);
+const singletons = syncKinds.filter((name) => syncKind(name).singleton).join(', ');
 
 const parseKind = (input: string): SyncKind => {
   if (!isSyncKind(input)) {
@@ -19,6 +27,7 @@ const parseKind = (input: string): SyncKind => {
 
 const layoutItems = syncKinds.map((name) => {
   const kind = syncKind(name);
+  if (kind.singleton) return `\`${kind.singleton.path}\``;
   const item = `${kind.sync.folder}/${kind.sync.item ?? '<id>'}`;
   return `\`${kind.write.input.type === 'dir' ? `${item}/` : `${item}.yaml`}\`${
     kind.write.input.type === 'dir' ? ' (mirrored exactly)' : ''
@@ -35,7 +44,11 @@ const preview = {
   optional: true,
   brief: 'Print the plan without writing'
 } as const;
-const kindArg = { brief: `Kind: ${kindNames}`, placeholder: 'kind', parse: parseKind };
+const kindArg = {
+  brief: `Kind: ${kindNames}. No ID for ${singletons}.`,
+  placeholder: 'kind',
+  parse: parseKind
+};
 const idArg = { brief: 'Item ID, as in the workspace path', placeholder: 'id', parse: String };
 const optionalTarget = {
   kind: 'tuple',
@@ -65,13 +78,14 @@ Status does not validate writes. Preview with hactl sync pull --dry-run or hactl
     positional: optionalTarget
   },
   async func(this: HactlContext, flags, kind, id) {
+    if (kind && syncKind(kind).singleton) targetId(syncKind(kind), id);
     printJson(this, await syncStatus(this, kind, id, flags.all));
   }
 });
 
 const forgetCommand = buildCommand<
   { dryRun?: boolean; force?: boolean },
-  [SyncKind, string],
+  [SyncKind, string?],
   HactlContext
 >({
   docs: {
@@ -92,10 +106,10 @@ Prints JSON { kind, id, path, removeLocal, dryRun }. A missing path only drops t
       dryRun: preview,
       force: { kind: 'boolean', optional: true, brief: 'Discard local content edits' }
     },
-    positional: { kind: 'tuple', parameters: [kindArg, idArg] }
+    positional: { kind: 'tuple', parameters: [kindArg, { ...idArg, optional: true }] }
   },
   async func(this: HactlContext, flags, kind, id) {
-    printJson(this, await forget(this.cwd, kind, id, flags));
+    printJson(this, await forget(this.cwd, kind, targetId(syncKind(kind), id), flags));
   }
 });
 
@@ -136,14 +150,11 @@ For workspace paths and prerequisites see hactl sync --help.`
     positional: optionalTarget
   },
   async func(this: HactlContext, flags, kind, id) {
-    if ((kind === undefined) !== (id === undefined)) {
-      throw new UsageError('sync pull takes both <kind> and <id>, or neither');
-    }
     printJson(
       this,
       await syncPull(
         this,
-        kind !== undefined && id !== undefined ? { kind, id } : undefined,
+        kind !== undefined ? { kind, id: targetId(syncKind(kind), id) } : undefined,
         flags.force === true,
         flags.dryRun
       )

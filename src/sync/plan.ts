@@ -43,7 +43,7 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
     if (target.sync.keep === true) {
       throw new ConfigError(
         `${op.kind} "${at.id}" is locked but "${itemPath(op.kind, op.id)}" is missing: sync never deletes it`,
-        `Restore the file, or remove "${op.id}" from the ${op.kind} lock entries using hactl sync forget ${op.kind} ${op.id}.`
+        `Restore the file, or remove "${op.id}" from the ${op.kind} lock entries using hactl sync forget ${op.kind}${target.singleton ? '' : ` ${op.id}`}.`
       );
     }
     liveOf.set(op, at.live);

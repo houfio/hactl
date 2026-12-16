@@ -4,7 +4,7 @@ import { capabilityTable } from '../cli/capabilities.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
-import { applyKinds, isApplyKind, type ApplyKind } from '../kinds/index.ts';
+import { applyKinds, isApplyKind, targetId, writableKind, type ApplyKind } from '../kinds/index.ts';
 
 /** Parses an --if-hash value: the 64-digit hex SHA-256 a dry run or get printed, lowercased. */
 function parseHash(input: string): string {
@@ -21,7 +21,7 @@ const parseKind = (input: string): ApplyKind => {
   return input;
 };
 
-export const applyCommand = buildCommand<ApplyFlags, [ApplyKind, string], HactlContext>({
+export const applyCommand = buildCommand<ApplyFlags, [ApplyKind, string?], HactlContext>({
   docs: {
     brief: 'Create, update or delete one Home Assistant item',
     fullDescription:
@@ -93,11 +93,16 @@ Result: { operation, kind, id, hash, verified: true }. Equal input writes nothin
           placeholder: 'kind',
           parse: parseKind
         },
-        { brief: 'Item id', placeholder: 'id', parse: String }
+        {
+          brief: 'Required except for singleton kinds',
+          placeholder: 'id',
+          parse: String,
+          optional: true
+        }
       ]
     }
   },
   async func(this: HactlContext, flags, kind, id) {
-    printJson(this, await runApply(this, flags, kind, id));
+    printJson(this, await runApply(this, flags, kind, targetId(writableKind(kind), id)));
   }
 });

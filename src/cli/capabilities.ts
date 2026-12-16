@@ -29,17 +29,22 @@ export function capabilityTable(): string {
 }
 
 export function pullHelp(name: SyncKind) {
-  const { plural, sync, write, withReader } = syncKind(name);
+  const { plural, sync, write, withReader, singleton } = syncKind(name);
   const id = write.exampleId;
+  const command = `hactl sync pull ${name}${singleton ? '' : ` ${id}`}`;
   const details = [
-    `ID: ${withReader((get) => get.idBrief)}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
+    singleton
+      ? `No ID. Inspect with hactl get ${plural}. Unconfigured: not_found.`
+      : `ID: ${withReader((get) => get.idBrief)}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
     `Path: ${itemPath(name, id)} in the current directory. ${sync.representation}`,
     'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
     'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
     sync.tracking &&
       'Requires a registry entry. Pull follows renames by registry ID. Resolve an occupied destination first, even with --force. Rename in HA, not via entityId in the file.',
     sync.keep
-      ? 'Sync never creates or deletes these records. A missing locked file blocks push.'
+      ? write.canCreate
+        ? `A missing locked file blocks push. Use hactl sync forget ${name} to stop tracking without changing HA.`
+        : 'Sync never creates or deletes these records. A missing locked file blocks push.'
       : 'Removing a locked item from the workspace can delete it in HA on push.',
     'Review with git diff and hactl sync push --dry-run before pushing.'
   ]
@@ -49,13 +54,13 @@ export function pullHelp(name: SyncKind) {
     flags: ['dryRun', 'force'],
     text: `Export one ${name} to the workspace
 
-Usage: hactl sync pull ${name} <id> [--dry-run] [--force]
+Usage: hactl sync pull ${name}${singleton ? '' : ' <id>'} [--dry-run] [--force]
 
-${page({ examples: [`hactl sync pull ${name} ${id} --dry-run`, `hactl sync pull ${name} ${id}`], notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`, details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}` })}`
+${page({ examples: [`${command} --dry-run`, command], notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`, details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}` })}`
   };
 }
 
-export function applyHelp({ name, plural, write }: Writable) {
+export function applyHelp({ name, plural, write, singleton }: Writable) {
   const { input, canCreate, canDelete, exampleId } = write;
   const flags = ['dryRun', 'ifHash'];
   const actions = [];
@@ -74,15 +79,16 @@ export function applyHelp({ name, plural, write }: Writable) {
       : input.type === 'dir'
         ? `--dir ./${exampleId}`
         : '--delete';
-  const example = `hactl apply ${name} ${exampleId} ${argument} --dry-run`;
+  const suffix = singleton ? '' : ` ${exampleId}`;
+  const example = `hactl apply ${name}${suffix} ${argument} --dry-run`;
   const sample =
     input.type === 'file'
-      ? `\n\nFor an existing item, start with hactl get ${plural} ${exampleId} --config > item.yaml. Edit the complete document and preview: omitted settings reset. To guard the write, replace --dry-run with --if-hash followed by the preview hash.\n\nitem.yaml\n${input.example
+      ? `\n\nFor an existing item, start with hactl get ${plural}${suffix} --config > item.yaml. Edit the complete document and preview: omitted settings reset. To guard the write, replace --dry-run with --if-hash followed by the preview hash.\n\nitem.yaml\n${input.example
           .split('\n')
           .map((line) => `  ${line}`)
           .join('\n')}`
       : '';
-  const details = `ID: hactl get ${plural}. ${write.help}${sample}
+  const details = `${singleton ? 'No ID. Inspect with' : 'ID:'} hactl get ${plural}. ${write.help}${sample}
 
 Preview: operation, kind, id, live hash (if present), diff, issues and any validation errors. Nothing is written.
 
@@ -91,7 +97,7 @@ Write: operation, kind, id, verified and the resulting hash unless deleted. A st
     flags,
     text: `Apply ${name}: ${actions.join(', ')}
 
-Usage: hactl apply ${name} <id> ${[input.type === 'file' ? '--file <path|->' : input.type === 'dir' ? '--dir <path>' : '', canDelete ? '--delete' : ''].filter(Boolean).join(' | ')} [options]
+Usage: hactl apply ${name}${singleton ? '' : ' <id>'} ${[input.type === 'file' ? '--file <path|->' : input.type === 'dir' ? '--dir <path>' : '', canDelete ? '--delete' : ''].filter(Boolean).join(' | ')} [options]
 
 ${page({ examples: [example], notice: write.usesSsh ? 'Requires SSH. A mirror removes omitted files.' : 'Use an admin token. Without --dry-run this changes Home Assistant.', details })}`
   };

@@ -257,6 +257,7 @@ type WriteSection =
   | { readonly write?: undefined; readonly sync?: undefined };
 
 interface KindInfo {
+  readonly singleton?: { readonly id: string; readonly path: string };
   /** Singular: apply kind, sync lock kind, capability-table row. */
   readonly name: string;
   /** The `hactl get <plural>` route name. */

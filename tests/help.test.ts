@@ -83,10 +83,11 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
     for (const entry of target.getAllEntries())
       checkPage(entry.target, [...path, entry.name.original]);
   } else if (path.join(' ') === 'apply') {
-    for (const { name, plural, write } of writableKinds) {
+    for (const { name, plural, write, singleton } of writableKinds) {
       checkPage(target, [...path, name], (text) => {
         assert.ok(text.includes(`hactl get ${plural}`));
-        assert.ok(text.includes(`${write.exampleId} `));
+        if (singleton) assert.ok(text.includes(`apply ${name} --file`));
+        else assert.ok(text.includes(`${write.exampleId} `));
         assert.equal(text.includes('--file'), write.input.type === 'file');
         assert.equal(text.includes('--dir'), write.input.type === 'dir');
         assert.equal(text.includes('--delete'), write.canDelete);
@@ -211,7 +212,7 @@ test('sync help explains workspace risks and shows previews before writes', asyn
     'git diff',
     '"errors"',
     'validation',
-    'floors, labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, components'
+    'floors, labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, energy, components'
   ])
     assert.ok(push.includes(fact), fact);
 });
@@ -239,7 +240,8 @@ test('pull help follows the workspace contract and fails offline for unsupported
       ])
         assert.ok(help.includes(fact), fact);
       const text = help.replace(/\s+/g, ' ');
-      if (kind.sync.keep) assert.match(text, /never creates or deletes/);
+      if (kind.sync.keep) assert.match(text, /missing locked file blocks push/);
+      if (kind.singleton) assert.ok(text.includes(`sync forget ${name}`));
       if (kind.sync.tracking) assert.match(text, /registry.*rename/);
       if (kind.sync.fileInput) assert.match(text, /omitted fields are cleared/);
       if (kind.write.usesSsh) {
