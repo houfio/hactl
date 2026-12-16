@@ -70,6 +70,20 @@ test('bad switches and repeated single-value inputs fail before connecting', asy
   const { run, ha } = await setup();
   const hash = '1'.repeat(64);
   const cases = [
+    ['apply', 'integration', 'entry'],
+    ['apply', 'integration', '--help'],
+    ['apply', 'helper', 'input_boolean.test', '--delete'],
+    ['apply', '--delete', 'automation', 'a', '--file', '-'],
+    ['delete'],
+    ['delete', 'device', 'd'],
+    ['delete', 'energy'],
+    ['delete', 'entity'],
+    ['delete', 'service', '--help'],
+    ['delete', 'automation', 'a', 'b'],
+    ['delete', 'helper', 'input_boolean.test', '--file', '-'],
+    ['delete', 'component', 'test', '--dir', '.'],
+    ['delete', 'label', 'a', '--allow-unknown-refs'],
+    ['delete', 'integration', 'a', '--if-hash', 'bad'],
     ['apply', 'energy', '--file', '--dry-run'],
     ['apply', 'energy', '--file', '--help'],
     ['apply', '--file', '-', 'energy', '--file', '-'],
@@ -96,8 +110,8 @@ test('apply help states the special write rules', async () => {
   assert.equal(result.exitCode, 0);
   assert.match(result.stdout, /orphaned/);
   assert.match(result.stdout, /restartRequired/);
-  assert.match(result.stdout, /requireRestart/);
-  const entry = await hactl(['apply', 'integration', '--help'], { home });
+  const entry = await hactl(['delete', 'integration', '--help'], { home });
+  assert.match(entry.stdout, /requireRestart/);
   assert.match(entry.stdout, /homeassistant\.reload_config_entry/);
   assert.match(result.stdout, /--if-hash/);
   assert.match(result.stdout, /--allow-unknown-refs/);

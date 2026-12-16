@@ -48,7 +48,8 @@ Troubleshoot (read only)
 
 Change Home Assistant
   call        Run a service                  restart   Restart and wait
-  apply       Edit one item                  sync push Apply workspace changes
+  apply       Create or replace one item     delete    Remove one live item
+  sync push   Apply workspace changes
   Preview with --dry-run except for restart. Some services only return data.
 
 Manage locally
@@ -144,7 +145,10 @@ export async function run(args: readonly string[], ctx: HactlContext, root = app
     }
     const group =
       args.length === 1 &&
-      root.commands.find((c) => c.name() === args[0] && c.commands.length && c.name() !== 'apply');
+      root.commands.find(
+        (c) =>
+          c.name() === args[0] && c.commands.length && c.name() !== 'apply' && c.name() !== 'delete'
+      );
     if (group) {
       group.outputHelp();
       return 0;

@@ -44,7 +44,7 @@ describe('apply helper', () => {
   it('deletes a helper', async () => {
     const { run, store } = await setup();
     await run(['apply', 'helper', 'input_boolean.guest_mode', '--file', '-'], helperFile);
-    const deleted = await run(['apply', 'helper', 'input_boolean.guest_mode', '--delete']);
+    const deleted = await run(['delete', 'helper', 'input_boolean.guest_mode']);
     assert.partialDeepStrictEqual(JSON.parse(deleted.stdout), {
       operation: 'delete',
       verified: true
@@ -134,7 +134,7 @@ config:
   it('deletes a dashboard', async () => {
     const { run, store } = await setup();
     await run(['apply', 'dashboard', 'wall-tablet', '--file', '-'], dashboardFile);
-    const deleted = await run(['apply', 'dashboard', 'wall-tablet', '--delete']);
+    const deleted = await run(['delete', 'dashboard', 'wall-tablet']);
     assert.partialDeepStrictEqual(JSON.parse(deleted.stdout), { operation: 'delete' });
     assert.equal(store.dashboards.has('wall-tablet'), false);
   });

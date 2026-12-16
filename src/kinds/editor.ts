@@ -421,6 +421,8 @@ ${resource.followUp}
     write: {
       order,
       exampleId: 'evening',
+      deleteHelp:
+        'Use the editor config ID, not the runtime entity ID. YAML-defined items are read-only.',
       help: `Use the editor config id, not the entity ID. Supply the stored config object, not the full get result. An existing YAML definition blocks creation.${kind === 'scene' ? '' : ' HA validation failures appear in errors and block writes with config_invalid.'}`,
       input: {
         type: 'file',

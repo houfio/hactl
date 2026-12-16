@@ -78,15 +78,14 @@ export type KindGet<F extends ListFlags, I extends { readonly id?: string | unde
   | (KindGetBase<F, I, GetEnv> & { readonly ssh?: false })
   | (KindGetBase<F, I, ApplyEnv> & { readonly ssh: true });
 
-/** What apply input the kind takes; 'none' kinds accept only --delete. */
+/** What apply input the kind takes. */
 type WriteInput<I = unknown> =
   | { readonly type: 'file'; readonly example: string }
   | {
       readonly type: 'dir';
       /** Resolves the --dir path into the value prepare() gets; undefined when the path is absent. */
       read(path: string): Promise<I | undefined>;
-    }
-  | { readonly type: 'none' };
+    };
 
 /**
  * The kind's write side: `hactl apply` and the sync engines drive it.
@@ -98,6 +97,7 @@ interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = un
   readonly order: number;
   /** Extra capability-table note, e.g. an orphan-only delete. */
   readonly note?: string;
+  readonly deleteHelp?: string;
   readonly exampleId: string;
   readonly help: string;
   readonly input: WriteInput<Input>;
@@ -244,7 +244,14 @@ type DirWrite = KindWrite & {
 };
 
 type FileWrite = KindWrite & {
-  readonly input: { readonly type: 'file'; readonly example: string } | { readonly type: 'none' };
+  readonly input: { readonly type: 'file'; readonly example: string };
+};
+
+type DeleteOnly = Omit<KindWrite, 'input' | 'prepare' | 'help'> & {
+  readonly input: { readonly type: 'none' };
+  readonly canCreate: false;
+  readonly canDelete: true;
+  readonly deleteHelp: string;
 };
 
 /**
@@ -252,6 +259,7 @@ type FileWrite = KindWrite & {
  * carry `sync.pull` — both enforced by this union, not at runtime.
  */
 type WriteSection =
+  | { readonly write: DeleteOnly; readonly sync?: never }
   | { readonly write: DirWrite; readonly sync?: DirSync }
   | { readonly write: FileWrite; readonly sync?: FileSync }
   | { readonly write?: undefined; readonly sync?: undefined };
@@ -279,12 +287,13 @@ type ReaderVisitor<R> = <F extends ListFlags, I extends { readonly id?: string |
 ) => R;
 export interface Kind extends KindInfo {
   withReader<R>(visit: ReaderVisitor<R>): R;
-  readonly write?: KindWrite | undefined;
+  readonly write?: KindWrite | DeleteOnly | undefined;
   readonly sync?: KindSync | undefined;
 }
 
 /** A kind with a write spec; what apply and sync operate on. */
-export type Writable = Kind & { readonly write: KindWrite };
+export type Writable = Kind & { readonly write: KindWrite | DeleteOnly };
+export type Applicable = Kind & { readonly write: KindWrite };
 
 export function defineKind<
   F extends ListFlags,

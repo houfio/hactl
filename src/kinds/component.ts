@@ -419,7 +419,7 @@ const componentDeleteBlock = async (session: HaSession, domain: string): Promise
   if (using.length > 0) {
     throw new ConflictError(
       `an integration entry still uses component "${domain}": ${using.join(', ')}`,
-      `Remove it with \`hactl apply integration ${using[0]} --delete\`.`
+      `Preview its removal with \`hactl delete integration ${using[0]} --dry-run\`.`
     );
   }
 };
@@ -613,6 +613,8 @@ works with a domain, and they cannot be combined.`,
   write: {
     order: 11,
     exampleId: 'example',
+    deleteHelp:
+      'Removes the entire component directory. An integration entry still using the domain blocks removal with conflict. Success adds restartRequired: true. Run hactl restart separately.',
     help: 'Use the custom_components domain. The directory mirrors exactly: omitted files are removed. Delete is blocked while an integration entry uses this domain. Changes return restartRequired: true; run hactl restart separately.',
     input: {
       type: 'dir',

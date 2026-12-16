@@ -6,8 +6,7 @@ import {
   HaError,
   NotFoundError,
   TimeoutError,
-  UnreachableError,
-  UsageError
+  UnreachableError
 } from '../core/errors.ts';
 import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../core/list.ts';
 import { byId, compact, flag } from '../core/util.ts';
@@ -151,17 +150,13 @@ const readEntry = async (
   return { absent: false, form, hash: configHash(form), raw: entry };
 };
 
-const integrationWrite: WriteMethods<Record<string, unknown>, ConfigEntry, unknown, unknown> = {
+const integrationWrite = {
   canCreate: false,
   canDelete: true,
 
   checkId() {},
 
   read: readEntry,
-
-  async prepare() {
-    throw new UsageError('apply integration only takes --delete');
-  },
 
   async diff({ session }, _id, live) {
     const impact = await impactOf(session, live.absent ? '' : live.raw.entry_id);
@@ -207,7 +202,7 @@ const integrationWrite: WriteMethods<Record<string, unknown>, ConfigEntry, unkno
     }
     return { back: { absent: true }, extras: { requireRestart } };
   }
-};
+} satisfies Omit<WriteMethods<Record<string, unknown>, ConfigEntry>, 'prepare'>;
 
 interface IntegrationFlags extends ListFlags {
   readonly domain?: string;
@@ -289,7 +284,8 @@ no config entry diagnostics.`,
   write: {
     order: 10,
     exampleId: '01JGFNKZ2GMEHB2BFZ2FAEXAMPLE',
-    help: 'Use the config entry ID. Deletion only: preview affected entities and devices first. The result includes requireRestart. To reload instead, use hactl call homeassistant.reload_config_entry.',
+    deleteHelp:
+      'Use the entry ID, not the domain. Preview lists removed entities, removed or unlinked devices and the subentry count. References to removed entities stay. The result includes requireRestart. To reload instead, use hactl call homeassistant.reload_config_entry.',
     input: { type: 'none' },
     ...integrationWrite
   },

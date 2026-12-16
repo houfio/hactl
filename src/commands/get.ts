@@ -20,7 +20,8 @@ editable JSON document. No workspace or lock is created.
 
 Use hactl search to find IDs and hactl related to follow links. Zones are
 entities: hactl get entities --domain zone. Stored editor configs need an admin
-token. Components require SSH. For edits: hactl apply <kind> --help.
+token. Components require SSH. See hactl apply <kind> --help for edits or
+hactl delete <kind> --help for removal.
 
 ${capabilityTable()}`);
   for (const { name, plural, write, singleton, withReader } of kinds)

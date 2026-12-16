@@ -422,7 +422,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
       const hash = live2.absent ? '<hash>' : live2.hash;
       throw new HaError(
         `Home Assistant created "${created.id}" instead of "${id}"`,
-        `Remove it with \`hactl apply helper ${target.domain}.${created.id} --delete --if-hash ${hash}\`.`
+        `Remove it with \`hactl delete helper ${target.domain}.${created.id} --if-hash ${hash}\`.`
       );
     }
     if (body['name'] !== undefined && body['name'] !== target.itemId) {
@@ -491,6 +491,8 @@ Review the output before sharing it.`,
   write: {
     order: 3,
     exampleId: 'input_boolean.guest',
+    deleteHelp:
+      'Use the UI-created helper ID, not a renamed entity ID. YAML-defined helpers are read-only.',
     help: `Use a UI-created <domain>.<id> (${helperDomains.join(', ')}). Supply its stored settings without id, as returned in config. YAML-defined helpers are read-only.`,
     input: { type: 'file', example: 'name: Guest' },
     ...helperWrite

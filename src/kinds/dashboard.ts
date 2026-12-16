@@ -401,6 +401,7 @@ Review the output before sharing it.`,
   write: {
     order: 4,
     exampleId: 'wall-panel',
+    deleteHelp: 'Only storage dashboards can be removed. YAML dashboards are read-only.',
     help: 'Use the URL path of a storage dashboard. Supply title, icon, sidebar, requireAdmin and config (omit config for no saved body). Creation needs a title and a hyphenated path not used by another panel. YAML dashboards are read-only.',
     input: { type: 'file', example: 'title: Wall panel' },
     ...dashboardWrite

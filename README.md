@@ -53,6 +53,9 @@ hactl get entities light.kitchen --config > kitchen.json
 hactl apply entity light.kitchen --file kitchen.json --dry-run
 ```
 
+Preview removal with `hactl delete automation evening --dry-run`. To stop tracking
+an item without removing it from Home Assistant, see `hactl sync forget --help`.
+
 ## Find the right command
 
 | I want to...                            | Start here                  |

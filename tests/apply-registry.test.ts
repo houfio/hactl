@@ -53,7 +53,7 @@ describe('apply areas, floors and labels', () => {
 
   it('deletes a label', async () => {
     const { run, store } = await setup();
-    const result = await run(['apply', 'label', 'night', '--delete']);
+    const result = await run(['delete', 'label', 'night']);
     assert.partialDeepStrictEqual(JSON.parse(result.stdout), { operation: 'delete' });
     assert.equal(
       store.labels.some((l) => l['label_id'] === 'night'),
@@ -126,13 +126,13 @@ describe('apply entity and device metadata', () => {
       unique_id: 'o1',
       config_entry_id: 'missing-entry'
     });
-    const orphan = await run(['apply', 'entity', 'sensor.orphan', '--delete']);
+    const orphan = await run(['delete', 'entity', 'sensor.orphan']);
     assert.partialDeepStrictEqual(JSON.parse(orphan.stdout), { operation: 'delete' });
     assert.equal(
       store.entities.some((e) => e['entity_id'] === 'sensor.orphan'),
       false
     );
-    const provided = await run(['apply', 'entity', 'light.kitchen', '--delete']);
+    const provided = await run(['delete', 'entity', 'light.kitchen']);
     assert.ok(provided.stderr.includes('conflict'), provided.stderr);
     assert.equal(
       store.entities.some((e) => e['entity_id'] === 'light.kitchen'),
@@ -156,19 +156,22 @@ describe('apply entity and device metadata', () => {
   });
 });
 
-describe('apply integration', () => {
+describe('delete integration', () => {
   it('previews a removal listing affected entities and devices', async () => {
     const { run } = await setup();
-    const result = await run(['apply', 'integration', 'c1', '--delete', '--dry-run']);
+    const result = await run(['delete', 'integration', 'c1', '--dry-run']);
     const body = JSON.parse(result.stdout) as Record<string, unknown>;
     assert.partialDeepStrictEqual(body, { operation: 'delete', kind: 'integration', id: 'c1' });
-    assert.ok(body['diff']);
+    assert.deepEqual(body['diff'], {
+      entities: { removed: ['light.kitchen'] },
+      devices: { removed: ['dev-kitchen'], unlinked: [] }
+    });
     assert.ok(body['entry']);
   });
 
   it('deletes the entry and reports requireRestart', async () => {
     const { run, store } = await setup();
-    const result = await run(['apply', 'integration', 'c1', '--delete']);
+    const result = await run(['delete', 'integration', 'c1']);
     const body = JSON.parse(result.stdout);
     assert.partialDeepStrictEqual(body, { operation: 'delete', verified: true });
     assert.equal(body['requireRestart'], false);
@@ -178,9 +181,21 @@ describe('apply integration', () => {
     );
   });
 
+  it('reports a lost reply without repeating the removal', async () => {
+    const { run, fetch, store } = await setup();
+    fetch.respond = ({ url, init }) => {
+      store.http(url, init);
+      throw new TypeError('fetch failed');
+    };
+    const result = await run(['delete', 'integration', 'c1']);
+    assert.match(result.stderr, /^ha_error: .*outcome is unknown/);
+    assert.equal(result.stdout, '');
+    assert.equal(fetch.requests.filter((r) => r.init?.method === 'DELETE').length, 1);
+  });
+
   it('fails with not_found for an unknown entry', async () => {
     const { run } = await setup();
-    const result = await run(['apply', 'integration', 'nope', '--delete']);
+    const result = await run(['delete', 'integration', 'nope']);
     assert.ok(result.stderr.includes('not_found'), result.stderr);
   });
 });

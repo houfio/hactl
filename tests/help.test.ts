@@ -62,7 +62,7 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
     check?.(output);
     for (const line of output.split('\n')) assert.ok(line.length <= 80, line);
     if (target.commands.length) {
-      if (!['apply', 'sync pull'].includes(path.join(' ')))
+      if (!['apply', 'delete', 'sync pull'].includes(path.join(' ')))
         assert.equal(await offline(path), output);
       for (const child of target.commands) assert.ok(output.includes(child.name()), child.name());
     } else {
@@ -76,8 +76,9 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
     await Promise.all(examples.filter((line) => !line.trim().includes('  ')).map(parseExample));
   });
   for (const child of target.commands) {
-    const kind =
-      path.join(' ') === 'apply' ? writableKinds.find((k) => k.name === child.name()) : undefined;
+    const kind = ['apply', 'delete'].includes(path.join(' '))
+      ? writableKinds.find((k) => k.name === child.name())
+      : undefined;
     checkPage(
       child,
       [...path, child.name()],
@@ -88,9 +89,13 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
             assert.ok(text.includes(`hactl get ${plural}`));
             if (singleton) assert.ok(text.includes(`apply ${name} --file`));
             else assert.ok(text.includes(`${write.exampleId} `));
-            assert.equal(text.includes('--file'), write.input.type === 'file');
-            assert.equal(text.includes('--dir'), write.input.type === 'dir');
-            assert.equal(text.includes('--delete'), write.canDelete);
+            assert.equal(
+              text.includes('--file'),
+              path[0] === 'apply' && write.input.type === 'file'
+            );
+            assert.equal(text.includes('--dir'), path[0] === 'apply' && write.input.type === 'dir');
+            assert.doesNotMatch(text, /--delete/);
+            if (path[0] === 'delete') assert.ok(write.canDelete);
             if (write.usesSsh) assert.match(text, /SSH/);
           }
         : undefined
@@ -98,6 +103,19 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
   }
 }
 checkPage(app({} as HactlContext), []);
+
+test('write commands expose exactly the kinds supporting each operation', () => {
+  const root = app({} as HactlContext);
+  for (const verb of ['apply', 'delete']) {
+    const routes = root.commands.find((c) => c.name() === verb)?.commands.map((c) => c.name());
+    assert.deepEqual(
+      routes,
+      writableKinds
+        .filter(({ write }) => (verb === 'delete' ? write.canDelete : write.input.type !== 'none'))
+        .map((kind) => kind.name)
+    );
+  }
+});
 
 test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) => (await offline([...path, '-h'])).replace(/\s+/g, ' ');
@@ -150,7 +168,7 @@ test('short root help points to the complete offline error reference', async () 
   for (const [label, commands] of [
     ['Explore (read only)', ['overview', 'search', 'sync status']],
     ['Troubleshoot (read only)', ['watch']],
-    ['Change Home Assistant', ['call', 'restart', 'apply', 'sync push']],
+    ['Change Home Assistant', ['call', 'restart', 'apply', 'delete', 'sync push']],
     ['Manage locally', ['ctx', 'sync pull', 'sync forget']]
   ] as const) {
     const group = groups.find((block) => block.startsWith(label)) ?? '';

@@ -1,10 +1,10 @@
 import { kinds, syncKind, type SyncKind } from '../kinds/index.ts';
-import type { Writable } from '../kinds/kind.ts';
+import type { Applicable, Writable } from '../kinds/kind.ts';
 import { itemPath } from '../sync/workspace.ts';
 import { page } from './page.ts';
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
-/** The capability table printed by `hactl get --help` and `hactl apply --help`. */
+/** Create and update use apply; removal uses delete. */
 export function capabilityTable(): string {
   const rows = kinds.map((kind) => [
     kind.name,
@@ -60,23 +60,19 @@ export function pullHelp(name: SyncKind) {
   };
 }
 
-export function applyHelp({ name, plural, write, singleton }: Writable) {
-  const { input, canCreate, canDelete, exampleId } = write;
+export function deleteHelp({ name, plural, write, withReader }: Writable) {
+  return page({
+    notice: `${write.usesSsh ? 'Requires SSH.' : 'Use an admin token.'} Without --dry-run this removes the item without confirmation.`,
+    examples: [`hactl delete ${name} ${write.exampleId} --dry-run`],
+    details: `${withReader((get) => get.idBrief)} from hactl get ${plural}. ${write.deleteHelp ?? ''}
 
-  const actions = [];
-  if (canCreate) actions.push('create');
-  if (input.type !== 'none') {
-    actions.push('update');
-  }
-  if (canDelete) {
-    actions.push('delete');
-  }
-  const argument =
-    input.type === 'file'
-      ? '--file item.yaml'
-      : input.type === 'dir'
-        ? `--dir ./${exampleId}`
-        : '--delete';
+Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.`
+  });
+}
+
+export function applyHelp({ name, plural, write, singleton }: Applicable) {
+  const { input, canCreate, exampleId } = write;
+  const argument = input.type === 'file' ? '--file item.yaml' : `--dir ./${exampleId}`;
   const suffix = singleton ? '' : ` ${exampleId}`;
   const example = `hactl apply ${name}${suffix} ${argument} --dry-run`;
   const sample =
@@ -90,9 +86,9 @@ export function applyHelp({ name, plural, write, singleton }: Writable) {
 
 Preview: operation, kind, id, live hash (if present), diff, issues and any validation errors. Nothing is written.
 
-Write: operation, kind, id, verified and the resulting hash unless deleted. A stale --if-hash blocks changes with conflict. See hactl apply --help for shared checks and failures.`;
+Write: operation, kind, id, verified and the resulting hash. A stale --if-hash blocks changes with conflict. See hactl apply --help for shared checks and failures.${write.canDelete ? ` For removal see hactl delete ${name} --help.` : ''}`;
   return {
-    brief: `Apply ${name}: ${actions.join(', ')}`,
+    brief: `Apply ${name}: ${canCreate ? 'create, ' : ''}update`,
     fullDescription: page({
       examples: [example],
       notice: write.usesSsh

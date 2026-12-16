@@ -10,7 +10,7 @@ import { entity } from './entity.ts';
 import { floor } from './floor.ts';
 import { helper } from './helper.ts';
 import { integration } from './integration.ts';
-import type { Kind, KindSync, Writable } from './kind.ts';
+import type { Applicable, Kind, KindSync, Writable } from './kind.ts';
 import { label } from './label.ts';
 import { repair } from './repair.ts';
 import { service } from './service.ts';
@@ -67,7 +67,7 @@ export function writableKind(name: ApplyKind): Writable {
 }
 
 /** A kind that syncs: writable with a `sync` spec. */
-export type Syncable = Writable & { readonly sync: KindSync };
+export type Syncable = Applicable & { readonly sync: KindSync };
 
 const syncable = byApplyOrder.filter(
   (kind): kind is Syncable & { name: SyncKind } => kind.sync !== undefined

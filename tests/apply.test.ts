@@ -31,7 +31,10 @@ describe('apply editor configs', () => {
     const changed = automationFile.replace('Kitchen motion', 'Updated');
     const path = join(await tree({ 'new.yaml': changed }), 'new.yaml');
     /* eslint-disable no-await-in-loop -- Each conflict and preview share the same instance. */
-    for (const input of [['--file', path], ['--file', '-'], ['--delete']]) {
+    for (const input of [
+      ['--file', path],
+      ['--file', '-']
+    ]) {
       const result = await run([...args, ...input, '--if-hash', '0'.repeat(64)], changed);
       assert.match(result.stderr, /^conflict:.*\nhint: .*--dry-run/);
       assert.ok(result.stderr.includes(input[0]!));
@@ -99,13 +102,20 @@ action:
   it('deletes a config and a second delete fails not_found', async () => {
     const { run, store } = await setup();
     await run(['apply', 'automation', 'a', '--file', '-'], automationFile);
-    const deleted = await run(['apply', 'automation', 'a', '--delete']);
+    const preview = await run(['delete', '--dry-run', 'automation', 'a']);
+    const { hash } = JSON.parse(preview.stdout);
+    const args = ['delete', 'automation', 'a', '--if-hash'];
+    const stale = await run([...args, '0'.repeat(64)]);
+    assert.match(stale.stderr, /^conflict:.*\nhint: .*delete .*--dry-run/);
+    assert.ok(store.configs.has('automation:a'));
+    const deleted = await run([...args, hash]);
     assert.partialDeepStrictEqual(JSON.parse(deleted.stdout), {
       operation: 'delete',
       verified: true
     });
     assert.equal(store.configs.has('automation:a'), false);
-    const again = await run(['apply', 'automation', 'a', '--delete']);
+    assert.match((await run([...args, hash])).stderr, /^conflict:/);
+    const again = await run(['delete', 'automation', 'a']);
     assert.ok(again.stderr.includes('not_found'), again.stderr);
     assert.ok(again.stderr.includes('automation "a" does not exist'), again.stderr);
   });

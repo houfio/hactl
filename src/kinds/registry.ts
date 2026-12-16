@@ -358,6 +358,10 @@ export const registryWrite = (
 ): WriteMethods<Record<string, unknown>, RawRecord, RegistryWrite, Record<string, unknown>> => ({
   canCreate: creatable.has(kind),
   canDelete: kind !== 'device',
+  ...(creatable.has(kind) && {
+    deleteHelp:
+      'Preview includes affected registry records that lose this assignment. Those records are not deleted.'
+  }),
 
   checkId(id) {
     if (kind === 'entity' && !entityIdPattern.test(id)) {

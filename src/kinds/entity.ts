@@ -241,6 +241,8 @@ its device's. "areaFrom" says which.`,
   write: {
     order: 8,
     note: 'deletes orphaned entries only',
+    deleteHelp:
+      'Only orphaned registry entries can be removed. A provided entity fails with conflict because HA would register it again. Preview lists affected relationships.',
     exampleId: 'light.desk',
     help: registryEditHelp('entity'),
     input: { type: 'file', example: 'name: Desk lamp' },

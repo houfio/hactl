@@ -93,16 +93,17 @@ describe('apply component', () => {
     const { run, ssh, store } = await componentSetup();
     store.entries.push({ entry_id: 'e9', domain: 'my_int', title: 'Mine', state: 'loaded' });
     remote(ssh, files);
-    const refused = await run(['apply', 'component', 'my_int', '--delete']);
+    const refused = await run(['delete', 'component', 'my_int']);
     assert.ok(refused.stderr.includes('conflict'), refused.stderr);
     assert.ok(refused.stderr.includes('my_int'), refused.stderr);
     store.entries.splice(
       store.entries.findIndex((e) => e['entry_id'] === 'e9'),
       1
     );
-    const deleted = await run(['apply', 'component', 'my_int', '--delete']);
+    const deleted = await run(['delete', 'component', 'my_int']);
     assert.partialDeepStrictEqual(JSON.parse(deleted.stdout), {
       operation: 'delete',
+      restartRequired: true,
       verified: true
     });
   });

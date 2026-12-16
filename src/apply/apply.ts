@@ -45,33 +45,16 @@ const dirKinds = writableKinds
 function checkFlags(kind: Writable, flags: ApplyFlags, id: string): void {
   const { input } = kind.write;
   const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
+  if (flags.delete) return;
   if (flags.dir !== undefined && input.type !== 'dir') {
     throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
   }
   if (flags.file !== undefined && input.type === 'dir') {
     throw new UsageError(`${kind.name} takes --dir <path>, not --file`);
   }
-  if (input.type === 'none') {
-    if (flags.file !== undefined || flags.dir !== undefined) {
-      throw new UsageError(`apply ${kind.name} only takes --delete`);
-    }
-    if (flags.delete !== true) {
-      throw new UsageError(`apply ${kind.name} ${id} requires --delete`);
-    }
-    return;
-  }
-  if (flags.delete === true && !kind.write.canDelete) {
-    throw new UsageError(`apply ${target} does not support --delete`);
-  }
   const inputFlag = input.type === 'dir' ? '--dir <path>' : '--file <path|->';
   const hasInput = input.type === 'dir' ? flags.dir !== undefined : flags.file !== undefined;
-  if (hasInput === (flags.delete === true)) {
-    throw new UsageError(
-      kind.write.canDelete
-        ? `apply ${kind.name} ${id} requires exactly one of ${inputFlag} or --delete`
-        : `apply ${target} requires ${inputFlag}`
-    );
-  }
+  if (!hasInput) throw new UsageError(`apply ${target} requires ${inputFlag}`);
 }
 
 /** Compares the read-back (or a fresh live read) to the desired form; deletes must read absent. */
@@ -141,7 +124,7 @@ export function validatePlans(plans: readonly ApplyPlan[], allowUnknownRefs = fa
   }
 }
 
-/** Options `sync push` passes to planApply; `hactl apply` uses none. */
+/** A caller can reuse an existing live read and include pending sync references. */
 interface PlanOptions {
   /** Reference id sets including the ids the same push provides. */
   readonly refSets?: ReferenceSets | undefined;
@@ -167,13 +150,17 @@ export async function planApply(
   }
   if (!live.absent && live.readOnly !== undefined) {
     throw new ConflictError(
-      `${kind.name} "${id}" is ${live.readOnly} and cannot be written with hactl apply`
+      `${kind.name} "${id}" is ${live.readOnly} and cannot be ${remove ? 'removed with hactl delete' : 'written with hactl apply'}`
     );
   }
   if (live.absent && !remove && !kind.write.canCreate && options.pending !== true) {
     throw notFound();
   }
-  const desired = remove ? undefined : await kind.write.prepare(id, input, live, referenceRules);
+  let desired: Desired | undefined;
+  if (!remove) {
+    if (!('prepare' in kind.write)) throw new UsageError(`${kind.name} supports deletion only`);
+    desired = await kind.write.prepare(id, input, live, referenceRules);
+  }
   const errors = desired === undefined ? undefined : await kind.write.validate?.(env, id, desired);
   const issues =
     desired === undefined || desired.refs.length === 0
@@ -233,7 +220,16 @@ async function applyItem(
   id: string,
   input: unknown
 ) {
-  const plan = await planApply(env, kind, flags.delete === true, id, input);
+  const remove = flags.delete === true;
+  const guarded = flags.ifHash !== undefined && !flags.dryRun;
+  const current = remove && guarded ? await kind.write.read(env, id) : undefined;
+  if (current?.absent) {
+    throw new ConflictError(
+      `${kind.name} "${id}" no longer exists`,
+      'Repeat delete with --dry-run, omitting --if-hash.'
+    );
+  }
+  const plan = await planApply(env, kind, remove, id, input, { live: current });
   const { live, operation } = plan;
   if (flags.dryRun === true) {
     return previewPlan(env, plan);
@@ -246,7 +242,9 @@ async function applyItem(
   ) {
     throw new ConflictError(
       `${kind.name} "${id}" changed since the --if-hash hash was read`,
-      `Repeat with ${flags.delete ? '--delete' : flags.dir !== undefined ? 'the same --dir' : flags.file === '-' ? '--file - (pipe the input again)' : 'the same --file'} and --dry-run, omitting --if-hash.`
+      remove
+        ? 'Repeat delete with --dry-run, omitting --if-hash.'
+        : `Repeat with ${flags.dir !== undefined ? 'the same --dir' : flags.file === '-' ? '--file - (pipe the input again)' : 'the same --file'} and --dry-run, omitting --if-hash.`
     );
   }
   if (operation === 'noop') {
