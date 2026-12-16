@@ -183,3 +183,14 @@ Every kind taking `apply --file` SHALL support `get <plural> <id> --config`. Pri
 #### Scenario: Edit without a workspace
 - **WHEN** an unchanged writable item is exported and piped to its matching `apply --file - --dry-run`
 - **THEN** the operation is `noop` without creating a lock or writing to HA
+
+### Requirement: Energy editing guidance
+Offline Energy help SHALL use ID-free examples, distinguish built-in preferences from dashboards, identify the managed lists, explain statistic IDs and admin requirements, and reserve `energy.yaml`. Warn that apply and push clear omitted managed lists and that `{}` clears all four. Show how to export first, preview removals and check the target.
+
+#### Scenario: Add one consumer
+- **WHEN** reading `apply energy --help`
+- **THEN** the user can preserve sources and consumers by editing the full `config` from `get energy` and previewing the guarded write before execution
+
+#### Scenario: Stop managing Energy
+- **WHEN** reading `sync pull energy --help`
+- **THEN** it explains the fixed path, previews and `sync forget energy` without suggesting an ID or dashboard reset

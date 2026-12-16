@@ -381,7 +381,7 @@ Before its first write, push SHALL fail with `conflict`, even with `--force`, wh
 - **THEN** push fails with `conflict` naming `light.lamp` and `light.reading_lamp` and writes nothing
 
 ### Requirement: Push order and progress
-Push SHALL create and update floors, then labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards and components, then delete in the reverse order. Each operation SHALL be a verified `apply`, and the lock SHALL be rewritten after each verified operation. Push SHALL stop at the first failure, naming the failed item and the number of completed operations; later operations are not attempted.
+Push SHALL create and update floors, then labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, Energy preferences and components, then delete in reverse order. Each operation SHALL be a verified `apply`, and the lock SHALL be rewritten after each verified operation. Push SHALL stop at the first failure, naming the failed item and the number of completed operations; later operations are not attempted.
 
 #### Scenario: Failure halfway
 - **GIVEN** a push with three creates whose second is refused by HA
@@ -560,3 +560,22 @@ Pull SHALL checkpoint each completed change to the lock before advancing. Sync S
 #### Scenario: Partial pull
 - **WHEN** the second item fails after the first completes
 - **THEN** the first file and its lock entry agree and later items are untouched
+
+### Requirement: One Energy snapshot
+`sync pull energy`, `sync status energy` and `sync forget energy` SHALL target root `energy.yaml` without an ID. Record only `{ hash }` at `items.energy.preferences` in lock version 1. Reject other Energy lock IDs and unsafe paths. Use the same complete document semantics as `apply energy`, with existing preview, ownership and conflict rules. Unmanaged sections remain outside sync.
+
+#### Scenario: Round trip
+- **WHEN** pulling Energy then running status and pushing unchanged
+- **THEN** the only Energy file is `energy.yaml`, status omits it and no preferences are written
+
+#### Scenario: Remove a managed section
+- **WHEN** a populated section is removed from a tracked document
+- **THEN** preview shows its removal and push clears it; the resulting hash matches a document containing an explicit empty list
+
+#### Scenario: No implicit reset
+- **WHEN** a locked Energy file is missing while live preferences exist
+- **THEN** even forced push fails `config_error` before writing and suggests restore or `sync forget energy`; forgetting leaves HA unchanged
+
+#### Scenario: Existing file on upgrade
+- **WHEN** an unlocked `energy.yaml` differs from configured preferences
+- **THEN** status reports `takeover` and unforced push refuses the batch
