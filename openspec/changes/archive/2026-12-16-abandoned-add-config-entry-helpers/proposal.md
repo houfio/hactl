@@ -1,4 +1,11 @@
-# Proposal
+# Abandoned: config-entry helper adapters
+
+**Decision (2026-12-16):** Not implemented. The proposed spec changes do not apply.
+
+The two adapters would rely on integration-specific diagnostics, allow duplicate
+creation on retry and leave sync unable to recreate missing entries. That cost
+does not justify the limited coverage. Revisit if Home Assistant exposes a
+broader, reliable configuration export and a reproducible creation path.
 
 ## Why
 
