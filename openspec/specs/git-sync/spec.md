@@ -7,7 +7,7 @@ Lets agents and people keep Home Assistant configuration in a Git workspace: `ha
 ## Requirements
 
 ### Requirement: Workspace layout
-The current directory SHALL be the workspace; sync does not search parents. Items SHALL be `<id>.yaml` files in `floors`, `labels`, `areas`, `automations`, `scripts`, `scenes`, `helpers` (`<domain>.<id>`), `devices`, `entities` and `dashboards` (`<url-path>`), or `custom_components/<domain>/` trees, each holding what `hactl apply` accepts for the kind. Other files in those folders, symlinks and invalid IDs SHALL fail with `config_error` before contacting HA.
+The current directory SHALL be the workspace; sync does not search parents. Items SHALL be `<id>.yaml` files in `packages`, `floors`, `labels`, `areas`, `automations`, `scripts`, `scenes`, `helpers` (`<domain>.<id>`), `devices`, `entities` and `dashboards` (`<url-path>`), or `custom_components/<domain>/` trees, each holding what `hactl apply` accepts for the kind. Other files in those folders, symlinks and invalid IDs SHALL fail with `config_error` before contacting HA.
 
 #### Scenario: Wrong extension
 - **WHEN** the workspace holds `automations/evening.json`
@@ -22,7 +22,7 @@ The current directory SHALL be the workspace; sync does not search parents. Item
 - **THEN** sync fails with `config_error` naming the file, without contacting HA
 
 ### Requirement: Lock file
-`hactl-lock.json` SHALL hold `version: 1` and `items`, mapping each kind, named as `hactl apply` names it, to its managed IDs with an entry `{ hash }`, plus `id` for entities: `hash` is the SHA-256 of the item's canonical file form (for a component, its sorted file manifest) as last pulled or verified by push, `id` the entity's internal registry ID. Any other shape, version or entry field SHALL fail with `config_error`. hactl SHALL rewrite the lock after pulls and verified push operations.
+`hactl-lock.json` SHALL hold `version: 1` and `items` mapping apply kind and managed ID to `{ hash }`, plus registry `id` for entities. Use SHA-256 of the last pulled or verified file form (component: sorted manifest; package: exact bytes; otherwise canonical JSON). Any other shape, version or entry field SHALL fail with `config_error`. Rewrite the lock after pulls and verified push operations.
 
 #### Scenario: Stop managing an automation
 - **GIVEN** `evening_lights` is in the lock and its file exists
@@ -237,7 +237,7 @@ An existing file SHALL count as locally edited if it differs from HA and either 
 - **THEN** the file is replaced with HA's version and not skipped
 
 ### Requirement: Pulled YAML is unambiguous
-Every YAML file `sync pull` writes SHALL quote each string scalar, value or key, that a YAML 1.1 or YAML 1.2 parser would resolve to anything other than that string, such as a number, boolean, null or date. Parsing the file with either version SHALL give the live item's file form.
+Except for verbatim package source, every YAML file `sync pull` writes SHALL quote each string scalar, value or key, that a YAML 1.1 or YAML 1.2 parser would resolve to anything other than that string, such as a number, boolean, null or date. Parsing the file with either version SHALL give the live item's file form.
 
 #### Scenario: Sexagesimal-looking string
 - **GIVEN** a live automation has `offset: "0:00:00"`
@@ -381,7 +381,7 @@ Before its first write, push SHALL fail with `conflict`, even with `--force`, wh
 - **THEN** push fails with `conflict` naming `light.lamp` and `light.reading_lamp` and writes nothing
 
 ### Requirement: Push order and progress
-Push SHALL create and update floors, then labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, Energy preferences and components, then delete in reverse order. Each operation SHALL be a verified `apply`, and the lock SHALL be rewritten after each verified operation. Push SHALL stop at the first failure, naming the failed item and the number of completed operations; later operations are not attempted.
+Push SHALL create and update floors, then labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, Energy preferences, components and packages, then delete in reverse order. Each operation SHALL be a verified write, and the lock SHALL be rewritten after each verified operation. Push SHALL stop at the first failure, naming the failed item and the number of completed operations; later operations are not attempted.
 
 #### Scenario: Failure halfway
 - **GIVEN** a push with three creates whose second is refused by HA
@@ -448,7 +448,7 @@ A locked entity or device without a file SHALL fail push before writing with `co
 - **THEN** its lock entry is dropped and nothing is written to HA
 
 ### Requirement: Push result
-On success push SHALL print `{ operations, restartRequired }`: `operations` lists `{ kind, id, operation }` for every write in order, omitting no-ops, and `restartRequired` is `true` when a component changed. Push SHALL NOT reload, check the configuration or restart HA.
+On success push SHALL print `{ operations, restartRequired }`: `operations` lists `{ kind, id, operation }` for every write in order, omitting no-ops, and `restartRequired` is `true` when a component or package changed. Push SHALL NOT reload, check the configuration or restart HA.
 
 #### Scenario: Component updated
 - **WHEN** a push updates a custom component
@@ -479,7 +479,7 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **THEN** the command propagates the error, not a deletion or a partial list
 
 ### Requirement: Status classification
-Each row SHALL contain `{ kind, id, status }`. Compare canonical file forms or component manifests against the version 1 base, ignoring comments and formatting. Report observed state, not permission to perform an operation. Unlocked files SHALL report `local_added` if absent remotely, `untracked_match` if identical, or `takeover` if different. Locked items follow the cases below, with tracked renames taking precedence.
+Each row SHALL contain `{ kind, id, status }`. Compare file forms to v1: exact package bytes, component manifests, otherwise canonical JSON. Report observed state, not permission to perform an operation. Unlocked files SHALL report `local_added` if absent remotely, `untracked_match` if identical, or `takeover` if different. Locked items follow the cases below, with tracked renames taking precedence.
 
 #### Scenario: One side changed
 - **WHEN** only one side differs from the base
@@ -579,3 +579,14 @@ Pull SHALL checkpoint each completed change to the lock before advancing. Sync S
 #### Scenario: Existing file on upgrade
 - **WHEN** an unlocked `energy.yaml` differs from configured preferences
 - **THEN** status reports `takeover` and unforced push refuses the batch
+
+### Requirement: Source package sync
+`sync pull package <id>` SHALL store original bytes at `packages/<id>.yaml` without a header. Status, push, pull and offline forget SHALL use the same bytes and v1 `{ hash }` base. Validate the whole batch before writing; never predict entities from packages. Missing tracked source means deletion on push subject to normal drift checks. Only checkpoint verified changes.
+
+#### Scenario: Changed remote package
+- **WHEN** only remote formatting changed since pull and local source was edited
+- **THEN** push reports a conflict and preserves the file and lock without force
+
+#### Scenario: Deployment and repeat
+- **WHEN** a new package is pushed and then the unchanged workspace is pushed again
+- **THEN** the first push verifies the file and reports restart required; the second has no operations or restart requirement
