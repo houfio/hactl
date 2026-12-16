@@ -106,10 +106,14 @@ export const configEntries = type({
   'state?': 'string',
   'reason?': nullableText,
   'source?': 'string',
+  'supports_options?': 'boolean | null',
   'supports_unload?': 'boolean | null',
   'supports_reconfigure?': 'boolean | null',
   'disabled_by?': nullableText
 }).array();
+
+export const manifests = type({ domain: 'string', 'integration_type?': 'string' }).array();
+export const entitySources = type({ '[string]': { 'domain?': 'string' } });
 
 const repairIssue = type({
   domain: 'string',
@@ -147,6 +151,9 @@ export interface ReadResults {
   readonly labelRegistry: typeof labelRegistry.infer;
   readonly services: typeof services.infer;
   readonly configEntries: typeof configEntries.infer;
+  readonly helperEntries: typeof configEntries.infer;
+  readonly manifests: typeof manifests.infer;
+  readonly entitySources: typeof entitySources.infer;
   readonly repairIssues: typeof repairIssues.infer;
   readonly diagnostics: typeof diagnosticsList.infer;
   readonly coreConfig: typeof coreConfig.infer;

@@ -1,3 +1,4 @@
+import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact } from '../core/util.ts';
 import type { labelRegistry } from '../ha/schemas.ts';
 import { defineKind, type HaEnv } from './kind.ts';
@@ -28,6 +29,12 @@ export function toLabels(registry: typeof labelRegistry.infer): Label[] {
 const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
   new Set((await env.read('labelRegistry')).map((entry) => entry.label_id));
 
+const searchItem = (entry: Label) => ({
+  id: entry.id,
+  name: entry.name,
+  texts: [entry.description]
+});
+
 export const label = defineKind({
   name: 'label',
   plural: 'labels',
@@ -35,7 +42,9 @@ export const label = defineKind({
     brief: 'List labels, or show one',
     help: registryHelp(['id', 'name', 'description'], '"color" and "icon"'),
     idBrief: 'Label ID',
-    list: async (env) => toLabels(await env.read('labelRegistry')),
+    flags: { search: searchFlag('ID, name and description') },
+    list: async (env, flags: ListFlags & { search?: string }) =>
+      filterSearch(toLabels(await env.read('labelRegistry')), flags.search, searchItem),
     summary: ['id', 'name', 'description']
   },
   write: {
@@ -49,10 +58,6 @@ export const label = defineKind({
   reference: { keys: ['label_id'], ids },
   related: { ids },
   async search(env) {
-    return toLabels(await env.read('labelRegistry')).map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      texts: [entry.description]
-    }));
+    return toLabels(await env.read('labelRegistry')).map(searchItem);
   }
 });

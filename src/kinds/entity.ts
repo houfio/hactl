@@ -1,5 +1,5 @@
 import type { ReferenceRule } from '../apply/store.ts';
-import { filterFlag, findById, type ListFlags } from '../core/list.ts';
+import { filterSearch, searchFlag, filterFlag, findById, type ListFlags } from '../core/list.ts';
 import { byId, compact, flag } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import {
@@ -24,6 +24,7 @@ interface Entity {
   readonly areaFrom?: 'entity' | 'device';
   readonly device?: string;
   readonly integration?: string;
+  readonly configEntry?: string;
   readonly labels?: readonly string[];
   readonly aliases?: readonly string[];
   readonly icon?: string;
@@ -77,6 +78,7 @@ export function toEntities(
         areaFrom,
         device,
         integration: entry?.platform,
+        configEntry: entry?.config_entry_id ?? undefined,
         labels: entry?.labels,
         aliases: aliases.length === 0 ? undefined : aliases,
         icon: entry?.icon ?? undefined,
@@ -114,13 +116,6 @@ interface EntityFlags extends ListFlags {
   readonly state?: string;
   readonly search?: string;
   readonly all?: boolean;
-}
-
-function matchesSearch(entity: Entity, search: string): boolean {
-  const needle = search.toLowerCase();
-  return [entity.id, entity.name, entity.area, entity.integration].some(
-    (field) => field?.toLowerCase().includes(needle) === true
-  );
 }
 
 /** The registry list omits aliases; a single ID needs its extended entry too. */
@@ -175,7 +170,7 @@ async function listEntities(
   const onFloor = new Set(
     areasList.filter((item) => item.floor === flags.floor).map((item) => item.id)
   );
-  return toEntities(current, registry, deviceRegistry, {
+  const filtered = toEntities(current, registry, deviceRegistry, {
     // A single id is found whether or not it is disabled or registry-only.
     all: flags.all === true || id !== undefined,
     aliases
@@ -186,10 +181,20 @@ async function listEntities(
       (flags.floor === undefined || (entity.area !== undefined && onFloor.has(entity.area))) &&
       (flags.label === undefined || entity.labels?.includes(flags.label) === true) &&
       (flags.device === undefined || entity.device === flags.device) &&
-      (flags.state === undefined || entity.state === flags.state) &&
-      (flags.search === undefined || matchesSearch(entity, flags.search))
+      (flags.state === undefined || entity.state === flags.state)
   );
+  return flags.search === undefined
+    ? filtered
+    : filterSearch(filtered, flags.search, searchItem(await areaTexts(read)));
 }
+
+const searchItem = (texts: Awaited<ReturnType<typeof areaTexts>>) => (entry: Entity) => ({
+  id: entry.id,
+  name: entry.name,
+  state: entry.state,
+  area: entry.area,
+  texts: [...texts(entry.area), entry.integration]
+});
 
 export const entity = defineKind({
   name: 'entity' as const,
@@ -207,7 +212,7 @@ the label themselves. A \`hactl call\` on a floor or label can reach entities th
 filters do not list.
 
 --state matches the entity state exactly. --search matches ID, name, area
-ID and integration, ignoring case. --limit caps the sorted list. --count prints
+ID or name and integration, ignoring case. --limit caps the sorted list. --count prints
 {"count": n}. Neither works with an ID, and they cannot be combined.
 
 Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
@@ -215,7 +220,8 @@ Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
 "entityCategory", "attributes", "lastChanged" and "hidden" when set — "icon" and
 "entityCategory" are the registry values, not state attributes. "area" is
 the entity's own area or
-its device's. "areaFrom" says which.`,
+its device's. "areaFrom" says which. When known, "configEntry" on detail is the
+entry ID for hactl get integrations <entry-id> or hactl related integration <entry-id>.`,
     examples: [
       `hactl get entities --domain light --area kitchen`,
       `hactl get entities --state unavailable`,
@@ -229,10 +235,7 @@ its device's. "areaFrom" says which.`,
       floor: filterFlag('Only entities in an area on this floor', 'id'),
       label: filterFlag('Only entities with this label', 'id'),
       state: filterFlag('Only entities in this exact state, e.g. unavailable', 'state'),
-      search: filterFlag(
-        'Only entities whose ID, name, area ID or integration contains this',
-        'text'
-      ),
+      search: searchFlag('ID, name, area ID or name and integration'),
       all: { type: 'switch', brief: 'Also list registry-only entities' }
     },
     list: listEntities,
@@ -262,12 +265,6 @@ its device's. "areaFrom" says which.`,
       env.read('entityRegistry'),
       env.read('deviceRegistry')
     ]);
-    return toEntities(current, registry, devices, { all: false }).map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      state: entry.state,
-      area: entry.area,
-      texts: texts(entry.area)
-    }));
+    return toEntities(current, registry, devices, { all: false }).map(searchItem(texts));
   }
 } satisfies KindDefinition<EntityFlags, Entity>);

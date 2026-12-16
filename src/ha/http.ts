@@ -25,8 +25,10 @@ import {
   deviceRegistry,
   diagnosticsList,
   entityRegistry,
+  entitySources,
   floorRegistry,
   labelRegistry,
+  manifests,
   repairIssues,
   services,
   states,
@@ -207,8 +209,8 @@ type ReadResult<N extends ReadName> = ReadResults[N];
 
 /** Sends `name`'s command once and returns its parsed result. */
 export function readHa<N extends ReadName>(session: HaSession, name: N): Promise<ReadResult<N>> {
-  const send = <T>(command: string, schema: Schema<T>) =>
-    session.send(command).then((data) => parseResult(schema, data, command));
+  const send = <T>(command: string, schema: Schema<T>, parameters?: Record<string, unknown>) =>
+    session.send(command, parameters).then((data) => parseResult(schema, data, command));
   const result: Promise<unknown> = (() => {
     switch (name) {
       case 'states':
@@ -227,6 +229,12 @@ export function readHa<N extends ReadName>(session: HaSession, name: N): Promise
         return send('get_services', services);
       case 'configEntries':
         return send('config_entries/get', configEntries);
+      case 'helperEntries':
+        return send('config_entries/get', configEntries, { type_filter: ['helper'] });
+      case 'manifests':
+        return send('manifest/list', manifests);
+      case 'entitySources':
+        return send('entity/source', entitySources);
       case 'repairIssues':
         return send('repairs/list_issues', repairIssues);
       case 'diagnostics':

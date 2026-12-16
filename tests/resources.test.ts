@@ -81,6 +81,7 @@ test('a full entity carries device, integration, labels and attributes', () => {
     areaFrom: 'device',
     device: 'dev-kitchen',
     integration: 'hue',
+    configEntry: 'c1',
     labels: ['lights'],
     attributes: { brightness: 180, color_mode: 'brightness', friendly_name: 'Kitchen ceiling' },
     lastChanged: '2026-12-01T14:02:11.000000+00:00'
@@ -265,6 +266,7 @@ test('get entities <id> shows a disabled entity in full', async () => {
     name: 'Signal strength',
     device: 'dev-plug',
     integration: 'matter',
+    configEntry: 'c3',
     labels: [],
     entityCategory: 'diagnostic',
     disabled: true

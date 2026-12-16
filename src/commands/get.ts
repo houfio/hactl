@@ -13,6 +13,9 @@ export function registerGet(parent: Command, ctx: HactlContext) {
     .description(`Singletons take no ID and return one object. For collections:
 Without an ID: JSON summaries sorted by id, or by entity for automations,
 scripts and scenes. Use --limit for a shorter list or --count for a total.
+Where available, --search matches all words across fields, ignoring case.
+It combines with filters before counting or limiting. For ranked hits across
+collections, use hactl search.
 With an ID: one JSON object or not_found. Neither list option accepts an ID.
 
 For kinds accepting apply --file, add --config to an ID to export only the

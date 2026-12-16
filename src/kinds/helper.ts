@@ -2,12 +2,12 @@ import { type } from 'arktype';
 import { configHash, formDiff } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, UsageError, NotFoundError } from '../core/errors.ts';
-import { compact } from '../core/util.ts';
-import { isObject } from '../core/util.ts';
+import { filterFlag, filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
+import { byId, compact, isObject, text } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import { entityRegistry, states } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import { defineKind, type WriteMethods } from './kind.ts';
+import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
 
 const helperDomains = [
   'input_boolean',
@@ -211,66 +211,109 @@ const normalizeHelper = (
   body: Fields
 ): Record<string, unknown> => normalizers[domain]({ name: itemId, ...body });
 
-interface HelperEntry {
-  readonly id: string;
-  readonly entity: string;
-  readonly name?: string | undefined;
-  readonly hash?: string | undefined;
-  readonly settings?: Fields | undefined;
-  readonly yaml: boolean;
+interface HelperFlags extends ListFlags {
+  readonly domain?: string;
+  readonly search?: string;
 }
 
-/** Storage items plus registry entries: YAML-defined helpers only appear in the registry. */
-async function listHelpers(session: HaSession): Promise<HelperEntry[]> {
-  const [registry, live] = await Promise.all([
-    session
-      .send('config/entity_registry/list')
-      .then((data) => parseResult(entityRegistry, data, 'config/entity_registry/list')),
-    liveEntities(session)
+interface HelperSummary {
+  readonly id: string;
+  readonly domain: string;
+  readonly entities: string[];
+  readonly name?: string;
+  readonly source: 'storage' | 'yaml' | 'config_entry' | 'entity';
+  readonly hash?: string;
+}
+
+async function storedItems(session: HaSession, domain: HelperDomain) {
+  const command = `${domain}/list`;
+  return parseResult(itemList, await session.send(command), command);
+}
+
+async function listHelpers(
+  { session, read }: GetEnv,
+  flags: HelperFlags
+): Promise<HelperSummary[]> {
+  const [registry, current, entries, manifests, sources, collections] = await Promise.all([
+    read('entityRegistry'),
+    read('states'),
+    read('helperEntries'),
+    read('manifests'),
+    read('entitySources'),
+    Promise.all(
+      helperDomains.map(async (domain) => ({ domain, items: await storedItems(session, domain) }))
+    )
   ]);
-  const byUnique = new Map(
-    registry
-      .filter((entry) => entry.platform !== undefined && entry.unique_id !== undefined)
-      .map((entry) => [`${entry.platform}.${entry.unique_id}`, entry] as const)
+  const domains = new Set(
+    manifests.filter((m) => m.integration_type === 'helper').map((m) => m.domain)
   );
-  const storageIds = new Set<string>();
-  const entries: HelperEntry[] = [];
-  /* eslint-disable no-await-in-loop -- Sequential per-domain lists; stop at the first refusal. */
-  for (const domain of helperDomains) {
-    const items = parseResult(itemList, await session.send(`${domain}/list`), `${domain}/list`);
-    for (const item of items) {
-      const key = `${domain}.${item.id}` as const;
-      storageIds.add(key);
-      const { id: _id, ...settings } = item;
-      entries.push({
-        id: key,
-        entity: byUnique.get(key)?.entity_id ?? key,
-        name: typeof item['name'] === 'string' ? item['name'] : undefined,
-        hash: configHash(settings),
-        settings,
-        yaml: false
-      });
+  const byEntity = new Map(registry.map((r) => [r.entity_id, r]));
+  const byUnique = new Map<string, string>();
+  const owned = new Map<string, Set<string>>();
+  for (const r of registry) {
+    if (r.config_entry_id) {
+      const ids = owned.get(r.config_entry_id) ?? new Set<string>();
+      ids.add(r.entity_id);
+      owned.set(r.config_entry_id, ids);
+    } else if (r.platform && r.unique_id) {
+      byUnique.set(`${r.platform}.${r.unique_id}`, r.entity_id);
     }
   }
-  /* eslint-enable no-await-in-loop */
-  for (const entry of registry) {
-    if (
-      entry.platform !== undefined &&
-      entry.unique_id !== undefined &&
-      (helperDomains as readonly string[]).includes(entry.platform) &&
-      !storageIds.has(`${entry.platform}.${entry.unique_id}`) &&
-      live.has(entry.entity_id)
-    ) {
-      const key = `${entry.platform}.${entry.unique_id}`;
-      entries.push({
-        id: key,
-        entity: entry.entity_id,
-        name: entry.name ?? entry.original_name ?? undefined,
-        yaml: true
-      });
+  const rows: HelperSummary[] = entries.map((entry) =>
+    compact({
+      id: `${entry.domain}.${entry.entry_id}`,
+      domain: entry.domain,
+      name: entry.title,
+      source: 'config_entry' as const,
+      entities: [...(owned.get(entry.entry_id) ?? [])].sort(),
+      configEntry: entry.entry_id,
+      state: entry.state,
+      supportsOptions: entry.supports_options ?? undefined
+    })
+  );
+  const claimed = new Set<string>();
+  for (const { domain, items } of collections) {
+    for (const { id: itemId, ...settings } of items) {
+      const id = `${domain}.${itemId}`;
+      const entity = byUnique.get(id) ?? id;
+      claimed.add(entity);
+      rows.push(
+        compact({
+          id,
+          domain,
+          name: text(settings['name']),
+          source: 'storage' as const,
+          entities: [entity],
+          hash: configHash(settings)
+        })
+      );
     }
   }
-  return entries.sort((a, b) => a.id.localeCompare(b.id));
+  for (const state of current) {
+    const entity = state.entity_id;
+    const r = byEntity.get(entity);
+    if (r?.config_entry_id || claimed.has(entity) || state.attributes['restored'] === true)
+      continue;
+    const domain = r?.platform ?? sources[entity]?.domain;
+    if (!domain) continue;
+    const key = r?.platform && r.unique_id ? `${r.platform}.${r.unique_id}` : undefined;
+    const yamlId = key && parseHelperId(key) ? key : undefined;
+    if (!yamlId && !domains.has(domain)) continue;
+    rows.push(
+      compact({
+        id: yamlId ?? `entity:${entity}`,
+        domain,
+        entities: [entity],
+        source: yamlId ? ('yaml' as const) : ('entity' as const),
+        name: r?.name ?? r?.original_name ?? text(state.attributes['friendly_name'])
+      })
+    );
+  }
+  return filterSearch(
+    rows.filter((row) => flags.domain === undefined || flags.domain === row.domain),
+    flags.search,
+    (row) => ({ id: row.id, name: row.name, texts: row.entities })
+  ).sort(byId);
 }
 
 /** A removed helper's registry entry survives as a restored:true placeholder; only a live state is a helper. */
@@ -295,6 +338,7 @@ async function helperRegistryEntry(session: HaSession, target: HelperTarget) {
 
 interface HelperLive {
   readonly itemId: string;
+  readonly name?: string | undefined;
   /** The entity the helper owns; also the id a delete removes. */
   readonly entity: string;
 }
@@ -303,11 +347,7 @@ async function readHelper(
   session: HaSession,
   target: HelperTarget
 ): Promise<LiveRead<Fields, HelperLive>> {
-  const items = parseResult(
-    itemList,
-    await session.send(`${target.domain}/list`),
-    `${target.domain}/list`
-  );
+  const items = await storedItems(session, target.domain);
   const item = items.find((entry) => entry.id === target.itemId);
   const registered = await helperRegistryEntry(session, target);
   if (item === undefined) {
@@ -316,8 +356,12 @@ async function readHelper(
         absent: false,
         form: {},
         hash: '',
-        readOnly: 'defined in YAML',
-        raw: { itemId: target.itemId, entity: registered.entity_id }
+        readOnly: 'defined in YAML (edit the owning YAML file)',
+        raw: {
+          itemId: target.itemId,
+          entity: registered.entity_id,
+          name: registered.name ?? registered.original_name ?? undefined
+        }
       };
     }
     return { absent: true };
@@ -334,30 +378,44 @@ async function readHelper(
   };
 }
 
+function storageTarget(id: string): HelperTarget {
+  const target = parseHelperId(id);
+  if (target !== undefined) return target;
+  if (id.startsWith('entity:')) {
+    throw new ConflictError(
+      `helper "${id}" has no editable storage ID`,
+      `Inspect it with hactl get entities ${id.slice(7)}.`
+    );
+  }
+  // HA assigns ULIDs to entries; older installations also have UUID hex IDs.
+  const entry = /^[a-z0-9_]+\.([0-9A-Z]{26}|[0-9a-f]{32})$/i.exec(id)?.[1];
+  if (entry)
+    throw new ConflictError(
+      `helper "${id}" is managed by a config entry`,
+      `Inspect it with hactl get integrations ${entry}. Edit its options in Home Assistant.`
+    );
+  const domain = id.split('.')[0];
+  if (!(helperDomains as readonly string[]).includes(domain ?? '')) {
+    throw new UsageError(
+      `"${id}" is not a helper id: use <domain>.<id> with domain one of ${helperDomains.join(', ')}`
+    );
+  }
+  throw new UsageError(
+    `"${id}" is not a helper id: the part after "." must match ${helperIdPattern.source}`
+  );
+}
+
 const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
   canCreate: true,
   canDelete: true,
-
-  checkId(id) {
-    const target = parseHelperId(id);
-    if (target !== undefined) return;
-    const domain = id.split('.')[0];
-    if (!(helperDomains as readonly string[]).includes(domain ?? '')) {
-      throw new UsageError(
-        `"${id}" is not a helper id: use <domain>.<id> with domain one of ${helperDomains.join(', ')}`
-      );
-    }
-    throw new UsageError(
-      `"${id}" is not a helper id: the part after "." must match ${helperIdPattern.source}`
-    );
-  },
+  checkId: storageTarget,
 
   async read({ session }, id) {
-    return readHelper(session, parseHelperId(id)!);
+    return readHelper(session, storageTarget(id));
   },
 
   async prepare(id, input) {
-    const target = parseHelperId(id)!;
+    const target = storageTarget(id);
     const settings = normalizeHelper(target.domain, target.itemId, input);
     return { form: settings, write: settings, refs: [] };
   },
@@ -366,7 +424,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
     if (operation !== 'create') {
       return;
     }
-    const target = parseHelperId(id)!;
+    const target = storageTarget(id);
     const registered = await helperRegistryEntry(session, target);
     if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
       throw new ConflictError(
@@ -385,7 +443,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
   },
 
   async write({ session }, id, desired, live) {
-    const target = parseHelperId(id)!;
+    const target = storageTarget(id);
     if (desired === undefined) {
       // planApply only plans deletes of present items.
       if (live.absent) {
@@ -446,64 +504,73 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
 export const helper = defineKind({
   name: 'helper',
   plural: 'helpers',
-  brief: 'UI-created only',
+  brief: 'writes: storage only',
   get: {
-    brief: 'List helpers, or show one UI-created helper',
-    help: `Without an id, prints a JSON array of helpers of the domains ${helperDomains.join(
-      ', '
-    )}, sorted by "id" (<domain>.<id>): { "id", "entity", "name", "hash" }. "hash" is the
-SHA-256 of the stored settings' canonical JSON; YAML-defined helpers appear without
-"hash" and cannot be written with \`hactl apply helper\`. "entity" is the entity
-Home Assistant attaches to the helper.
+    brief: 'List helpers or inspect one by its exact ID',
+    help: `Returns a JSON array sorted by id: { id, domain, name (when known), source, entities }. Inspect a listed id exactly as printed. A missing ID fails with not_found. Pass any ID in entities to hactl get entities <entity-id>.
 
---limit caps the sorted list. --count prints {"count": n}. Neither works with an id,
-and they cannot be combined.
+--domain matches the integration domain, not the entity prefix. --search matches every word across ID, name and entity IDs, ignoring case. Filters combine before --limit or --count ({"count": n}). Use filters only on lists; choose either limit or count.
 
-With <domain>.<id>, prints { "id", "entity", "hash", "config" } for a UI-created
-helper: "config" is the stored settings object without "id". A missing or
-YAML-defined id fails with not_found.
+source describes how to manage the helper:
 
-Pass "hash" as --if-hash <sha256> to \`hactl apply helper <domain>.<id>\`.
+storage: <domain>.<id> stays stable across entity renames. Only these helpers add hash (SHA-256 of canonical settings) and config on detail. Use --config to export, then hactl apply helper --help. Only storage supports apply helper, delete helper and sync.
 
-Review the output before sharing it.`,
-    examples: [`hactl get helpers`, `hactl get helpers input_number.target_temp`],
-    idBrief: 'Helper ID in <domain>.<id> form',
-    list: async (env) =>
-      (await listHelpers(env.session)).map((entry) =>
-        compact({
-          id: entry.id,
-          entity: entry.entity,
-          name: entry.name,
-          hash: entry.yaml ? undefined : entry.hash
-        })
-      ),
-    summary: ['id', 'entity', 'name', 'hash'],
+config_entry: <domain>.<entry-id> represents one entry, even with disabled or no entities. Detail adds configEntry, state and supportsOptions when available. Pass configEntry to hactl get integrations <entry-id> or hactl related integration <entry-id>. Edit options in HA where supported.
+
+yaml: <domain>.<id> identifies a known YAML definition. Edit its YAML file.
+
+entity: entity:<entity-id> is a lookup by current entity ID, not a configuration key. The owning file is unknown.
+
+The inventory needs access to helper collections. A failed required read fails the command rather than returning a partial list.`,
+    examples: [
+      'hactl get helpers',
+      'hactl get helpers --domain template --search "solar power"',
+      'hactl get helpers input_number.target_temp'
+    ],
+    idBrief: 'Exact ID from hactl get helpers',
+    flags: {
+      domain: filterFlag('Exact helper integration domain', 'domain'),
+      search: searchFlag('helper ID, name and entity IDs')
+    },
+    check(flags: HelperFlags, id) {
+      if (id !== undefined && (flags.domain !== undefined || flags.search !== undefined))
+        throw new UsageError('--domain and --search apply to a list, not to an ID');
+    },
+    list: listHelpers,
+    summary: ['id', 'domain', 'name', 'source', 'entities', 'hash'],
     one: async (env, id) => {
-      if (parseHelperId(id) !== undefined) {
-        const live = await helperWrite.read(env, id);
-        if (!live.absent) {
-          return compact({ id, entity: live.raw.entity, hash: live.hash, config: live.form });
-        }
-      }
-      throw new NotFoundError(`helper "${id}" does not exist`);
+      const target = parseHelperId(id);
+      if (!target) return undefined;
+      const live = await readHelper(env.session, target);
+      if (live.absent) throw new NotFoundError(`helper "${id}" does not exist`);
+      const summary = { id, domain: target.domain, entities: [live.raw.entity] };
+      return live.readOnly
+        ? compact({ ...summary, source: 'yaml', name: live.raw.name })
+        : compact({
+            ...summary,
+            source: 'storage',
+            name: text(live.form['name']),
+            hash: live.hash,
+            config: live.form
+          });
     }
   },
   write: {
     order: 3,
     exampleId: 'input_boolean.guest',
     deleteHelp:
-      'Use the UI-created helper ID, not a renamed entity ID. YAML-defined helpers are read-only.',
-    help: `Use a UI-created <domain>.<id> (${helperDomains.join(', ')}). Supply its stored settings without id, as returned in config. YAML-defined helpers are read-only.`,
+      'Use the storage helper ID, not a renamed entity ID. Other sources are read-only here.',
+    help: `Use a storage <domain>.<id> (${helperDomains.join(', ')}). Supply its stored settings without id, as returned in config. Other sources are read-only here.`,
     input: { type: 'file', example: 'name: Guest' },
     ...helperWrite
   },
   sync: {
     folder: 'helpers',
     representation:
-      'Stored settings of a UI-created helper as YAML without id. Use the helper id, not its runtime entity.',
+      'Storage helpers only. Use their settings as YAML without id and the helper ID, not its runtime entity.',
     order: 3,
     item: '<domain>.<id>',
-    provides: (id) => [{ kind: 'entity', id }],
+    provides: (id) => (parseHelperId(id) ? [{ kind: 'entity', id }] : []),
     createsEntities: true
   }
 });

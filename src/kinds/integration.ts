@@ -8,7 +8,14 @@ import {
   TimeoutError,
   UnreachableError
 } from '../core/errors.ts';
-import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../core/list.ts';
+import {
+  checkDiagnosticsFlags,
+  filterSearch,
+  searchFlag,
+  filterFlag,
+  findById,
+  type ListFlags
+} from '../core/list.ts';
 import { byId, compact, flag } from '../core/util.ts';
 import { getDiagnostics, getJson, parseResult, readHa } from '../ha/http.ts';
 import type { configEntries } from '../ha/schemas.ts';
@@ -205,15 +212,20 @@ const integrationWrite = {
 } satisfies Omit<WriteMethods<Record<string, unknown>, ConfigEntry>, 'prepare'>;
 
 interface IntegrationFlags extends ListFlags {
+  readonly search?: string;
   readonly domain?: string;
   readonly status?: string;
   readonly diagnostics?: boolean;
 }
 
-type Integration = ReturnType<typeof entryForm>;
+type Integration = ReturnType<typeof entryForm> & { readonly supportsOptions?: boolean };
 
 export function toIntegrations(entries: typeof configEntries.infer): Integration[] {
-  return entries.map(entryForm).sort(byId);
+  return entries
+    .map((entry) =>
+      compact({ ...entryForm(entry), supportsOptions: entry.supports_options ?? undefined })
+    )
+    .sort(byId);
 }
 
 /** Not loaded and not user-disabled: an entry HA could not set up. */
@@ -224,6 +236,12 @@ export function isUnhealthyEntry(entry: (typeof configEntries.infer)[number]): b
 const ids = async (env: { read: GetEnv['read'] }): Promise<ReadonlySet<string>> =>
   new Set((await env.read('configEntries')).map((entry) => entry.entry_id));
 
+const searchItem = (entry: Integration) => ({
+  id: entry.id,
+  name: entry.title,
+  texts: [entry.domain]
+});
+
 export const integration = defineKind({
   name: 'integration' as const,
   plural: 'integrations',
@@ -231,10 +249,12 @@ export const integration = defineKind({
     brief: 'List integration config entries and their states, or show one entry',
     help: `Prints a JSON array sorted by config entry ID. An integration can have multiple
 entries. Fields: "id", "domain", "title", "state", "reason" and "disabled", when
-available. With an entry ID, prints one object plus "source", "supportsUnload" and
+available. With an entry ID, prints one object plus "source", "supportsOptions", "supportsUnload" and
 "supportsReconfigure". An ID not found after filtering fails with not_found.
 
 Pass the entry ID, not the domain, to hactl related integration <id>.
+"source" describes how HA created the entry, not helper ownership.
+"supportsOptions" means HA offers an options flow, not an editable export.
 
 --domain and --status match exact values and combine. No matches give []. --limit
 caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
@@ -252,6 +272,7 @@ no config entry diagnostics.`,
     ],
     idBrief: 'Config entry ID',
     flags: {
+      search: searchFlag('entry ID, title and domain'),
       domain: filterFlag('Only entries of this integration domain, e.g. mqtt', 'domain'),
       status: filterFlag('Only entries in this state, e.g. loaded, setup_error', 'state'),
       diagnostics: {
@@ -259,12 +280,17 @@ no config entry diagnostics.`,
         brief: "Print the entry's diagnostics download (admin token, needs an ID)"
       }
     },
-    check: (flags, id) => checkDiagnosticsFlags(flags, id, [flags.domain, flags.status]),
+    check: (flags, id) =>
+      checkDiagnosticsFlags(flags, id, [flags.search, flags.domain, flags.status]),
     list: async (env, flags) =>
-      toIntegrations(await env.read('configEntries')).filter(
-        (entry) =>
-          (flags.domain === undefined || entry.domain === flags.domain) &&
-          (flags.status === undefined || entry.state === flags.status)
+      filterSearch(
+        toIntegrations(await env.read('configEntries')).filter(
+          (entry) =>
+            (flags.domain === undefined || entry.domain === flags.domain) &&
+            (flags.status === undefined || entry.state === flags.status)
+        ),
+        flags.search,
+        searchItem
       ),
     summary: ['id', 'domain', 'title', 'state', 'reason', 'disabled'],
     one: async (env, id, flags) => {
@@ -295,10 +321,6 @@ no config entry diagnostics.`,
     ids
   },
   async search(env) {
-    return toIntegrations(await env.read('configEntries')).map((entry) => ({
-      id: entry.id,
-      name: entry.title,
-      texts: [entry.domain]
-    }));
+    return toIntegrations(await env.read('configEntries')).map(searchItem);
   }
 } satisfies KindDefinition<IntegrationFlags, Integration>);

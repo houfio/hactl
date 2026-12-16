@@ -2,7 +2,7 @@ import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseYamlMapping } from '../apply/input.ts';
 import { configHash } from '../apply/store.ts';
-import { UsageError, ConfigError } from '../core/errors.ts';
+import { UsageError, ConfigError, ConflictError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import {
   referenceRules,
@@ -30,19 +30,22 @@ export interface WorkspaceItem {
 const genericId = /^[a-z0-9_.-]+$/i;
 
 export function checkTarget(kind: SyncKind, id: string) {
-  if (!validId(syncKind(kind), id)) throw new UsageError(`Invalid ${kind} id "${id}"`);
+  syncKind(kind).write.checkId(id);
+  if (!safeName(id)) throw new UsageError(`Invalid ${kind} id "${id}"`);
 }
+
+const safeName = (name: string) => name !== '.' && name !== '..' && genericId.test(name);
 
 /** The filesystem safety check plus the kind's own `write.checkId`. */
 export function validId(kind: Syncable, name: string): boolean {
-  if (name === '.' || name === '..' || !genericId.test(name)) {
+  if (!safeName(name)) {
     return false;
   }
   try {
     kind.write.checkId(name);
     return true;
   } catch (exc) {
-    if (exc instanceof UsageError) {
+    if (exc instanceof UsageError || exc instanceof ConflictError) {
       return false;
     }
     throw exc;

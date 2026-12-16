@@ -117,6 +117,60 @@ test('overview omits refused sections and names them in unavailable', async () =
   assert.deepEqual(result['unavailable'], ['integrations', 'repairs']);
 });
 
+test('ranked and native searches share fields across every searchable collection', async () => {
+  const { run, store, ha } = await baseSetup();
+  const kitchen = store.areas.find((a) => a['area_id'] === 'kitchen');
+  assert.ok(kitchen);
+  kitchen['name'] = 'Galley';
+  kitchen['aliases'] = ['Cookhouse'];
+  await Promise.all(
+    (
+      [
+        ['entity', 'entities', 'galLEY   hue CEILING', 'light.kitchen'],
+        ['device', 'devices', 'galley ceiling', 'dev-kitchen'],
+        ['area', 'areas', 'cookhouse galley', 'kitchen'],
+        ['floor', 'floors', 'loft attic', 'attic'],
+        ['label', 'labels', 'used night', 'night'],
+        ['service', 'services', 'light turn_on', 'light.turn_on'],
+        ['integration', 'integrations', 'c1 Philips', 'c1']
+      ] as const
+    ).map(async ([type, plural, query, id]) => {
+      const ranked = await run(['search', query, '--type', type]);
+      const native = await run(['get', plural, '--search', query]);
+      assert.equal(native.stderr, '');
+      assert.deepEqual(
+        JSON.parse(ranked.stdout).map((hit: Hit) => hit.id),
+        [id]
+      );
+      const rows = JSON.parse(native.stdout);
+      assert.deepEqual(
+        rows.map((hit: Hit) => hit.id),
+        [id]
+      );
+      assert.equal('score' in rows[0], false);
+    })
+  );
+  assert.ok(
+    !ha.sent.some((message) =>
+      ['manifest/list', 'entity/source', 'input_boolean/list'].includes(String(message['type']))
+    )
+  );
+});
+
+test('text filters keep native order and no default cap, rejecting blank text offline', async () => {
+  const { run, ha, store } = await baseSetup();
+  assert.equal((await run(['get', 'labels', '--search', '   '])).exitCode, 252);
+  assert.deepEqual(ha.urls, []);
+  for (let i = 0; i < 22; i++) store.labels.push({ label_id: `a${i}`, name: `Guest ${i}` });
+  store.labels.push({ label_id: 'guest', name: 'Guest' });
+  const args = ['get', 'labels', '--search', 'guest'];
+  const rows = JSON.parse((await run(args)).stdout);
+  assert.equal(rows.length, 23);
+  assert.equal(rows.at(-1).id, 'guest');
+  assert.equal(JSON.parse((await run([...args, '--limit', '1'])).stdout)[0].id, 'a0');
+  assert.deepEqual(JSON.parse((await run([...args, '--count'])).stdout), { count: 23 });
+});
+
 test('a multi-token search finds an entity by name and area', async () => {
   const { search } = await discoverySetup();
   const hits = (await search('kitchen ceiling')).json() as Hit[];

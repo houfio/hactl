@@ -1,6 +1,6 @@
 import { type } from 'arktype';
 import { NotFoundError, UsageError, HaCommandError } from '../core/errors.ts';
-import { filterFlag, type ListFlags } from '../core/list.ts';
+import { filterSearch, searchFlag, filterFlag, type ListFlags } from '../core/list.ts';
 import { strings, compact, byId } from '../core/util.ts';
 import { parseResult, type HaReader } from '../ha/http.ts';
 import type { serviceField } from '../ha/schemas.ts';
@@ -256,10 +256,17 @@ async function serviceTexts(session: HaSession): Promise<Record<string, string>>
 }
 
 interface ServiceListFlags extends ListFlags {
+  readonly search?: string;
   readonly domain?: string;
 }
 
 const serviceShape = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+
+const searchItem = (item: Service) => ({
+  id: item.id,
+  name: item.name,
+  texts: [item.description]
+});
 
 export const service = defineKind({
   name: 'service' as const,
@@ -284,6 +291,7 @@ used with an ID, and they cannot be combined.`,
     examples: [`hactl get services --domain light`, `hactl get services light.turn_on`],
     idBrief: 'Service ID in <domain>.<service> form',
     flags: {
+      search: searchFlag('ID, name and description'),
       domain: filterFlag('Only services in this domain, e.g. light', 'domain')
     },
     list: async (env, flags, id) => {
@@ -295,8 +303,10 @@ used with an ID, and they cannot be combined.`,
           `List this domain with \`hactl get services --domain ${id}\`.`
         );
       }
-      return all.filter(
-        (item) => flags.domain === undefined || item.id.startsWith(`${flags.domain}.`)
+      return filterSearch(
+        all.filter((item) => flags.domain === undefined || item.id.startsWith(`${flags.domain}.`)),
+        flags.search,
+        searchItem
       );
     },
     summary: ['id', 'name', 'description']
@@ -313,10 +323,6 @@ used with an ID, and they cannot be combined.`,
   },
   async search(env) {
     const texts = await serviceTexts(env.session);
-    return toServices(await env.read('services'), texts).map((item) => ({
-      id: item.id,
-      name: item.name,
-      texts: [item.description]
-    }));
+    return toServices(await env.read('services'), texts).map(searchItem);
   }
 } satisfies KindDefinition<ServiceListFlags, Service>);

@@ -332,7 +332,9 @@ class HaStore {
       );
     }
     if (type === 'get_panels') return this.panels;
-    if (type === 'config_entries/get') return this.entries;
+    if (type === 'config_entries/get') return message['type_filter'] ? [] : this.entries;
+    if (type === 'manifest/list') return [];
+    if (type === 'entity/source') return {};
     if (type === 'repairs/list_issues') return this.repairs;
     if (type === 'trace/list') return this.traces;
     if (type === 'trace/contexts') return this.traceContexts;

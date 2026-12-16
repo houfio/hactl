@@ -61,6 +61,7 @@ an item without removing it from Home Assistant, see `hactl sync forget --help`.
 | I want to...                            | Start here                  |
 | --------------------------------------- | --------------------------- |
 | Find a resource by name                 | `hactl search --help`       |
+| Find helpers and see what owns them     | `hactl get helpers --help`  |
 | Understand an automation run            | `hactl traces --help`       |
 | See which resources I can edit          | `hactl apply --help`        |
 | Configure the built-in Energy dashboard | `hactl apply energy --help` |

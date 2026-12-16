@@ -1,3 +1,4 @@
+import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact } from '../core/util.ts';
 import type { floorRegistry } from '../ha/schemas.ts';
 import { defineKind, type HaEnv } from './kind.ts';
@@ -28,6 +29,12 @@ export function toFloors(registry: typeof floorRegistry.infer): Floor[] {
 const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
   new Set((await env.read('floorRegistry')).map((entry) => entry.floor_id));
 
+const searchItem = (entry: Floor) => ({
+  id: entry.id,
+  name: entry.name,
+  texts: entry.aliases ?? []
+});
+
 export const floor = defineKind({
   name: 'floor',
   plural: 'floors',
@@ -35,7 +42,9 @@ export const floor = defineKind({
     brief: 'List floors, or show one',
     help: registryHelp(['id', 'name', 'level'], '"aliases" and "icon"'),
     idBrief: 'Floor ID',
-    list: async (env) => toFloors(await env.read('floorRegistry')),
+    flags: { search: searchFlag('ID, name and aliases') },
+    list: async (env, flags: ListFlags & { search?: string }) =>
+      filterSearch(toFloors(await env.read('floorRegistry')), flags.search, searchItem),
     summary: ['id', 'name', 'level']
   },
   write: {
@@ -49,10 +58,6 @@ export const floor = defineKind({
   reference: { keys: ['floor_id'], ids },
   related: { ids },
   async search(env) {
-    return toFloors(await env.read('floorRegistry')).map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      texts: entry.aliases ?? []
-    }));
+    return toFloors(await env.read('floorRegistry')).map(searchItem);
   }
 });

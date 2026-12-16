@@ -56,6 +56,35 @@ async function environment() {
   };
 }
 
+test('helper reads are filtered, cached independently and fail on malformed results', async () => {
+  const { context, ha } = await environment();
+  const commands: string[] = [];
+  ha.onCommand = (command, message) => {
+    commands.push(command);
+    if (command === 'config_entries/get') assert.deepEqual(message?.['type_filter'], ['helper']);
+  };
+  ha.results['config_entries/get'] = [
+    { domain: 'group', entry_id: 'CaseSensitive', supports_options: false }
+  ];
+  ha.results['manifest/list'] = [
+    { domain: 'template', integration_type: 'helper' },
+    { domain: 'unknown' }
+  ];
+  ha.results['entity/source'] = { 'sensor.a': { domain: 'template' }, 'sensor.b': {} };
+  await withHa(context, async ({ read }) => {
+    assert.equal((await read('helperEntries'))[0]?.supports_options, false);
+    assert.equal((await read('manifests'))[1]?.integration_type, undefined);
+    assert.equal((await read('entitySources'))['sensor.a']?.domain, 'template');
+    assert.equal((await read('entitySources'))['sensor.b']?.domain, undefined);
+  });
+  assert.deepEqual(commands, ['config_entries/get', 'manifest/list', 'entity/source']);
+  ha.results['manifest/list'] = [{ domain: 42 }];
+  await assert.rejects(
+    withHa(context, ({ read }) => read('manifests')),
+    /manifest\/list/
+  );
+});
+
 test('discovery without a CLI preserves partial reads, ranking and ID validation', async () => {
   const { context, ha } = await environment();
   ha.results = { ...(await haFixtures()), get_config: { version: '2026.12.0', state: 'RUNNING' } };

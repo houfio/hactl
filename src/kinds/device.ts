@@ -1,5 +1,12 @@
 import { NotFoundError } from '../core/errors.ts';
-import { checkDiagnosticsFlags, filterFlag, findById, type ListFlags } from '../core/list.ts';
+import {
+  checkDiagnosticsFlags,
+  filterSearch,
+  searchFlag,
+  filterFlag,
+  findById,
+  type ListFlags
+} from '../core/list.ts';
 import { byId, compact, flag, text } from '../core/util.ts';
 import { getDiagnostics } from '../ha/http.ts';
 import type { deviceRegistry } from '../ha/schemas.ts';
@@ -51,6 +58,7 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
 }
 
 interface DeviceFlags extends ListFlags {
+  readonly search?: string;
   readonly area?: string;
   readonly diagnostics?: boolean;
 }
@@ -91,6 +99,13 @@ async function diagnosticsOf(env: GetEnv, id: string): Promise<unknown> {
 const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
   new Set((await env.read('deviceRegistry')).map((device) => device.id));
 
+const searchItem = (texts: Awaited<ReturnType<typeof areaTexts>>) => (entry: Device) => ({
+  id: entry.id,
+  name: entry.name,
+  area: entry.area,
+  texts: texts(entry.area)
+});
+
 export const device = defineKind({
   name: 'device' as const,
   plural: 'devices',
@@ -121,13 +136,14 @@ not_found when no entry of the device offers device diagnostics.`,
     ],
     idBrief: 'Device ID',
     flags: {
+      search: searchFlag('ID, name and area ID or name'),
       area: filterFlag('Only devices in this area', 'id'),
       diagnostics: {
         type: 'switch',
         brief: "Print the device's diagnostics downloads (admin token, needs an ID)"
       }
     },
-    check: (flags, id) => checkDiagnosticsFlags(flags, id, [flags.area]),
+    check: (flags, id) => checkDiagnosticsFlags(flags, id, [flags.search, flags.area]),
     list: async (env, flags) => {
       const [registry, areas] = await Promise.all([
         env.read('deviceRegistry'),
@@ -136,9 +152,12 @@ not_found when no entry of the device offers device diagnostics.`,
       if (flags.area !== undefined) {
         findById(toAreas(areas), flags.area, 'area');
       }
-      return toDevices(registry).filter(
+      const filtered = toDevices(registry).filter(
         (entry) => flags.area === undefined || entry.area === flags.area
       );
+      return flags.search === undefined
+        ? filtered
+        : filterSearch(filtered, flags.search, searchItem(await areaTexts(env.read)));
     },
     summary: ['id', 'name', 'area', 'manufacturer', 'model', 'integrations', 'via', 'entryType'],
     one: async (env, id, flags) => (flags.diagnostics === true ? diagnosticsOf(env, id) : undefined)
@@ -174,11 +193,6 @@ not_found when no entry of the device offers device diagnostics.`,
     const texts = await areaTexts(env.read);
     return toDevices(await env.read('deviceRegistry'))
       .filter((entry) => entry.disabled !== true)
-      .map((entry) => ({
-        id: entry.id,
-        name: entry.name,
-        area: entry.area,
-        texts: texts(entry.area)
-      }));
+      .map(searchItem(texts));
   }
 } satisfies KindDefinition<DeviceFlags, Device>);

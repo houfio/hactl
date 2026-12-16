@@ -42,7 +42,25 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 - **WHEN** a known YAML input boolean is inspected
 - **THEN** return `source: yaml` without hash or editable settings
 
+### Requirement: Filter entities
+`hactl get entities` SHALL accept `--domain`, `--area`, `--device`, `--floor`, `--label`, `--state` (exact state) and `--search` (all words across ID, name, area ID or name and integration), all applying together; `--floor` matches through the entity's area and `--label` only its own labels. An unregistered area, device, floor or label SHALL fail with `not_found`; filters matching nothing print an empty list.
+
+#### Scenario: Lights in the kitchen
+- **WHEN** running `hactl get entities --domain light --area kitchen`
+- **THEN** it prints only `light.*` entities whose area is `kitchen`
+
+#### Scenario: Unknown filter value
+- **WHEN** running `hactl get entities --area foo`
+- **THEN** it fails with `not_found` naming the area
+
 ## ADDED Requirements
+
+### Requirement: Collection text filters
+Entities, devices, areas, floors, labels, services and integrations SHALL accept `--search` with the fields and case-insensitive all-word matching of global search. Combine with structured filters before counting or limiting. Preserve native summaries, order and visibility without ranking or a default limit. Blank queries SHALL fail offline with `usage_error`, including for helpers.
+
+#### Scenario: Different fields
+- **WHEN** filtering devices by a word from the name and a word from its area name
+- **THEN** return devices matching both, in collection order without scores
 
 ### Requirement: HA helper classification
 HA-classified helper entries SHALL appear once as `<domain>.<entry_id>` with `source: config_entry`, even with no live entities. Detail SHALL include `configEntry`, state and available `supportsOptions`. Unclaimed, non-restored entities reliably identified as helper-backed SHALL use `entity:<entity_id>` and `source: entity` when no configuration ID is known. Do not infer package ownership or duplicate entries.
@@ -56,7 +74,7 @@ HA-classified helper entries SHALL appear once as `<domain>.<entry_id>` with `so
 - **THEN** return `entities: []` and expose the entry state on detail
 
 ### Requirement: Helper filtering
-`get helpers` SHALL combine exact integration `--domain` with case-insensitive substring `--search` over ID, name and entity IDs before `--limit` or `--count`. Help SHALL distinguish complete storage documents from read-only discovery and explain entry and entity navigation. Default global search SHALL remain unchanged.
+`get helpers` SHALL combine exact integration `--domain` with case-insensitive `--search` matching every whitespace-separated word as a substring across ID, name and entity IDs before `--limit` or `--count`. Help SHALL distinguish complete storage documents from read-only discovery and explain entry and entity navigation. Global search SHALL NOT query the helper inventory.
 
 #### Scenario: Search by sensor
 - **WHEN** `get helpers --domain utility_meter --search PEAK --count` matches two entities of one meter

@@ -7,7 +7,7 @@ import type {
   PresentLive,
   WriteResult
 } from '../apply/types.ts';
-import type { ListFlags } from '../core/list.ts';
+import type { ListFlags, SearchFields } from '../core/list.ts';
 import type { HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 
@@ -217,13 +217,9 @@ export interface KindReference {
 }
 
 /** One `hactl search` hit source; the engine scores and filters. */
-export interface SearchItem {
-  readonly id: string;
-  readonly name?: string | undefined;
+export interface SearchItem extends SearchFields {
   readonly state?: string | undefined;
   readonly area?: string | undefined;
-  /** Extra match texts: aliases, description, area id/name. */
-  readonly texts: readonly (string | undefined)[];
 }
 
 /** The kind as a `hactl related` target. */

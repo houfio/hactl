@@ -1,3 +1,4 @@
+import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact } from '../core/util.ts';
 import type { HaReader } from '../ha/http.ts';
 import type { areaRegistry } from '../ha/schemas.ts';
@@ -39,6 +40,12 @@ export async function areaTexts(
 const ids = async (env: HaEnv): Promise<ReadonlySet<string>> =>
   new Set((await env.read('areaRegistry')).map((entry) => entry.area_id));
 
+const searchItem = (entry: Area) => ({
+  id: entry.id,
+  name: entry.name,
+  texts: entry.aliases ?? []
+});
+
 export const area = defineKind({
   name: 'area',
   plural: 'areas',
@@ -46,7 +53,9 @@ export const area = defineKind({
     brief: 'List areas, or show one',
     help: registryHelp(['id', 'name', 'floor'], '"labels", "aliases" and "icon"'),
     idBrief: 'Area ID',
-    list: async (env) => toAreas(await env.read('areaRegistry')),
+    flags: { search: searchFlag('ID, name and aliases') },
+    list: async (env, flags: ListFlags & { search?: string }) =>
+      filterSearch(toAreas(await env.read('areaRegistry')), flags.search, searchItem),
     summary: ['id', 'name', 'floor']
   },
   write: {
@@ -60,10 +69,6 @@ export const area = defineKind({
   reference: { keys: ['area_id'], ids },
   related: { ids },
   async search(env) {
-    return toAreas(await env.read('areaRegistry')).map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      texts: entry.aliases ?? []
-    }));
+    return toAreas(await env.read('areaRegistry')).map(searchItem);
   }
 });
