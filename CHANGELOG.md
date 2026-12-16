@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.20.0](https://github.com/houfio/hactl/compare/v0.19.0...v0.20.0) (2026-12-16)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** get helpers replaces entity with entities and adds domain and source. Counts include read-only helpers. Use source=storage for editable documents. Multi-word --search now matches across fields.
+* **cli:** Replace hactl apply <kind> <id> --delete with hactl delete <kind> <id>. The delete-only apply integration route is removed. Use delete integration <entry-id> instead.
+* **cli:** Use documented switches without values. Omit a switch to disable it instead of passing --dry-run=false or implicit --no-* forms. Explicit --no-ssh remains supported. Use hactl --help-all at the root and --help on commands. Scripts should match the exit status and stderr code rather than diagnostic prose.
+* **energy:** sync now treats energy.yaml at the workspace root as a managed document. Move unrelated files with that name before pushing. Export with `hactl get energy --config` and review a dry run first: omitted managed lists are cleared. Use `hactl sync forget energy` to stop tracking without resetting Home Assistant.
+* **apply:** apply now replaces user-managed registry metadata rather than merging it. Omitted optional fields reset, including user-set hidden and disabled flags. Areas, floors and labels require name even on update. Export with `hactl get <plural> <id> --config`, retain every setting you want to keep and review `--dry-run` before writing. Refresh older exports that recorded HA-owned restrictions as user settings. Registry sets are compared without ordering; the lock format remains version 1.
+* **sync:** sync push now blocks divergent unlocked takeovers. Review sync status and sync push --dry-run before authorizing known conflicts with batch-wide --force. Identical files still adopt without HA writes.
+
+### Features
+
+* **apply:** unify document replacement and export editable JSON ([c9b3ea2](https://github.com/houfio/hactl/commit/c9b3ea28840d4faa7a1bcba27ed71953c86a869c))
+* **cli:** expand helper discovery and align collection text filters with search ([bca435b](https://github.com/houfio/hactl/commit/bca435b0cad8e5cc643633c2fa896a72354345f9))
+* **cli:** follow Home Assistant configuration and options flows by protocol ([3b569ed](https://github.com/houfio/hactl/commit/3b569ed55ef260520a7df56abc41acc363f8a1ad))
+* **cli:** initialize and manage Home Assistant YAML packages over SSH ([90a5797](https://github.com/houfio/hactl/commit/90a579796ffb4c28c1f4e7db9f54e01c84c9faa4))
+* **cli:** render offline task navigation and contextual apply help ([f5c2bfc](https://github.com/houfio/hactl/commit/f5c2bfcb1e4da13a5fc74b8b88a16976f0f72ed5))
+* **cli:** separate resource deletion from apply ([c10c955](https://github.com/houfio/hactl/commit/c10c955a2f182453105cba6da0b0957f02bf10ae))
+* **cli:** streamline navigation, explain pull by kind and clarify recovery ([dc1b3b4](https://github.com/houfio/hactl/commit/dc1b3b4cadcf0f7d7f6a472a5e8dedb63e2d0b0c))
+* **energy:** manage built-in Energy preferences with get, apply and sync ([89c865d](https://github.com/houfio/hactl/commit/89c865d928a1ed8b851d228c5a1f3f3483faec2f))
+* **sync:** add status, pull previews, offline forget and guarded writes ([0a6b257](https://github.com/houfio/hactl/commit/0a6b257f7c754b496f7a80d65c97a3611dc4f6db))
+
+
+### Bug Fixes
+
+* **cli:** clarify preview recovery and workspace ownership ([9b79ebe](https://github.com/houfio/hactl/commit/9b79ebe13f84a972ae97ff45f2c48e49a7592449))
+* **dev:** seed included YAML files before starting a fresh HA instance ([f586132](https://github.com/houfio/hactl/commit/f586132380fc9ebd09b83092c47f9f9de9f50169))
+
+
+### Code Refactoring
+
+* **cli:** migrate to Commander and generate resource commands ([7490069](https://github.com/houfio/hactl/commit/7490069435a013736c82d27ba0db060440f6340a))
+
 ## [0.19.0](https://github.com/houfio/hactl/compare/v0.18.0...v0.19.0) (2026-12-14)
 
 
