@@ -1,23 +1,24 @@
-import { buildCommand } from '@stricli/core';
+import type { Command } from '@commander-js/extra-typings';
 import { printJson, type HactlContext } from '../cli/context.ts';
-import { targetFlag, windowFlags } from '../cli/flags.ts';
-import { listFlags } from '../cli/list.ts';
+import { collect, positiveInteger } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { windowHelp } from '../core/window.ts';
-import { logbook, type LogbookFlags } from '../operations/logbook.ts';
+import { logbook } from '../operations/logbook.ts';
 
-export const logbookCommand = buildCommand<LogbookFlags, [], HactlContext>({
-  docs: {
-    brief: 'Read logbook entries over a time window',
-    fullDescription: page({
-      notice: `Defaults to the last hour. For continuous sensor values, use hactl history.`,
-      examples: [
-        `hactl logbook`,
-        `hactl logbook --entity light.kitchen --since 24h`,
-        `hactl logbook --device thermostat --limit 20`,
-        `hactl logbook --context 01JR8YV3X5K9F2M7N1QWERTYUI`
-      ],
-      details: `Prints the logbook entries as a JSON array, oldest first,
+export function registerLogbook(parent: Command, ctx: HactlContext) {
+  parent
+    .command('logbook')
+    .summary('Read logbook entries over a time window')
+    .description(
+      page({
+        notice: `Defaults to the last hour. For continuous sensor values, use hactl history.`,
+        examples: [
+          `hactl logbook`,
+          `hactl logbook --entity light.kitchen --since 24h`,
+          `hactl logbook --device thermostat --limit 20`,
+          `hactl logbook --context 01JR8YV3X5K9F2M7N1QWERTYUI`
+        ],
+        details: `Prints the logbook entries as a JSON array, oldest first,
 or []. Each entry has "time" (ISO 8601 UTC) and, when Home Assistant gives them,
 "name", "message", "entity", "state", "domain", "source", "context" and "run".
 When it names a cause, "cause" holds "event", "service" (<domain>.<service>),
@@ -42,28 +43,26 @@ Sensors with a unit of measurement do not appear in the logbook. Read them with
 \`hactl history\`. How far back the logbook reaches depends on the recorder
 (purge_keep_days, 10 days by default). A window Home Assistant cannot answer
 within 10 seconds fails timeout.`
-    })
-  },
-  parameters: {
-    flags: {
-      ...windowFlags,
-      entity: targetFlag('Entity ID to filter by (repeatable)'),
-      device: targetFlag('Device ID for entries recorded against that device (repeatable)'),
-      context: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Home Assistant event context ID to filter by',
-        placeholder: 'id'
-      },
-      limit: {
-        ...listFlags.limit,
-        brief: 'Keep this many of the newest entries (positive whole number)',
-        placeholder: 'n'
-      }
-    }
-  },
-  async func(flags) {
-    printJson(this, await logbook(this, flags));
-  }
-});
+      })
+    )
+    .option(
+      '--since <time>',
+      'Window start: duration, date or date-time (default one hour before the end)'
+    )
+    .option('--until <time>', 'Window end: duration, date or date-time (default now)')
+    .option('--entity <id>', 'Entity ID to filter by (repeatable)', collect)
+    .option(
+      '--device <id>',
+      'Device ID for entries recorded against that device (repeatable)',
+      collect
+    )
+    .option('--context <id>', 'Home Assistant event context ID to filter by')
+    .option(
+      '--limit <n>',
+      'Keep this many of the newest entries (positive whole number)',
+      positiveInteger('--limit')
+    )
+    .action(async (flags) => {
+      printJson(ctx, await logbook(ctx, flags));
+    });
+}

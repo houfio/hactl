@@ -1,23 +1,21 @@
-import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../../cli/context.ts';
-import { printJson } from '../../cli/context.ts';
-import { contextNameParameter } from '../../cli/flags.ts';
+import { type Command, Option } from '@commander-js/extra-typings';
+import { type HactlContext, printJson } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
+import { parseContextName } from '../../local/contexts.ts';
 import { setContext, type SetFlags } from '../../operations/profiles.ts';
 
-const text = (brief: string, placeholder: string) =>
-  ({ kind: 'parsed', parse: String, optional: true, brief, placeholder }) as const;
-
-export const setCommand = buildCommand<SetFlags, [string], HactlContext>({
-  docs: {
-    brief: 'Create or update a context',
-    fullDescription: page({
-      notice: `Saves a local profile without selecting it or testing the connection.`,
-      examples: [
-        `hactl ctx set home --url https://ha.example.com --install haos`,
-        `hactl ctx set lab --url http://ha.example.com --install docker --container ha`
-      ],
-      details: `Creating requires --url and --install: haos for Home Assistant OS, docker for Home
+export function registerSet(parent: Command, ctx: HactlContext) {
+  parent
+    .command('set')
+    .summary('Create or update a context')
+    .description(
+      page({
+        notice: `Saves a local profile without selecting it or testing the connection.`,
+        examples: [
+          `hactl ctx set home --url https://ha.example.com --install haos`,
+          `hactl ctx set lab --url http://ha.example.com --install docker --container ha`
+        ],
+        details: `Creating requires --url and --install: haos for Home Assistant OS, docker for Home
 Assistant Container. A docker context needs --container unless one is saved. Updating
 keeps values you do not supply, except switching to haos drops the container name.
 
@@ -28,29 +26,25 @@ credentials, a query or a fragment. --no-ssh removes the SSH target and cannot b
 combined with --ssh.
 
 Returns the saved profile as JSON (see hactl ctx list --help). A missing token adds a hint on stderr. For the first example, run hactl ctx token-set home, hactl ctx use home, then hactl ctx verify. For headless use see hactl ctx --help.`
-    })
-  },
-  parameters: {
-    flags: {
-      url: text('Home Assistant base URL', 'url'),
-      install: { kind: 'enum', values: ['haos', 'docker'], optional: true, brief: 'Install type' },
-      container: text('Container name for docker, required if none is saved', 'name'),
-      ssh: text(
-        'SSH target for components and verification, e.g. operator@ha.example.com',
-        'target'
-      ),
-      noSsh: { kind: 'boolean', optional: true, brief: 'Remove the SSH target' }
-    },
-    positional: {
-      kind: 'tuple',
-      parameters: [contextNameParameter]
-    }
-  },
-  async func(flags, name) {
-    const entry = await setContext(this, flags, name);
-    printJson(this, entry);
-    if (entry.token === 'missing') {
-      this.process.stderr.write(`hint: Store a token with \`hactl ctx token-set ${name}\`.\n`);
-    }
-  }
-});
+      })
+    )
+    .argument('<name>', 'Context name', parseContextName)
+    .option('--url <url>', 'Home Assistant base URL')
+    .addOption(
+      new Option('--install <install>', 'Install type').choices(['haos', 'docker'] as const)
+    )
+    .option('--container <name>', 'Container name for docker, required if none is saved')
+    .option(
+      '--ssh <target>',
+      'SSH target for components and verification, e.g. operator@ha.example.com'
+    )
+    // Keep removal separate from --ssh so either ordering of conflicting flags is rejected.
+    .addOption(Object.assign(new Option('--no-ssh', 'Remove the SSH target'), { negate: false }))
+    .action(async (name, flags) => {
+      const entry = await setContext(ctx, flags as SetFlags, name);
+      printJson(ctx, entry);
+      if (entry.token === 'missing') {
+        ctx.process.stderr.write(`hint: Store a token with \`hactl ctx token-set ${name}\`.\n`);
+      }
+    });
+}

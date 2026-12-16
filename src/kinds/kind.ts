@@ -46,7 +46,7 @@ export interface KindGetBase<
   I extends { readonly id?: string | undefined },
   E
 > {
-  /** First line of help; the stricli brief. */
+  /** Summary in the resource command listing. */
   readonly brief: string;
   readonly examples?: readonly string[];
   readonly notice?: string;

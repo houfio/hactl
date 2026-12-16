@@ -1,8 +1,7 @@
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { run } from '@stricli/core';
-import { app } from '../src/cli/app.ts';
+import { run } from '../src/cli/app.ts';
 import { tokenScrubbedOutput, type HactlContext } from '../src/cli/context.ts';
 import { sha256 } from '../src/core/util.ts';
 import type { ToolResult } from '../src/ha/run.ts';
@@ -928,8 +927,8 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     platform: options.platform ?? 'linux-x64',
     now: options.now === undefined ? () => new Date() : () => options.now as Date
   };
-  await run(app, args, { ...context, process: proc });
-  return { stdout, stderr, exitCode: Number(proc.exitCode ?? 0), json: () => JSON.parse(stdout) };
+  const exitCode = await run(args, context);
+  return { stdout, stderr, exitCode, json: () => JSON.parse(stdout) };
 }
 
 /** Writes an executable shell script and returns its folder, for use on PATH. */

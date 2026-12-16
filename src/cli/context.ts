@@ -1,7 +1,6 @@
 import { homedir } from 'node:os';
 import { isSea } from 'node:sea';
 import { text } from 'node:stream/consumers';
-import type { CommandContext } from '@stricli/core';
 import { jsonText } from '../core/util.ts';
 import { connectWebSocket, type Connect } from '../ha/socket.ts';
 import { createSshRunner, type SshRunner } from '../ha/ssh.ts';
@@ -12,14 +11,11 @@ import { readTokenInput } from '../local/token-input.ts';
 
 interface Output {
   readonly write: (text: string) => void;
-  readonly getColorDepth?: (env?: Readonly<Partial<Record<string, string>>>) => number;
 }
 
 interface ProcessOutput {
   readonly stdout: Output;
   readonly stderr: Output;
-  /** Lets stricli set the real process exit code. */
-  exitCode?: number | string | null;
   /** Replaces the token's value with `REDACTED` in everything written afterwards. */
   readonly scrubToken: (token: Secret) => void;
 }
@@ -43,7 +39,7 @@ export function tokenScrubbedOutput(streams: {
 }
 
 /** Injected so tests can fake everything outside a command's arguments. */
-export interface HactlContext extends CommandContext {
+export interface HactlContext {
   readonly process: ProcessOutput;
   readonly scrubToken: ProcessOutput['scrubToken'];
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -70,29 +66,8 @@ export interface HactlContext extends CommandContext {
 
 export function buildProcessContext(): HactlContext {
   const scrubbed = tokenScrubbedOutput({ stdout: process.stdout, stderr: process.stderr });
-  const stricliProcess = {
-    // Only TTY streams have getColorDepth; depth 1 keeps colors off when piped.
-    stdout: {
-      ...scrubbed.stdout,
-      getColorDepth: (env?: Readonly<Partial<Record<string, string>>>) =>
-        process.stdout.getColorDepth?.(env) ?? 1
-    },
-    stderr: {
-      ...scrubbed.stderr,
-      getColorDepth: (env?: Readonly<Partial<Record<string, string>>>) =>
-        process.stderr.getColorDepth?.(env) ?? 1
-    },
-    env: process.env,
-    scrubToken: scrubbed.scrubToken,
-    get exitCode() {
-      return process.exitCode ?? null;
-    },
-    set exitCode(code: number | string | null) {
-      process.exitCode = code;
-    }
-  };
   return {
-    process: stricliProcess,
+    process: scrubbed,
     scrubToken: scrubbed.scrubToken,
     env: process.env,
     cwd: process.cwd(),

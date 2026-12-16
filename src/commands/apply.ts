@@ -1,10 +1,11 @@
-import { buildCommand } from '@stricli/core';
-import { runApply, type ApplyFlags } from '../apply/apply.ts';
-import { capabilityTable } from '../cli/capabilities.ts';
+import type { Command } from '@commander-js/extra-typings';
+import { runApply } from '../apply/apply.ts';
+import { applyHelp, capabilityTable } from '../cli/capabilities.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
+import { checkKindHelp } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
-import { applyKinds, isApplyKind, targetId, writableKind, type ApplyKind } from '../kinds/index.ts';
+import { writableKinds } from '../kinds/index.ts';
 
 /** Parses an --if-hash value: the 64-digit hex SHA-256 a dry run or get printed, lowercased. */
 function parseHash(input: string): string {
@@ -14,17 +15,18 @@ function parseHash(input: string): string {
   return input.toLowerCase();
 }
 
-const parseKind = (input: string): ApplyKind => {
-  if (!isApplyKind(input)) {
-    throw new UsageError(`<kind> must be ${applyKinds.join(', ')}, not "${input}"`);
-  }
-  return input;
-};
-
-export const applyCommand = buildCommand<ApplyFlags, [ApplyKind, string?], HactlContext>({
-  docs: {
-    brief: 'Create, update or delete one Home Assistant item',
-    fullDescription:
+export function apply(parent: Command, ctx: HactlContext) {
+  const group = parent
+    .command('apply')
+    .usage('<kind> [id] [options]')
+    .option('--dry-run', 'Print the operation, hash, diff, issues and errors without writing')
+    .option('--if-hash <sha256>', 'Only write when the live hash still matches', parseHash)
+    .option('--file <path|->', 'Item as a YAML 1.2 or JSON mapping, or - for stdin')
+    .option('--dir <path>', 'Component source directory to mirror')
+    .option('--delete', 'Remove the item')
+    .option('--allow-unknown-refs', 'Write even when a referenced id does not exist')
+    .summary('Create, update or delete one Home Assistant item')
+    .description(
       page({
         notice: 'Most writes require an admin token. No automatic backup. Preview before writing.',
         examples: [
@@ -47,62 +49,33 @@ Replacement: like sync push, --file describes all managed settings. Omitted opti
 
 Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Deletes omit hash. Component changes add restartRequired; integration deletion adds requireRestart. Neither restarts HA.`
       }) +
-      '\n\n' +
-      capabilityTable()
-  },
-  parameters: {
-    flags: {
-      file: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Item as a YAML 1.2 or JSON mapping, or - for stdin',
-        placeholder: 'path|-'
-      },
-      dir: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Component source directory to mirror (component only)',
-        placeholder: 'path'
-      },
-      delete: { kind: 'boolean', optional: true, brief: 'Remove the item' },
-      dryRun: {
-        kind: 'boolean',
-        optional: true,
-        brief: 'Print the operation, hash, diff, issues and errors without writing'
-      },
-      ifHash: {
-        kind: 'parsed',
-        parse: parseHash,
-        optional: true,
-        brief: 'Only write when the live hash still matches',
-        placeholder: 'sha256'
-      },
-      allowUnknownRefs: {
-        kind: 'boolean',
-        optional: true,
-        brief: 'Write even when a referenced id does not exist'
-      }
-    },
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        {
-          brief: `Item kind: ${applyKinds.join(', ')}`,
-          placeholder: 'kind',
-          parse: parseKind
-        },
-        {
-          brief: 'Required except for singleton kinds',
-          placeholder: 'id',
-          parse: String,
-          optional: true
-        }
-      ]
+        '\n\n' +
+        capabilityTable()
+    );
+  checkKindHelp(group, 'apply');
+  group.action(() => {
+    throw new UsageError('apply requires a kind', 'See hactl apply --help.');
+  });
+  for (const kind of writableKinds) {
+    const { name, write, singleton } = kind;
+    const { brief, fullDescription } = applyHelp(kind);
+    const command = group.command(name).summary(brief).description(fullDescription);
+    // The parent parses flags on either side of the kind; show only relevant options here.
+    for (const option of group.options) {
+      const key = option.attributeName();
+      if (
+        key === 'dryRun' ||
+        key === 'ifHash' ||
+        key === write.input.type ||
+        (key === 'delete' && write.canDelete) ||
+        (key === 'allowUnknownRefs' && write.input.type !== 'none')
+      )
+        command.addOption(option);
     }
-  },
-  async func(this: HactlContext, flags, kind, id) {
-    printJson(this, await runApply(this, flags, kind, targetId(writableKind(kind), id)));
+    async function execute(id: string) {
+      printJson(ctx, await runApply(ctx, group.opts(), name, id));
+    }
+    if (singleton) command.action(() => execute(singleton.id));
+    else command.argument('<id>', 'Item ID').action(execute);
   }
-});
+}

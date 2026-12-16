@@ -51,26 +51,24 @@ export function pullHelp(name: SyncKind) {
     .filter(Boolean)
     .join('\n\n');
   return {
-    flags: ['dryRun', 'force'],
-    text: `Export one ${name} to the workspace
-
-Usage: hactl sync pull ${name}${singleton ? '' : ' <id>'} [--dry-run] [--force]
-
-${page({ examples: [`${command} --dry-run`, command], notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`, details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}` })}`
+    brief: `Export one ${name} to the workspace`,
+    fullDescription: page({
+      examples: [`${command} --dry-run`, command],
+      notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`,
+      details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}`
+    })
   };
 }
 
 export function applyHelp({ name, plural, write, singleton }: Writable) {
   const { input, canCreate, canDelete, exampleId } = write;
-  const flags = ['dryRun', 'ifHash'];
+
   const actions = [];
   if (canCreate) actions.push('create');
   if (input.type !== 'none') {
     actions.push('update');
-    flags.push(input.type, 'allowUnknownRefs');
   }
   if (canDelete) {
-    flags.push('delete');
     actions.push('delete');
   }
   const argument =
@@ -94,11 +92,13 @@ Preview: operation, kind, id, live hash (if present), diff, issues and any valid
 
 Write: operation, kind, id, verified and the resulting hash unless deleted. A stale --if-hash blocks changes with conflict. See hactl apply --help for shared checks and failures.`;
   return {
-    flags,
-    text: `Apply ${name}: ${actions.join(', ')}
-
-Usage: hactl apply ${name}${singleton ? '' : ' <id>'} ${[input.type === 'file' ? '--file <path|->' : input.type === 'dir' ? '--dir <path>' : '', canDelete ? '--delete' : ''].filter(Boolean).join(' | ')} [options]
-
-${page({ examples: [example], notice: write.usesSsh ? 'Requires SSH. A mirror removes omitted files.' : 'Use an admin token. Without --dry-run this changes Home Assistant.', details })}`
+    brief: `Apply ${name}: ${actions.join(', ')}`,
+    fullDescription: page({
+      examples: [example],
+      notice: write.usesSsh
+        ? 'Requires SSH. A mirror removes omitted files.'
+        : 'Use an admin token. Without --dry-run this changes Home Assistant.',
+      details
+    })
   };
 }

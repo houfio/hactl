@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import pkg from '../package.json' with { type: 'json' };
-import { hactl, tempDir } from './helpers.ts';
+import { hactl, setup, tempDir } from './helpers.ts';
 
 test('a reader closing standard output early does not crash the process', async () => {
   const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
@@ -36,21 +36,20 @@ test('a credential-like context name does not hide the field that failed validat
       home: await tempDir()
     }
   );
-  assert.equal(result.exitCode, -4);
+  assert.equal(result.exitCode, 252);
   assert.match(result.stderr, /^usage_error: invalid context "secret-lab": url must be /);
 });
 
-// The test process keeps stricli's negative codes; a shell sees -4 as 252 and -5 as 251.
 test('command failures preserve exit codes, diagnostics and applicable hints', async () => {
   const home = await tempDir();
   const cases = [
-    [['nope'], -5, /^usage_error: /],
-    [['ctx', 'describe', 'a'], -5, /^usage_error: /],
-    [['ctx', 'list', '--nope'], -4, /^usage_error: /, /hint: /],
-    [['ctx', 'list', '--context', 'home-b'], -4, /^usage_error: /],
-    [['ctx', 'set', 'a', '--install', 'nope'], -4, /^usage_error: /],
-    [['ctx', 'set', 'a'], -4, /^usage_error: /],
-    [['ctx', 'delete', 'Home_B'], -4, /^usage_error: invalid context name "Home_B"/],
+    [['nope'], 251, /^usage_error: /],
+    [['ctx', 'describe', 'a'], 251, /^usage_error: /],
+    [['ctx', 'list', '--nope'], 252, /^usage_error: /, /hint: /],
+    [['ctx', 'list', '--context', 'home-b'], 252, /^usage_error: /],
+    [['ctx', 'set', 'a', '--install', 'nope'], 252, /^usage_error: /],
+    [['ctx', 'set', 'a'], 252, /^usage_error: /],
+    [['ctx', 'delete', 'Home_B'], 252, /^usage_error: invalid context name "Home_B"/],
     [['ctx', 'delete', 'nope'], 1, /^context_not_found: /, /hint: /]
   ] as const;
   await Promise.all(
@@ -65,6 +64,30 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
       }
     })
   );
+});
+
+test('bad switches and repeated single-value inputs fail before connecting', async () => {
+  const { run, ha } = await setup();
+  const hash = '1'.repeat(64);
+  const cases = [
+    ['apply', 'energy', '--file', '--dry-run'],
+    ['apply', 'energy', '--file', '--help'],
+    ['apply', '--file', '-', 'energy', '--file', '-'],
+    ['apply', 'energy', '--file', '-', '--if-hash', hash, '--if-hash', hash],
+    ['apply', 'energy', '--file', '-', '--dry-run=false'],
+    ['get', 'entities', '--no-count'],
+    ['sync', 'push', '--force', '--force'],
+    ['sync', 'pull', 'all']
+  ];
+  await Promise.all(
+    cases.map(async (args) => {
+      const result = await run(args, '{}');
+      assert.equal(result.exitCode, 252, args.join(' '));
+      assert.match(result.stderr, /^usage_error:/);
+      assert.equal(result.stdout, '');
+    })
+  );
+  assert.deepEqual(ha.urls, []);
 });
 
 test('apply help states the special write rules', async () => {

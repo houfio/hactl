@@ -1,27 +1,7 @@
-import { buildRouteMap } from '@stricli/core';
-import type { HactlContext } from '../../cli/context.ts';
-import { deleteCommand } from './delete.ts';
-import { listCommand } from './list.ts';
-import { setCommand } from './set.ts';
-import { tokenSetCommand } from './token-set.ts';
-import { useCommand } from './use.ts';
-import { verifyCommand } from './verify.ts';
-
-export const ctxRoutes = buildRouteMap<
-  'list' | 'use' | 'set' | 'delete' | 'token-set' | 'verify',
-  HactlContext
->({
-  routes: {
-    list: listCommand,
-    use: useCommand,
-    set: setCommand,
-    delete: deleteCommand,
-    'token-set': tokenSetCommand,
-    verify: verifyCommand
-  },
-  docs: {
-    brief: 'Manage Home Assistant connection profiles',
-    fullDescription: `A context is a saved connection. Check selection with hactl ctx list.
+import type { Command } from '@commander-js/extra-typings';
+export function profilesCommand(parent: Command) {
+  return parent.command('ctx').summary('Manage Home Assistant connection profiles')
+    .description(`A context is a saved connection. Check selection with hactl ctx list.
 
 Set up Home Assistant OS
   hactl ctx set home --url https://ha.example.com --install haos
@@ -49,6 +29,5 @@ Headless use
   is required. Protect the environment; hactl strips the token from child tools.
 
 JSON profiles include name, url, install (type and Docker container), optional
-ssh and token status. See hactl ctx list --help for active selection fields.`
-  }
-});
+ssh and token status. See hactl ctx list --help for active selection fields.`);
+}

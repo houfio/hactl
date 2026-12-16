@@ -1,17 +1,19 @@
-import { buildCommand } from '@stricli/core';
+import type { Command } from '@commander-js/extra-typings';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { renderTemplate, renderSeconds, answerMs } from '../operations/template.ts';
 
-export const templateCommand = buildCommand<{}, [string], HactlContext>({
-  docs: {
-    brief: 'Render a Jinja template on Home Assistant',
-    fullDescription: page({
-      examples: [
-        `hactl template "{{ states('sensor.outside_temperature') }}"`,
-        `hactl template - < sensor.jinja`
-      ],
-      details: `Read a template from the argument or use - for stdin. Empty input is invalid. Templates cannot call services.
+export function registerTemplate(parent: Command, ctx: HactlContext) {
+  parent
+    .command('template')
+    .summary('Render a Jinja template on Home Assistant')
+    .description(
+      page({
+        examples: [
+          `hactl template "{{ states('sensor.outside_temperature') }}"`,
+          `hactl template - < sensor.jinja`
+        ],
+        details: `Read a template from the argument or use - for stdin. Empty input is invalid. Templates cannot call services.
 
 Output: a string is printed as text with a final newline if needed. An empty
 string prints nothing. Other results, such as a number, boolean, list or
@@ -29,26 +31,19 @@ template slows Home Assistant while it runs.
 
 Results print as Home Assistant renders them; a template that reads states can
 print their values, credentials included.`
-    })
-  },
-  parameters: {
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        { brief: 'Jinja template, or - for standard input', placeholder: 'template', parse: String }
-      ]
-    }
-  },
-  async func(_flags, argument) {
-    const template = argument === '-' ? await this.readStdin() : argument;
-    const { result, warnings } = await renderTemplate(this, template);
-    for (const warning of warnings) {
-      this.process.stderr.write(`warning: ${warning}\n`);
-    }
-    if (typeof result !== 'string') {
-      printJson(this, result);
-    } else if (result !== '') {
-      this.process.stdout.write(result.endsWith('\n') ? result : `${result}\n`);
-    }
-  }
-});
+      })
+    )
+    .argument('<template>', 'Jinja template, or - for standard input')
+    .action(async (argument) => {
+      const template = argument === '-' ? await ctx.readStdin() : argument;
+      const { result, warnings } = await renderTemplate(ctx, template);
+      for (const warning of warnings) {
+        ctx.process.stderr.write(`warning: ${warning}\n`);
+      }
+      if (typeof result !== 'string') {
+        printJson(ctx, result);
+      } else if (result !== '') {
+        ctx.process.stdout.write(result.endsWith('\n') ? result : `${result}\n`);
+      }
+    });
+}

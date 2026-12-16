@@ -1,15 +1,16 @@
-import { buildCommand } from '@stricli/core';
-import type { HactlContext } from '../cli/context.ts';
-import { printJson } from '../cli/context.ts';
+import type { Command } from '@commander-js/extra-typings';
+import { type HactlContext, printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { overview } from '../operations/overview.ts';
 
-export const overviewCommand = buildCommand<{}, [], HactlContext>({
-  docs: {
-    brief: 'Print a read-only summary of the instance',
-    fullDescription: page({
-      examples: [`hactl overview`],
-      details: `JSON: version, state and counts for entities with a state, devices, areas, floors, labels and services.
+export function registerOverview(parent: Command, ctx: HactlContext) {
+  parent
+    .command('overview')
+    .summary('Print a read-only summary of the instance')
+    .description(
+      page({
+        examples: [`hactl overview`],
+        details: `JSON: version, state and counts for entities with a state, devices, areas, floors, labels and services.
 
 domains: total per domain plus nonzero unavailable and unknown counts, sorted by domain.
 
@@ -18,10 +19,9 @@ unhealthyIntegrations: entries neither loaded nor manually disabled, sorted by I
 repairs: non-ignored total and bySeverity counts when available. Missing severity counts as warning.
 
 Denied, missing or unsupported integration and repair reads omit the corresponding section and add integrations or repairs to unavailable. Other errors stop the command. Try hactl get entities --state unavailable or hactl logs.`
-    })
-  },
-  parameters: {},
-  async func() {
-    printJson(this, await overview(this));
-  }
-});
+      })
+    )
+    .action(async () => {
+      printJson(ctx, await overview(ctx));
+    });
+}

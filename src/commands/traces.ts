@@ -1,23 +1,21 @@
-import { buildCommand } from '@stricli/core';
+import type { Command } from '@commander-js/extra-typings';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
-import { readTraces, type TraceFlags } from '../operations/traces.ts';
+import { readTraces } from '../operations/traces.ts';
 
-export const tracesCommand = buildCommand<
-  TraceFlags,
-  [string | undefined, string | undefined],
-  HactlContext
->({
-  docs: {
-    brief: 'Read automation and script runs',
-    fullDescription: page({
-      notice: `Use the entity ID, not the editor config ID. Requires an admin token. Stored variables can contain credentials.`,
-      examples: [
-        `hactl traces automation.evening`,
-        `hactl traces automation.evening last --summary`,
-        `hactl traces --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
-      ],
-      details: `With an entity ID, prints the runs Home Assistant stored for that automation or
+export function registerTraces(parent: Command, ctx: HactlContext) {
+  parent
+    .command('traces')
+    .summary('Read automation and script runs')
+    .description(
+      page({
+        notice: `Use the entity ID, not the editor config ID. Requires an admin token. Stored variables can contain credentials.`,
+        examples: [
+          `hactl traces automation.evening`,
+          `hactl traces automation.evening last --summary`,
+          `hactl traces --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
+        ],
+        details: `With an entity ID, prints the runs Home Assistant stored for that automation or
 script as a JSON array, oldest first, or []. Each run has "run", "start" and
 "state", plus "finish", "execution", "trigger", "lastStep", "error" and
 "notTriggered" when recorded. With <run> or last (the newest run), prints one
@@ -42,42 +40,13 @@ has no registry entry and no traces, failing not_found. An entity in another
 domain is a usage_error. An unknown entity, run or context is not_found.
 
 Access denied: ha_error. No answer within 10 seconds: timeout.`
-    })
-  },
-  parameters: {
-    flags: {
-      summary: {
-        kind: 'boolean',
-        optional: true,
-        brief: 'Keep run metadata and only the final step and steps with errors'
-      },
-      context: {
-        kind: 'parsed',
-        parse: String,
-        optional: true,
-        brief: 'Print the run for this Home Assistant event context ID',
-        placeholder: 'id'
-      }
-    },
-    positional: {
-      kind: 'tuple',
-      parameters: [
-        {
-          brief: 'An automation.* or script.* entity ID',
-          placeholder: 'id',
-          parse: String,
-          optional: true
-        },
-        {
-          brief: 'A run ID from the listing, or last',
-          placeholder: 'run',
-          parse: String,
-          optional: true
-        }
-      ]
-    }
-  },
-  async func(flags, id, run) {
-    printJson(this, await readTraces(this, flags, id, run));
-  }
-});
+      })
+    )
+    .argument('[id]', 'An automation.* or script.* entity ID')
+    .argument('[run]', 'A run ID from the listing, or last')
+    .option('--summary', 'Keep run metadata and only the final step and steps with errors')
+    .option('--context <id>', 'Print the run for this Home Assistant event context ID')
+    .action(async (id, run, flags) => {
+      printJson(ctx, await readTraces(ctx, flags, id, run));
+    });
+}

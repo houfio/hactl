@@ -1,21 +1,23 @@
-import { buildCommand } from '@stricli/core';
+import type { Command } from '@commander-js/extra-typings';
 import type { HactlContext } from '../cli/context.ts';
-import { positiveInteger, targetFlag } from '../cli/flags.ts';
+import { collect, positiveInteger } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { parseDuration } from '../core/window.ts';
-import { watch, type WatchFlags } from '../operations/watch.ts';
+import { watch } from '../operations/watch.ts';
 
-export const watchCommand = buildCommand<WatchFlags, [], HactlContext>({
-  docs: {
-    brief: 'Stream live events as one JSON line each',
-    fullDescription: page({
-      notice: `Streams NDJSON until Ctrl+C or a closed pipe. Bound it with --count, --timeout or --until.`,
-      examples: [
-        `hactl watch --count 5`,
-        `hactl watch --entity light.desk --until on --timeout 1m`,
-        `hactl watch --event automation_triggered --count 1`
-      ],
-      details: `Without --event it streams state_changed. Each line is
+export function registerWatch(parent: Command, ctx: HactlContext) {
+  parent
+    .command('watch')
+    .summary('Stream live events as one JSON line each')
+    .description(
+      page({
+        notice: `Streams NDJSON until Ctrl+C or a closed pipe. Bound it with --count, --timeout or --until.`,
+        examples: [
+          `hactl watch --count 5`,
+          `hactl watch --entity light.desk --until on --timeout 1m`,
+          `hactl watch --event automation_triggered --count 1`
+        ],
+        details: `Without --event it streams state_changed. Each line is
 { "time", "id", "from", "state", "attributes", "context", "parentContext" },
 omitting fields with no value. "from" is the previous state. When both states
 exist, "attributes" holds only the keys that changed (a removed key is null).
@@ -42,55 +44,35 @@ timeout. Printed lines are kept.
 A lost connection fails with unreachable. Watch does not reconnect. A line's
 "context" can be passed to \`hactl logbook --context\` or
 \`hactl traces --context\`.`
-    })
-  },
-  parameters: {
-    flags: {
-      event: {
-        kind: 'parsed',
-        brief: 'Stream this event type instead of state_changed',
-        parse: String,
-        placeholder: 'type',
-        optional: true
-      },
-      entity: targetFlag('Entity ID to watch (repeatable)', 'entity_id'),
-      device: targetFlag('Watch entities of this device (repeatable)', 'device_id'),
-      domain: targetFlag('Domain of entities to watch (repeatable)', 'domain'),
-      area: targetFlag('Watch entities in this area (repeatable)', 'area_id'),
-      floor: targetFlag('Watch entities on this floor (repeatable)', 'floor_id'),
-      label: targetFlag('Watch entities with this label (repeatable)', 'label_id'),
-      count: {
-        kind: 'parsed',
-        brief: 'Stop after this many printed lines (positive whole number)',
-        parse: positiveInteger('--count'),
-        placeholder: 'n',
-        optional: true
-      },
-      timeout: {
-        kind: 'parsed',
-        brief: 'Stop after a positive duration in s, m, h or d, such as 30s',
-        parse: (input: string) => ({ ms: parseDuration('--timeout', input), text: input }),
-        placeholder: 'duration',
-        optional: true
-      },
-      until: {
-        kind: 'parsed',
-        brief: 'Stop successfully when a covered entity reaches this state',
-        parse: String,
-        placeholder: 'state',
-        optional: true
+      })
+    )
+    .option('--event <type>', 'Stream this event type instead of state_changed')
+    .option('--entity <entity_id>', 'Entity ID to watch (repeatable)', collect)
+    .option('--device <device_id>', 'Watch entities of this device (repeatable)', collect)
+    .option('--domain <domain>', 'Domain of entities to watch (repeatable)', collect)
+    .option('--area <area_id>', 'Watch entities in this area (repeatable)', collect)
+    .option('--floor <floor_id>', 'Watch entities on this floor (repeatable)', collect)
+    .option('--label <label_id>', 'Watch entities with this label (repeatable)', collect)
+    .option(
+      '--count <n>',
+      'Stop after this many printed lines (positive whole number)',
+      positiveInteger('--count')
+    )
+    .option(
+      '--timeout <duration>',
+      'Stop after a positive duration in s, m, h or d, such as 30s',
+      (input: string) => ({ ms: parseDuration('--timeout', input), text: input })
+    )
+    .option('--until <state>', 'Stop successfully when a covered entity reaches this state')
+    .action(async (flags) => {
+      const interrupted = Promise.withResolvers<void>();
+      const off = ctx.onInterrupt(() => interrupted.resolve());
+      try {
+        await watch(ctx, flags, Promise.race([ctx.stdoutClosed(), interrupted.promise]), (event) =>
+          ctx.process.stdout.write(`${JSON.stringify(event)}\n`)
+        );
+      } finally {
+        off();
       }
-    }
-  },
-  async func(this: HactlContext, flags) {
-    const interrupted = Promise.withResolvers<void>();
-    const off = this.onInterrupt(() => interrupted.resolve());
-    try {
-      await watch(this, flags, Promise.race([this.stdoutClosed(), interrupted.promise]), (event) =>
-        this.process.stdout.write(`${JSON.stringify(event)}\n`)
-      );
-    } finally {
-      off();
-    }
-  }
-});
+    });
+}

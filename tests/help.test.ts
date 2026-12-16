@@ -1,16 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildApplication, run, type Command, type RouteMap } from '@stricli/core';
-import { app } from '../src/cli/app.ts';
+import { app, run } from '../src/cli/app.ts';
 import type { HactlContext } from '../src/cli/context.ts';
 import { errorMeanings } from '../src/cli/diagnostics.ts';
 import { writableKinds, syncKinds, syncKind } from '../src/kinds/index.ts';
 import { itemPath, validId } from '../src/sync/workspace.ts';
 import { hactl, tempDir } from './helpers.ts';
 
-type Target = Command<HactlContext> | RouteMap<HactlContext>;
+type Target = ReturnType<typeof app>['commands'][number];
 
-async function offline(args: string[], application = app) {
+async function offline(args: string[], inert = false) {
   let stdout = '',
     stderr = '';
   const process: HactlContext['process'] = {
@@ -33,8 +32,16 @@ async function offline(args: string[], application = app) {
       return target.process;
     }
   });
-  await run(application, args, context);
-  assert.equal(process.exitCode, 0, `${args.join(' ')}: ${stderr}`);
+  const root = app(context);
+  if (inert) {
+    function neutralize(t: Target) {
+      t.action(() => {});
+      t.commands.forEach(neutralize);
+    }
+    neutralize(root);
+  }
+  const exitCode = await run(args, context, root);
+  assert.equal(exitCode, 0, `${args.join(' ')}: ${stderr}`);
   assert.equal(stderr, '');
   return stdout;
 }
@@ -46,18 +53,7 @@ async function parseExample(line: string) {
       .match(/"[^"]*"|'[^']*'|\S+/g)
       ?.map((w) => w.replace(/^(['"])(.*)\1$/, '$2')) ?? [];
   assert.equal(words.shift(), 'hactl');
-  let target: Target = app.root;
-  while ('getAllEntries' in target) {
-    const next: Target | undefined = target.getRoutingTargetForInput(words.shift() ?? '');
-    assert.ok(next, line);
-    target = next;
-  }
-  const inert = buildApplication<HactlContext>(
-    { ...target, loader: async () => () => {} },
-    app.config,
-    app.integrations
-  );
-  await offline(words, inert);
+  await offline(words, true);
 }
 
 function checkPage(target: Target, path: string[], check?: (text: string) => void) {
@@ -65,40 +61,43 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
     const output = await offline([...path, '--help']);
     check?.(output);
     for (const line of output.split('\n')) assert.ok(line.length <= 80, line);
-    if ('getAllEntries' in target) {
-      assert.equal(await offline(path), output);
-      for (const child of target.getAllEntries())
-        assert.ok(output.includes(child.name.original), child.name.original);
+    if (target.commands.length) {
+      if (!['apply', 'sync pull'].includes(path.join(' ')))
+        assert.equal(await offline(path), output);
+      for (const child of target.commands) assert.ok(output.includes(child.name()), child.name());
     } else {
       const screen = output.split('\n').slice(0, 24).join('\n');
       assert.match(screen, /Usage: hactl /);
       assert.match(screen, /Examples\n  hactl /);
-      if (target.parameters.flags?.['dryRun'])
+      if (target.options.some((o) => o.long === '--dry-run'))
         assert.match(screen, /Examples\n  hactl .*--dry-run/);
     }
     const examples = output.match(/^  hactl [^\n]+$/gm) ?? [];
     await Promise.all(examples.filter((line) => !line.trim().includes('  ')).map(parseExample));
   });
-  if ('getAllEntries' in target) {
-    for (const entry of target.getAllEntries())
-      checkPage(entry.target, [...path, entry.name.original]);
-  } else if (path.join(' ') === 'apply') {
-    for (const { name, plural, write, singleton } of writableKinds) {
-      checkPage(target, [...path, name], (text) => {
-        assert.ok(text.includes(`hactl get ${plural}`));
-        if (singleton) assert.ok(text.includes(`apply ${name} --file`));
-        else assert.ok(text.includes(`${write.exampleId} `));
-        assert.equal(text.includes('--file'), write.input.type === 'file');
-        assert.equal(text.includes('--dir'), write.input.type === 'dir');
-        assert.equal(text.includes('--delete'), write.canDelete);
-        if (write.usesSsh) assert.match(text, /SSH/);
-      });
-    }
-  } else if (path.join(' ') === 'sync pull') {
-    for (const kind of syncKinds) checkPage(target, [...path, kind]);
+  for (const child of target.commands) {
+    const kind =
+      path.join(' ') === 'apply' ? writableKinds.find((k) => k.name === child.name()) : undefined;
+    checkPage(
+      child,
+      [...path, child.name()],
+      kind
+        ? (text) => {
+            const { plural, name, write, singleton } = kind;
+
+            assert.ok(text.includes(`hactl get ${plural}`));
+            if (singleton) assert.ok(text.includes(`apply ${name} --file`));
+            else assert.ok(text.includes(`${write.exampleId} `));
+            assert.equal(text.includes('--file'), write.input.type === 'file');
+            assert.equal(text.includes('--dir'), write.input.type === 'dir');
+            assert.equal(text.includes('--delete'), write.canDelete);
+            if (write.usesSsh) assert.match(text, /SSH/);
+          }
+        : undefined
+    );
   }
 }
-checkPage(app.root, []);
+checkPage(app({} as HactlContext), []);
 
 test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) => (await offline([...path, '-h'])).replace(/\s+/g, ' ');
@@ -255,7 +254,7 @@ test('pull help follows the workspace contract and fails offline for unsupported
     ['service', 'integration', 'missing'].map(async (name) => {
       const result = await hactl(['sync', 'pull', name, '--help'], { home });
       assert.equal(result.stdout, '');
-      assert.equal(result.exitCode, -4);
+      assert.equal(result.exitCode, 252);
       assert.match(result.stderr, /^usage_error: .*\nhint: See hactl sync pull --help/);
       assert.ok(result.stderr.includes(name));
     })
@@ -271,7 +270,7 @@ test('help respects escaped arguments and does not mistake a flag value for a ki
   for (const result of await Promise.all(
     ['service', 'imaginary'].map((kind) => hactl(['apply', kind, '--help'], { home }))
   )) {
-    assert.equal(result.exitCode, -4);
+    assert.equal(result.exitCode, 252);
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /^usage_error: .*\nhint: See hactl apply --help/);
   }

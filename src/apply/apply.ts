@@ -295,7 +295,6 @@ export async function runApply(
   name: ApplyKind,
   id: string
 ) {
-  // The positional parser validated `name` with isApplyKind.
   const kind = writableKind(name);
   checkFlags(kind, flags, id);
   kind.write.checkId(id);

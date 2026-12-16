@@ -65,7 +65,7 @@ hactl apply entity light.kitchen --file kitchen.json --dry-run
 
 ## Scripts and agents
 
-Use `hactl --help-all` for the full command and error reference. For headless
+Use `hactl --help-all` for the error reference. For headless
 runs, set `HACTL_CONTEXT` to a saved connection and inject `HACTL_TOKEN` from
 your secret store. Check `hactl ctx list` before writing.
 

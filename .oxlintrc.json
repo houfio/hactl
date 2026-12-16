@@ -17,7 +17,7 @@
         "no-restricted-imports": [
           "error",
           {
-            "patterns": ["@stricli/*", "**/commands/**", "**/cli/**", "**/cli.ts"]
+            "patterns": ["commander", "@commander-js/*", "**/commands/**", "**/cli/**", "**/cli.ts"]
           }
         ]
       }
@@ -29,7 +29,8 @@
           "error",
           {
             "patterns": [
-              "@stricli/*",
+              "commander",
+              "@commander-js/*",
               "**/commands/**",
               "**/cli/**",
               "**/cli.ts",

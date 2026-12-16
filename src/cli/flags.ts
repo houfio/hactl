@@ -1,7 +1,13 @@
-import type { TypedPositionalParameter } from '@stricli/core';
+import type { CommandUnknownOpts } from '@commander-js/extra-typings';
 import { UsageError } from '../core/errors.ts';
-import { parseContextName } from '../local/contexts.ts';
-import type { HactlContext } from './context.ts';
+
+export function checkKindHelp(group: CommandUnknownOpts, path: string) {
+  group.on('beforeHelp', () => {
+    const kind = group.args[0];
+    if (kind && !kind.startsWith('-'))
+      throw new UsageError(`Unsupported kind "${kind}"`, `See hactl ${path} --help.`);
+  });
+}
 
 export const positiveInteger = (flag: string) => (input: string) => {
   const value = Number(input);
@@ -11,19 +17,4 @@ export const positiveInteger = (flag: string) => (input: string) => {
   return value;
 };
 
-export const targetFlag = (brief: string, placeholder = 'id') =>
-  ({ kind: 'parsed', variadic: true, brief, parse: String, placeholder, optional: true }) as const;
-
-const timeFlag = (brief: string) =>
-  ({ kind: 'parsed', parse: String, optional: true, brief, placeholder: 'time' }) as const;
-
-export const windowFlags = {
-  since: timeFlag('Window start: duration, date or date-time (default one hour before the end)'),
-  until: timeFlag('Window end: duration, date or date-time (default now)')
-};
-
-export const contextNameParameter: TypedPositionalParameter<string, HactlContext> = {
-  brief: 'Context name',
-  placeholder: 'name',
-  parse: parseContextName
-};
+export const collect = (value: string, previous: string[] = []) => [...previous, value];

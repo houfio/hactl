@@ -57,11 +57,6 @@ export const writableKinds = kinds.filter(
 );
 const byApplyOrder = writableKinds.toSorted((a, b) => a.write.order - b.write.order);
 
-export const applyKinds = byApplyOrder.map((kind) => kind.name);
-
-export const isApplyKind = (kind: string): kind is ApplyKind =>
-  applyKinds.some((name) => name === kind);
-
 /** The writable kind of a validated `ApplyKind` name; throws on an unknown one. */
 export function writableKind(name: ApplyKind): Writable {
   const kind = writableKinds.find((item) => item.name === name);
