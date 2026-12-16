@@ -8,7 +8,7 @@ An entity document containing only an area currently keeps aliases under `apply`
 
 - Establish one rule for file-based writes: make the resource look like the document. Keep HA-owned fields outside that contract.
 - **BREAKING**: standalone area, floor, label, entity and device writes stop inheriting omitted metadata. Require names on named registry records. Show every reset in previews, including when renaming an entity.
-- Document how to export, edit and preview complete files before upgrading scripts. No merge flag or lock migration.
+- Export a writable JSON document via `get <plural> <id> --config` without a workspace. Document export, edit and preview before upgrading scripts. No merge flag or lock migration.
 
 ## Capabilities
 
@@ -20,7 +20,7 @@ None.
 
 - `apply`: desired-state contract, registry defaults, required fields and identity.
 - `git-sync`: reference the same contract without allowing entity renames in files.
-- `cli`: replace partial-edit guidance with safe replacement examples.
+- `cli`: editable export and safe replacement examples.
 
 ## Impact
 

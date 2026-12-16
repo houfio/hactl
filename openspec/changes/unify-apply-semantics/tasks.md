@@ -8,6 +8,7 @@
 
 ## 2. Verify and communicate the break
 
+- [ ] 2.0 Add editable `get --config` for all document writers, rejecting incompatible modes before connecting. Verify export-to-apply no-ops and isolation from HA-owned fields.
 - [ ] 2.1 Replace omission-preserves tests with apply/push parity checks across different starting states. Exercise omitted versus null fields, `{}`, required names, user flags, entity rename previews and unchanged v1 round trips.
 - [ ] 2.2 Revise offline help, README and release guidance. Demonstrate export, edit, preview and guarded replacement. Check example parsing and remove partial-update promises.
 - [ ] 2.3 Run `npm run check` and strict OpenSpec validation. Verify source/bundle parity and real disposable registry edits, read-back, second-run no-op, unchanged lock format and preserved HA-owned metadata. Record source/test growth and any blocked checks.

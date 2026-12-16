@@ -45,3 +45,7 @@ For `area`, `floor` and `label`, the file SHALL hold the writable fields of `get
 #### Scenario: Clear device overrides
 - **WHEN** applying `{}` to an existing device
 - **THEN** clear the user's name, area, labels and disable override without modifying integration-provided details
+
+#### Scenario: Integration-owned restriction
+- **WHEN** exporting and updating unrelated metadata on an entity hidden or disabled by HA rather than a user
+- **THEN** omit those reasons from user settings, never send a reset for them and reject attempts to take ownership with `conflict`
