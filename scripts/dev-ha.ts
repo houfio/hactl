@@ -324,7 +324,7 @@ async function main(action: 'up' | 'down', keyPath: string | undefined): Promise
   }
   if (currentImage !== image) {
     docker('create', '--name', name, '--publish', '127.0.0.1::8123', '--volume', '/config', image);
-    docker('cp', join(root, 'scripts/dev-ha.yaml'), `${name}:/config/configuration.yaml`);
+    docker('cp', `${join(root, 'scripts/dev-ha')}/.`, `${name}:/config`);
   }
   if (currentImage !== image || state !== 'running') docker('start', name);
   await ensureSidecar(key);
