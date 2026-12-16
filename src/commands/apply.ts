@@ -43,7 +43,9 @@ Unknown literal references appear in issues and block writes with not_found unle
 
 Guard: pass the preview hash to --if-hash. A missing or changed target blocks a change with conflict. It does not guard no-ops or prevent edits between the read and write. Hashes use SHA-256 of canonical file JSON or the sorted component manifest.
 
-Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Registry edits merge supplied fields; sync push replaces the record. Changes are read back; mismatches fail with ha_error. Deletes omit hash. Component changes add restartRequired; integration deletion adds requireRestart. Neither restarts HA.`
+Replacement: like sync push, --file describes all managed settings. Omitted optional fields reset, not merge. Export first with hactl get <plural> <id> --config, then edit and preview.
+
+Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Deletes omit hash. Component changes add restartRequired; integration deletion adds requireRestart. Neither restarts HA.`
       }) +
       '\n\n' +
       capabilityTable()

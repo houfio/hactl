@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
 import { configHash, formDiff, type Reference } from '../apply/store.ts';
 import type { Desired, LiveRead, PresentLive } from '../apply/types.ts';
@@ -77,34 +78,15 @@ const listRead: Record<RegistryKind, ReadName> = {
 const listOf = (session: HaSession, kind: RegistryKind) =>
   readHa(session, listRead[kind]) as Promise<readonly RawRecord[]>;
 
-/** The value a sync file assigns to a field it omits: cleared. */
-const clearedField = (field: FieldDef): unknown => {
-  switch (field.type) {
-    case 'list':
-      return [];
-    case 'bool':
-      return false;
-    case 'text':
-    case 'int':
-      return null;
+function entityFileInput(input: Record<string, unknown>, path: string) {
+  if ('entityId' in input) {
+    throw new ConfigError(
+      `"${path}" sets entityId, which sync files cannot rename`,
+      'Rename the entity in Home Assistant or with `hactl apply entity`, then run `hactl sync pull`.'
+    );
   }
-};
-
-/** Sync files describe the whole record: an omitted field means cleared, `entityId` is refused. */
-const registryFileInput =
-  (kind: RegistryKind) =>
-  (input: Record<string, unknown>, path: string): Record<string, unknown> => {
-    if (kind === 'entity' && 'entityId' in input) {
-      throw new ConfigError(
-        `"${path}" sets entityId, which sync files cannot rename`,
-        'Rename the entity in Home Assistant or with `hactl apply entity`, then run `hactl sync pull`.'
-      );
-    }
-    return {
-      ...Object.fromEntries(fieldDefs[kind].map((field) => [field.file, clearedField(field)])),
-      ...input
-    };
-  };
+  return input;
+}
 
 const entityTracking = {
   stableId: (live: PresentLive): string => String((live.raw as RawRecord)['id']),
@@ -128,11 +110,11 @@ export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
   folder: folders[kind],
   representation: `Registry metadata as YAML (${fieldDefs[kind].map((field) => field.file).join(', ')}). Push replaces the record: omitted fields are cleared.`,
   order,
-  fileInput: registryFileInput(kind),
   ...(creatable.has(kind) ? { provides: (id: string) => [{ kind, id }] } : {}),
   ...(kind === 'device' || kind === 'entity' ? { keep: true as const } : {}),
   ...(kind === 'entity'
     ? {
+        fileInput: entityFileInput,
         tracking: entityTracking,
         awaitsEntities: true as const,
         notFoundHint: 'only entities with a unique ID have registry metadata'
@@ -140,7 +122,15 @@ export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
     : {})
 });
 
-/** The stored record in file form: the fields `get` prints for one item except `id`. */
+function registryList(kind: RegistryKind, field: string, raw: unknown) {
+  const values = Array.isArray(raw)
+    ? raw.filter((item): item is string => typeof item === 'string')
+    : [];
+  const items = field === 'aliases' ? values.map((value) => value.trim()).filter(Boolean) : values;
+  // HA preserves entity alias order but stores other registry lists as sets.
+  return kind === 'entity' && field === 'aliases' ? items : [...new Set(items)].sort();
+}
+
 const fileForm = (kind: RegistryKind, record: RawRecord): Record<string, unknown> =>
   compact(
     Object.fromEntries(
@@ -152,12 +142,9 @@ const fileForm = (kind: RegistryKind, record: RawRecord): Record<string, unknown
           case 'int':
             return [field.file, typeof raw === 'number' ? raw : undefined];
           case 'list':
-            return [
-              field.file,
-              (Array.isArray(raw) ? raw : []).filter((item): item is string => item !== null)
-            ];
+            return [field.file, registryList(kind, field.file, raw)];
           case 'bool':
-            return [field.file, raw == null ? undefined : true];
+            return [field.file, raw === 'user' ? true : undefined];
         }
       })
     )
@@ -239,17 +226,6 @@ const paramValue = (field: FieldDef, value: unknown, source: string): unknown =>
   throw new UsageError(`${source}: field "${field.file}" must be ${expected}`);
 };
 
-/** Normalizes a file value to its file-form shape (cleared text/int/bool fields disappear). */
-const formValue = (field: FieldDef, value: unknown): unknown => {
-  if (field.type === 'list') {
-    return value === null ? [] : value;
-  }
-  if (field.type === 'bool') {
-    return value === true ? true : undefined;
-  }
-  return value === null ? undefined : value;
-};
-
 /** The registry references provided (non-null) fields make: floor/area/label assignments. */
 function refsOf(kind: RegistryKind, file: Record<string, unknown>): Reference[] {
   const refs: Reference[] = [];
@@ -278,7 +254,6 @@ function refsOf(kind: RegistryKind, file: Record<string, unknown>): Reference[] 
 
 const entityIdPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
-/** Parses and validates the input mapping into merged form, params and refs. */
 function prepareRegistry(
   kind: RegistryKind,
   id: string,
@@ -295,25 +270,29 @@ function prepareRegistry(
       throw new UsageError(`unknown ${kind} field "${key}": allowed are ${[...known].join(', ')}`);
     }
   }
-  const params: Record<string, unknown> = {};
-  // HA fills omitted list fields with []; seed them so a create verifies.
-  const merged: Record<string, unknown> = live.absent
-    ? Object.fromEntries(
-        fields.filter((field) => field.type === 'list').map((field) => [field.file, []])
-      )
-    : { ...live.form };
+  const params = Object.fromEntries(
+    fields.map((field) => [field.ha, paramValue(field, file[field.file] ?? null, 'the file')])
+  );
+  const form = fileForm(kind, params);
   let newEntityId: string | undefined;
   for (const field of fields) {
-    if (!(field.file in file)) {
+    if (!live.absent && isDeepStrictEqual(live.form[field.file], form[field.file])) {
+      delete params[field.ha];
       continue;
     }
-    const value = file[field.file];
-    params[field.ha] = paramValue(field, value, 'the file');
-    const normalized = formValue(field, value);
-    if (normalized === undefined) {
-      delete merged[field.file];
-    } else {
-      merged[field.file] = normalized;
+    const param = params[field.ha];
+    const raw = live.absent ? undefined : live.raw[field.ha];
+    if (field.type === 'bool' && raw != null && raw !== 'user') {
+      throw new ConflictError(`${kind} "${id}" has ${field.ha} managed by Home Assistant`);
+    }
+    // A null alias represents HA's computed name, not an editable string.
+    if (
+      field.file === 'aliases' &&
+      Array.isArray(raw) &&
+      raw.includes(null) &&
+      Array.isArray(param)
+    ) {
+      params[field.ha] = param.toSpliced(raw.indexOf(null), 0, null);
     }
   }
   let preview: Desired['preview'];
@@ -330,11 +309,11 @@ function prepareRegistry(
       preview = { entityId: { new: value, references: 'not updated' } };
     }
   }
-  if (live.absent && creatable.has(kind) && typeof merged['name'] !== 'string') {
-    throw new UsageError(`creating a ${kind} requires "name" in the file`);
+  if (creatable.has(kind) && (typeof form['name'] !== 'string' || !form['name'].trim())) {
+    throw new UsageError(`${kind} requires "name" in the file`);
   }
   return {
-    form: merged,
+    form,
     // A rename writes without changing the file form.
     changed: newEntityId !== undefined,
     write: {
@@ -367,11 +346,11 @@ const dependents: Record<
 export function registryEditHelp(kind: RegistryKind) {
   const fields = fieldDefs[kind].map((field) => field.file).join(', ');
   const note = creatable.has(kind)
-    ? 'Create with name. Use the ID assigned by Home Assistant in the result.'
+    ? 'A nonempty name is required even on update. Use the ID assigned by Home Assistant in the result.'
     : kind === 'entity'
       ? 'Use entityId to rename the entity. Only orphaned entries can be deleted.'
       : 'Devices must already exist and cannot be deleted here.';
-  return `Editable fields: ${fields}. Omitted fields are preserved; null clears a nullable field. ${note}`;
+  return `Editable fields: ${fields}. Omitted fields are cleared, just like null for optional fields. ${note}${creatable.has(kind) ? '' : ' Only user overrides are editable. Omitting disabled may re-enable the item. HA-owned restrictions remain.'}`;
 }
 
 export const registryWrite = (

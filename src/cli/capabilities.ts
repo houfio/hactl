@@ -77,7 +77,7 @@ export function applyHelp({ name, plural, write }: Writable) {
   const example = `hactl apply ${name} ${exampleId} ${argument} --dry-run`;
   const sample =
     input.type === 'file'
-      ? `\n\nitem.yaml\n${input.example
+      ? `\n\nFor an existing item, start with hactl get ${plural} ${exampleId} --config > item.yaml. Edit the complete document and preview: omitted settings reset. To guard the write, replace --dry-run with --if-hash followed by the preview hash.\n\nitem.yaml\n${input.example
           .split('\n')
           .map((line) => `  ${line}`)
           .join('\n')}`

@@ -312,7 +312,8 @@ class HaStore {
   command(type: string, message: Record<string, unknown>): unknown {
     const list = /^config\/(entity|device|area|floor|label)_registry\/list$/.exec(type);
     if (list) {
-      // The registry list omits aliases, like HA.
+      if (list[1] !== 'entity') return this.registry(list[1]!);
+      // Only the entity registry list omits aliases.
       return this.registry(list[1]!).map((entry) => {
         const { aliases: _a, ...rest } = entry;
         return rest;

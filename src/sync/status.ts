@@ -45,8 +45,8 @@ export async function syncStatus(context: ResourceEnv, name?: SyncKind, id?: str
     );
     const inputs: { kind: SyncKind; id: string; local: string | undefined }[] = [];
     for (const item of selected) {
-      // eslint-disable-next-line no-await-in-loop -- Validate local inputs in output order before connecting.
       const local =
+        // eslint-disable-next-line no-await-in-loop -- Validate local inputs in output order before connecting.
         item.path === undefined ? undefined : await localHash({ ...item, path: item.path });
       inputs.push({ kind: item.kind, id: item.id, local });
     }

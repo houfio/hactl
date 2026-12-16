@@ -8,10 +8,11 @@ import { kinds } from '../kinds/index.ts';
 import type { Kind, KindGet, ResourceFilter } from '../kinds/kind.ts';
 import { getResource } from '../operations/get.ts';
 
-function buildGet({ name, withReader, plural }: Kind) {
+function buildGet({ name, withReader, plural, write }: Kind) {
   return withReader(
     <F extends ListFlags, I extends { readonly id?: string | undefined }>(get: KindGet<F, I>) => {
-      const run = getResource(name, get);
+      const file = write?.input.type === 'file' ? write : undefined;
+      const run = getResource(name, get, file);
       const filters = Object.fromEntries(
         Object.entries((get.flags as Record<string, ResourceFilter> | undefined) ?? {}).map(
           ([key, f]) => [
@@ -34,12 +35,25 @@ function buildGet({ name, withReader, plural }: Kind) {
           fullDescription: page({
             examples: get.examples ?? [`hactl get ${plural}`],
             notice: get.notice,
-            details: get.help
+            details: file
+              ? `${get.help}\n\nUse --config with one ID and no other options for editable JSON. Requires access to the stored configuration. Missing items fail with not_found and read-only items with conflict. No lock is created. Review for secrets before sharing.`
+              : get.help
           })
         },
         parameters: {
           // Object.fromEntries loses the correspondence between each key and its parser.
-          flags: { ...filters, ...listFlags } as FlagParametersForType<F, HactlContext>,
+          flags: {
+            ...filters,
+            ...listFlags,
+            ...(file && {
+              config: {
+                kind: 'boolean',
+                optional: true,
+                brief:
+                  'With an ID only: print the editable JSON for apply --file, without tracking it'
+              }
+            })
+          } as FlagParametersForType<F, HactlContext>,
           positional: {
             kind: 'tuple',
             parameters: [
@@ -66,6 +80,9 @@ export const getRoutes = buildRouteMap<string, HactlContext>({
     fullDescription: `Without an ID: JSON summaries sorted by id, or by entity for automations,
 scripts and scenes. Use --limit for a shorter list or --count for a total.
 With an ID: one JSON object or not_found. Neither list option accepts an ID.
+
+For kinds accepting apply --file, add --config to an ID to export only the
+editable JSON document. No workspace or lock is created.
 
 Use hactl search to find IDs and hactl related to follow links. Zones are
 entities: hactl get entities --domain zone. Stored editor configs need an admin

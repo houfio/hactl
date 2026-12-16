@@ -1,14 +1,34 @@
 import type { ResourceEnv } from '../apply/types.ts';
+import { ConflictError, NotFoundError, UsageError } from '../core/errors.ts';
 import { checkListFlags, findById, pick, type ListFlags } from '../core/list.ts';
 import { withHa } from '../ha/http.ts';
-import type { KindGet, KindGetBase } from '../kinds/kind.ts';
+import type { Kind, KindGet, KindGetBase } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 
 export function getResource<F extends ListFlags, I extends { readonly id?: string | undefined }>(
   name: string,
-  get: KindGet<F, I>
+  get: KindGet<F, I>,
+  file?: Kind['write']
 ) {
-  return async (context: ResourceEnv, flags: F, id?: string) => {
+  return async (context: ResourceEnv, flags: F & { readonly config?: boolean }, id?: string) => {
+    if (flags.config) {
+      if (
+        !file ||
+        id === undefined ||
+        Object.entries(flags).some(
+          ([key, value]) => key !== 'config' && value !== undefined && value !== false
+        )
+      ) {
+        throw new UsageError('--config requires one ID and cannot be combined with other options');
+      }
+      file.checkId(id);
+      return withHa(context, async ({ active, session }) => {
+        const live = await file.read({ context, active, session }, id);
+        if (live.absent) throw new NotFoundError(`${name} "${id}" not found`);
+        if (live.readOnly) throw new ConflictError(`${name} "${id}" is ${live.readOnly}`);
+        return live.form;
+      });
+    }
     checkListFlags(flags, id);
     get.check?.(flags, id);
     const run = async <E>(env: E, spec: KindGetBase<F, I, E>): Promise<unknown> => {

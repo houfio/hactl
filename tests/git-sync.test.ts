@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { configHash } from '../src/apply/store.ts';
 import { parseTar } from '../src/ha/tar.ts';
+import { writableKind } from '../src/kinds/index.ts';
 import { withWorkspace } from '../src/sync/guard.ts';
 import { classify } from '../src/sync/status.ts';
 import type { FakeSsh } from './helpers.ts';
@@ -30,6 +31,70 @@ const sceneConfig = {
   name: 'Party',
   entities: { 'light.kitchen': { state: 'on' } }
 };
+
+test('editable JSON round trips without a workspace or writes', async () => {
+  const { run, store, cwd } = await setup();
+  store.configs.set('automation:evening', saveAsHa('automation', 'evening', automationConfig));
+  store.configs.set('script:wake_up', saveAsHa('script', 'wake_up', scriptConfig));
+  store.configs.set('scene:party', saveAsHa('scene', 'party', sceneConfig));
+  store.helpers.set('input_boolean.guest', {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  store.dashboards.set('my-home', {
+    itemId: 'd1',
+    url_path: 'my-home',
+    title: 'Home',
+    icon: null,
+    mode: 'storage',
+    show_in_sidebar: true,
+    require_admin: false,
+    body: { views: [] }
+  });
+  const items = [
+    ['automation', 'evening'],
+    ['script', 'wake_up'],
+    ['scene', 'party'],
+    ['helper', 'input_boolean.guest'],
+    ['dashboard', 'my-home'],
+    ['area', 'kitchen'],
+    ['floor', 'ground'],
+    ['label', 'night'],
+    ['entity', 'light.kitchen'],
+    ['device', 'dev-kitchen']
+  ] as const;
+  await Promise.all(
+    items.map(async ([kind, id]) => {
+      const result = await run(['get', writableKind(kind).plural, id, '--config']);
+      assert.equal(result.exitCode, 0, result.stderr);
+      const preview = await run(['apply', kind, id, '--file', '-', '--dry-run'], result.stdout);
+      assert.equal(preview.exitCode, 0, preview.stderr);
+      assert.equal(JSON.parse(preview.stdout).operation, 'noop', kind);
+    })
+  );
+  assert.deepEqual(await readdir(cwd), []);
+  assert.ok(!store.events.some((event) => /\/(create|update|delete|save)$/.test(event)));
+});
+
+test('editable export rejects incompatible options before connecting', async () => {
+  const { run, store } = await setup();
+  await Promise.all(
+    [
+      ['entities'],
+      ['entities', 'light.kitchen', '--domain', 'light'],
+      ['devices', 'd1', '--diagnostics'],
+      ['areas', 'kitchen', '--count'],
+      ['components', 'demo'],
+      ['integrations', 'c1']
+    ].map(async (args) => {
+      const result = await run(['get', ...args, '--config']);
+      assert.match(result.stderr, /usage_error/);
+      assert.equal(result.stdout, '');
+    })
+  );
+  assert.deepEqual(store.events, []);
+});
 
 /** Answers the manifest calls (text ssh) from the queue; the tree export is a binary call. */
 const answerManifests = (
@@ -1326,17 +1391,25 @@ test('push writes floors, labels, areas, helpers and their entities in order', a
   assert.equal(typeof lock['entity']?.['input_boolean.guest_mode']?.['id'], 'string');
 });
 
-test('a deleted line clears the field in Home Assistant on push', async () => {
+test('apply and push converge on the same form after removing a field', async () => {
   const { run, cwd, store } = await setup();
   await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
   const file = join(cwd, 'entities', 'sensor.hall_temp.yaml');
   const before = await readFile(file, 'utf8');
   assert.match(before, /name: Hall temperature\n/);
-  await writeFile(file, before.replace('name: Hall temperature\n', ''));
+  const edited = before.replace('name: Hall temperature\n', '');
+  await writeFile(file, edited);
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
   const entry = store.entities.find((e) => e['entity_id'] === 'sensor.hall_temp');
   assert.equal(entry?.['name'], undefined);
+  const other = await setup();
+  const applied = await other.run(['apply', 'entity', 'sensor.hall_temp', '--file', '-'], edited);
+  assert.equal(applied.exitCode, 0, applied.stderr);
+  assert.equal(
+    (await readLock(cwd))['entity']?.['sensor.hall_temp']?.hash,
+    JSON.parse(applied.stdout).hash
+  );
 });
 
 test('entityId in a sync file fails config_error without contacting HA', async () => {

@@ -136,7 +136,6 @@ export async function localHash(item: WorkspaceItem): Promise<string> {
       if (hash === undefined) throw new ConfigError(`Missing "${item.path}"`);
       return hash;
     }
-    // Unlike apply, sync fills every omitted registry field before preparation.
     const input = await readSyncInput(item);
     const { form } = await kind.write.prepare(item.id, input, { absent: true }, referenceRules);
     return configHash(form);

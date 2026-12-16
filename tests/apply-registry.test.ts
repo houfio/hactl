@@ -3,7 +3,16 @@ import { describe, it } from 'node:test';
 import { setup } from './helpers.ts';
 
 describe('apply areas, floors and labels', () => {
-  it('renames an area and nothing else changes', async () => {
+  it('compares area aliases as a set even when HA changes order', async () => {
+    const { store, run } = await setup();
+    store.areas.push({ area_id: 'study', name: 'Study', aliases: ['Workspace', 'Office'] });
+    const result = await run(
+      ['apply', 'area', 'study', '--file', '-', '--dry-run'],
+      'name: Study\naliases: [Office, Workspace]'
+    );
+    assert.equal(JSON.parse(result.stdout).operation, 'noop');
+  });
+  it('renames an area without replacing its identity', async () => {
     const { run, store } = await setup();
     const result = await run(
       ['apply', 'area', 'kitchen', '--file', '-'],
@@ -29,18 +38,17 @@ describe('apply areas, floors and labels', () => {
     );
   });
 
-  it('clears a field with null and keeps omitted fields', async () => {
+  it('requires name and clears both null and omitted fields', async () => {
     const { run, store } = await setup();
     store.areas.push({ area_id: 'study', name: 'Study', floor_id: 'upstairs', icon: 'mdi:book' });
-    const result = await run(
-      ['apply', 'area', 'study', '--file', '-'],
-      'icon: null\nfloor: ground\n'
-    );
+    const args = ['apply', 'area', 'study', '--file', '-'];
+    assert.match((await run(args, 'icon: null')).stderr, /usage_error: .*name/);
+    const result = await run(args, 'name: Study\nicon: null\n');
     assert.partialDeepStrictEqual(JSON.parse(result.stdout), { operation: 'update' });
     const area = store.areas.find((a) => a['area_id'] === 'study')!;
     assert.equal(area['name'], 'Study');
     assert.equal(area['icon'], undefined);
-    assert.equal(area['floor_id'], 'ground');
+    assert.equal(area['floor_id'], undefined);
   });
 
   it('deletes a label', async () => {
@@ -55,6 +63,33 @@ describe('apply areas, floors and labels', () => {
 });
 
 describe('apply entity and device metadata', () => {
+  it('preserves HA restrictions and computed names, but clears user overrides', async () => {
+    const { store, run } = await setup();
+    const entity = store.entities.find((e) => e['entity_id'] === 'light.kitchen')!;
+    Object.assign(entity, {
+      aliases: [null, 'Lamp'],
+      hidden_by: 'integration',
+      disabled_by: 'user'
+    });
+    const get = ['get', 'entities', 'light.kitchen', '--config'];
+    const args = ['apply', 'entity', 'light.kitchen', '--file', '-'];
+    assert.deepEqual(JSON.parse((await run(get)).stdout), {
+      labels: ['lights'],
+      aliases: ['Lamp'],
+      disabled: true
+    });
+    assert.match((await run(args, 'hidden: true')).stderr, /conflict/);
+    const preview = await run([...args, '--dry-run'], 'entityId: light.new_id');
+    assert.match(preview.stdout, /not updated/);
+    assert.match(preview.stdout, /disabled/);
+    assert.equal(entity['disabled_by'], 'user');
+    const reset = await run(args, '{}');
+    assert.equal(reset.exitCode, 0, reset.stderr);
+    assert.equal(entity['disabled_by'], undefined);
+    assert.equal(entity['hidden_by'], 'integration');
+    assert.deepEqual(entity['aliases'], [null]);
+    assert.deepEqual(JSON.parse((await run(get)).stdout), { aliases: [], labels: [] });
+  });
   it('moves an entity to another area', async () => {
     const { run, store } = await setup();
     const result = await run(['apply', 'entity', 'light.kitchen', '--file', '-'], 'area: hall\n');

@@ -82,6 +82,24 @@ exports written by `sync` may contain credentials such as webhook IDs.
 
 ### Edit stored configuration
 
+`apply --file` and `sync push` replace user-managed configuration.
+Omitted optional fields reset. A name-only edit can
+remove labels, clear an area assignment or re-enable a user-disabled entity.
+Areas, floors and labels require `name` even on update. HA-owned restrictions,
+inherited areas and original names are not user overrides.
+
+For any file-based kind, export editable JSON without creating a workspace:
+
+```bash
+hactl get entities light.desk --config > desk.json
+# Edit desk.json, then review every change.
+hactl apply entity light.desk --file desk.json --dry-run
+hactl apply entity light.desk --file desk.json --if-hash "$PREVIEW_HASH"
+```
+
+Use a new output path and set `PREVIEW_HASH` to the hash from the preview.
+Include every setting you want to keep. Check for sensitive values before sharing.
+
 With an admin token, `hactl get automations` (or `scripts` or `scenes`) finds an
 editor config ID and its hash, and `hactl apply` previews changes with `--dry-run`
 and guards them with `--if-hash`. Before writing, `apply` has Home Assistant
@@ -125,8 +143,8 @@ refreshes every locked ID, leaves files that already match untouched and lists
 files with local edits in `skipped`. `sync push` applies the workspace back:
 new files create missing items or adopt identical ones, locked files update, and locked
 IDs without a file are deleted — except entities and devices, which sync never
-creates or deletes. **Breaking change:** a different unlocked file now blocks
-the push instead of silently taking over an existing item. Review the whole
+creates or deletes. An unlocked file that differs from an existing item blocks
+the push. Review the whole
 `hactl sync push --dry-run` before considering `--force`: it accepts all known
 content conflicts in that batch, not just the takeover.
 

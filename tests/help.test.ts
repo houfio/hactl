@@ -118,7 +118,10 @@ test('help explains the choices between related workflows', async () => {
   assert.match(await read('get', 'integrations'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'devices'), /domains.*hactl get integrations --domain/);
   assert.match(await read('search'), /default 20/);
-  assert.match(await read('apply', 'entity'), /Omitted fields are preserved/);
+  assert.match(
+    await read('apply', 'entity'),
+    /Omitted fields are cleared.*get entities .*--config/
+  );
   assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
   assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);
   const device = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
