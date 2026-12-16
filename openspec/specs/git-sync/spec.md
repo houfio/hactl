@@ -63,7 +63,7 @@ A directory without `hactl-lock.json` SHALL NOT count as a workspace: `hactl syn
 - **THEN** it fails with `config_error` and the same hint, without contacting HA
 
 ### Requirement: Registry files describe the whole record
-In sync, an area, floor, label, device or entity file SHALL describe the whole record: a field it omits SHALL be cleared, text and numbers to empty, lists to `[]`, and `hidden` and `disabled` to false. An entity file holding `entityId` SHALL fail with `config_error` before contacting HA, hinting to rename the entity in HA or with `hactl apply entity` and then pull.
+Registry files SHALL use the complete managed document rules of `apply`, including required fields and defaults. An entity file holding `entityId` SHALL fail with `config_error` before contacting HA, hinting to rename the entity in HA or with `hactl apply entity` and then pull.
 
 #### Scenario: Remove a line to clear a field
 - **GIVEN** locked `entities/light.kitchen.yaml` holds `name: Ceiling` and matches HA

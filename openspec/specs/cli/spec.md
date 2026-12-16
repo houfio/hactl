@@ -107,11 +107,11 @@ Command help SHALL show purpose, usage and a valid invocation within the first 2
 - **AND** push help shows `hactl sync push --dry-run` before any live push example
 
 ### Requirement: Contextual apply help
-`hactl apply <kind> --help` and its `-h` equivalent SHALL document only that writable kind's supported operations, ID source, input, prerequisites, effects, preview, results and failure conditions without requiring an ID. `apply --help` SHALL list supported kinds, explain shared rules and advertise contextual help. Explicit requests for unknown or non-writable kinds SHALL fail with `usage_error` (252) before connecting.
+`hactl apply <kind> --help` and `-h` SHALL document only that kind's supported operations, identity, input, prerequisites, effects, preview, results and failures without requiring an ID. `apply --help` SHALL list supported kinds, advertise contextual help and explain complete replacement. Unknown or non-writable kinds SHALL fail `usage_error` (252) before connecting.
 
 #### Scenario: Edit metadata
 - **WHEN** a user requests `hactl apply entity --help`
-- **THEN** the page shows a file example, editable fields, how omission differs from null, the orphan-only delete rule and a preview, without instructions for unrelated kinds
+- **THEN** show editable fields, omission and null resets, the orphan-only delete rule and how to export a complete file, edit it and preview before writing, without instructions for unrelated kinds
 
 #### Scenario: Mirror a directory
 - **WHEN** a user requests `hactl apply component -h`
@@ -176,3 +176,10 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 #### Scenario: Compare before pulling
 - **WHEN** reading sync help
 - **THEN** it explains that status compares files and lock entries rather than discovering HA, and directs users to `sync pull --dry-run` for local effects including skipped edits
+
+### Requirement: Editable JSON export
+Every kind taking `apply --file` SHALL support `get <plural> <id> --config`. Print only the editable JSON document using the same file form as pull. Do not create files or acquire ownership. Reject missing IDs, filters, list flags, diagnostics and unsupported kinds with `usage_error` before connecting. Fail with `not_found` for missing items or `conflict` for read-only items, without emitting a partial document.
+
+#### Scenario: Edit without a workspace
+- **WHEN** an unchanged writable item is exported and piped to its matching `apply --file - --dry-run`
+- **THEN** the operation is `noop` without creating a lock or writing to HA
