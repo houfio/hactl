@@ -12,7 +12,7 @@ const checkResult = type({
   'warnings?': 'string | null'
 });
 
-export async function checkConfig(deps: SelectionEnv & { fetch: typeof fetch }) {
+export async function checkConfig(deps: SelectionEnv & { fetch: typeof fetch }, strict = false) {
   const active = await resolveActiveContext(deps);
   const config = await getConfig(deps.fetch, active);
   if (!config.components.includes('config')) {
@@ -35,6 +35,11 @@ export async function checkConfig(deps: SelectionEnv & { fetch: typeof fetch }) 
       'Fix the YAML configuration and run `hactl check` again.'
     );
   }
+  if (strict && result.warnings)
+    throw new ConfigInvalidError(
+      `configuration warnings: ${result.warnings}`,
+      'Review the warnings and run `hactl check --strict` again before activation.'
+    );
   return {
     valid: true,
     ...(result.warnings ? { warnings: result.warnings } : {})

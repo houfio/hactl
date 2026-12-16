@@ -81,6 +81,7 @@ export type KindGet<F extends ListFlags, I extends { readonly id?: string | unde
 /** What apply input the kind takes. */
 type WriteInput<I = unknown> =
   | { readonly type: 'file'; readonly example: string }
+  | { readonly type: 'source'; parse(bytes: Buffer): I }
   | {
       readonly type: 'dir';
       /** Resolves the --dir path into the value prepare() gets; undefined when the path is absent. */
@@ -240,7 +241,7 @@ type DirWrite = KindWrite & {
 };
 
 type FileWrite = KindWrite & {
-  readonly input: { readonly type: 'file'; readonly example: string };
+  readonly input: Exclude<WriteInput, { type: 'dir' }>;
 };
 
 type DeleteOnly = Omit<KindWrite, 'input' | 'prepare' | 'help'> & {

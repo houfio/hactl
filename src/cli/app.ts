@@ -13,6 +13,7 @@ import { registerContextVerify } from '../commands/ctx/verify.ts';
 import { registerDelete } from '../commands/delete.ts';
 import { registerGet } from '../commands/get.ts';
 import { registerHistory } from '../commands/history.ts';
+import { registerInit } from '../commands/init.ts';
 import { registerLogbook } from '../commands/logbook.ts';
 import { registerLogs } from '../commands/logs.ts';
 import { registerOverview } from '../commands/overview.ts';
@@ -50,7 +51,7 @@ Troubleshoot (read only)
 Change Home Assistant
   call        Run a service                  restart   Restart and wait
   apply       Create or replace one item     delete    Remove one live item
-  sync push   Apply workspace changes
+  sync push   Apply workspace changes        init      Enable YAML packages
   Preview with --dry-run except for restart. Some services only return data.
 
 Manage locally
@@ -62,8 +63,8 @@ Use hactl <command> --help for examples. Use -- to end option parsing.
 Switches take no value. Repeat only options marked repeatable.
 
 Output and errors
-  JSON except logs (text), watch (NDJSON) and string template results (text).
-  Only the active token is redacted. Review output before sharing it.
+  JSON except logs and template strings (text), watch (NDJSON) and
+  get packages --source (YAML). Only the active token is redacted.
   Failures leave stdout empty except lines already streamed by watch or logs
   --follow. Stderr starts with a code and message, then an optional hint.
   Exit: 0 success, 251 unknown command, 252 invalid input, 1 other failure.
@@ -117,6 +118,7 @@ export function app(ctx: HactlContext) {
   registerCheck(root, ctx);
   registerUpgrade(root, ctx);
   registerGet(root, ctx);
+  registerInit(root, ctx);
   registerApply(root, ctx);
   registerDelete(root, ctx);
   registerSync(root, ctx);

@@ -26,7 +26,7 @@ export function registerApply(parent: Command, ctx: HactlContext) {
         ],
         details: `Use hactl apply <kind> --help for accepted fields, an example and write rules.
 
-Input: use --file (YAML 1.2 or JSON mapping; - reads stdin) or --dir (mirror a component over SSH, removing omitted files). Invalid combinations, duplicate keys, custom tags, non-JSON values, oversized or deeply nested files fail with usage_error before connecting.
+Input: use --file (YAML 1.2 or JSON mapping; - reads stdin) or --dir (mirror a component over SSH, removing omitted files). Invalid combinations, duplicate keys, oversized or deeply nested files fail with usage_error before connecting. Custom tags and non-JSON values are rejected except for packages, which preserve source including HA tags over SSH.
 
 Preview: JSON with operation, kind, id, diff and issues. Only validated inputs include "errors". Operations are create, update or noop. The live hash is absent for new items. Diff shows live and local paths or file changes.
 
@@ -34,9 +34,9 @@ Checks: HA validates automation triggers, conditions and actions and script sequ
 
 Unknown literal references appear in issues and block writes with not_found unless --allow-unknown-refs is given. Templates and entity keywords all and none are skipped.
 
-Guard: pass the preview hash to --if-hash. A missing or changed target blocks a change with conflict. It does not guard no-ops or prevent edits between the read and write. Hashes use SHA-256 of canonical file JSON or the sorted component manifest.
+Guard: pass the preview hash to --if-hash. A missing or changed target blocks a change with conflict. It does not guard no-ops or prevent edits between the read and write. Hashes use SHA-256 of canonical file JSON, exact package bytes or the sorted component manifest.
 
-Replacement: like sync push, --file describes all managed settings. Omitted optional fields reset, not merge. Export first with hactl get <plural> <id> --config, then edit and preview.
+Replacement: like sync push, --file describes all managed settings. Omitted optional fields reset, not merge. Export first with hactl get <plural> <id> --config (packages: --source), then edit and preview.
 
 Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Component changes add restartRequired without restarting HA.
 
@@ -60,8 +60,8 @@ Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use 
       if (
         key === 'dryRun' ||
         key === 'ifHash' ||
-        key === write.input.type ||
-        key === 'allowUnknownRefs'
+        key === (write.input.type === 'dir' ? 'dir' : 'file') ||
+        (key === 'allowUnknownRefs' && write.input.type !== 'source')
       )
         command.addOption(option);
     }

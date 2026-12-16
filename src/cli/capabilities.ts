@@ -72,7 +72,7 @@ Preview returns operation, kind, id, live hash, diff and issues. Pass the hash t
 
 export function applyHelp({ name, plural, write, singleton }: Applicable) {
   const { input, canCreate, exampleId } = write;
-  const argument = input.type === 'file' ? '--file item.yaml' : `--dir ./${exampleId}`;
+  const argument = input.type === 'dir' ? `--dir ./${exampleId}` : '--file item.yaml';
   const suffix = singleton ? '' : ` ${exampleId}`;
   const example = `hactl apply ${name}${suffix} ${argument} --dry-run`;
   const sample =
@@ -91,9 +91,12 @@ Write: operation, kind, id, verified and the resulting hash. A stale --if-hash b
     brief: `Apply ${name}: ${canCreate ? 'create, ' : ''}update`,
     fullDescription: page({
       examples: [example],
-      notice: write.usesSsh
-        ? 'Requires SSH. A mirror removes omitted files.'
-        : 'Use an admin token. Without --dry-run this changes Home Assistant.',
+      notice:
+        input.type === 'source'
+          ? 'Requires SSH. Replaces the entire source file.'
+          : write.usesSsh
+            ? 'Requires SSH. A mirror removes omitted files.'
+            : 'Use an admin token. Without --dry-run this changes Home Assistant.',
       details
     })
   };

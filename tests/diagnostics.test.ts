@@ -83,6 +83,18 @@ test('a check without an answer within 60 seconds is a timeout', async () => {
   assert.match(result.stderr, /^timeout: .*check_config.*60 seconds/);
 });
 
+test('strict check refuses warnings without activation and accepts clean results', async () => {
+  const { check, fetch, valid } = await checkSetup();
+  valid({ result: 'valid', warnings: 'Package heating failed to merge' });
+  const result = await check('--strict');
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^config_invalid: .*heating failed to merge/);
+  assert.equal(fetch.requests.length, 2);
+  valid({ result: 'valid', warnings: '' });
+  assert.deepEqual((await check('--strict')).json(), { valid: true });
+});
+
 test('a valid configuration with warnings prints them', async () => {
   const { check, valid } = await checkSetup();
   valid({

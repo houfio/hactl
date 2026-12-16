@@ -7,7 +7,7 @@ One native HA package can define several related helpers and automations. Users 
 ## What Changes
 
 - Inspect packages with `get packages`, export exact text with `--source`, deploy via `apply package` and remove via `delete package`.
-- Track `packages/<id>.yaml` using SSH, byte hashes and v1 locks. Never rewrite the main configuration or activate changes automatically.
+- Track `packages/<id>.yaml` using SSH, byte hashes and v1 locks. Only explicit `init packages` may add the include to the main configuration. Never activate changes automatically.
 - Add `check --strict` for deployments where HA warnings must block activation.
 
 ## Capabilities

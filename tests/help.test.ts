@@ -91,7 +91,7 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
             else assert.ok(text.includes(`${write.exampleId} `));
             assert.equal(
               text.includes('--file'),
-              path[0] === 'apply' && write.input.type === 'file'
+              path[0] === 'apply' && write.input.type !== 'dir'
             );
             assert.equal(text.includes('--dir'), path[0] === 'apply' && write.input.type === 'dir');
             assert.doesNotMatch(text, /--delete/);
@@ -261,7 +261,9 @@ test('pull help follows the workspace contract and fails offline for unsupported
       if (kind.singleton) assert.ok(text.includes(`sync forget ${name}`));
       if (kind.sync.tracking) assert.match(text, /registry.*rename/);
       if (kind.sync.fileInput) assert.match(text, /omitted fields are cleared/);
-      if (kind.write.usesSsh) {
+      if (kind.write.input.type === 'source') {
+        assert.match(text, /SSH.*exact UTF-8 source.*line endings/i);
+      } else if (kind.write.input.type === 'dir') {
         assert.match(text, /SSH.*mirror.*omitted files/i);
         assert.doesNotMatch(text, /YAML|\.yaml/);
       }

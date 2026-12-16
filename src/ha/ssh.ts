@@ -41,6 +41,24 @@ export function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
+export interface ConfigScope {
+  readonly target: string;
+  readonly install: ContextDefinition['install'];
+}
+
+export function configScope(context: ContextDefinition): ConfigScope {
+  return { target: requireSshTarget(context), install: context.install };
+}
+
+export function remoteCommand(scope: ConfigScope, script: string): string {
+  const wrapped = `sh -c ${shellQuote(script)}`;
+  return scope.install.type === 'docker'
+    ? `docker exec -i ${shellQuote(scope.install.container)} ${wrapped}`
+    : wrapped;
+}
+
+export const configRoot = 'root=$(realpath /config 2>/dev/null) || exit 5';
+
 export function requireSshTarget(context: ContextDefinition): string {
   if (context.ssh === undefined) {
     throw new SshNotConfiguredError(

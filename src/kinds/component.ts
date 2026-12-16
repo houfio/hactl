@@ -5,10 +5,17 @@ import type { ApplyEnv, LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../core/errors.ts';
 import { errorMessage, sha256 } from '../core/util.ts';
 import { readHa } from '../ha/http.ts';
-import { requireSshTarget, runRemote, shellQuote, type SshRunner } from '../ha/ssh.ts';
+import {
+  configRoot,
+  configScope,
+  remoteCommand,
+  runRemote,
+  shellQuote,
+  type ConfigScope,
+  type SshRunner
+} from '../ha/ssh.ts';
 import { parseTar, tarBytes, TarError, validManifestPath, type TarEntry } from '../ha/tar.ts';
 import type { HaSession } from '../ha/websocket.ts';
-import type { ContextDefinition } from '../local/contexts.ts';
 import { pathExists } from '../local/json-file.ts';
 import { scrubBytes } from '../local/secret.ts';
 import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
@@ -32,24 +39,6 @@ type ComponentManifest =
     };
 
 type PresentManifest = ComponentManifest & { readonly absent: false };
-
-/** The SSH scope a component tree is reached through. */
-interface ComponentScope {
-  readonly target: string;
-  readonly install: ContextDefinition['install'];
-}
-
-function componentScope(context: ContextDefinition): ComponentScope {
-  return { target: requireSshTarget(context), install: context.install };
-}
-
-/** A fixed hactl-built script runs under `sh -c` on haos, or inside the container on docker. */
-function remoteCommand(scope: ComponentScope, script: string): string {
-  const wrapped = `sh -c ${shellQuote(script)}`;
-  return scope.install.type === 'docker'
-    ? `docker exec -i ${shellQuote(scope.install.container)} ${wrapped}`
-    : wrapped;
-}
 
 const byUtf8 = (a: string, b: string): number =>
   Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8'));
@@ -97,7 +86,7 @@ const findFiles = String.raw`\( -type d -name __pycache__ -prune \) -o \( -type 
 
 /** Resolves /config and refuses a symlink or non-directory at custom_components or the domain dir. */
 function resolveScript(domain: string): string {
-  return `root=$(realpath /config 2>/dev/null) || exit 5
+  return `${configRoot}
 base=$root/custom_components
 dir=$base/${shellQuote(domain)}
 if [ -L "$base" ] || { [ -e "$base" ] && [ ! -d "$base" ]; }; then echo 'is a symlink or not a directory' >&2; exit ${refuse}; fi
@@ -189,7 +178,7 @@ exit 0`;
 /** Reads the remote component manifest in one SSH call. */
 async function remoteManifest(
   ssh: SshRunner,
-  scope: ComponentScope,
+  scope: ConfigScope,
   domain: string
 ): Promise<ComponentManifest> {
   const result = await runRemote(ssh, scope.target, remoteCommand(scope, manifestScript(domain)));
@@ -279,7 +268,7 @@ async function localManifest(root: string): Promise<ComponentManifest> {
   );
 }
 
-const describeComponent = (scope: ComponentScope, domain: string): string =>
+const describeComponent = (scope: ConfigScope, domain: string): string =>
   `custom_components/${domain} on ${scope.target}`;
 
 const componentBytesManifest = (entries: readonly TarEntry[]): ComponentFile[] =>
@@ -292,7 +281,7 @@ const componentBytesManifest = (entries: readonly TarEntry[]): ComponentFile[] =
 /** Streams the tree as tar and parses it; exit 4 is absence, any other failure is ha_error. */
 async function fetchComponentTree(
   ssh: SshRunner,
-  scope: ComponentScope,
+  scope: ConfigScope,
   domain: string
 ): Promise<TarEntry[]> {
   const result = await runRemote(ssh, scope.target, remoteCommand(scope, exportScript(domain)));
@@ -387,7 +376,7 @@ async function writeComponentTree(
 }
 
 /** Prints each directory name directly under custom_components, one per line. */
-const listScript = `root=$(realpath /config 2>/dev/null) || exit 5
+const listScript = `${configRoot}
 base=$root/custom_components
 if [ -L "$base" ] || { [ -e "$base" ] && [ ! -d "$base" ]; }; then echo 'is a symlink or not a directory' >&2; exit ${refuse}; fi
 [ -d "$base" ] || exit 0
@@ -395,7 +384,7 @@ cd "$base" || exit 5
 find . -mindepth 1 -maxdepth 1 -type d ! -name '.*' -print | sed 's|^\\./||'`;
 
 /** The domain directories under custom_components, sorted. */
-async function listComponentDomains(ssh: SshRunner, scope: ComponentScope): Promise<string[]> {
+async function listComponentDomains(ssh: SshRunner, scope: ConfigScope): Promise<string[]> {
   const result = await runRemote(ssh, scope.target, remoteCommand(scope, listScript));
   if (result.code !== 0) {
     const detail = result.stderr.trim();
@@ -435,7 +424,7 @@ interface ComponentForm {
 }
 
 interface ComponentLive {
-  readonly scope: ComponentScope;
+  readonly scope: ConfigScope;
   readonly manifest: PresentManifest;
 }
 
@@ -462,7 +451,7 @@ const componentRead = async (
   env: ApplyEnv,
   id: string
 ): Promise<LiveRead<ComponentForm, ComponentLive>> => {
-  const scope = componentScope(env.active.context);
+  const scope = configScope(env.active.context);
   const manifest = await remoteManifest(env.context.ssh, scope, id);
   if (manifest.absent) {
     return { absent: true };
@@ -508,7 +497,7 @@ const componentWrite: WriteMethods<ComponentForm, ComponentLive, ComponentInput,
   },
 
   async write({ context, active }, id, desired, live) {
-    const scope = componentScope(active.context);
+    const scope = configScope(active.context);
     const describe = describeComponent(scope, id);
     const liveManifest: ComponentManifest = live.absent ? { absent: true } : live.raw.manifest;
     const expected = liveManifest.absent ? 'absent' : liveManifest.hash;
@@ -550,7 +539,7 @@ async function pullComponent(
   check: () => Promise<void>
 ) {
   const { context, active } = env;
-  const scope = componentScope(active.context);
+  const scope = configScope(active.context);
   const entries = await fetchComponentTree(context.ssh, scope, id);
   if (manifestHash(componentBytesManifest(entries)) !== hash) {
     throw new ConflictError(`component "${id}" changed while it was being exported`);
@@ -593,9 +582,9 @@ works with a domain, and they cannot be combined.`,
       }
     },
     list: async (env) =>
-      (await listComponentDomains(env.context.ssh, componentScope(env.active.context))).map(
-        (id) => ({ id })
-      ),
+      (await listComponentDomains(env.context.ssh, configScope(env.active.context))).map((id) => ({
+        id
+      })),
     summary: ['id'],
     one: async (env, domain) => {
       const live = await componentRead(env, domain);

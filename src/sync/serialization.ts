@@ -1,5 +1,6 @@
 import { Document, Scalar, parse, visit } from 'yaml';
 import type { PresentLive } from '../apply/types.ts';
+import { HaError } from '../core/errors.ts';
 import type { Syncable } from '../kinds/index.ts';
 import { scrubText, type Secret } from '../local/secret.ts';
 
@@ -18,6 +19,11 @@ export function headerText(kind: Syncable, live: PresentLive): string | undefine
 }
 
 export function pulledText(kind: Syncable, live: PresentLive, token: Secret): string {
+  if (kind.write.input.type === 'source') {
+    if (typeof live.form !== 'string' || scrubText(live.form, token) !== live.form)
+      throw new HaError(`Cannot export ${kind.name} source unchanged`);
+    return live.form;
+  }
   const header = headerText(kind, live);
   const body = serializeForm(live.form);
   return scrubText(header === undefined ? body : `${headerMark} ${header}\n${body}`, token);

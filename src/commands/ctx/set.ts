@@ -36,7 +36,7 @@ Returns the saved profile as JSON (see hactl ctx list --help). A missing token a
     .option('--container <name>', 'Container name for docker, required if none is saved')
     .option(
       '--ssh <target>',
-      'SSH target for components and verification, e.g. operator@ha.example.com'
+      'SSH target for packages, components and verification, e.g. operator@ha.example.com'
     )
     // Keep removal separate from --ssh so either ordering of conflicting flags is rejected.
     .addOption(Object.assign(new Option('--no-ssh', 'Remove the SSH target'), { negate: false }))

@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { isSea } from 'node:sea';
-import { text } from 'node:stream/consumers';
+import { buffer, text } from 'node:stream/consumers';
 import { jsonText } from '../core/util.ts';
 import { connectWebSocket, type Connect } from '../ha/socket.ts';
 import { createSshRunner, type SshRunner } from '../ha/ssh.ts';
@@ -48,7 +48,7 @@ export interface HactlContext {
   readonly keychain: Keychain;
   readonly readToken: () => Promise<string>;
   /** All of standard input. */
-  readonly readStdin: () => Promise<string>;
+  readonly readStdin: (exact?: boolean) => Promise<string>;
   readonly fetch: typeof fetch;
   readonly ssh: SshRunner;
   readonly connect: Connect;
@@ -74,7 +74,12 @@ export function buildProcessContext(): HactlContext {
     homedir: homedir(),
     keychain: createKeychain(process.platform, process.env),
     readToken: () => readTokenInput(process.stdin, process.stderr),
-    readStdin: () => text(process.stdin),
+    readStdin: async (exact) =>
+      exact
+        ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+            await buffer(process.stdin)
+          )
+        : text(process.stdin),
     fetch: globalThis.fetch,
     ssh: createSshRunner(process.env),
     connect: connectWebSocket,

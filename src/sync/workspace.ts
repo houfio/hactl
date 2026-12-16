@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { parseYamlMapping } from '../apply/input.ts';
 import { configHash } from '../apply/store.ts';
 import { UsageError, ConfigError, ConflictError } from '../core/errors.ts';
-import { errorMessage } from '../core/util.ts';
+import { errorMessage, sha256 } from '../core/util.ts';
 import {
   referenceRules,
   syncKind,
@@ -117,7 +117,12 @@ export async function inspectFolder(root: string, kind: Syncable) {
   return { dir, exists: stat !== undefined };
 }
 
-/** The parsed workspace input for one op: a YAML mapping, or a dir kind's `input.read`. */
+async function fileBytes(item: WorkspaceItem) {
+  return readFile(item.path).catch((exc: unknown) => {
+    throw new ConfigError(`cannot read "${itemPath(item.kind, item.id)}": ${errorMessage(exc)}`);
+  });
+}
+
 export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
   const kind = syncKind(item.kind);
   const input = kind.write.input;
@@ -130,14 +135,15 @@ export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
       return source;
     }
     const label = itemPath(item.kind, item.id);
-    const text = await readFile(item.path, 'utf8').catch((exc: unknown) => {
-      throw new ConfigError(`cannot read "${label}": ${errorMessage(exc)}`);
-    });
-    const parsed = parseYamlMapping(text, `"${label}"`);
+    const bytes = await fileBytes(item);
+    if (input.type === 'source') return input.parse(bytes);
+    const parsed = parseYamlMapping(bytes.toString('utf8'), `"${label}"`);
     return kind.sync.fileInput?.(parsed, label) ?? parsed;
   } catch (exc) {
     if (exc instanceof UsageError) {
-      throw new ConfigError(exc.message);
+      throw new ConfigError(
+        input.type === 'source' ? `${itemPath(item.kind, item.id)}: ${exc.message}` : exc.message
+      );
     }
     throw exc;
   }
@@ -145,6 +151,7 @@ export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
 
 export async function localHash(item: WorkspaceItem): Promise<string> {
   const kind = syncKind(item.kind);
+  if (kind.write.input.type === 'source') return sha256(await fileBytes(item));
   try {
     if ('localHash' in kind.sync) {
       const hash = await kind.sync.localHash(item.path);

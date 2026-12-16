@@ -67,6 +67,32 @@ an item without removing it from Home Assistant, see `hactl sync forget --help`.
 | Configure the built-in Energy dashboard | `hactl apply energy --help` |
 | Track configuration files in Git        | `hactl sync --help`         |
 
+## YAML packages
+
+With SSH, enable packages once. Review any existing files in `packages/` first.
+Only `init packages` can add the include to `configuration.yaml`. It backs up
+the original before editing. Deployment manages source files, not generated entities.
+
+```sh
+hactl init packages --dry-run
+hactl init packages
+hactl check --strict
+```
+
+For an existing package:
+
+```sh
+hactl get packages heating --source > heating.yaml
+# Edit heating.yaml, then preview before writing.
+hactl apply package heating --file heating.yaml --dry-run
+hactl apply package heating --file heating.yaml
+hactl check --strict
+```
+
+Verification covers file bytes, not runtime setup. If the check fails, restore
+known-good source and check again. Run `hactl restart` separately after a clean
+check. For Git, `hactl sync pull package heating` preserves comments and HA tags.
+
 ## Scripts and agents
 
 Use `hactl --help-all` for the error reference. For headless
@@ -74,7 +100,8 @@ runs, set `HACTL_CONTEXT` to a saved connection and inject `HACTL_TOKEN` from
 your secret store. Check `hactl ctx list` before writing.
 
 Most commands print JSON. `watch` streams one JSON object per line; logs and
-string template results are plain text. Check the exit status and read errors
+string template results are plain text, and `get packages --source` prints YAML.
+Check the exit status and read errors
 from stderr. Only the active token is redacted, so review exports before
 sharing or committing them.
 

@@ -39,7 +39,7 @@ const layoutItems = syncKinds.map((name) => {
 
 const ownership = `An unlocked file can take ownership without writing if it matches HA. Different content blocks the batch unless forced. A missing locked file can delete the live item or fail for protected records. To stop managing an item, use hactl sync forget <kind> <id>.`;
 const sensitive = `Storage configs cannot use !secret. Files may contain credentials such as webhook IDs. Check hactl ctx list before syncing. Commit .hactl.json to select a profile for the project; HACTL_CONTEXT takes precedence.`;
-const layout = `Use the current directory. Files: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components need SSH and mirror exactly; stored configs need an admin token.`;
+const layout = `Use the current directory. Files: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components and packages need SSH. Components mirror exactly; packages track source bytes, not runtime entities. Stored configs need an admin token.`;
 const lock = `hactl-lock.json (version 1) maps kind and ID under items to the last pulled or pushed hash (sha256 of file form). Entities also record the internal registry id to follow renames. Start with hactl sync pull <kind> <id>. Without a lock, untargeted pull and push without files fail with config_error.`;
 
 export function registerSync(parent: Command, ctx: HactlContext) {
@@ -76,11 +76,12 @@ ${layout}`
     .summary('Compare workspace files, the last sync and live HA')
     .description(
       page({
-        notice: 'Read only. Compares files and locked IDs, not every HA item. Components need SSH.',
+        notice:
+          'Read only. Compares files and locked IDs, not every HA item. Components and packages need SSH.',
         examples: ['hactl sync status', 'hactl sync status automation evening --all'],
         details: `Use the current directory. Filter by kind or by kind and ID. Use an admin token for stored configs. No lock and no files: config_error. An unknown workspace ID fails not_found.
 
-Returns JSON [{ kind, id, status }] in lock kind and ID order. Changes and conflicts exit 0. [] means no matching differences. Comments and formatting do not count.
+Returns JSON [{ kind, id, status }] in lock kind and ID order. Changes and conflicts exit 0. [] means no matching differences. Comments and formatting count for packages and mirrored files, not ordinary YAML documents.
 
 local_added, local_modified, local_deleted, remote_modified and remote_deleted name the changed side. conflict means divergent changes. converged and converged_deleted mean both sides agree but the lock is stale. remote_renamed adds newId, local and occupied. Unlocked files matching HA are untracked_match; differing ones are takeover.
 
@@ -136,7 +137,7 @@ Changes or deletions in HA since the lock cause conflict unless edits match. Bac
 
 Write order: ${syncWriteOrder.map((name) => syncKind(name).plural).join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
 
-Result: { operations: [{ kind, id, operation }], restartRequired }. No reload, YAML check or restart. No-ops only refresh the lock.
+Result: { operations: [{ kind, id, operation }], restartRequired }. Component and package changes require restart. No reload, YAML check or restart. Packages do not predict runtime entities. Run hactl check --strict before a separate hactl restart. No-ops only refresh the lock.
 
 ${sensitive}
 
@@ -164,7 +165,7 @@ One item: export the stored form, update hactl-lock.json and print { kind, id, p
 
 All tracked items: print { pulled, removed, renamed, skipped }. Items removed in HA lose their local files and lock entries unless edited. Entity renames move both and report from. Local edits cause a skip (conflict for targeted pull). Move edited items outside the workspace and retry, or use --force to discard edits. An occupied rename destination must be resolved separately, even with --force.
 
-Matching files keep formatting and comments. A generated first line starting with # hactl: is reserved and may be updated, added or removed for devices. New YAML quotes ambiguous strings for YAML 1.1 and 1.2.
+Matching files keep formatting and comments. A generated first line starting with # hactl: is reserved and may be updated, added or removed for devices. New YAML quotes ambiguous strings for YAML 1.1 and 1.2 except packages, which preserve exact source.
 
 ${sensitive}
 

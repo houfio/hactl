@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import {
   ConflictError,
@@ -46,6 +47,8 @@ function checkFlags(kind: Writable, flags: WriteFlags, id: string): void {
   const { input } = kind.write;
   const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
   if (flags.delete) return;
+  if (input.type === 'source' && flags.allowUnknownRefs)
+    throw new UsageError('--allow-unknown-refs does not apply to source files');
   if (flags.dir !== undefined && input.type !== 'dir') {
     throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
   }
@@ -269,7 +272,7 @@ async function writeItem(
 
 /** Parses --file/--dir before connecting so input refusals are usage_error. */
 async function readInput(
-  context: ResourceEnv & { readStdin: () => Promise<string> },
+  context: ResourceEnv & { readStdin: (exact?: boolean) => Promise<string> },
   kind: Writable,
   flags: WriteFlags
 ): Promise<unknown> {
@@ -284,11 +287,23 @@ async function readInput(
   if (input.type === 'file' && flags.file !== undefined) {
     return readYamlInput(context, flags.file);
   }
+  if (input.type === 'source' && flags.file !== undefined) {
+    let bytes: Buffer;
+    try {
+      bytes =
+        flags.file === '-'
+          ? Buffer.from(await context.readStdin(true))
+          : await readFile(resolve(context.cwd, flags.file));
+    } catch {
+      throw new UsageError('Cannot read --file as UTF-8 source');
+    }
+    return input.parse(bytes);
+  }
   return undefined;
 }
 
 export async function runWrite(
-  context: ResourceEnv & { readStdin: () => Promise<string> },
+  context: ResourceEnv & { readStdin: (exact?: boolean) => Promise<string> },
   flags: WriteFlags,
   name: WritableKind,
   id: string

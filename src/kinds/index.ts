@@ -12,6 +12,7 @@ import { helper } from './helper.ts';
 import { integration } from './integration.ts';
 import type { Applicable, Kind, KindSync, Writable } from './kind.ts';
 import { label } from './label.ts';
+import { packageKind } from './package.ts';
 import { repair } from './repair.ts';
 import { service } from './service.ts';
 
@@ -31,6 +32,7 @@ const definitions = [
   dashboard,
   energy,
   component,
+  packageKind,
   helper
 ] as const satisfies readonly Kind[];
 type Registered = (typeof definitions)[number];

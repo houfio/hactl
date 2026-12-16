@@ -18,12 +18,12 @@ It combines with filters before counting or limiting. For ranked hits across
 collections, use hactl search.
 With an ID: one JSON object or not_found. Neither list option accepts an ID.
 
-For kinds accepting apply --file, add --config to an ID to export only the
-editable JSON document. No workspace or lock is created.
+For JSON-compatible documents, add --config to an ID to export editable JSON.
+Use get packages <id> --source for exact YAML. Neither creates a lock or files.
 
 Use hactl search to find IDs and hactl related to follow links. Zones are
 entities: hactl get entities --domain zone. Stored editor configs need an admin
-token. Components require SSH. See hactl apply <kind> --help for edits or
+token. Components and packages require SSH. See hactl apply <kind> --help for edits or
 hactl delete <kind> --help for removal.
 
 ${capabilityTable()}`);
@@ -70,7 +70,12 @@ ${capabilityTable()}`);
             positiveInteger('--limit')
           )
           .option('--count', 'Print {"count": n} instead of the items')
-          .action(async (id, flags) => printJson(ctx, await run(ctx, flags as F, id)));
+          .action(async (id, flags) => {
+            const result = await run(ctx, flags as F, id);
+            if ('source' in flags && flags.source && typeof result === 'string')
+              ctx.process.stdout.write(result);
+            else printJson(ctx, result);
+          });
       }
     );
 }

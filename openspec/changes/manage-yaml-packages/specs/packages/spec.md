@@ -7,7 +7,11 @@ Manage a named Home Assistant YAML package as source without claiming ownership 
 ## ADDED Requirements
 
 ### Requirement: Native package directory
-Package commands SHALL use the active SSH config directory and require `packages: !include_dir_named packages` directly under `homeassistant` with an existing flat directory. Use lowercase HA slug IDs as filenames without extension. Reject `secrets`, unsafe paths, links, nested YAML and ambiguous or unsupported layouts. Never change the include or follow it outside that directory.
+Package operations other than initialization SHALL use the active SSH config directory and require `packages: !include_dir_named packages` directly under `homeassistant` with an existing flat directory. Use lowercase HA slug IDs as filenames without extension. Reject `secrets`, unsafe paths, links, nested YAML and ambiguous or unsupported layouts. Never change the include or follow it outside that directory.
+
+#### Scenario: Missing setup
+- **WHEN** applying a package without the layout
+- **THEN** refuse without enabling packages implicitly
 
 #### Scenario: Ambiguous loading
 - **WHEN** another directory below `packages` contains a same-named YAML file
@@ -16,6 +20,13 @@ Package commands SHALL use the active SSH config directory and require `packages
 #### Scenario: Unsupported include
 - **WHEN** the user configured `!include_dir_merge_named` instead
 - **THEN** explain the supported layout without changing the main configuration
+
+### Requirement: Explicit package initialization
+`init packages` SHALL use SSH to create the missing directory and add the missing direct include without reformatting configuration.yaml. Back up the original before replacement, refuse drift and unsafe or ambiguous layouts, and verify changes. Report actions and any backup path without configuration contents. Never activate automatically.
+
+#### Scenario: Preview and repeat
+- **WHEN** previewing with `--dry-run` or repeating initialization on a configured installation
+- **THEN** make no changes and create no backup
 
 ### Requirement: Inspect original source
 `get packages` SHALL list IDs; `get packages <id>` SHALL return `{ id, path, size, hash }` with config-relative path and byte count. `--source` requires exactly one ID without filters or list options and SHALL export UTF-8 source without reformatting or appending a newline. Reject incompatible flags with `usage_error`. Fail closed rather than export modified content if token redaction would change the source.
