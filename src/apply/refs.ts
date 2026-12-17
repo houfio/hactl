@@ -7,6 +7,10 @@ export type ReferenceLookup = (kind: string, id: string) => Promise<boolean>;
 
 const sources = new Map(kinds.map((kind) => [kind.name, kind.reference]));
 
+export function referenceLocation({ path, kind, id }: Reference) {
+  return { path, target: { kind, id } };
+}
+
 /** Share reads across documents without requiring optional integrations for unrelated fields. */
 export function liveReferences(session: HaSession, read: HaReader): ReferenceLookup {
   const cache = new Map<string, Promise<ReadonlySet<string>>>();

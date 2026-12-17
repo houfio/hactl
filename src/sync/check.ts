@@ -1,13 +1,13 @@
-import { unknownRefs } from '../apply/refs.ts';
+import { referenceLocation } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigInvalidError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
-import { referenceRules, syncKind } from '../kinds/index.ts';
+import { syncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { candidates, type Target } from './candidates.ts';
 import { withWorkspace } from './guard.ts';
-import { mayRegister, plannedReferences, planPush, providedKeys } from './plan.ts';
+import { resolveReferences, planPush } from './plan.ts';
 import { itemPath } from './workspace.ts';
 
 function location({ kind, id }: Target, path = '$') {
@@ -95,58 +95,17 @@ export async function checkWorkspace(
               });
           }
           if (flags.references) {
-            // Invalid files can defer a check, never satisfy it.
-            const invalidProviders = [...issues];
-            const invalid = new Set(
-              (await Promise.all(invalidProviders.map((item) => providedKeys(item, read)))).flat()
-            );
-            const { has, pendingRegistration } = plannedReferences(env, ordered);
-            const possible = new Set<string>();
-            const refs = ordered
-              .flatMap(({ op, plan }) => {
-                const { sourceDocuments: source } = syncKind(op.kind);
-                if (source && op.type === 'file' && typeof op.input === 'string') {
-                  const { body } = source.inspect(Buffer.from(op.input));
-                  for (const ref of source.potentialProviders(body))
-                    possible.add(`${ref.kind}:${ref.id}`);
-                  return source.references(body, referenceRules).map((ref) => ({ ref, op }));
-                }
-                return (plan?.desired?.refs ?? []).map((ref) => ({ ref, op }));
-              })
-              .flatMap(({ op, ref }) => {
-                if (!invalid.has(`${ref.kind}:${ref.id}`)) return [{ ...ref, op }];
-                deferred.push({
-                  ...location(op, ref.path),
-                  check: 'reference',
-                  target: { kind: ref.kind, id: ref.id },
-                  reason: 'invalid_provider'
-                });
-                return [];
-              });
-            for (const ref of await unknownRefs(refs, has)) {
-              const { op, path, kind, id } = ref;
-              const reason = pendingRegistration(op, ref)
-                ? 'entity_registration'
-                : invalidProviders.some((item) => mayRegister(item, ref))
-                  ? 'invalid_provider'
-                  : possible.has(`${kind}:${id}`)
-                    ? 'package_activation'
-                    : undefined;
-              if (reason) {
-                deferred.push({
-                  ...location(op, path),
-                  check: 'reference',
-                  target: { kind, id },
-                  reason
-                });
+            for (const { step, ref, status } of await resolveReferences(env, ordered, issues)) {
+              const at = { ...location(step.op), ...referenceLocation(ref) };
+              if (status !== 'missing' && status !== 'removed') {
+                deferred.push({ ...at, check: 'reference', reason: status });
                 continue;
               }
               issues.push({
-                ...location(op, path),
+                ...at,
                 severity: 'error',
                 code: 'not_found',
-                message: `Missing ${kind} "${id}"`,
-                target: { kind, id }
+                message: `Missing ${ref.kind} "${ref.id}"`
               });
             }
           }

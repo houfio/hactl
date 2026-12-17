@@ -40,7 +40,7 @@ Entity renames only: ${impactHelp}
 
 Checks: HA validates automation triggers, conditions and actions and script sequences. The preview lists errors with paths and messages for these kinds. A rejected config blocks writing with config_invalid. Other fields may fail only when written.
 
-Unknown literal references appear in issues and block writes with not_found unless --allow-unknown-refs is given. Templates and entity keywords all and none are skipped.
+Unknown literal references appear in issues as {path, target: {kind, id}} and block writes with not_found unless --allow-unknown-refs is given. Templates and entity keywords all and none are skipped.
 
 Guard: pass the preview hash to --if-hash. A missing or changed target blocks a change with conflict. It does not guard no-ops or prevent edits between the read and write. Hashes use SHA-256 of canonical file JSON, exact package bytes or the sorted component manifest.
 

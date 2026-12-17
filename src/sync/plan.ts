@@ -1,5 +1,5 @@
 import { planApply, type ApplyPlan } from '../apply/apply.ts';
-import { liveReferences, unknownRefs, type ReferenceLookup } from '../apply/refs.ts';
+import { liveReferences, unknownRefs } from '../apply/refs.ts';
 import type { Reference } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
 import {
@@ -10,7 +10,7 @@ import {
   type HactlError
 } from '../core/errors.ts';
 import type { HaReader } from '../ha/http.ts';
-import { syncKind, syncWriteOrder } from '../kinds/index.ts';
+import { referenceRules, syncKind, syncWriteOrder } from '../kinds/index.ts';
 import type { Identity, WriteEnv } from '../kinds/kind.ts';
 import type { Target } from './candidates.ts';
 import { type SyncLock, lockHashOf, locate } from './lock.ts';
@@ -26,44 +26,79 @@ export type Step =
       plan: ApplyPlan;
       input: unknown;
     };
-export async function providedKeys(op: Target, read: HaReader) {
+const key = ({ kind, id }: Identity) => `${kind}:${id}`;
+async function providedKeys(op: Target, read: HaReader) {
   const refs = await syncKind(op.kind).sync.provides?.(op.id, read);
-  return refs?.map((ref) => `${ref.kind}:${ref.id}`) ?? [];
+  return refs?.map(key) ?? [];
 }
 
-export function mayRegister(op: Target, target: Identity) {
+function mayRegister(op: Target, target: Identity) {
   return syncKind(op.kind).sync.mayRegister?.(op.id, target) ?? false;
 }
 
-export function plannedReferences(env: WriteEnv, steps: readonly Step[]) {
-  const { read } = env;
-  const hasLive = liveReferences(env.session, read);
-  const targets = new Map<string, boolean>();
-  async function inventory() {
-    const entries = await Promise.all(
-      steps.map(async ({ op, plan }) => {
-        if (!plan) return [];
-        const keys = await providedKeys(op, read);
-        return keys.map((key) => [key, plan.operation !== 'delete'] as const);
-      })
-    );
-    for (const [key, present] of entries.flat()) targets.set(key, present);
-  }
-  let pending: ReturnType<typeof inventory> | undefined;
-  const has: ReferenceLookup = async (kind, id) => {
-    pending ??= inventory();
-    await pending;
-    return targets.get(`${kind}:${id}`) ?? hasLive(kind, id);
-  };
-  function pendingRegistration(consumer: Target, ref: Identity) {
-    if (targets.has(`${ref.kind}:${ref.id}`)) return false;
-    for (const { op, plan } of steps) {
-      if (op === consumer) break;
-      if (plan?.operation === 'create' && mayRegister(op, ref)) return true;
+function rank({ op }: Step) {
+  const position = syncWriteOrder.indexOf(op.kind);
+  return op.type === 'file' ? position : 2 * syncWriteOrder.length - position;
+}
+
+export async function resolveReferences(
+  env: WriteEnv,
+  steps: readonly Step[],
+  workspaceIssues?: readonly Target[]
+) {
+  const packages = new Set<string>();
+  const refs = steps.flatMap((step) => {
+    const { op, plan } = step;
+    const source = workspaceIssues && syncKind(op.kind).sourceDocuments;
+    let items = plan?.desired?.refs ?? [];
+    if (source && op.type === 'file' && typeof op.input === 'string') {
+      const { body } = source.inspect(Buffer.from(op.input));
+      for (const provider of source.potentialProviders(body)) packages.add(key(provider));
+      items = source.references(body, referenceRules);
     }
-    return false;
+    return items.map((ref) => Object.assign({ step }, ref));
+  });
+  if (!refs.length) return [];
+  const live = liveReferences(env.session, env.read);
+  const targets = new Map<string, 'confirmed' | 'removed' | 'invalid_provider'>();
+  for (const { op, plan } of steps) {
+    if (!plan || !plan.kind.sync?.provides) continue;
+    // eslint-disable-next-line no-await-in-loop -- Reuse the shared registry read.
+    for (const id of await providedKeys(op, env.read))
+      if (targets.get(id) !== 'removed')
+        targets.set(id, plan.operation === 'delete' ? 'removed' : 'confirmed');
   }
-  return { has, pendingRegistration };
+  for (const item of workspaceIssues ?? []) {
+    // eslint-disable-next-line no-await-in-loop -- Reuse the same registry snapshot.
+    for (const id of await providedKeys(item, env.read))
+      if (targets.get(id) !== 'removed') targets.set(id, 'invalid_provider');
+  }
+  const missing = await unknownRefs(refs, async (kind, id) => {
+    const status = targets.get(`${kind}:${id}`);
+    return status ? status === 'confirmed' : live(kind, id);
+  });
+  const waits = new Set(
+    missing
+      .filter((ref) => !targets.has(key(ref)) && mayRegister(ref.step.op, ref))
+      .map((ref) => ref.step)
+  );
+  // Mutually waiting peers cannot bootstrap each other by filename order.
+  const providers = steps.filter(
+    (step) =>
+      step.plan?.operation === 'create' && step.plan.kind.sync?.mayRegister && !waits.has(step)
+  );
+  return missing.map(({ step, ...ref }) => {
+    const status = targets.get(key(ref));
+    if (status === 'removed' || status === 'invalid_provider') return { step, ref, status };
+    if (providers.some((provider) => rank(provider) <= rank(step) && mayRegister(provider.op, ref)))
+      return { step, ref, status: 'entity_registration' as const };
+    const reason = workspaceIssues?.some((item) => mayRegister(item, ref))
+      ? 'invalid_provider'
+      : packages.has(key(ref))
+        ? 'package_activation'
+        : 'missing';
+    return { step, ref, status: reason } as const;
+  });
 }
 
 async function current(env: WriteEnv, op: Candidate, lock: SyncLock) {
@@ -165,15 +200,13 @@ export async function planPush(
       reject(op, error);
     }
   }
-  const creators = new Set(
-    planned.flatMap(({ op, plan }) =>
-      plan?.operation === 'create' && plan.kind.sync?.mayRegister ? [op.kind] : []
-    )
-  );
   if (deferred.length > 0) {
+    const creates = planned.some(
+      ({ plan }) => plan?.operation === 'create' && plan.kind.sync?.mayRegister
+    );
     for (const { op, live } of deferred) {
       try {
-        if (!creators.size) throw new NotFoundError(`${op.kind} "${op.id}" does not exist`);
+        if (!creates) throw new NotFoundError(`${op.kind} "${op.id}" does not exist`);
         planned.push({
           type: 'deferred',
           op,
@@ -191,37 +224,24 @@ export async function planPush(
   }
   /* eslint-enable no-await-in-loop */
 
-  const rank = (kind: Target['kind']) => syncWriteOrder.indexOf(kind);
-  // Within a kind, put consumers of that domain after independent providers.
-  const waitsOnPeer = (step: Step) =>
-    Number(
-      creators.has(step.op.kind) &&
-        step.plan?.desired?.refs.some((ref) => mayRegister(step.op, ref))
-    );
-  const ordered = [
-    ...planned
-      .filter((entry) => entry.type !== 'delete' && entry.type !== 'unlock')
-      .sort((a, b) => rank(a.op.kind) - rank(b.op.kind) || waitsOnPeer(a) - waitsOnPeer(b)),
-    ...planned
-      .filter((entry) => entry.type === 'delete' || entry.type === 'unlock')
-      .sort((a, b) => rank(b.op.kind) - rank(a.op.kind))
-  ];
-
+  const waitsOnPeer = new Set<Step>();
   if (!report) {
-    const { has, pendingRegistration } = plannedReferences(env, ordered);
-    for (const step of ordered) {
-      if (!step.plan?.desired?.refs.length) continue;
-      // eslint-disable-next-line no-await-in-loop -- Share lazy inventory reads in write order.
-      const missing = await unknownRefs(step.plan.desired.refs, has);
+    const findings = await resolveReferences(env, planned);
+    for (const [step, rows] of Map.groupBy(findings, (row) => row.step)) {
+      if (!step.plan) continue;
       const issues: Reference[] = [];
-      for (const ref of missing) {
-        if (step.type !== 'deferred' && pendingRegistration(step.op, ref))
+      for (const { ref, status } of rows) {
+        if (step.type !== 'deferred' && status === 'entity_registration') {
           (step.waiting ??= []).push(ref);
-        else issues.push(ref);
+          if (mayRegister(step.op, ref)) waitsOnPeer.add(step);
+        } else issues.push(ref);
       }
       step.plan = { ...step.plan, issues };
     }
   }
+  const ordered = planned.toSorted(
+    (a, b) => rank(a) - rank(b) || Number(waitsOnPeer.has(a)) - Number(waitsOnPeer.has(b))
+  );
 
   // Only a matching file can silently adopt an existing live ID.
   const conflicts = ordered.filter(({ op, plan }) => {

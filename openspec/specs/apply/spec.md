@@ -41,15 +41,15 @@ Except for package source, `--file` SHALL hold one YAML 1.2 or JSON mapping of J
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Dry-run preview
-`apply` and `delete` with `--dry-run` SHALL NOT write. Each SHALL print `kind` and `id` with these fields:
+With `--dry-run`, `apply` and `delete` SHALL print `kind`, `id` and these fields without writing:
 
 | Field | Meaning |
 | --- | --- |
 | `operation` | `create`, `update`, `delete` or `noop` |
 | `hash` | Live hash; omitted if absent from HA |
 | `diff` | Changed paths with `live` and `local` values; for components, `added`, `changed` and `removed` files |
-| `issues` | Unknown references |
-| `errors` | Problems HA reports for automations or scripts; omitted for other kinds |
+| `issues` | Unknown references as `{path, target: {kind, id}}` |
+| `errors` | HA validation problems; automations and scripts only |
 
 #### Scenario: Preview an update
 - **WHEN** running `hactl apply automation evening_lights --file auto.yaml --dry-run`

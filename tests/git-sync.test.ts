@@ -684,7 +684,7 @@ test('an unchanged consumer cannot hide a blocking dependency in the preview', a
   assert.equal((await run(['sync', 'pull', 'script', 'one'])).exitCode, 0);
   const args = ['sync', 'push', 'script', 'one'];
   assert.partialDeepStrictEqual((await run([...args, '--dry-run'])).json(), [
-    { operation: 'noop', issues: [{ reference: 'script.missing' }] }
+    { operation: 'noop', issues: [{ target: { id: 'script.missing' } }] }
   ]);
   assert.match((await run(args)).stderr, /^not_found:/);
 });
@@ -700,7 +700,7 @@ test('only providers selected for deployment satisfy new dependencies', async ()
   );
   const args = ['sync', 'push', 'automation', 'guest'];
   assert.partialDeepStrictEqual((await run([...args, '--dry-run'])).json(), [
-    { issues: [{ path: 'triggers[0].entity_id', reference: 'input_boolean.guest' }] }
+    { issues: [{ path: 'triggers[0].entity_id', target: { id: 'input_boolean.guest' } }] }
   ]);
   assert.match((await run(args)).stderr, /^not_found:/);
   assert.equal(store.helpers.size, 0);
@@ -957,7 +957,10 @@ test('push --dry-run lists an unknown reference in issues', async () => {
   assert.equal(preview.length, 1);
   const issues = preview[0]!['issues'] as Record<string, unknown>[];
   assert.equal(issues.length, 1);
-  assert.equal(issues[0]!['reference'], 'light.nonexistent');
+  assert.deepEqual(issues[0], {
+    path: 'trigger[0].entity_id',
+    target: { kind: 'entity', id: 'light.nonexistent' }
+  });
   assert.equal(store.configs.has('automation:bad'), false);
 });
 
@@ -1080,7 +1083,7 @@ test('workspace checks unchanged dashboards against proposed providers and do no
     {
       kind: 'dashboard',
       operation: 'noop',
-      deferred: [{ path: 'views[0].cards[0].entity', reference: 'input_boolean.guest' }]
+      deferred: [{ path: 'views[0].cards[0].entity', target: { id: 'input_boolean.guest' } }]
     }
   ]);
   await writeFile(file, '[]');
@@ -1133,7 +1136,7 @@ test('push --dry-run lists the automation validation errors', async () => {
   assert.equal(result.exitCode, 0, result.stderr);
   const preview = result.json() as Record<string, unknown>[];
   const automation = preview.find((entry) => entry['kind'] === 'automation');
-  assert.partialDeepStrictEqual(automation?.['issues'], [{ reference: 'light.nonexistent' }]);
+  assert.partialDeepStrictEqual(automation?.['issues'], [{ target: { id: 'light.nonexistent' } }]);
   assert.deepEqual(automation?.['errors'], [
     { path: 'actions[0].repeat.alias', message: 'not a valid option' }
   ]);
@@ -1824,8 +1827,12 @@ test('new providers defer runtime references but the script service is known', a
     [helper, 'remind', 'caller']
   );
   assert.deepEqual(
-    proposed[2].deferred.map((row: { reference: string }) => row.reference),
-    [helper, script]
+    proposed[2].deferred,
+    [helper, script].map((id, i) => ({
+      path: `sequence[1].target.entity_id[${i}]`,
+      target: { kind: 'entity', id },
+      reason: 'entity_registration'
+    }))
   );
   assert.deepEqual(proposed[2].issues, []);
   store.helpers.set(helper, {
@@ -1840,7 +1847,7 @@ test('new providers defer runtime references but the script service is known', a
   });
   const preview = JSON.parse((await run(['sync', 'push', '--dry-run'])).stdout);
   assert.deepEqual(
-    preview[0].issues.map((issue: { reference: string }) => issue.reference),
+    preview[0].issues.map((issue: { target: { id: string } }) => issue.target.id),
     [helper, script]
   );
 });
@@ -1870,11 +1877,24 @@ test('a different runtime ID stops the consumer after checkpointing the helper',
 test('a script can register a different entity before a same-kind consumer', async () => {
   const { run, cwd, store, ha } = await setup();
   await mkdir(join(cwd, 'scripts'));
-  await writeFile(join(cwd, 'scripts/remind.yaml'), 'sequence: []');
+  store.pushState('script.existing', 'off');
+  await writeFile(
+    join(cwd, 'scripts/remind.yaml'),
+    'sequence: [{condition: state, entity_id: script.existing, state: "off"}]'
+  );
   await writeFile(
     join(cwd, 'scripts/caller.yaml'),
     'sequence: [{action: script.remind}, {condition: state, entity_id: script.visitors, state: "off"}]'
   );
+  assert.partialDeepStrictEqual((await run(['check', '--workspace', '--references'])).json(), {
+    valid: true,
+    issues: [],
+    deferred: [{ id: 'caller', reason: 'entity_registration', target: { id: 'script.visitors' } }]
+  });
+  assert.partialDeepStrictEqual((await run(['sync', 'push', '--dry-run'])).json(), [
+    { id: 'remind', issues: [] },
+    { id: 'caller', issues: [], deferred: [{ reason: 'entity_registration' }] }
+  ]);
   ha.onCommand = (cmd) => {
     if (cmd === 'get_states' && store.configs.has('script:remind'))
       store.pushState('script.visitors', 'off');
@@ -1882,6 +1902,25 @@ test('a script can register a different entity before a same-kind consumer', asy
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.ok(store.configs.has('script:caller'));
+});
+
+test('unresolved script peers cannot justify each other by filename order', async () => {
+  const { run, cwd } = await setup();
+  await mkdir(join(cwd, 'scripts'));
+  await Promise.all(
+    ['first', 'second'].map((name, index) =>
+      writeFile(
+        join(cwd, `scripts/${name}.yaml`),
+        `sequence: [{condition: state, entity_id: script.${index ? 'first' : 'second'}, state: "on"}]`
+      )
+    )
+  );
+  const result = JSON.parse((await run(['check', '--workspace', '--references'])).stdout);
+  assert.deepEqual(result.deferred, []);
+  assert.deepEqual(
+    result.issues.map((row: { target: { id: string } }) => row.target.id),
+    ['script.second', 'script.first']
+  );
 });
 
 test('a renamed helper provides only its actual entity and loses it on removal', async () => {
@@ -1914,6 +1953,11 @@ test('a renamed helper provides only its actual entity and loses it on removal',
   assert.deepEqual(await check(), [id]);
   await rm(join(cwd, `helpers/${id}.yaml`));
   assert.deepEqual(await check(), [id, runtime]);
+  await writeFile(join(cwd, 'helpers/input_boolean.replacement.yaml'), '[]');
+  assert.partialDeepStrictEqual((await run(['check', '--workspace', '--references'])).json(), {
+    issues: [{ code: 'config_error' }, { code: 'not_found', target: { id: runtime } }],
+    deferred: [{ reason: 'invalid_provider', target: { id } }]
+  });
   await writeFile(join(cwd, 'helpers/input_boolean.replacement.yaml'), 'name: Replacement');
   assert.deepEqual(await check(), [runtime]);
   assert.equal((await run(['sync', 'push'])).exitCode, 1);

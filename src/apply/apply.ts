@@ -19,7 +19,7 @@ import { canApply, type Writable, type WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { readFileInput } from '../local/input.ts';
 import { addImpact } from '../operations/impact.ts';
-import { liveReferences, unknownRefs } from './refs.ts';
+import { liveReferences, referenceLocation, unknownRefs } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
 import type {
   ResourceEnv,
@@ -41,9 +41,6 @@ export interface WriteFlags {
 }
 
 const sameForm = (a: unknown, b: unknown): boolean => configHash(a) === configHash(b);
-
-const issueList = (issues: readonly { path: string; kind: string; id: string }[]) =>
-  issues.map((issue) => compact({ path: issue.path, kind: issue.kind, reference: issue.id }));
 
 const dirKinds = applicableKinds
   .filter((kind) => kind.write.input.type === 'dir')
@@ -184,7 +181,7 @@ export async function previewPlan(env: WriteEnv, plan: ApplyPlan) {
     id,
     hash: live.absent ? undefined : live.hash,
     diff,
-    issues: issueList(issues),
+    issues: issues.map(referenceLocation),
     errors,
     ...extras,
     ...(desired?.preview ?? {})

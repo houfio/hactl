@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { commitPlan, validatePlans, planApply, previewPlan } from '../apply/apply.ts';
-import { liveReferences, unknownRefs } from '../apply/refs.ts';
+import { liveReferences, referenceLocation, unknownRefs } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import {
   ConflictError,
@@ -130,10 +130,8 @@ async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan, refe
         ...preview,
         ...(step.type !== 'deferred' && step.waiting
           ? {
-              deferred: step.waiting.map(({ path, kind, id }) => ({
-                path,
-                kind,
-                reference: id,
+              deferred: step.waiting.map((ref) => ({
+                ...referenceLocation(ref),
                 reason: 'entity_registration'
               }))
             }

@@ -80,8 +80,7 @@ test('an unchanged Energy snapshot checks references and requires Recorder', asy
   const push = ['sync', 'push', 'energy'];
   const issue = {
     path: 'energy_sources[0].stat_energy_from',
-    kind: 'statistic',
-    reference: 'sensor.sun'
+    target: { kind: 'statistic', id: 'sensor.sun' }
   };
   assert.partialDeepStrictEqual((await run([...push, '--dry-run'])).json(), [
     { operation: 'noop', issues: [issue] }

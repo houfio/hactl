@@ -284,7 +284,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** `kitchen_motion` is not changed or deleted
 
 ### Requirement: Push preview
-`sync push --dry-run` SHALL return a JSON array of apply previews `{kind, id, operation, diff, issues, errors}` without HA, workspace or lock changes. Mark conflicts with `conflict: true`. Report pending references in `deferred` as `{path, kind, reference, reason: "entity_registration"}`. Include every change and any no-op with deferred checks, issues or errors.
+`sync push --dry-run` SHALL return a JSON array of [apply previews](../apply/spec.md#requirement-dry-run-preview) without HA, workspace or lock changes. Mark conflicts with `conflict: true`. Report pending references in `deferred` using the same shape as `issues` plus `reason: "entity_registration"`. Include every change and any no-op with deferred checks, issues or errors.
 
 #### Scenario: Review before pushing
 - **WHEN** running `hactl sync push --dry-run` after editing one automation
@@ -319,6 +319,10 @@ Before its first write, push SHALL parse every selected file and run all availab
 
 ### Requirement: Push references to items it creates or deletes
 Push SHALL recognize selected area, floor and label IDs and direct script services, never infer runtime IDs from storage keys, and treat confirmed removals as missing. Defer an unresolved entity only if no alternative resolves it and an earlier creation can register its domain. Never defer removals. Check deferred IDs against fresh HA states and registry data before each consumer, even a no-op.
+
+#### Scenario: Independent provider of the same kind
+- **WHEN** a new script references only live entities and another needs a missing script entity
+- **THEN** plan the independent script first regardless of filenames; mutually unresolved peers alone cannot justify deferral
 
 #### Scenario: Different runtime ID
 - **WHEN** a helper is verified but the required entity is still missing and no missing-reference override was given

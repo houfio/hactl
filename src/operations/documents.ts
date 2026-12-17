@@ -1,4 +1,4 @@
-import { unknownRefs, type ReferenceLookup } from '../apply/refs.ts';
+import { referenceLocation, unknownRefs, type ReferenceLookup } from '../apply/refs.ts';
 import { mapWithLimit } from '../core/util.ts';
 import { kinds, referenceRules } from '../kinds/index.ts';
 import type { DocumentSource, GetEnv } from '../kinds/kind.ts';
@@ -39,12 +39,7 @@ export async function documentReferences(env: GetEnv, hasReference?: ReferenceLo
       references(body, referenceRules).map((ref) => Object.assign({ source: { kind, id } }, ref))
   );
   const selected = hasReference ? await unknownRefs(refs, hasReference) : refs;
-  const rows = selected.map(({ source, path, kind, id }) => ({
-    kind: source.kind,
-    id: source.id,
-    path,
-    target: { kind, id }
-  }));
+  const rows = selected.map((ref) => Object.assign({}, ref.source, referenceLocation(ref)));
   const unique = new Map(rows.map((row) => [JSON.stringify(row), row]));
   return [...unique.values()].sort(
     (a, b) =>

@@ -185,7 +185,7 @@ Shared apply and sync preflight SHALL require automation triggers and actions (i
 
 #### Scenario: Unchanged consumer
 - **WHEN** a locked helper file is removed but an unchanged dashboard still uses its entity
-- **THEN** identify the dashboard file, card field and missing entity even though the dashboard would not appear in a push preview
+- **THEN** identify the dashboard file, card field and missing entity even if a different helper file in that domain is invalid
 
 #### Scenario: Pending provider
 - **WHEN** a new helper supplies an entity used by an automation

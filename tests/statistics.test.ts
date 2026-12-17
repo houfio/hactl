@@ -71,8 +71,7 @@ test('apply and sync resolve changed dashboard charts once from metadata, not sa
     'cards[1].entities[1].entity'
   ].map((path) => ({
     path: `views[0].${path}`,
-    kind: 'statistic',
-    reference: 'meter:missing'
+    target: { kind: 'statistic', id: 'meter:missing' }
   }));
   assert.partialDeepStrictEqual((await run([...apply, '--dry-run'], invalid)).json(), {
     operation: 'update',
@@ -140,9 +139,15 @@ test('ordinary dashboard entities never consult Recorder, even for a known exter
   );
   assert.partialDeepStrictEqual(preview.json(), {
     issues: [
-      { kind: 'entity', reference: 'meter:import', path: 'views[0].cards[1].entity' },
-      { kind: 'entity', reference: 'sensor.wind', path: 'views[0].cards[2].entities[0].entity' },
-      { kind: 'entity', reference: 'meter:import', path: 'views[0].cards[3].tap_action.entity' }
+      { target: { kind: 'entity', id: 'meter:import' }, path: 'views[0].cards[1].entity' },
+      {
+        target: { kind: 'entity', id: 'sensor.wind' },
+        path: 'views[0].cards[2].entities[0].entity'
+      },
+      {
+        target: { kind: 'entity', id: 'meter:import' },
+        path: 'views[0].cards[3].tap_action.entity'
+      }
     ]
   });
   assert.ok(!ha.sent.some((m) => m['type'] === metadata));

@@ -206,6 +206,8 @@ test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) =>
     (await offline([...path, '--help'])).replace(/\s+/g, ' ');
   const check = await read('check');
+  for (const page of await Promise.all([read('apply'), read('sync', 'push')]))
+    assert.ok(page.includes('{path, target: {kind, id}}'));
   assert.match(
     await read('history'),
     /Usage: .*--period <period>.*hactl history <id\.\.\.> --summary .*State changes \(default\):.*Statistics .*Metrics .*Time window:.*Output:/
