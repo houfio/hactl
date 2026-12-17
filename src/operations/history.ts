@@ -60,6 +60,7 @@ const floorHour = (t: Temporal.Instant) => t.round({ smallestUnit: 'hour', round
 function summarizeHours(
   rows: Row[],
   wanted: ReadonlySet<string>,
+  tracked: readonly string[],
   { start, end }: TimeWindow,
   now: Temporal.Instant
 ) {
@@ -107,7 +108,7 @@ function summarizeHours(
     gap(at);
     cursor = until;
     recorded++;
-    for (const key of wanted)
+    for (const key of tracked)
       if (!Object.hasOwn(sample, key)) missingMetrics[key] = (missingMetrics[key] ?? 0) + 1;
   }
   gap(stop);
@@ -170,12 +171,20 @@ async function periodHistory(
       const rows = (result[id] ?? []).sort((a, b) => a.start - b.start);
       const meta = metadata.get(id);
       const series = compact({ id, unit: meta?.unit });
-      if (flags.summary)
+      if (flags.summary) {
+        // A reset timestamp is event metadata, not a reading expected every hour.
+        const tracked = flags.metric
+          ? [...wanted]
+          : [
+              ...(meta?.mean !== 'none' ? ['mean', 'min', 'max'] : []),
+              ...(meta?.sum ? ['state', 'sum', 'change'] : [])
+            ];
         return Object.assign(
           series,
           compact({ storedUnit: meta?.storedUnit }),
-          summarizeHours(rows, wanted, { start, end }, now)
+          summarizeHours(rows, wanted, tracked, { start, end }, now)
         );
+      }
       return Object.assign(series, {
         statistics: rows.slice(flags.limit === undefined ? 0 : -flags.limit).map((row) =>
           Object.assign(

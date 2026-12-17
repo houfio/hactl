@@ -58,8 +58,10 @@ omitted if empty. expected counts whole finished UTC hours. recorded counts
 distinct buckets even when a metric is absent. missing and gaps (inclusive
 start, exclusive end) reflect absence at query time, not a cause. excluded
 identifies partial, open or future intervals. Zero expected hours prove nothing.
-missingMetrics counts selected fields absent from recorded complete buckets;
-some fields are unsupported. Missing data is not zero consumption. Retention
+missingMetrics counts absent fields in recorded complete buckets. By default
+it tracks mean/min/max for mean series and state/sum/change for sum series.
+Explicit --metric fields count even if unsupported. latest still includes any
+selected lastReset. Missing data is not zero consumption. Retention
 and delayed ingestion can affect results.
 
 An unknown ID fails not_found before samples are read.`,

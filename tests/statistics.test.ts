@@ -235,6 +235,22 @@ test('invalid period options and windows fail before connecting', async () => {
 });
 
 const summary = ['history', 'meter:import', '--period', 'hour', '--summary'];
+test('default coverage does not report unsupported metrics or absent reset events as gaps', async () => {
+  const { ha, run } = await setup();
+  const options = { now: Temporal.Instant.from('1970-01-01T01:00Z') };
+  const hour = { start: 0, end: 3600000 };
+  ha.results[samples] = {
+    'meter:import': [{ ...hour, state: 0, sum: 0, change: 0 }],
+    'sensor.wind': [{ ...hour, mean: 2, min: 0 }]
+  };
+  const reports = JSON.parse((await run([...summary, 'sensor.wind'], undefined, options)).stdout);
+  assert.deepEqual(reports[0].missingMetrics, {});
+  assert.deepEqual(reports[1].missingMetrics, { max: 1 });
+  const explicit = JSON.parse(
+    (await run([...summary, '--metric', 'mean'], undefined, options)).stdout
+  );
+  assert.deepEqual(explicit[0].missingMetrics, { mean: 1 });
+});
 test('hourly summaries count intervals, preserve zeros and never backfill latest fields', async () => {
   const { run, ha } = await setup();
   const now = Temporal.Instant.from('2026-01-01T06:15Z');
