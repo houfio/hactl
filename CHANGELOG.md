@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.21.0](https://github.com/houfio/hactl/compare/v0.20.0...v0.21.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** rename ctx to context and standardize command builders
+* unify CLI help navigation and use long-form options only
+* unify resource addressing, discovery and deployed reference checks
+
+### Features
+
+* discover Recorder statistics and query period history ([f6fd503](https://github.com/houfio/hactl/commit/f6fd503da11e4d736dc026aea53decdabb0a8bfe))
+* **sync:** resolve project-relative workspaces from .hactl.json ([0fc91b5](https://github.com/houfio/hactl/commit/0fc91b5bd4b9ce690b8abb7d9cb8e6143d07970e))
+* unify CLI help navigation and use long-form options only ([c6c44ee](https://github.com/houfio/hactl/commit/c6c44eedf67fb202750ae932059b149b0ab6b890))
+* unify resource addressing, discovery and deployed reference checks ([16868a9](https://github.com/houfio/hactl/commit/16868a9140a6da632e23f991f3e48bea189a8547))
+
+
+### Code Refactoring
+
+* **cli:** rename ctx to context and standardize command builders ([95ee09c](https://github.com/houfio/hactl/commit/95ee09c78a4cc9206ec88bab7337c728fea02adb))
+
 ## [0.20.0](https://github.com/houfio/hactl/compare/v0.19.0...v0.20.0) (2026-12-16)
 
 
