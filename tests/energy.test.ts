@@ -6,6 +6,7 @@ import { setup, tempDir } from './helpers.ts';
 
 const get = 'energy/get_prefs';
 const save = 'energy/save_prefs';
+const metadata = 'recorder/get_statistics_metadata';
 const empty = {
   energy_sources: [],
   device_consumption: [],
@@ -44,6 +45,12 @@ test('singleton commands reject IDs and collection flags without contacting HA',
 async function fixture() {
   const { ha, run } = await setup();
   ha.results[get] = initial;
+  ha.results[metadata] = ['external:plug', 'sensor.sun'].map((statistic_id) => ({
+    statistic_id,
+    source: 'external',
+    mean_type: 0,
+    has_sum: true
+  }));
   ha.results[save] = {};
   const writes: Record<string, unknown>[] = [];
   ha.onCommand = (command, message) => {
@@ -59,7 +66,6 @@ async function fixture() {
 test('an unchanged Energy snapshot checks references and requires Recorder', async () => {
   const { run, ha, writes } = await fixture();
   assert.equal((await run(['sync', 'pull', 'energy'])).exitCode, 0);
-  const metadata = 'recorder/get_statistics_metadata';
   ha.results[metadata] = [
     { statistic_id: 'external:plug', source: 'external', mean_type: 0, has_sum: true }
   ];
@@ -71,11 +77,48 @@ test('an unchanged Energy snapshot checks references and requires Recorder', asy
     path: 'energy_sources[0].stat_energy_from',
     target: { kind: 'statistic', id: 'sensor.sun' }
   });
+  const push = ['sync', 'push', 'energy'];
+  const issue = {
+    path: 'energy_sources[0].stat_energy_from',
+    kind: 'statistic',
+    reference: 'sensor.sun'
+  };
+  assert.partialDeepStrictEqual((await run([...push, '--dry-run'])).json(), [
+    { operation: 'noop', issues: [issue] }
+  ]);
+  assert.match((await run(push)).stderr, /not_found: .*sensor.sun/);
+  assert.match((await run(['sync', 'push'])).stderr, /not_found: .*sensor.sun/);
+  const input = JSON.stringify({ energy_sources: initial.energy_sources });
+  assert.partialDeepStrictEqual((await run([...apply, '--dry-run'], input)).json(), {
+    issues: [issue]
+  });
+  assert.match((await run(apply, input)).stderr, /not_found: .*sensor.sun/);
   ha.failures[metadata] = { code: 'unknown_command', message: 'Unknown command' };
+  assert.match((await run([...push, '--allow-unknown-refs'])).stderr, /ha_error:/);
   const error = await run(args);
   assert.equal(error.stdout, '');
   assert.match(error.stderr, /recorder/i);
   assert.deepEqual(writes, []);
+  delete ha.failures[metadata];
+  const override = await run([...apply, '--allow-unknown-refs'], input);
+  assert.equal(override.exitCode, 0, override.stderr);
+  assert.equal(writes.length, 1);
+});
+
+test('Energy checks price entities and skips Recorder when no statistics are referenced', async () => {
+  const { run, ha, writes } = await fixture();
+  ha.results['get_states'] = [];
+  ha.results['config/entity_registry/list'] = [];
+  const input = JSON.stringify({
+    energy_sources: [
+      { type: 'gas', stat_energy_from: 'external:plug', entity_energy_price: 'sensor.missing' }
+    ]
+  });
+  assert.match((await run(apply, input)).stderr, /not_found: .*sensor.missing/);
+  assert.deepEqual(writes, []);
+  ha.sent.length = 0;
+  assert.equal((await run([...apply, '--dry-run'], '{}')).exitCode, 0);
+  assert.ok(!ha.sent.some((m) => m['type'] === metadata));
 });
 
 test('Energy reads only managed lists and excludes derived rates from hashes', async () => {

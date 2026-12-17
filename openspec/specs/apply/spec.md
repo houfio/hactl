@@ -105,7 +105,11 @@ A submitted item equal to the live one SHALL be a `noop` that writes nothing. Af
 - **THEN** the read-back matches and the output has `verified: true`
 
 ### Requirement: Reference checks
-Before writing an automation, script, scene, dashboard, area, entity or device, apply SHALL check [literal references](../discovery/spec.md#requirement-literal-reference-evidence) against the live instance. An unknown reference SHALL fail with `not_found` naming it, without writing, unless `--allow-unknown-refs` is given.
+Before writing an automation, script, scene, dashboard, area, entity, device or Energy preferences, apply SHALL check [literal references](../discovery/spec.md#requirement-literal-reference-evidence) against the live instance. An unknown reference SHALL fail with `not_found` naming it, without writing, unless `--allow-unknown-refs` is given. This override does not bypass a failed inventory read.
+
+#### Scenario: Energy targets
+- **WHEN** preparing Energy preferences
+- **THEN** check explicit statistics against Recorder metadata and price and capacity entity IDs against HA
 
 #### Scenario: Hallucinated entity ID
 - **GIVEN** `light.nonexistent` does not exist

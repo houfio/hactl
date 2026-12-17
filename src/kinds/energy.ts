@@ -152,6 +152,28 @@ async function read({ session }: WriteEnv): Promise<LiveRead<Form, string[]>> {
   }
 }
 
+const keys = [
+  'stat_consumption',
+  'included_in_stat',
+  'stat_cost',
+  'stat_compensation',
+  'stat_soc',
+  'stat_rate',
+  'stat_rate_inverted',
+  'entity_capacity',
+  'entity_energy_price',
+  'entity_energy_price_export'
+];
+for (const direction of ['from', 'to', 'from_grid', 'from_solar', 'to_home', 'to_grid'])
+  keys.push(`stat_rate_${direction}`, `stat_energy_${direction}`);
+const rules = Object.fromEntries(
+  keys.map((key) => [
+    key,
+    { kind: key.startsWith('entity_') ? 'entity' : 'statistic', accepts: () => true }
+  ])
+);
+const energyReferences = (body: Record<string, unknown>) => referencesOf(body, rules);
+
 const write: WriteMethods<Form, string[], Form, Record<string, unknown>> = {
   canCreate: true,
   canDelete: false,
@@ -161,7 +183,7 @@ const write: WriteMethods<Form, string[], Form, Record<string, unknown>> = {
   read,
   async prepare(_id, input) {
     const { form } = normalize(input);
-    return { form, write: form, refs: [] };
+    return { form, write: form, refs: energyReferences(form) };
   },
   async write({ session }, _id, desired) {
     if (!desired) throw new UsageError('Energy preferences cannot be deleted');
@@ -200,36 +222,14 @@ export const energy = defineKind({
     ...write,
     order: 12,
     exampleId: singleton.id,
-    help: `${guidance} Check hactl context list. To add one consumer, append it to the exported device_consumption list, retaining every existing source and consumer. Review removals before saving. The minimal example below clears all other lists. Sync reserves energy.yaml at the workspace root.`,
+    help: `${guidance} Check hactl context list. Apply and push check statistic IDs against Recorder metadata and price and capacity entities against HA. Missing references block writes unless --allow-unknown-refs is given; failed reads still abort. To add one consumer, append it to the exported device_consumption list, retaining every existing source and consumer. Review removals before saving. The minimal example below clears all other lists. Sync reserves energy.yaml at the workspace root.`,
     input: {
       type: 'file',
       example: 'device_consumption:\n  - stat_consumption: sensor.plug_energy'
     }
   },
   sync: {
-    localReferences(body) {
-      const keys = [
-        'stat_consumption',
-        'included_in_stat',
-        'stat_cost',
-        'stat_compensation',
-        'stat_soc',
-        'stat_rate',
-        'stat_rate_inverted',
-        'entity_capacity',
-        'entity_energy_price',
-        'entity_energy_price_export'
-      ];
-      for (const direction of ['from', 'to', 'from_grid', 'from_solar', 'to_home', 'to_grid'])
-        keys.push(`stat_rate_${direction}`, `stat_energy_${direction}`);
-      const rules = Object.fromEntries(
-        keys.map((key) => [
-          key,
-          { kind: key.startsWith('entity_') ? 'entity' : 'statistic', accepts: () => true }
-        ])
-      );
-      return referencesOf(body, rules);
-    },
+    localReferences: energyReferences,
     folder: '.',
     inventory: async (env: WriteEnv) => ((await read(env)).absent ? [] : [{ id: singleton.id }]),
     order: 10,

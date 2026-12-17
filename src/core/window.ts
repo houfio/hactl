@@ -64,8 +64,9 @@ timezone. Use --since yesterday --until today for the previous HA day (possibly
 --since and --until bound the window. Each accepts a duration that far before
 now (a whole number with s, m, h or d, such as 30m or 7d), a date like
 2026-01-01 (its local midnight), or a date and time like 2026-01-01T08:00,
-local time unless it carries Z or an offset. The end defaults to now and may be
-in the future. Omit --since to start one hour before the chosen end. An unreadable
+local time unless it carries Z or an offset. Bounds round down to milliseconds
+before validation and lookup. With one bound, --until defaults to now and
+--since defaults to one hour before the chosen end. The end may be in the future. An unreadable
 value, a future start or a start not before the end fails usage_error.`;
 
 /** A positive `<n>s|m|h|d` duration in milliseconds; `0` and other shapes fail. */
@@ -95,14 +96,19 @@ export function startDurationTimer(ms: bigint, complete: () => void): () => void
 }
 
 type Bound = Temporal.Instant | 'today' | 'yesterday';
+const milliseconds = (instant: Temporal.Instant) =>
+  instant.round({ smallestUnit: 'millisecond', roundingMode: 'floor' });
 function bound(flag: string, input: string, now: Temporal.Instant): Bound {
-  return input === 'today' || input === 'yesterday' ? input : parseWhen(flag, input, now);
+  return input === 'today' || input === 'yesterday'
+    ? input
+    : milliseconds(parseWhen(flag, input, now));
 }
 
 export function parseWindow(
-  now: Temporal.Instant,
+  observation: Temporal.Instant,
   { since, until }: { readonly since?: string; readonly until?: string }
 ): TimeWindow | ((zone: string) => TimeWindow) {
+  const now = milliseconds(observation);
   const end = until === undefined ? now : bound('--until', until, now);
   const start = since === undefined ? undefined : bound('--since', since, now);
   if (typeof start !== 'string' && typeof end !== 'string')

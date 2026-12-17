@@ -151,7 +151,7 @@ Registry files describe the entire record: omitted fields are cleared. Rename en
 
 Without a target, preflight parses every file. Give one kind and ID (kind only for a singleton) to plan, write and checkpoint just that item. Only selected changes affect reference checks. Unpushed dependencies are not deployed automatically. Unrelated file edits and remote conflicts are ignored, but workspace and lock guards still apply. A missing selected locked file can delete that item. Check unchanged consumers first with hactl check --workspace --references.
 
-Preflight validates selected automations and scripts and checks references against planned creates and deletes. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
+Preflight validates selected automations and scripts and checks references against planned creates and deletes. Energy statistic IDs require Recorder metadata; price and capacity entities must exist or be provided by the plan. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
 
 Write order: ${syncWriteOrder.join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
 

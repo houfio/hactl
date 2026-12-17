@@ -34,7 +34,9 @@ state changes of its entities. Use --entity for those.
 
 --event-context <id> limits entries to one Home Assistant event context, such as what
 one automation run caused. Read the run's "context" with \`hactl traces <id>
-last\` and pass it here. This is an event context, not a hactl profile.
+last\` and pass it here. To investigate a logbook context, try
+\`hactl traces --event-context <id> --summary\` if HA retained the run.
+This is an event context, not a hactl profile.
 
 --limit <n> keeps at most the newest n matching entries, still printed oldest
 first. It bounds only the output: Home Assistant reads the whole window, so
@@ -46,11 +48,8 @@ Sensors with a unit of measurement do not appear in the logbook. Read them with
 within 10 seconds fails timeout.`
       })
     )
-    .option(
-      '--since <time>',
-      'Window start: duration, date or date-time (default one hour before the end)'
-    )
-    .option('--until <time>', 'Window end: duration, date or date-time (default now)')
+    .option('--since <time>', 'Window start: today, yesterday, duration, date or date-time')
+    .option('--until <time>', 'Window end: today, yesterday, duration, date or date-time')
     .option('--entity <id>', 'Entity ID to filter by (repeatable)', collect)
     .option(
       '--device <id>',

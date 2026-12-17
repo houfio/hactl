@@ -241,7 +241,7 @@ test('single-run summaries preserve recorded decisions without payloads or state
       { outcome: 'unknown' },
       { outcome: 'skipped' },
       { service: 'light.turn_on' },
-      { outcome: 'error', error: 'unavailable' },
+      { outcome: 'error', error: '[error details omitted]' },
       { child: { run: 'run-child' }, service: 'script.notify_all' }
     ],
     limitations: [{ code: 'unknown_result', path: 'action/0/choose/1/conditions/0' }]
@@ -251,6 +251,41 @@ test('single-run summaries preserve recorded decisions without payloads or state
     steps: [],
     limitations: [{ code: 'steps_unavailable' }]
   });
+});
+
+test('summaries omit echoed private data and do not invent malformed branch choices', async () => {
+  const { ha, traces } = await setup();
+  ha.results['trace/list'] = [hallTrace];
+  ha.results['trace/get'] = {
+    ...hallTrace,
+    error: 'private payload',
+    trigger: '{{ private }}',
+    config: { actions: [null] },
+    trace: {
+      'action/0': [{ timestamp: hallTrace.timestamp.start, result: { choice: -1 } }],
+      'action/1': [
+        {
+          timestamp: hallTrace.timestamp.finish,
+          error: 'service rejected private data',
+          template_errors: ['private'],
+          result: { params: { domain: [], service: {} } }
+        }
+      ]
+    }
+  };
+  const res = await traces('automation.hall_light', 'last', '--summary');
+  assert.doesNotMatch(res.stdout, /private|selected|service/);
+  assert.partialDeepStrictEqual(res.json(), {
+    steps: [
+      { type: 'branch', outcome: 'unknown' },
+      { outcome: 'error', templateErrors: ['[error details omitted]'] }
+    ],
+    limitations: [{ path: 'action/0', code: 'unknown_result' }]
+  });
+  assert.match(
+    (await traces('automation.hall_light', 'last')).stdout,
+    /service rejected private data/
+  );
 });
 
 test('recorded wall times stay local, instants sort across offsets and missing services stay absent', async () => {

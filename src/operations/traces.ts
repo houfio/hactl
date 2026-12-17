@@ -188,7 +188,8 @@ function clockTime(value: unknown) {
     return undefined;
   }
 }
-const safeText = (text: string) => (literal(text) === undefined ? '[template omitted]' : text);
+// HA errors can interpolate arbitrary service data even without template delimiters.
+const omittedError = '[error details omitted]';
 
 function recordedConfig(config: unknown, path: string) {
   let value = config;
@@ -209,8 +210,8 @@ function summarize(steps: readonly Step[], config: unknown) {
     const base = compact({
       path,
       time,
-      error: error && safeText(error),
-      templateErrors: templateErrors?.map(safeText),
+      error: error === undefined ? undefined : omittedError,
+      templateErrors: templateErrors?.map(() => omittedError),
       child
     });
     const failed = error !== undefined || !!templateErrors;
@@ -232,7 +233,10 @@ function summarize(steps: readonly Step[], config: unknown) {
     const choice = data['choice'];
     if (choice !== undefined || cfg['choose'] !== undefined || cfg['if'] !== undefined) {
       const selected =
-        typeof choice === 'number' || choice === 'then' || choice === 'else' || choice === 'default'
+        (typeof choice === 'number' && Number.isSafeInteger(choice) && choice >= 0) ||
+        choice === 'then' ||
+        choice === 'else' ||
+        choice === 'default'
           ? choice
           : undefined;
       if (selected === undefined && !status) limitations.push({ path, code: 'unknown_result' });
@@ -303,8 +307,9 @@ function fullRun(
 ): Record<string, unknown> {
   const steps = stepsOf(trace, entityOf);
   const run = { ...runOf(trace) };
-  if (summary && run.error) run.error = safeText(run.error);
-  if (summary && run.trigger) run.trigger = safeText(run.trigger);
+  if (summary && run.error !== undefined) run.error = omittedError;
+  if (summary && run.trigger && literal(run.trigger) === undefined)
+    run.trigger = '[template omitted]';
   return {
     ...run,
     ...(trace.context === undefined ? {} : { context: trace.context.id }),

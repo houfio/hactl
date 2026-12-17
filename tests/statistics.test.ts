@@ -235,6 +235,49 @@ test('invalid period options and windows fail before connecting', async () => {
 });
 
 const summary = ['history', 'meter:import', '--period', 'hour', '--summary'];
+test('only summaries without bounds use the previous 24 completed hours', async () => {
+  const { run, ha } = await setup();
+  ha.results[samples] = {};
+  const options = { now: Temporal.Instant.from('2026-01-02T12:15:32.123456Z') };
+  const result = await run(summary, undefined, options);
+  assert.partialDeepStrictEqual(result.json(), [
+    {
+      start: '2026-01-01T12:00:00.000Z',
+      end: '2026-01-02T12:00:00.000Z',
+      expected: 24,
+      missing: 24,
+      excluded: []
+    }
+  ]);
+  await run([...summary, '--since', '2h'], undefined, options);
+  assert.partialDeepStrictEqual(ha.sent.at(-1), {
+    start_time: '2026-01-02T10:15:32.123Z',
+    end_time: '2026-01-02T12:15:32.123Z'
+  });
+  await run([...summary, '--until', '1h'], undefined, options);
+  assert.partialDeepStrictEqual(ha.sent.at(-1), {
+    start_time: '2026-01-02T10:15:32.123Z',
+    end_time: '2026-01-02T11:15:32.123Z'
+  });
+});
+
+test('coverage uses exactly the millisecond bounds sent to Recorder', async () => {
+  const { run, ha } = await setup();
+  ha.results[samples] = { 'meter:import': [{ start: 0, end: 3600000, sum: 0 }] };
+  const result = await run([
+    ...summary,
+    '--since',
+    '1970-01-01T00:00:00.000001Z',
+    '--until',
+    '1970-01-01T02:00:00.000001Z'
+  ]);
+  const start = '1970-01-01T00:00:00.000Z',
+    end = '1970-01-01T02:00:00.000Z';
+  assert.partialDeepStrictEqual(ha.sent.at(-1), { start_time: start, end_time: end });
+  assert.partialDeepStrictEqual(result.json(), [
+    { start, end, first: start, expected: 2, recorded: 1, excluded: [] }
+  ]);
+});
 test('default coverage does not report unsupported metrics or absent reset events as gaps', async () => {
   const { ha, run } = await setup();
   const options = { now: Temporal.Instant.from('1970-01-01T01:00Z') };

@@ -11,11 +11,11 @@ export function addHistoryCommand(parent: Command, ctx: HactlContext) {
     .summary('Read recorded state changes or long-term statistics')
     .configureHelp(
       page({
-        notice: `Defaults to the last hour. With --period, find IDs using hactl get statistic.`,
+        notice: `Defaults to the last hour, or 24 completed hours with --summary. Find statistic IDs using hactl get statistic.`,
         examples: [
           `hactl history sensor.kitchen_temp`,
           `hactl history sensor.kitchen_temp --since yesterday --until today`,
-          `hactl history meter:import --period hour --summary --since 7d`,
+          `hactl history meter:import --period hour --summary`,
           `hactl history sensor.temp --since 7d --period hour --metric min --metric max`,
           `hactl history meter:import --since 365d --period month --metric change`,
           `hactl history sensor.kitchen_temp --since 7d --attributes`,
@@ -51,6 +51,8 @@ Values are numbers except timestamps. Missing metrics are omitted; zero is kept.
 --attributes and --all-changes are raw only. Invalid combinations fail usage_error.
 
 --period hour --summary replaces samples with one report per ID. No --limit.
+With neither bound, use the last 24 completed UTC hours. Specifying either
+bound restores the ordinary window rules.
 start/end bound the query. unit is the display unit, storedUnit the Recorder
 unit when known. first/last are observed bucket starts within [start,end),
 not reading times. latest uses only the last observed bucket; all three are
@@ -84,11 +86,8 @@ An unknown ID fails not_found before samples are read.`,
     )
     .option('--metric <metric>', `Only with --period (repeatable): ${metrics.join(', ')}`, collect)
     .option('--summary', 'Report coverage and latest readings with --period hour')
-    .option(
-      '--since <time>',
-      'Window start: duration, date or date-time (default one hour before the end)'
-    )
-    .option('--until <time>', 'Window end: duration, date or date-time (default now)')
+    .option('--since <time>', 'Window start: today, yesterday, duration, date or date-time')
+    .option('--until <time>', 'Window end: today, yesterday, duration, date or date-time')
     .option('--all-changes', 'Also print changes that only altered attributes')
     .option('--attributes', 'Include the attributes of each change')
     .option(

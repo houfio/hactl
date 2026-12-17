@@ -58,7 +58,7 @@ test('a date and time with Z or an offset keeps it', () => {
 test('without flags the window is the last hour ending now', () => {
   const window = parseWindow(now, {});
   assert.equal(window.start.epochMilliseconds, now.epochMilliseconds - 3_600_000);
-  assert.equal(window.end, now);
+  assert.ok(window.end.equals(now));
 });
 
 test('--until defaults to now and may be in the future', () => {
@@ -92,6 +92,14 @@ test('a start in the future fails with usage_error', () => {
 });
 
 test('a start not before the end fails with usage_error', () => {
+  assert.throws(
+    () =>
+      parseWindow(now, {
+        since: '2025-01-01T00:00:00.000001Z',
+        until: '2025-01-01T00:00:00.000002Z'
+      }),
+    UsageError
+  );
   assert.throws(() => parseWindow(now, { since: '1h', until: '2h' }), UsageError);
   assert.throws(() => parseWindow(now, { since: '30m', until: '30m' }), UsageError);
   assert.throws(

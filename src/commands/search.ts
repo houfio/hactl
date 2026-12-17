@@ -35,8 +35,9 @@ hidden included).
 string, including template text. Requires admin access; covers listed stored
 automations, scripts, scenes and named storage dashboard bodies, not YAML-only
 items. Returns one hit per document with sorted "paths" (keys and [indexes],
-$ for root text), never snippets. A failed read fails the scan. Use related
-with --references for literal dependencies.
+$ for root text), never snippets. A failed read fails the scan. Use
+hactl related <kind> <id> --references for structured references and static
+template evidence. Add --workspace to inspect managed files instead of HA.
 --kind narrows the kinds searched (repeatable). Use get <kind> --search for the same matching with structured filters, native order, --count and no default limit.`
       })
     )

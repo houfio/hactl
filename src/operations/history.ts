@@ -137,7 +137,10 @@ async function periodHistory(
   selected: readonly string[]
 ) {
   const now = deps.now();
-  const window = parseWindow(now, flags);
+  const window =
+    flags.summary && flags.since === undefined && flags.until === undefined
+      ? parseWindow(floorHour(now), { since: '24h' })
+      : parseWindow(now, flags);
   const wanted = new Set(selected);
   const types = metrics
     .filter((key) => wanted.has(key))

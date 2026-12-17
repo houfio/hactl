@@ -7,7 +7,11 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 ## Requirements
 
 ### Requirement: Time window
-`history` and `logbook` SHALL accept `--since` and `--until` as whole durations before now (`s`, `m`, `h`, `d`), ISO dates or timestamps, or HA calendar bounds. ISO dates mean client-local midnight; offsetless timestamps use client time. Default to one hour ending now. Reject malformed bounds, future starts and non-increasing windows with `usage_error` offline, except comparisons requiring HA's timezone follow timezone resolution. The end MAY be in the future.
+`history` and `logbook` SHALL accept `--since` and `--until` as whole durations ago (`s`, `m`, `h`, `d`), ISO dates (client midnight), timestamps (client time unless offset) or HA calendar bounds. Default to one hour ending now except for [hourly summaries](#requirement-hourly-statistic-summaries). Reject malformed bounds, future starts and non-increasing windows with `usage_error` offline unless comparison needs HA's zone. Ends may be future.
+
+#### Scenario: Fractional bounds
+- **WHEN** a bound includes sub-millisecond precision
+- **THEN** round down to milliseconds before validation and use those same instants for queries and reports
 
 #### Scenario: Duration
 - **WHEN** running `hactl logbook --since 2h`
@@ -234,7 +238,7 @@ Single-run `traces --summary` SHALL keep run identity, context, trigger, status 
 - **THEN** report the same summary evidence and leave full detail and run lists unchanged
 
 ### Requirement: Trace evidence limits
-Decision outcomes SHALL distinguish `passed`, `failed`, `skipped`, `error` and `unknown`. Require positive evidence for skipping. Do not interpret an absent step, omitted result or missing comparison as false. Include explicit summary limitations for unavailable step data or uninterpretable decisions. Help SHALL distinguish an attempted action from proof of its effect.
+Decision outcomes SHALL distinguish `passed`, `failed`, `skipped`, `error` and `unknown`. Require positive evidence for skipping. Do not interpret an absent step, omitted result or missing comparison as false. Include explicit summary limitations for unavailable step data or uninterpretable decisions. Preserve error markers and locations but reserve free-form error messages for the full trace. Help SHALL distinguish an attempted action from proof of its effect.
 
 #### Scenario: Incomplete trace
 - **WHEN** a condition has no recorded outcome, another explicitly skipped execution and a sibling is absent
@@ -257,6 +261,10 @@ Decision outcomes SHALL distinguish `passed`, `failed`, `skipped`, `error` and `
 
 ### Requirement: Hourly statistic summaries
 `history <id>... --period hour --summary` SHALL return one report per distinct ID in request order, not samples. Include ID, requested bounds, display and stored units when known, first and last recorded bucket starts in the window and latest selected non-null metrics from the last bucket only. Use UTC ISO timestamps and normal metric rules. Reject summary without hourly statistics or with `--limit` offline.
+
+#### Scenario: Summary defaults
+- **WHEN** neither bound is given
+- **THEN** use the 24 completed UTC hours ending at the start of the current hour; specifying either bound restores ordinary window rules
 
 #### Scenario: Zero is recorded
 - **WHEN** the latest bucket contains `state: 0`, `sum: 0` and no change

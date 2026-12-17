@@ -32,12 +32,14 @@ actual/operator/expected, selected branch, service, child and errors where known
 Outcomes: passed, failed, skipped (explicit only), error or unknown. Repeated
 steps remain separate. An action attempt does not prove its effect. limitations
 identifies steps_unavailable or unknown_result. No live-state reconstruction,
-variable dumps, raw results or service data. Recorded errors can be sensitive.
+variable dumps, raw results or service data. Error markers preserve locations
+without free-form messages. Omit --summary to read potentially sensitive details.
 
 --event-context <id> takes a Home Assistant event context ID (printed as "context"
 here and accepted by \`hactl logbook --event-context\`) and prints the run that
 produced it, if a trace is still stored. Cannot combine with <id> or <run>.
-This is an event context, not a hactl profile.
+This is an event context, not a hactl profile. Look for recorded effects with
+\`hactl logbook --event-context <id> --since yesterday\` using the run's context.
 
 Home Assistant keeps limited recent runs (stored_traces, 5 by default for
 automations). Older runs are gone. An automation or script without an \`id\`
