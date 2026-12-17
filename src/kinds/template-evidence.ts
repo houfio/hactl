@@ -9,6 +9,7 @@ const helpers = new Set([
   'state_attr',
   'is_state_attr',
   'has_value',
+  'config_entry_id',
   'expand'
 ]);
 const entity = /^[a-z0-9_]+\.[a-z0-9_]+$/;
@@ -69,7 +70,8 @@ export function templateEvidence(source: string) {
       )
         shadowed = true;
     }
-    let uncertain = false;
+    let uncertain =
+      end === '%}' && ['import', 'from', 'include', 'extends'].includes(directive ?? '');
     for (const [i, { text, offset }] of tokens.entries()) {
       if (
         [

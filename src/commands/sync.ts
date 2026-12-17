@@ -143,7 +143,7 @@ Prints JSON { kind, id, path, removeLocal, dryRun } with a workspace-relative pa
           'hactl sync push automation evening --dry-run',
           'hactl sync push energy --dry-run'
         ],
-        details: `Preview: a JSON array of non-noops with kind, id, operation, diff, issues and validation "errors" where applicable. conflict marks stale items and takeovers even with --force; pending marks an entity to recheck. No HA, workspace or lock writes. An empty array can still mean a lock-only change.
+        details: `Preview: a JSON array with kind, id, operation, diff, issues and validation "errors" where applicable. Includes unchanged items as noop only when they have issues or errors that could block a write. conflict marks stale items and takeovers even with --force; pending marks an entity to recheck. No HA, workspace or lock writes. An empty array can still mean a lock-only change.
 
 ${ownership}
 

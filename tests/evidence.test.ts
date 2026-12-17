@@ -59,6 +59,16 @@ test('static evidence does not execute, expand or search quoted Jinja code', () 
   assert.equal(templateEvidence(`{{ states('sensor.fake') `).matches.length, 0);
 });
 
+test('config entry lookup uses a literal entity, imported macro bodies are unknown', () => {
+  const result = templateEvidence(`{% from 'tools.jinja' import describe %}
+    {{ describe(config_entry_id('sensor.controller')) }}{{ config_entry_id(trigger.entity_id) }}`);
+  assert.deepEqual(
+    result.matches.map((m) => m.id),
+    ['sensor.controller']
+  );
+  assert.equal(result.unresolved.length, 2);
+});
+
 test('mixed expressions report individual dependencies, not routine calculations', () => {
   const result =
     templateEvidence(`{% set n = 1 %}{{ now() }}{{ today_at("10:00") }}{{ (n * 2) | round(2) }}

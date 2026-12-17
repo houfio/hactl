@@ -171,7 +171,10 @@ interface KindSyncBase {
   /** The lock hash of a present live read; defaults to configHash(live.form). */
   lockHash?(live: PresentLive): string;
   /** References a created item makes resolvable, e.g. helper → its entity id. */
-  provides?(id: string): readonly { readonly kind: string; readonly id: string }[];
+  provides?(
+    id: string,
+    read: HaReader
+  ): readonly Pick<Reference, 'kind' | 'id'>[] | Promise<readonly Pick<Reference, 'kind' | 'id'>[]>;
   /** Follows renames made in HA: the internal id pins the item across entity-id changes. */
   readonly tracking?: {
     /** The internal id of a present live read, recorded in the lock entry. */

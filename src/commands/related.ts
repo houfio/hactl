@@ -44,8 +44,10 @@ without credentials. See hactl sync --help for workspace selection.
 Coverage gives source, documents inspected, complete, unresolvedTemplates
 and skipped locations with reasons. Missing SSH or unsupported package layouts
 limit coverage. Finds static entity calls to states, is_state, state_attr,
-is_state_attr, has_value, expand, state filters and direct dot or bracket
-access. Lines are omitted when offsets are uncertain. Never evaluates Jinja,
+is_state_attr, has_value, config_entry_id, expand, state filters and direct
+dot or bracket access. This is a literal scan, not a syntax validator.
+Imports and dynamic lookups can leave coverage incomplete.
+Lines are omitted when offsets are uncertain. Never evaluates Jinja,
 resolves secrets or follows includes. Complete covers supported forms only.
 No matches do not prove a rename safe. Template hits are not write blockers.
 

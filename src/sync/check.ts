@@ -1,13 +1,14 @@
 import { unknownRefs } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigInvalidError } from '../core/errors.ts';
+import { isObject } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { referenceRules, syncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { candidates, type Target } from './candidates.ts';
 import { withWorkspace } from './guard.ts';
-import { plannedReferences, planPush } from './plan.ts';
+import { plannedReferences, planPush, providedKeys } from './plan.ts';
 import { itemPath } from './workspace.ts';
 
 function location({ kind, id }: Target, path = '$') {
@@ -20,7 +21,15 @@ type Issue = Location & {
   message: string;
   target?: { kind: string; id: string };
 };
-type Deferred = Location & { check: string; reason: string };
+type Deferred = Location &
+  (
+    | { check: string; reason: 'requires_deployment' }
+    | {
+        check: 'reference';
+        reason: 'invalid_provider' | 'package_activation';
+        target: { kind: string; id: string };
+      }
+  );
 function order(a: Location, b: Location) {
   return a.file.localeCompare(b.file) || a.path.localeCompare(b.path);
 }
@@ -32,11 +41,8 @@ export async function checkWorkspace(
   return withWorkspace(context.cwd, { readOnly: true }, async (workspace) => {
     const issues: Issue[] = [];
     const deferred: Deferred[] = [];
-    const invalid = new Set<string>();
     function error(item: Target, code: string, message: string, path = '$') {
       issues.push({ ...location(item, path), severity: 'error', code, message });
-      for (const ref of syncKind(item.kind).sync.provides?.(item.id) ?? [])
-        invalid.add(`${ref.kind}:${ref.id}`);
     }
     const { ops, checkLocal } = await candidates(workspace, undefined, (item, exc) => {
       const reason = exc.message.match(
@@ -54,7 +60,7 @@ export async function checkWorkspace(
       if (ops.some((op) => syncKind(op.kind).write.usesSsh)) requireSshTarget(active.context);
       await withHa(
         context,
-        async ({ session }) => {
+        async ({ session, read }) => {
           const env = { session, active, context };
           const { ordered, conflicts } = await planPush(
             env,
@@ -90,27 +96,37 @@ export async function checkWorkspace(
               });
           }
           if (flags.references) {
+            const invalid = new Set(
+              (await Promise.all(issues.map((item) => providedKeys(item, read)))).flat()
+            );
             const has = plannedReferences(
               env,
-              ordered.flatMap((step) => (step.plan ? [step.op] : []))
+              ordered.flatMap((step) => (step.plan ? [step.op] : [])),
+              read
             );
             const possible = new Set<string>();
             const refs = ordered
               .flatMap(({ op, plan }) => {
-                const source = syncKind(op.kind).sourceDocuments;
+                const { sourceDocuments: source, sync } = syncKind(op.kind);
                 if (source && op.type === 'file' && typeof op.input === 'string') {
                   const { body } = source.inspect(Buffer.from(op.input));
                   for (const ref of source.potentialProviders(body))
                     possible.add(`${ref.kind}:${ref.id}`);
                   return source.references(body, referenceRules).map((ref) => ({ ref, op }));
                 }
-                return (plan?.desired?.refs ?? []).map((ref) => ({ ref, op }));
+                const desired = plan?.desired;
+                const references =
+                  sync.localReferences && isObject(desired?.form)
+                    ? sync.localReferences(desired.form)
+                    : (desired?.refs ?? []);
+                return references.map((ref) => ({ ref, op }));
               })
               .flatMap(({ op, ref }) => {
                 if (!invalid.has(`${ref.kind}:${ref.id}`)) return [{ ...ref, op }];
                 deferred.push({
                   ...location(op, ref.path),
                   check: 'reference',
+                  target: { kind: ref.kind, id: ref.id },
                   reason: 'invalid_provider'
                 });
                 return [];
@@ -120,6 +136,7 @@ export async function checkWorkspace(
                 deferred.push({
                   ...location(op, path),
                   check: 'reference',
+                  target: { kind, id },
                   reason: 'package_activation'
                 });
                 continue;

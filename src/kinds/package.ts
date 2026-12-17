@@ -368,19 +368,23 @@ const sourceDocuments = {
       if (domain === 'template')
         for (const group of Array.isArray(value) ? value : [value]) {
           if (!isObject(group)) continue;
-          for (const [platform, entries] of Object.entries(group)) {
+          for (const entries of Object.values(group)) {
             for (const entry of Array.isArray(entries) ? entries : [entries]) {
               if (!isObject(entry)) continue;
-              const explicit = entry['default_entity_id'],
-                name = entry['name'];
+              const explicit = entry['default_entity_id'];
               if (typeof explicit === 'string') ids.push(explicit);
-              else if (typeof name === 'string' && /^[a-z0-9 _-]+$/i.test(name))
-                ids.push(`${platform}.${name.trim().toLowerCase().replace(/[ -]+/g, '_')}`);
             }
           }
         }
     }
-    return ids.map((id) => ({ kind: 'entity', id }));
+    return ids.flatMap((id) =>
+      id.startsWith('script.')
+        ? [
+            { kind: 'entity', id },
+            { kind: 'service', id }
+          ]
+        : [{ kind: 'entity', id }]
+    );
   },
   inspect(bytes: Buffer) {
     const { source, doc } = packageDocument(bytes);

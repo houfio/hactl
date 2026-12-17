@@ -8,6 +8,7 @@ import {
   UsageError,
   type HactlError
 } from '../core/errors.ts';
+import { haReader, type HaReader } from '../ha/http.ts';
 import { syncKind, syncWriteOrder } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import type { Target } from './candidates.ts';
@@ -25,15 +26,28 @@ export type Step =
       input: unknown;
       hasReference: ReferenceLookup;
     };
-export function plannedReferences(env: WriteEnv, ops: readonly Candidate[]): ReferenceLookup {
-  const hasLive = liveReferences(env.session);
-  const pending = new Map<string, boolean>();
-  for (const op of ops) {
-    for (const ref of syncKind(op.kind).sync.provides?.(op.id) ?? []) {
-      pending.set(`${ref.kind}:${ref.id}`, op.type === 'file');
-    }
+export async function providedKeys(op: Target, read: HaReader) {
+  const refs = await syncKind(op.kind).sync.provides?.(op.id, read);
+  return refs?.map((ref) => `${ref.kind}:${ref.id}`) ?? [];
+}
+
+export function plannedReferences(
+  env: WriteEnv,
+  ops: readonly Candidate[],
+  read = haReader(env.session)
+): ReferenceLookup {
+  const hasLive = liveReferences(env.session, read);
+  async function inventory() {
+    const keys = await Promise.all(ops.map((op) => providedKeys(op, read)));
+    return new Map(
+      keys.flatMap((ids, i) => ids.map((id) => [id, ops[i]?.type === 'file'] as const))
+    );
   }
-  return async (kind, id) => pending.get(`${kind}:${id}`) ?? hasLive(kind, id);
+  let pending: ReturnType<typeof inventory> | undefined;
+  return async (kind, id) => {
+    pending ??= inventory();
+    return (await pending).get(`${kind}:${id}`) ?? hasLive(kind, id);
+  };
 }
 
 async function current(env: WriteEnv, op: Candidate, lock: SyncLock) {

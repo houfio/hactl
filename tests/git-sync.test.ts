@@ -657,6 +657,38 @@ test('targeted push ignores unrelated conflicts and malformed files, and checkpo
   assert.match((await run(['sync', 'push', 'script', 'other'])).stderr, /^conflict:/);
 });
 
+test('a selected file edited during validation invalidates both preview and execution', async () => {
+  const { run, cwd, ha, store } = await setup();
+  await mkdir(join(cwd, 'scripts'));
+  const file = join(cwd, 'scripts/one.yaml');
+  let edits = 0;
+  ha.onCommand = (command) => {
+    if (command === 'validate_config') writeFileSync(file, `sequence: []\n# edit ${++edits}\n`);
+  };
+  await writeFile(file, 'sequence: []\n');
+  const args = ['sync', 'push', 'script', 'one', '--force'];
+  for (const result of [await run([...args, '--dry-run']), await run(args)]) {
+    assert.match(result.stderr, /^conflict: .*changed during sync/);
+    assert.equal(result.stdout, '');
+  }
+  assert.equal(store.configs.size, 0);
+  assert.deepEqual(await readdir(cwd), ['scripts']);
+});
+
+test('an unchanged consumer cannot hide a blocking dependency in the preview', async () => {
+  const { run } = await setup(
+    new Map([
+      ['script:one', saveAsHa('script', 'one', { sequence: [{ action: 'script.missing' }] })]
+    ])
+  );
+  assert.equal((await run(['sync', 'pull', 'script', 'one'])).exitCode, 0);
+  const args = ['sync', 'push', 'script', 'one'];
+  assert.partialDeepStrictEqual((await run([...args, '--dry-run'])).json(), [
+    { operation: 'noop', issues: [{ reference: 'script.missing' }] }
+  ]);
+  assert.match((await run(args)).stderr, /^not_found:/);
+});
+
 test('only providers selected for deployment satisfy new dependencies', async () => {
   const { run, cwd, store } = await setup();
   await mkdir(join(cwd, 'helpers'));
@@ -944,6 +976,21 @@ async function invalidAutomationWorkspace(
   );
   await writeLock(cwd, {});
 }
+
+test('a partial HA block validation is not a successful preflight', async () => {
+  const { run, cwd, ha, store } = await setup();
+  await mkdir(join(cwd, 'automations'));
+  await writeFile(join(cwd, 'automations/example.yaml'), 'triggers: []\nactions: []');
+  ha.results['validate_config'] = { triggers: { valid: true, error: null } };
+  for (const result of [
+    await run(['check', '--workspace']),
+    await run(['sync', 'push', 'automation', 'example'])
+  ]) {
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, /^ha_error: validate_config returned no result for actions/);
+  }
+  assert.equal(store.configs.size, 0);
+});
 
 test('workspace check collects independent parse, native and ownership failures without deploying', async () => {
   const { run, cwd, store } = await setup();
@@ -1708,6 +1755,62 @@ test('push fails when a file still references an area it deletes', async () => {
     store.events.filter((event) => /registry\/(delete|remove|update)/.test(event)).length,
     0
   );
+});
+
+test('a renamed helper provides only its actual entity and loses it on removal', async () => {
+  const { run, cwd, store } = await setup();
+  const id = 'input_boolean.guest',
+    runtime = 'input_boolean.visitors';
+  store.helpers.set(id, {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  store.entities.push({
+    entity_id: runtime,
+    platform: 'input_boolean',
+    unique_id: 'guest',
+    id: 'e10',
+    labels: [],
+    aliases: []
+  });
+  assert.equal((await run(['sync', 'pull', 'helper', id])).exitCode, 0);
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(
+    join(cwd, 'scripts/test.yaml'),
+    `sequence: [{action: light.turn_on, target: {entity_id: [${id}, ${runtime}]}}]`
+  );
+  const check = async () =>
+    JSON.parse((await run(['check', '--workspace', '--references'])).stdout).issues.map(
+      (i: { target: { id: string } }) => i.target.id
+    );
+  assert.deepEqual(await check(), [id]);
+  await rm(join(cwd, `helpers/${id}.yaml`));
+  assert.deepEqual(await check(), [id, runtime]);
+  assert.equal((await run(['sync', 'push'])).exitCode, 1);
+  assert.ok(store.helpers.has(id));
+});
+
+test('script services belong to the selected plan, not every script on disk', async () => {
+  const { run, cwd } = await setup();
+  await mkdir(join(cwd, 'scripts'));
+  await mkdir(join(cwd, 'automations'));
+  await writeFile(join(cwd, 'scripts/remind.yaml'), 'sequence: []');
+  await writeFile(
+    join(cwd, 'automations/go.yaml'),
+    'triggers: []\nactions: [{action: script.remind}]'
+  );
+  assert.match(
+    (await run(['sync', 'push', 'automation', 'go'])).stderr,
+    /not_found: service "script.remind"/
+  );
+  const args = ['check', '--workspace', '--references'];
+  assert.equal(JSON.parse((await run(args)).stdout).valid, true);
+  await writeFile(join(cwd, 'scripts/remind.yaml'), 'alias: Invalid');
+  assert.partialDeepStrictEqual((await run(args)).json(), {
+    valid: false,
+    deferred: [{ reason: 'invalid_provider', target: { kind: 'service', id: 'script.remind' } }]
+  });
 });
 
 test('push fails when a file still references a helper it deletes', async () => {

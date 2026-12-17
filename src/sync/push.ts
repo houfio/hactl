@@ -43,7 +43,13 @@ export async function syncPush(
       async ({ session }) => {
         const env: WriteEnv = { context, active, session };
         const plan = await planPush(env, ops, lock);
-        if (flags.dryRun) return previewPush(env, plan);
+        if (flags.dryRun) {
+          const preview = await previewPush(env, plan);
+          // The plan can outlive a local edit while HA validates its blocks.
+          // eslint-disable-next-line no-await-in-loop -- Bound concurrent tree reads.
+          for (const op of ops) await checkLocal(op);
+          return preview;
+        }
         const { conflicts, checks, ordered } = plan;
         if (conflicts.length > 0 && flags.force !== true) {
           const reasons = await Promise.all(
@@ -97,7 +103,8 @@ async function recheckLive(env: WriteEnv, step: Step, lock: SyncLock) {
 async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan) {
   const previews = [];
   for (const step of ordered) {
-    if (step.type === 'refresh' || step.type === 'unlock') continue;
+    if (step.type === 'unlock') continue;
+    if (step.type === 'refresh' && !step.plan.issues.length && !step.plan.errors?.length) continue;
     // eslint-disable-next-line no-await-in-loop -- Preserve write order and first error.
     const preview = await previewPlan(env, step.plan);
     previews.push({

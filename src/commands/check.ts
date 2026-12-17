@@ -28,14 +28,16 @@ locked removals using push preflight, without writing files or HA. Uses the
 same workspace and HA access as sync push (admin for stored configurations,
 SSH for packages and components). --references checks intended creates and
 deletes against live targets. Template evidence is advisory; use hactl related
-with --references --workspace. Structured package references are checked here,
-not on writes. Plausible package-provided entities are deferred, not confirmed.
+with --references --workspace. Structured package and Energy references are
+checked here, not on writes. Explicit package providers can defer a missing
+target until activation. Display names are not evidence of an entity ID.
 Editor checks require automation triggers and actions or a script sequence
 unless supplied by a blueprint. HA validates blocks, not the full runtime.
 
 Workspace JSON: {valid, checked, issues, deferred}. checked counts candidates;
 issues give kind, id, file, path ($ for root), severity, code, message and
-applicable target. Deferred checks give location, check and reason, not a pass.
+applicable target. Deferred checks give location, check, reason and applicable
+target, not a pass.
 Completed reports exit 0; valid means no errors in requested checks. --strict
 fails config_invalid with issue locations on stderr and empty stdout. Deferred
 activation alone does not fail. Required read failures abort either mode.

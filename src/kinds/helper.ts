@@ -574,7 +574,14 @@ The inventory needs access to helper collections. A failed required read fails t
       'Storage helpers only. Use their settings as YAML without id and the helper ID, not its runtime entity.',
     order: 3,
     item: '<domain>.<id>',
-    provides: (id) => (parseHelperId(id) ? [{ kind: 'entity', id }] : []),
+    async provides(id, read) {
+      const target = parseHelperId(id);
+      if (!target) return [];
+      const entry = (await read('entityRegistry')).find(
+        (row) => row.platform === target.domain && row.unique_id === target.itemId
+      );
+      return [{ kind: 'entity', id: entry?.entity_id ?? id }];
+    },
     createsEntities: true
   }
 });

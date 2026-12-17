@@ -56,6 +56,28 @@ async function fixture() {
   return { ha, writes, cwd, run: (args: string[], input?: string) => run(args, input, { cwd }) };
 }
 
+test('an unchanged Energy snapshot checks references and requires Recorder', async () => {
+  const { run, ha, writes } = await fixture();
+  assert.equal((await run(['sync', 'pull', 'energy'])).exitCode, 0);
+  const metadata = 'recorder/get_statistics_metadata';
+  ha.results[metadata] = [
+    { statistic_id: 'external:plug', source: 'external', mean_type: 0, has_sum: true }
+  ];
+  const args = ['check', '--workspace', '--references'];
+  const result = JSON.parse((await run(args)).stdout);
+  assert.equal(result.issues.length, 1);
+  assert.partialDeepStrictEqual(result.issues[0], {
+    file: 'energy.yaml',
+    path: 'energy_sources[0].stat_energy_from',
+    target: { kind: 'statistic', id: 'sensor.sun' }
+  });
+  ha.failures[metadata] = { code: 'unknown_command', message: 'Unknown command' };
+  const error = await run(args);
+  assert.equal(error.stdout, '');
+  assert.match(error.stderr, /recorder/i);
+  assert.deepEqual(writes, []);
+});
+
 test('Energy reads only managed lists and excludes derived rates from hashes', async () => {
   const { run, ha, writes } = await fixture();
   const grid = { type: 'grid', power_config: { stat_rate_inverted: 'sensor.grid' } };

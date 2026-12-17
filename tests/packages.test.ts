@@ -42,21 +42,34 @@ test('package consumers distinguish missing IDs from pending package entities', 
   await mkdir(join(cwd, 'packages'));
   await writeFile(
     join(cwd, 'packages/new_package.yaml'),
-    `input_boolean:
+    `template:
+  - sensor:
+      - name: Removed
+        state: "1"
+      - default_entity_id: sensor.pending
+        state: "2"
+input_boolean:
   future: {}
 automation:
   - triggers:
       - trigger: state
-        entity_id: [input_boolean.future, input_boolean.removed]
+        entity_id: [input_boolean.future, input_boolean.removed, sensor.pending, sensor.removed]
     actions: []
 `
   );
   const result = await run(['check', '--workspace', '--references']);
   assert.equal(result.exitCode, 0, result.stderr);
   const report = JSON.parse(result.stdout);
-  assert.equal(report.issues.length, 1);
-  assert.equal(report.issues[0].target.id, 'input_boolean.removed');
-  assert.ok(report.deferred.some((row: { reason: string }) => row.reason === 'package_activation'));
+  assert.deepEqual(
+    report.issues.map((row: { target: { id: string } }) => row.target.id),
+    ['input_boolean.removed', 'sensor.removed']
+  );
+  assert.deepEqual(
+    report.deferred.flatMap((row: { reason: string; target: { id: string } }) =>
+      row.reason === 'package_activation' ? [row.target.id] : []
+    ),
+    ['input_boolean.future', 'sensor.pending']
+  );
 });
 test('strict workspace checks report package activation without claiming it ran', async () => {
   const { run, cwd } = await fixture();

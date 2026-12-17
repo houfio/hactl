@@ -8,7 +8,14 @@ import { compact } from '../core/util.ts';
 import { getJson, parseResult, readHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
-import { defineKind, type GetEnv, type HaEnv, type WriteEnv, type WriteMethods } from './kind.ts';
+import {
+  defineKind,
+  type GetEnv,
+  type HaEnv,
+  type WriteEnv,
+  type WriteMethods,
+  type KindSync
+} from './kind.ts';
 
 /** The three automation-layer config kinds HA's editor UI manages. */
 const configKinds = ['automation', 'script', 'scene'] as const;
@@ -242,6 +249,10 @@ async function validateConfig(
     await session.send('validate_config', sent),
     'validate_config'
   );
+  for (const block of fileKeys.keys()) {
+    if (!Object.hasOwn(answer, block))
+      throw new HaError(`validate_config returned no result for ${block}`);
+  }
   for (const [block, result] of Object.entries(answer)) {
     if (result.valid) {
       continue;
@@ -335,7 +346,7 @@ const editorKind = <N extends ConfigKind>(
   kind: N,
   order: number,
   syncOrder: number,
-  provides?: (id: string) => readonly { readonly kind: string; readonly id: string }[]
+  provides?: KindSync['provides']
 ) => {
   const folder = `${kind}s`;
   const summaries = async ({ read }: HaEnv): Promise<EditorSummary[]> => {
@@ -473,5 +484,14 @@ Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for
 };
 
 export const automation = editorKind('automation', 0, 6);
-export const script = editorKind('script', 1, 4, (id) => [{ kind: 'entity', id: `script.${id}` }]);
+export const script = editorKind('script', 1, 4, async (id, read) => {
+  const entry = (await read('entityRegistry')).find(
+    (row) => row.platform === 'script' && row.unique_id === id
+  );
+  // The direct action keeps the editor ID even when its entity is renamed.
+  return [
+    { kind: 'entity', id: entry?.entity_id ?? `script.${id}` },
+    { kind: 'service', id: `script.${id}` }
+  ];
+});
 export const scene = editorKind('scene', 2, 5);
