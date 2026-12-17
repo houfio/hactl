@@ -75,7 +75,7 @@ test('the timeout names the last observed state', async () => {
   const { restart, ha } = await setup();
   dropAtCall(ha);
   const connects = refusePolls(ha);
-  const unreachable = await restart('--timeout', '0.1');
+  const unreachable = await restart('--timeout', '1s');
   assert.match(unreachable.stderr, /last: unreachable/);
   assert.match(unreachable.stderr, /hactl logs/);
   assert.ok(connects() >= 2);
@@ -83,18 +83,37 @@ test('the timeout names the last observed state', async () => {
   const second = await setup();
   dropAtCall(second.ha);
   second.ha.results['get_config'] = { version: '2026.12.0', state: 'STARTING' };
-  const starting = await second.restart('--timeout', '0.2');
+  const starting = await second.restart('--timeout', '1s');
   assert.match(starting.stderr, /last: STARTING/);
   assert.equal(starting.stdout, '');
 });
 
 test('invalid flags fail usage_error before connecting', async () => {
   const { restart, ha } = await setup();
-  for (const args of [['--timeout', 'soon'], ['--timeout', '0'], ['--timeout', '-3'], ['now']]) {
+  for (const args of [
+    ['--timeout', '60'],
+    ['--timeout', '0s'],
+    ['--timeout', '1.5m'],
+    ['--timeout', 'soon'],
+    ['--timeout', '0'],
+    ['--timeout', '-3'],
+    ['now']
+  ]) {
     // eslint-disable-next-line no-await-in-loop -- Each case is checked on its own.
     const result = await restart(...args);
     assert.match(result.stderr, /^usage_error: /, args.join(' '));
     assert.equal(result.stdout, '');
   }
   assert.equal(ha.urls.length, 0);
+});
+
+test('restart accepts minute, second and long timer units', async () => {
+  await Promise.all(
+    ['1m', '60s', '99999999d'].map(async (duration) => {
+      const { ha, restart } = await setup();
+      dropAtCall(ha);
+      const result = await restart('--timeout', duration);
+      assert.equal(result.exitCode, 0, result.stderr);
+    })
+  );
 });

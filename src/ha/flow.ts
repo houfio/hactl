@@ -62,7 +62,7 @@ export function parseRef(value: string): FlowRef {
 export function uncertain() {
   return new HaError(
     'Flow outcome uncertain. Do not retry blindly.',
-    'Inspect hactl get integrations or hactl get helpers before continuing.'
+    'Inspect hactl get integration or hactl get helper before continuing.'
   );
 }
 

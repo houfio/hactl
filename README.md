@@ -39,16 +39,30 @@ Find a light, use its ID to see what depends on it, then preview a service
 call without turning it on:
 
 ```sh
-hactl get entities --domain light --limit 5
+hactl get entity --domain light --limit 5
 hactl related entity light.kitchen
 hactl call light.turn_on --entity light.kitchen --dry-run
 ```
+
+Use the same singular kind and ID from a search hit with `get`. To find where
+an ID occurs in stored configuration, distinguish text (including templates)
+from literal dependencies:
+
+```sh
+hactl search light.kitchen --config
+hactl related entity light.kitchen --references
+hactl check --references --strict
+```
+
+These scans cover stored editor items and named storage dashboards, not
+YAML-only definitions. Use `sync status --unmanaged` in an existing workspace
+directory to find live pull candidates without adopting them.
 
 For configuration changes, **export first**. `apply` and `sync push` replace
 managed settings, so omitted fields reset. Use an admin token for writes.
 
 ```sh
-hactl get entities light.kitchen --config > kitchen.json
+hactl get entity light.kitchen --config > kitchen.json
 # Edit kitchen.json, then inspect the proposed changes.
 hactl apply entity light.kitchen --file kitchen.json --dry-run
 ```
@@ -61,7 +75,7 @@ an item without removing it from Home Assistant, see `hactl sync forget --help`.
 | I want to...                            | Start here                  |
 | --------------------------------------- | --------------------------- |
 | Find a resource by name                 | `hactl search --help`       |
-| Find helpers and see what owns them     | `hactl get helpers --help`  |
+| Find helpers and see what owns them     | `hactl get helper --help`   |
 | Understand an automation run            | `hactl traces --help`       |
 | See which resources I can edit          | `hactl apply --help`        |
 | Configure the built-in Energy dashboard | `hactl apply energy --help` |
@@ -82,7 +96,7 @@ hactl check --strict
 For an existing package:
 
 ```sh
-hactl get packages heating --source > heating.yaml
+hactl get package heating --source > heating.yaml
 # Edit heating.yaml, then preview before writing.
 hactl apply package heating --file heating.yaml --dry-run
 hactl apply package heating --file heating.yaml
@@ -100,7 +114,7 @@ runs, set `HACTL_CONTEXT` to a saved connection and inject `HACTL_TOKEN` from
 your secret store. Check `hactl ctx list` before writing.
 
 Most commands print JSON. `watch` streams one JSON object per line; logs and
-string template results are plain text, and `get packages --source` prints YAML.
+string template results are plain text, and `get package --source` prints YAML.
 Check the exit status and read errors
 from stderr. Only the active token is redacted, so review exports before
 sharing or committing them.

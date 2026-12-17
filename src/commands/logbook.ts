@@ -16,7 +16,7 @@ export function registerLogbook(parent: Command, ctx: HactlContext) {
           `hactl logbook`,
           `hactl logbook --entity light.kitchen --since 24h`,
           `hactl logbook --device thermostat --limit 20`,
-          `hactl logbook --context 01JR8YV3X5K9F2M7N1QWERTYUI`
+          `hactl logbook --event-context 01JR8YV3X5K9F2M7N1QWERTYUI`
         ],
         details: `Prints the logbook entries as a JSON array, oldest first,
 or []. Each entry has "time" (ISO 8601 UTC) and, when Home Assistant gives them,
@@ -31,7 +31,7 @@ unknown one fails not_found before the logbook is read. --device matches only
 entries Home Assistant records with that device, such as device events, not
 state changes of its entities. Use --entity for those.
 
---context <id> limits entries to one Home Assistant event context, such as what
+--event-context <id> limits entries to one Home Assistant event context, such as what
 one automation run caused. Read the run's "context" with \`hactl traces <id>
 last\` and pass it here. This is an event context, not a hactl profile.
 
@@ -56,7 +56,7 @@ within 10 seconds fails timeout.`
       'Device ID for entries recorded against that device (repeatable)',
       collect
     )
-    .option('--context <id>', 'Home Assistant event context ID to filter by')
+    .option('--event-context <id>', 'Home Assistant event context ID to filter by')
     .option(
       '--limit <n>',
       'Keep this many of the newest entries (positive whole number)',

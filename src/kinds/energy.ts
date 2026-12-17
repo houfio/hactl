@@ -172,7 +172,6 @@ const write: WriteMethods<Form, string[], Form, Record<string, unknown>> = {
 
 export const energy = defineKind({
   name: 'energy',
-  plural: 'energy',
   singleton,
   brief: 'no ID',
   get: {
@@ -209,6 +208,7 @@ export const energy = defineKind({
   },
   sync: {
     folder: '.',
+    inventory: async (env: WriteEnv) => ((await read(env)).absent ? [] : [{ id: singleton.id }]),
     order: 10,
     keep: true,
     representation: `${guidance} Edit the exported snapshot, keeping other consumers and sources. Back it up outside the workspace to restore later with apply.`

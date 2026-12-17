@@ -70,7 +70,7 @@ function decode(
   const { namespace, handler, domain } = target;
   const type = result['type'];
   if (result['flow_id'] !== ref.id || result['handler'] !== handler)
-    throw new HaError('Flow identity changed', 'Inspect hactl get integrations before continuing.');
+    throw new HaError('Flow identity changed', 'Inspect hactl get integration before continuing.');
   if (type === 'abort') {
     const reason = result['reason'];
     throw new HaError(

@@ -197,10 +197,10 @@ test('a missing reply to the logbook query fails with timeout and a hint', async
   assert.match(result.stderr, /hint: Narrow the window/);
 });
 
-test('--context limits entries to one HA event context', async () => {
+test('--event-context limits entries to one HA event context', async () => {
   const { logbook, ha } = await setup();
   ha.results['logbook/get_events'] = [entries[1]];
-  await logbook('--context', '01CTXHALL');
+  await logbook('--event-context', '01CTXHALL');
   const sent = ha.sent.find((message) => message['type'] === 'logbook/get_events');
   assert.equal(sent?.['context_id'], '01CTXHALL');
 });

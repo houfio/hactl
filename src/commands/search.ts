@@ -12,32 +12,40 @@ export function registerSearch(parent: Command, ctx: HactlContext) {
     .summary('Search Home Assistant resources by text')
     .description(
       page({
-        notice: `Use hactl get --help to match each result type to a collection. For links, see hactl related --help.`,
+        notice: `Pass kind and id to hactl get <kind> <id>. For links, see hactl related --help.`,
         examples: [
           `hactl search kitchen`,
-          `hactl search "kitchen ceiling" --type entity`,
-          `hactl search sensor --type entity --type service --limit 5`
+          `hactl search sensor.outdoor --config --kind script`,
+          `hactl search "kitchen ceiling" --kind entity`,
+          `hactl search sensor --kind entity --kind service --limit 5`
         ],
         details: `Default kinds: ${searchKindNames.join(', ')}. Every whitespace-separated word in <query> must occur in the result's
 ID, name, area ID or name, entity integration, description or aliases (area and floor results),
 matching case-insensitively. For an integration the entry ID, title or domain is
-searched. Scores: 4 for an exact ID, 3 for an ID prefix, 2 for an exact name, 1
-otherwise. Higher scores first, ties by ID.
+searched. Also matches editor runtime IDs, helper entity IDs and dashboard titles. Only stored editor items are returned. Editor and helper reads may need admin access. Scores: 4 for an exact ID, 3 for an ID prefix, 2 for an exact name, 1
+otherwise. Higher scores first, ties by ID then kind.
 
-Prints a JSON array of {"type", "id", "name", "state", "area", "score"} with
+Prints a JSON array of {"kind", "id", "name", "state", "area", "score"} with
 absent fields omitted, or []. "state" appears only for entities. "area" is the
-area ID. The entity set matches \`hactl get entities\` (entities with a state,
+area ID. The entity set matches \`hactl get entity\` (entities with a state,
 hidden included).
---type narrows the kinds searched (repeatable). Use get <plural> --search for the same matching with structured filters, native order, --count and no default limit. Use get helpers --search for helpers.`
+--config searches saved text instead of metadata. All words must occur in one
+string, including template text. Requires admin access; covers listed stored
+automations, scripts, scenes and named storage dashboard bodies, not YAML-only
+items. Returns one hit per document with sorted "paths" (keys and [indexes],
+$ for root text), never snippets. A failed read fails the scan. Use related
+with --references for literal dependencies.
+--kind narrows the kinds searched (repeatable). Use get <kind> --search for the same matching with structured filters, native order, --count and no default limit.`
       })
     )
     .argument('<query>', 'Search text')
+    .option('--config', 'Search stored configuration text instead of metadata')
     .option(
-      '--type <type>',
+      '--kind <kind>',
       'Only this resource kind (repeatable)',
       (value: string, previous: string[] = []) => {
         if (!searchKindNames.includes(value))
-          throw new UsageError(`--type must be one of ${searchKindNames.join(', ')}`);
+          throw new UsageError(`--kind must be one of ${searchKindNames.join(', ')}`);
         return [...previous, value];
       }
     )

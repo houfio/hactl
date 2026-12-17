@@ -57,7 +57,7 @@ export function registerSync(parent: Command, ctx: HactlContext) {
           'hactl sync push --dry-run',
           'hactl sync push'
         ],
-        details: `Status compares files and lock entries, not every HA item. Preview local changes and skipped edits with hactl sync pull --dry-run. Push writes to HA. Previews reserve nothing.
+        details: `Status compares files and lock entries, not every HA item. Use hactl sync status --unmanaged for discovery. Preview local changes and skipped edits with hactl sync pull --dry-run. Push writes to HA. Previews reserve nothing.
 
 Only one writer per workspace. If interrupted, confirm the writer stopped before removing a stale .hactl-sync.guard. Inspect partial changes, run hactl sync status and preview again. Verify uncertain writes in HA before retrying.
 
@@ -84,11 +84,13 @@ ${layout}`
         notice:
           'Read only. Compares files and locked IDs, not every HA item. Components and packages need SSH.',
         examples: ['hactl sync status', 'hactl sync status automation evening --all'],
-        details: `Compare the workspace selected as in hactl sync --help. Filter by kind or by kind and ID. Use an admin token for stored configs. No lock and no files: config_error. An unknown workspace ID fails not_found.
+        details: `Compare the workspace selected as in hactl sync --help. Filter by kind or by kind and ID. Use an admin token for stored configs. Without --unmanaged, no lock and no files: config_error. An unknown workspace ID fails not_found.
 
 Returns JSON [{ kind, id, status }] in lock kind and ID order. Changes and conflicts exit 0. [] means no matching differences. Comments and formatting count for packages and mirrored files, not ordinary YAML documents.
 
 local_added, local_modified, local_deleted, remote_modified and remote_deleted name the changed side. conflict means divergent changes. converged and converged_deleted mean both sides agree but the lock is stale. remote_renamed adds newId, local and occupied. Unlocked files matching HA are untracked_match; differing ones are takeover.
+
+--unmanaged lists live pull candidates with status "unmanaged" outside both files and lock, even in an empty existing directory. No ownership changes. Excludes YAML-only editor entries and renamed tracked entities. By default checks API-backed kinds only. Select package or component explicitly for SSH. Accepts a kind but not an ID or --all. Preview adoption with hactl sync pull <kind> <id> --dry-run (omit ID for Energy).
 
 Status does not validate writes. Preview with hactl sync pull --dry-run or hactl sync push --dry-run. A remote-only change can block push.`
       })
@@ -96,9 +98,12 @@ Status does not validate writes. Preview with hactl sync pull --dry-run or hactl
     .argument('[kind]', kindHelp, parseKind)
     .argument('[id]', 'Item ID')
     .option('--all', 'Include clean items')
+    .option('--unmanaged', 'Find live pull candidates outside the workspace and lock')
     .action(async (kind, id, flags) => {
+      if (flags.unmanaged && (flags.all || id !== undefined))
+        throw new UsageError('--unmanaged cannot be combined with --all or an ID');
       if (kind && syncKind(kind).singleton) targetId(syncKind(kind), id);
-      printJson(ctx, await syncStatus(ctx, kind, id, flags.all));
+      printJson(ctx, await syncStatus(ctx, kind, id, flags.all, flags.unmanaged));
     });
   group
     .command('forget')
@@ -140,7 +145,7 @@ Preflight parses every file, validates automations and scripts and checks refere
 
 Changes or deletions in HA since the lock cause conflict unless edits match. Back up edits outside the workspace. Pull and review git diff before merging. --force accepts all known content conflicts in this batch, not late changes, failed checks or entity renames. Run hactl sync pull to move renamed entities.
 
-Write order: ${syncWriteOrder.map((name) => syncKind(name).plural).join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
+Write order: ${syncWriteOrder.join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
 
 Result: { operations: [{ kind, id, operation }], restartRequired }. Component and package changes require restart. No reload, YAML check or restart. Packages do not predict runtime entities. Run hactl check --strict before a separate hactl restart. No-ops only refresh the lock.
 

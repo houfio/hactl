@@ -65,3 +65,21 @@ export function wrapText(paragraph: string, width = 78): string {
 export const byId = <T extends { readonly id: string }>(a: T, b: T) => a.id.localeCompare(b.id);
 export const flag = (value: string | null | undefined): true | undefined =>
   value === undefined || value === null ? undefined : true;
+
+/** `task` on each item, at most `limit` in flight. */
+export async function mapWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    for (let index = next++; index < items.length; index = next++) {
+      // eslint-disable-next-line no-await-in-loop -- Sequential within a worker; the cap comes from worker count.
+      results[index] = await task(items[index]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
+  return results;
+}

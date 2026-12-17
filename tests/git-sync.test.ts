@@ -8,7 +8,6 @@ import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { configHash } from '../src/apply/store.ts';
 import { parseTar } from '../src/ha/tar.ts';
-import { writableKind } from '../src/kinds/index.ts';
 import { withWorkspace } from '../src/sync/guard.ts';
 import { classify } from '../src/sync/status.ts';
 import type { FakeSsh } from './helpers.ts';
@@ -66,7 +65,7 @@ test('editable JSON round trips without a workspace or writes', async () => {
   ] as const;
   await Promise.all(
     items.map(async ([kind, id]) => {
-      const result = await run(['get', writableKind(kind).plural, id, '--config']);
+      const result = await run(['get', kind, id, '--config']);
       assert.equal(result.exitCode, 0, result.stderr);
       const preview = await run(['apply', kind, id, '--file', '-', '--dry-run'], result.stdout);
       assert.equal(preview.exitCode, 0, preview.stderr);
@@ -81,12 +80,12 @@ test('editable export rejects incompatible options before connecting', async () 
   const { run, store } = await setup();
   await Promise.all(
     [
-      ['entities'],
-      ['entities', 'light.kitchen', '--domain', 'light'],
-      ['devices', 'd1', '--diagnostics'],
-      ['areas', 'kitchen', '--count'],
-      ['components', 'demo'],
-      ['integrations', 'c1']
+      ['entity'],
+      ['entity', 'light.kitchen', '--domain', 'light'],
+      ['device', 'd1', '--diagnostics'],
+      ['area', 'kitchen', '--count'],
+      ['component', 'demo'],
+      ['integration', 'c1']
     ].map(async (args) => {
       const result = await run(['get', ...args, '--config']);
       assert.match(result.stderr, /usage_error/);
@@ -1668,6 +1667,60 @@ async function renamedLamp() {
   record['entity_id'] = 'light.reading_lamp';
   return { run, cwd, store };
 }
+
+test('unmanaged status discovers stored items without adopting them or touching SSH', async () => {
+  const { run, store, ha, cwd, ssh } = await setup();
+  store.pushState('automation.runtime', 'on', { id: 'stored' });
+  store.pushState('automation.yaml', 'on', { id: 'manual' });
+  store.configs.set('automation:stored', automationConfig);
+  ha.failures['energy/get_prefs'] = { code: 'not_found', message: 'No prefs' };
+  const args = ['sync', 'status', '--unmanaged'];
+  const result = await run(args);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(
+    JSON.parse(result.stdout).filter((row: { kind: string }) => row.kind === 'automation'),
+    [{ kind: 'automation', id: 'stored', status: 'unmanaged' }]
+  );
+  assert.deepEqual(await readdir(cwd), []);
+  assert.deepEqual(ssh.calls, []);
+  await mkdir(join(cwd, 'automations'));
+  await writeFile(join(cwd, 'automations/stored.yaml'), 'alias: Different');
+  assert.deepEqual((await run([...args, 'automation'])).json(), []);
+  assert.equal((await run(['sync', 'pull'])).exitCode, 1);
+  ha.failures['config/area_registry/list'] = { code: 'unauthorized', message: 'denied' };
+  const denied = await run(args);
+  assert.equal(denied.stdout, '');
+  assert.notEqual(denied.exitCode, 0);
+});
+
+test('unmanaged status needs explicit SSH selection and readable entity records', async () => {
+  const { ha, run } = await baseSetup();
+  const args = ['sync', 'status', '--unmanaged'];
+  assert.match((await run([...args, 'package'])).stderr, /^ssh_not_configured/);
+  ha.failures['config/entity_registry/get'] = { code: 'unauthorized', message: 'denied' };
+  const result = await run([...args, 'entity']);
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stdout, '');
+});
+
+test('unmanaged inventory excludes a tracked rename and leaves its lock intact', async () => {
+  const { cwd, run } = await renamedLamp();
+  const before = await readFile(lockPath(cwd));
+  const result = await run(['sync', 'status', 'entity', '--unmanaged']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /reading_lamp/);
+  assert.deepEqual(await readFile(lockPath(cwd)), before);
+});
+
+test('unmanaged status rejects invalid scope and missing workspace offline', async () => {
+  const { run, cwd, ha } = await setup();
+  const args = ['sync', 'status', '--unmanaged'];
+  assert.equal((await run([...args, '--all'])).exitCode, 252);
+  assert.equal((await run([...args, 'entity', 'light.lamp'])).exitCode, 252);
+  await writeFile(join(cwd, '.hactl.json'), '{"workspace":"absent"}');
+  assert.match((await run(args)).stderr, /^config_error/);
+  assert.deepEqual(ha.urls, []);
+});
 
 test('pull moves the file and lock entry of an entity renamed in HA', async () => {
   const { run, cwd } = await renamedLamp();

@@ -93,19 +93,18 @@ test('discovery without a CLI preserves partial reads, ranking and ID validation
   const automation = relatedKinds.find((kind) => kind.name === 'automation');
   assert.ok(automation);
   await assert.rejects(relatedResources(context, automation, 'light.desk'));
-  assert.deepEqual(ha.urls, []);
   assert.deepEqual((await overview(context)).unavailable, ['integrations', 'repairs']);
-  const hits = await search(context, { type: ['entity', 'area'], limit: 1 }, 'kitchen');
+  const hits = await search(context, { kind: ['entity', 'area'], limit: 1 }, 'kitchen');
   assert.deepEqual(
     hits.map(({ id, score }) => [id, score]),
     [['kitchen', 4]]
   );
-  const ties = await search(context, { type: ['entity'] }, 'sensor.');
+  const ties = await search(context, { kind: ['entity'] }, 'sensor.');
   assert.equal(ties.length, 2);
   assert.equal(ties[0]?.score, ties[1]?.score);
   const ids = ties.map((hit) => hit.id);
   assert.deepEqual(ids, ids.toSorted());
-  assert.equal(ha.closes, 3);
+  assert.equal(ha.closes, 4);
 });
 
 test('direct apply returns previews and verified results without terminal I/O', async () => {
@@ -194,8 +193,7 @@ test('push planning resolves new references and puts missing items in reverse or
 
 test('the capability index excludes unsupported operations and rejects collisions', () => {
   const first = kinds[0]!;
-  assert.throws(() => validateRoutes([...kinds, { ...first, plural: 'other' }]), /name/);
-  assert.throws(() => validateRoutes([...kinds, { ...first, name: 'other' }]), /plural/);
+  assert.throws(() => validateRoutes([...kinds, first]), /name/);
   const rows = capabilityTable().split('\n').slice(1);
   assert.deepEqual(
     rows.map((row) => row.split(/\s+/)[0]),

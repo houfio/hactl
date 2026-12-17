@@ -19,6 +19,49 @@ async function checkSetup(env: Readonly<Record<string, string>> = {}) {
   return { check, fetch, valid };
 }
 
+test('deployed reference validation distinguishes missing from unavailable and never runs after invalid YAML', async () => {
+  const { run, store, fetch, ha } = await baseSetup();
+  const respond = fetch.respond;
+  let result = 'valid';
+  fetch.respond = (request) =>
+    request.url.endsWith('/api/config')
+      ? jsonResponse(withConfig)
+      : request.url.endsWith('/check_config')
+        ? jsonResponse({ result })
+        : respond(request);
+  store.pushState('script.report', 'off');
+  store.pushState('light.sleeping', 'unavailable');
+  store.configs.set('script:report', {
+    sequence: [{ target: { entity_id: ['light.gone', 'light.sleeping', 'none', '{{ dynamic }}'] } }]
+  });
+  const args = ['check', '--references'];
+  assert.deepEqual((await run(['check'])).json(), { valid: true });
+  result = 'invalid';
+  assert.match((await run(args)).stderr, /^config_invalid/);
+  assert.deepEqual(ha.urls, []);
+  result = 'valid';
+  const checked = await run(args);
+  assert.equal(checked.stderr, '');
+  assert.deepEqual(checked.json(), {
+    valid: true,
+    issues: [
+      {
+        kind: 'script',
+        id: 'report',
+        path: 'sequence[0].target.entity_id',
+        target: { kind: 'entity', id: 'light.gone' }
+      }
+    ]
+  });
+  const strict = await run([...args, '--strict']);
+  assert.equal(strict.stdout, '');
+  assert.match(strict.stderr, /^config_invalid: .*report.*sequence.*light.gone/);
+  ha.failures['lovelace/dashboards/list'] = { code: 'unauthorized', message: 'denied' };
+  const failed = await run(args);
+  assert.equal(failed.exitCode, 1);
+  assert.equal(failed.stdout, '');
+});
+
 test('a valid configuration prints {"valid": true} and the check is a POST', async () => {
   const { check, fetch, valid } = await checkSetup();
   valid();
@@ -110,7 +153,7 @@ test('a valid configuration with warnings prints them', async () => {
   });
 });
 
-test('get integrations <id> --diagnostics prints the entry download unchanged', async () => {
+test('get integration <id> --diagnostics prints the entry download unchanged', async () => {
   const download = {
     data: {
       node_1: { available: true, attributes: { '0/40/6': 'Bedroom light' } },
@@ -126,7 +169,7 @@ test('get integrations <id> --diagnostics prints the entry download unchanged', 
   };
   store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
   store.diagnostics['e-matter'] = download;
-  const result = await run(['get', 'integrations', 'e-matter', '--diagnostics']);
+  const result = await run(['get', 'integration', 'e-matter', '--diagnostics']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), download);
 });
@@ -137,12 +180,12 @@ test('an entry whose integration offers no diagnostics fails not_found', async (
     'config_entries/get': [{ entry_id: 'e-hue', domain: 'hue', title: 'Hue', state: 'loaded' }]
   };
   store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
-  const result = await run(['get', 'integrations', 'e-hue', '--diagnostics']);
+  const result = await run(['get', 'integration', 'e-hue', '--diagnostics']);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, 'not_found: integration "e-hue" offers no diagnostics\n');
 });
 
-test('get devices <id> --diagnostics prints one item per offering entry', async () => {
+test('get device <id> --diagnostics prints one item per offering entry', async () => {
   const download = { data: { node: { attributes: { '0/40/6': 'Bedroom light' } } } };
   const { run, ha, store } = await baseSetup();
   ha.results = {
@@ -155,7 +198,7 @@ test('get devices <id> --diagnostics prints one item per offering entry', async 
   };
   store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
   store.diagnostics['e-matter/d-matter'] = download;
-  const result = await run(['get', 'devices', 'd-matter', '--diagnostics']);
+  const result = await run(['get', 'device', 'd-matter', '--diagnostics']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [{ entry: 'e-matter', domain: 'matter', diagnostics: download }]);
 });
@@ -167,7 +210,7 @@ test('a device with no entry offering device diagnostics fails not_found', async
     'config_entries/get': [{ entry_id: 'e-hue', domain: 'hue', title: 'Hue', state: 'loaded' }]
   };
   store.diagnosticsSupport = [{ domain: 'matter', handlers: { config_entry: true, device: true } }];
-  const result = await run(['get', 'devices', 'd-hue', '--diagnostics']);
+  const result = await run(['get', 'device', 'd-hue', '--diagnostics']);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, 'not_found: device "d-hue" offers no diagnostics\n');
 });
@@ -175,8 +218,8 @@ test('a device with no entry offering device diagnostics fails not_found', async
 test('--diagnostics without an ID is a usage_error without connecting', async () => {
   const { run, ha } = await baseSetup();
   const cases = [
-    ['get', 'integrations', '--diagnostics'],
-    ['get', 'devices', '--diagnostics']
+    ['get', 'integration', '--diagnostics'],
+    ['get', 'device', '--diagnostics']
   ] as const;
   await Promise.all(
     cases.map(async (args) => {
@@ -191,9 +234,9 @@ test('--diagnostics without an ID is a usage_error without connecting', async ()
 test('--diagnostics combined with a filter is a usage_error without connecting', async () => {
   const { run, ha } = await baseSetup();
   const cases = [
-    ['get', 'devices', 'd1', '--diagnostics', '--area', 'kitchen'],
-    ['get', 'integrations', 'e1', '--diagnostics', '--domain', 'mqtt'],
-    ['get', 'integrations', 'e1', '--diagnostics', '--limit', '1']
+    ['get', 'device', 'd1', '--diagnostics', '--area', 'kitchen'],
+    ['get', 'integration', 'e1', '--diagnostics', '--domain', 'mqtt'],
+    ['get', 'integration', 'e1', '--diagnostics', '--limit', '1']
   ] as const;
   await Promise.all(
     cases.map(async (args) => {

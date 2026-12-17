@@ -270,7 +270,6 @@ const searchItem = (item: Service) => ({
 
 export const service = defineKind({
   name: 'service' as const,
-  plural: 'services',
   get: {
     brief: 'List services, or show one with its fields',
     help: `The service ID is <domain>.<service>, as used by \`hactl call\`.
@@ -288,7 +287,7 @@ A service ID adds:
 
 --limit caps the sorted list. --count prints {"count": n} for all matches. Neither can be
 used with an ID, and they cannot be combined.`,
-    examples: [`hactl get services --domain light`, `hactl get services light.turn_on`],
+    examples: [`hactl get service --domain light`, `hactl get service light.turn_on`],
     idBrief: 'Service ID in <domain>.<service> form',
     flags: {
       search: searchFlag('ID, name and description'),
@@ -300,7 +299,7 @@ used with an ID, and they cannot be combined.`,
       if (id !== undefined && all.some((item) => item.id.startsWith(`${id}.`))) {
         throw new NotFoundError(
           `service "${id}" does not exist`,
-          `List this domain with \`hactl get services --domain ${id}\`.`
+          `List this domain with \`hactl get service --domain ${id}\`.`
         );
       }
       return filterSearch(

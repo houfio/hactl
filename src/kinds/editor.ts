@@ -1,14 +1,14 @@
 import { type } from 'arktype';
-import { configHash, referencesOf } from '../apply/store.ts';
+import { configHash, referencesOf, type ReferenceRule } from '../apply/store.ts';
 import type { ConfigProblem, Desired, LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, NotFoundError, UsageError } from '../core/errors.ts';
-import { isObject, text } from '../core/util.ts';
+import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
+import { mapWithLimit, isObject, text } from '../core/util.ts';
 import { compact } from '../core/util.ts';
 import { getJson, parseResult, readHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
-import { entityIds } from './entity.ts';
-import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
+import { defineKind, type GetEnv, type HaEnv, type WriteEnv, type WriteMethods } from './kind.ts';
 
 /** The three automation-layer config kinds HA's editor UI manages. */
 const configKinds = ['automation', 'script', 'scene'] as const;
@@ -237,6 +237,21 @@ async function validateConfig(
   return problems;
 }
 
+function editorReferences(
+  kind: ConfigKind,
+  body: unknown,
+  rules: Readonly<Record<string, ReferenceRule>>
+) {
+  const refs = referencesOf(body, rules);
+  // Scenes store entity IDs as mapping keys instead of entity_id values.
+  if (kind === 'scene' && isObject(body) && isObject(body['entities'])) {
+    for (const ref of referencesOf({ entity_id: Object.keys(body['entities']) }, rules)) {
+      refs.push({ ...ref, path: `entities.${ref.id}` });
+    }
+  }
+  return refs;
+}
+
 const editorWrite = (
   kind: ConfigKind
 ): WriteMethods<unknown, unknown, Record<string, unknown>, Record<string, unknown>> => {
@@ -253,7 +268,7 @@ const editorWrite = (
       return {
         form: storedForm(kind, id, input),
         write: input,
-        refs: referencesOf(input, referenceRules)
+        refs: editorReferences(kind, input, referenceRules)
       };
     },
 
@@ -286,53 +301,6 @@ const editorWrite = (
   };
 };
 
-interface ConfigResource {
-  readonly kind: ConfigKind;
-  readonly plural: string;
-  /** Extra help lines for this kind's follow-up commands. */
-  readonly followUp: string;
-}
-
-/** `task` on each item, at most `limit` in flight. */
-async function mapWithLimit<T, R>(
-  items: readonly T[],
-  limit: number,
-  task: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    for (let index = next++; index < items.length; index = next++) {
-      // eslint-disable-next-line no-await-in-loop -- Sequential within a worker; the cap comes from worker count.
-      results[index] = await task(items[index]!);
-    }
-  };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
-  return results;
-}
-
-const resources = {
-  automations: {
-    kind: 'automation',
-    plural: 'automations',
-    followUp:
-      'Pass the returned "entity", not the config "id", to `hactl related automation <entity>`\n' +
-      'or `hactl traces <entity>`.'
-  },
-  scripts: {
-    kind: 'script',
-    plural: 'scripts',
-    followUp:
-      'Pass the returned "entity", not the config "id", to `hactl related script <entity>`\n' +
-      'or `hactl traces <entity>`.'
-  },
-  scenes: {
-    kind: 'scene',
-    plural: 'scenes',
-    followUp: 'Pass the returned "entity", not the config "id", to `hactl related scene <entity>`.'
-  }
-} as const satisfies Record<'automations' | 'scripts' | 'scenes', ConfigResource>;
-
 interface EditorSummary {
   readonly id?: string | undefined;
   readonly entity: string;
@@ -343,18 +311,67 @@ interface EditorSummary {
 }
 
 const editorKind = <N extends ConfigKind>(
-  resource: ConfigResource & { kind: N },
+  kind: N,
   order: number,
   syncOrder: number,
   provides?: (id: string) => readonly { readonly kind: string; readonly id: string }[]
 ) => {
-  const { kind, plural } = resource;
+  const folder = `${kind}s`;
+  const summaries = async ({ read }: HaEnv): Promise<EditorSummary[]> => {
+    const states = (await read('states')).filter((row) => row.entity_id.startsWith(`${kind}.`));
+    // A renamed script keeps its editor key in the registry, not its object ID.
+    const scripts = new Map(
+      kind === 'script' && states.length
+        ? (await read('entityRegistry'))
+            .filter((r) => r.platform === 'script')
+            .map((r) => [r.entity_id, r.unique_id])
+        : []
+    );
+    return states
+      .map((state) =>
+        compact({
+          id:
+            scripts.get(state.entity_id) ?? entityConfigId(kind, state.entity_id, state.attributes),
+          entity: state.entity_id,
+          name: text(state.attributes['friendly_name']),
+          state: state.state,
+          lastTriggered: text(state.attributes['last_triggered'])
+        })
+      )
+      .sort((a, b) => a.entity.localeCompare(b.entity));
+  };
+  const project = (row: EditorSummary) => ({
+    id: row.id ?? '',
+    name: row.name,
+    texts: [row.entity]
+  });
+  const candidates = async (env: GetEnv) =>
+    (await summaries(env)).flatMap((row) => {
+      const id = row.id;
+      return id
+        ? [
+            {
+              ...project(row),
+              id,
+              load: () => fetchConfig(env.context.fetch, env.active, kind, id)
+            }
+          ]
+        : [];
+    });
+  const inventory = async (env: GetEnv) =>
+    (await candidates(env)).map(({ load, ...item }) =>
+      Object.assign(item, { verify: async () => (await load()) !== null })
+    );
   return defineKind({
+    search: inventory,
+    documents: {
+      list: candidates,
+      references: (body, rules) => editorReferences(kind, body, rules)
+    },
     name: kind,
-    plural,
     brief: 'editor-managed only',
     get: {
-      brief: `List ${plural}, or show one's full config`,
+      brief: `List ${folder}, or show one's full config`,
       notice: 'Use id for edits and entity for runtime queries. Stored configs need admin access.',
       help: `List: JSON array sorted by entity. Fields: id, entity, name, state, lastTriggered, hash. Absent fields are omitted. YAML-defined entries have no hash; entries without a config ID have no id.
 
@@ -362,30 +379,22 @@ One: pass the editor config id to include config. Live fields are omitted if no 
 
 Edit: use config as the file for hactl apply ${kind}. Pass hash (SHA-256 of canonical JSON) as --if-hash. Review output before sharing it.
 
-${resource.followUp}
+Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for hactl related entity <entity>${kind === 'scene' ? '' : ' or hactl traces <entity>'}.
 
 --limit applies before fetching configs. --count returns {"count": n} without fetching any. Both are list-only and mutually exclusive.`,
       examples: [
-        `hactl get ${plural}`,
-        `hactl get ${plural} --limit 5`,
-        `hactl get ${plural} evening_lights`
+        `hactl get ${kind}`,
+        `hactl get ${kind} --limit 5`,
+        `hactl get ${kind} evening_lights`
       ],
       idBrief: `${kind} config ID`,
-      list: async (env): Promise<EditorSummary[]> => {
-        const current = await env.read('states');
-        return current
-          .filter((state) => state.entity_id.startsWith(`${kind}.`))
-          .map((state) =>
-            compact({
-              id: entityConfigId(kind, state.entity_id, state.attributes),
-              entity: state.entity_id,
-              name: text(state.attributes['friendly_name']),
-              state: state.state,
-              lastTriggered: text(state.attributes['last_triggered'])
-            })
-          )
-          .sort((a, b) => a.entity.localeCompare(b.entity));
+      flags: { search: searchFlag('config ID, runtime entity ID and name') },
+      check(flags: ListFlags & { search?: string }, id) {
+        if (id !== undefined && flags.search !== undefined)
+          throw new UsageError('--search requires a list');
       },
+      list: async (env, flags: ListFlags & { search?: string }) =>
+        filterSearch(await summaries(env), flags.search, project),
       summary: ['id', 'entity', 'name', 'state', 'lastTriggered', 'hash'],
       enrich: (env, items) =>
         mapWithLimit(items, 8, async (item) => {
@@ -396,23 +405,17 @@ ${resource.followUp}
           return Object.assign(item, config === null ? {} : { hash: configHash(config) });
         }),
       one: async (env, id) => {
-        const current = await env.read('states');
         const live = await editorRead(env, kind, id);
         if (live.absent) {
           throw new NotFoundError(
             `${kind} "${id}" does not exist`,
-            `Run \`hactl get ${plural}\` to find a config ID with a hash.`
+            `Run \`hactl get ${kind}\` to find a config ID with a hash.`
           );
         }
-        const entity = current
-          .filter((state) => state.entity_id.startsWith(`${kind}.`))
-          .find((state) => entityConfigId(kind, state.entity_id, state.attributes) === id);
+        const item = (await summaries(env)).find((row) => row.id === id);
         return compact({
+          ...item,
           id,
-          entity: entity?.entity_id,
-          name: text(entity?.attributes['friendly_name']),
-          state: entity?.state,
-          lastTriggered: text(entity?.attributes['last_triggered']),
           hash: live.hash,
           config: live.raw
         });
@@ -435,26 +438,18 @@ ${resource.followUp}
       ...editorWrite(kind)
     },
     sync: {
-      folder: plural,
+      inventory,
+      folder,
       representation:
         'Stored editor config as YAML. Use the config id, not the runtime entity ID. YAML-defined items cannot be exported.',
       order: syncOrder,
       ...(provides === undefined ? {} : { provides }),
       createsEntities: true
     },
-    related: {
-      checkId: (id) => {
-        if (!id.startsWith(`${kind}.`)) {
-          throw new UsageError(`the ID for ${kind} must be an entity ID such as ${kind}.name`);
-        }
-      },
-      ids: entityIds
-    }
+    related: { identities: summaries }
   });
 };
 
-export const automation = editorKind(resources.automations, 0, 6);
-export const script = editorKind(resources.scripts, 1, 4, (id) => [
-  { kind: 'entity', id: `script.${id}` }
-]);
-export const scene = editorKind(resources.scenes, 2, 5);
+export const automation = editorKind('automation', 0, 6);
+export const script = editorKind('script', 1, 4, (id) => [{ kind: 'entity', id: `script.${id}` }]);
+export const scene = editorKind('scene', 2, 5);

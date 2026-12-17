@@ -42,8 +42,8 @@ exits 0. --timeout without --until exits 0 on expiry, with --until it fails
 timeout. Printed lines are kept.
 
 A lost connection fails with unreachable. Watch does not reconnect. A line's
-"context" can be passed to \`hactl logbook --context\` or
-\`hactl traces --context\`.`
+"context" can be passed to \`hactl logbook --event-context\` or
+\`hactl traces --event-context\`.`
       })
     )
     .option('--event <type>', 'Stream this event type instead of state_changed')

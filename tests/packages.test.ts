@@ -134,10 +134,10 @@ test('package discovery resolves the config directory over SSH without opening H
   await Promise.all(
     [{ type: 'haos' }, { type: 'docker', container: 'core' }].map(async (install) => {
       const { run, ha, calls } = await fixture(install);
-      const list = await run(['get', 'packages']);
+      const list = await run(['get', 'package']);
       assert.equal(list.stderr, '');
       assert.deepEqual(JSON.parse(list.stdout), [{ id: 'heating' }]);
-      const detail = await run(['get', 'packages', 'heating']);
+      const detail = await run(['get', 'package', 'heating']);
       assert.deepEqual(JSON.parse(detail.stdout), {
         id: 'heating',
         path: 'packages/heating.yaml',
@@ -150,7 +150,7 @@ test('package discovery resolves the config directory over SSH without opening H
         )
       );
       assert.deepEqual(ha.urls, []);
-      assert.match((await run(['get', 'packages', 'missing'])).stderr, /^not_found:/);
+      assert.match((await run(['get', 'package', 'missing'])).stderr, /^not_found:/);
     })
   );
 });
@@ -158,7 +158,7 @@ test('package discovery resolves the config directory over SSH without opening H
 test('unsupported includes and ambiguous layouts fail closed without disclosing configuration', async () => {
   const { run, root, folder, file } = await fixture();
   const fail = async () => {
-    const r = await run(['get', 'packages', 'heating']);
+    const r = await run(['get', 'package', 'heating']);
     assert.equal(r.stdout, '');
     assert.match(r.stderr, /^config_error:.*\nhint: .*include_dir_named/);
     assert.doesNotMatch(r.stderr, /private_value/);
@@ -177,14 +177,14 @@ test('unsupported includes and ambiguous layouts fail closed without disclosing 
   await fail();
   const other = await fixture();
   await symlink(file, join(other.folder, 'another.yaml'));
-  assert.match((await other.run(['get', 'packages'])).stderr, /^config_error:/);
+  assert.match((await other.run(['get', 'package'])).stderr, /^config_error:/);
 });
 
 test('invalid package names fail offline', async () => {
   const { run, ha, ssh } = await setup();
   await Promise.all(
     ['secrets', '../outside', 'a.yaml', 'bad-name', 'Bad', 'a__b'].map(async (id) => {
-      assert.equal((await run(['get', 'packages', id])).exitCode, 252);
+      assert.equal((await run(['get', 'package', id])).exitCode, 252);
     })
   );
   assert.deepEqual(ssh.calls, []);
@@ -192,7 +192,7 @@ test('invalid package names fail offline', async () => {
 });
 
 const apply = ['apply', 'package', 'heating', '--file', '-'];
-const get = ['get', 'packages', 'heating', '--source'];
+const get = ['get', 'package', 'heating', '--source'];
 const updated = source.replace('Kitchen', 'Café') + '\r\ntemplate: !include devices.yaml';
 
 test('package source is byte-exact; previews are metadata only and never stage files', async () => {
@@ -252,9 +252,9 @@ test('package syntax errors and export misuse are offline and do not echo source
   );
   await Promise.all(
     [
-      ['get', 'packages', '--source'],
+      ['get', 'package', '--source'],
       [...get, '--limit', '1'],
-      ['get', 'packages', 'heating', '--config']
+      ['get', 'package', 'heating', '--config']
     ].map(async (args) => {
       assert.equal((await run(args)).exitCode, 252);
     })

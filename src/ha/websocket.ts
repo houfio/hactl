@@ -154,7 +154,7 @@ export function openHa(
                 `the call was sent, but there was ${reason}`,
                 restarting
                   ? 'The restart may still succeed: `hactl restart` waits for Home Assistant to come back.'
-                  : 'Use `hactl get entities` to check affected states. The service may still be running or have succeeded.'
+                  : 'Use `hactl get entity` to check affected states. The service may still be running or have succeeded.'
               )
             );
           } else {

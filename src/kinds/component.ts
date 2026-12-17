@@ -556,9 +556,13 @@ async function pullComponent(
   );
 }
 
+const inventory = async (env: ApplyEnv) =>
+  (await listComponentDomains(env.context.ssh, configScope(env.active.context))).map((id) => ({
+    id
+  }));
+
 export const component = defineKind({
   name: 'component',
-  plural: 'components',
   get: {
     ssh: true,
     brief: 'List installed custom components, or show the file manifest of one',
@@ -573,7 +577,7 @@ component\`. An absent domain fails with not_found.
 Both reads need the context's SSH route: a context without ssh fails with
 ssh_not_configured. --limit caps the list. --count prints {"count": n}. Neither
 works with a domain, and they cannot be combined.`,
-    examples: [`hactl get components`, `hactl get components my_integration`],
+    examples: [`hactl get component`, `hactl get component my_integration`],
     idBrief: 'Component domain under custom_components',
     idPlaceholder: 'domain',
     check: (_flags, domain) => {
@@ -581,10 +585,7 @@ works with a domain, and they cannot be combined.`,
         componentWrite.checkId(domain);
       }
     },
-    list: async (env) =>
-      (await listComponentDomains(env.context.ssh, configScope(env.active.context))).map((id) => ({
-        id
-      })),
+    list: inventory,
     summary: ['id'],
     one: async (env, domain) => {
       const live = await componentRead(env, domain);
@@ -616,6 +617,11 @@ works with a domain, and they cannot be combined.`,
     ...componentWrite
   },
   sync: {
+    inventory: async (env: GetEnv) =>
+      (await inventory(env)).map(({ id }) => ({
+        id,
+        verify: async () => !(await componentWrite.read(env, id)).absent
+      })),
     folder: 'custom_components',
     representation:
       'Pull mirrors the remote directory. Push mirrors it back, removing omitted files. Restart separately after component changes.',

@@ -74,7 +74,10 @@ export async function overview(deps: ConnectionEnv) {
         areas: areas.length,
         floors: floors.length,
         labels: labels.length,
-        services: toServices(svcs).length
+        services: toServices(svcs).length,
+        pendingUpdates: current.filter(
+          (row) => row.entity_id.startsWith('update.') && row.state === 'on'
+        ).length
       },
       domains,
       ...(entries === undefined

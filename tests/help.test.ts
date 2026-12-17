@@ -84,9 +84,9 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
       [...path, child.name()],
       kind
         ? (text) => {
-            const { plural, name, write, singleton } = kind;
+            const { name, write, singleton } = kind;
 
-            assert.ok(text.includes(`hactl get ${plural}`));
+            assert.ok(text.includes(`hactl get ${name}`));
             if (singleton) assert.ok(text.includes(`apply ${name} --file`));
             else assert.ok(text.includes(`${write.exampleId} `));
             assert.equal(
@@ -133,30 +133,27 @@ test('help explains the choices between related workflows', async () => {
   assert.match(set, /--no-ssh/);
   assert.match(set, /ctx token-set home.*ctx use home.*ctx verify/);
   assert.match(await read('ctx', 'token-set'), /HACTL_CONTEXT.*HACTL_TOKEN/);
-  assert.match(await read('get', 'integrations'), /entry ID.*domain.*hactl related integration/);
-  assert.match(await read('get', 'devices'), /domains.*hactl get integrations --domain/);
+  assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
+  assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
   assert.match(await read('search'), /default 20/);
-  assert.match(
-    await read('apply', 'entity'),
-    /Omitted fields are cleared.*get entities .*--config/
-  );
+  assert.match(await read('apply', 'entity'), /Omitted fields are cleared.*get entity .*--config/);
   assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
   assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);
   const device = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
   assert.match(device.stderr, /requires --file/);
   assert.doesNotMatch(device.stderr, /--delete/);
   assert.match(
-    await read('get', 'automations'),
+    await read('get', 'automation'),
     /without a config ID.*hactl apply automation.*hactl traces/
   );
-  assert.match(await read('get', 'entities'), /registry-only.*--label.*areaFrom/);
+  assert.match(await read('get', 'entity'), /registry-only.*--label.*areaFrom/);
   assert.match(await read('restart'), /admin token.*No --dry-run.*Examples/);
   assert.match(await read('call'), /--dry-run.*--response.*changed states/);
   assert.match(await read('template'), /stdin.*text.*JSON/);
   assert.match(await read('upgrade'), /standalone binary/);
   assert.match(await read('history'), /--since.*--until.*per entity|per entity.*--since.*--until/);
   assert.match(await read('logbook'), /--since.*--until/);
-  assert.match(await read('traces'), /last --summary.*--context/);
+  assert.match(await read('traces'), /last --summary.*--event-context/);
   assert.match(await read('watch'), /Ctrl\+C.*--count.*--timeout/);
   assert.match(await read('logs'), /Supervisor.*--lines.*plain text.*--follow/);
   assert.match(await read('sync', 'push'), /omitted fields are cleared.*rename.*completed count/i);
@@ -233,7 +230,7 @@ test('sync help explains workspace risks and shows previews before writes', asyn
     'git diff',
     '"errors"',
     'validation',
-    'floors, labels, areas, helpers, scripts, scenes, automations, devices, entities, dashboards, energy, components'
+    'floor, label, area, helper, script, scene, automation, device, entity, dashboard, energy, component'
   ])
     assert.ok(push.includes(fact), fact);
 });
@@ -252,7 +249,7 @@ test('pull help follows the workspace contract and fails offline for unsupported
       const help = await offline([...args, '-h']);
       assert.equal(help, await offline([...args, '--help']));
       for (const fact of [
-        `hactl get ${kind.plural}`,
+        `hactl get ${kind.name}`,
         itemPath(name, id),
         'hactl-lock.json',
         '--force',

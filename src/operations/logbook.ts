@@ -31,7 +31,7 @@ const logbookEvents = logbookEntry.array();
 interface LogbookFlags extends RecorderFlags {
   readonly entity?: readonly string[];
   readonly device?: readonly string[];
-  readonly context?: string;
+  readonly eventContext?: string;
 }
 
 /** HA's context_* fields become "cause"; context_user_id is the causing user. */
@@ -75,8 +75,8 @@ export async function logbook(deps: ConnectionEnv & { now: () => Date }, flags: 
   const result = await readRecorder(deps, flags, logbookEvents, {
     command: 'logbook/get_events',
     timeoutHint:
-      'Narrow the window with --since/--until or filter with --entity, --device or --context.',
-    parameters: { context_id: flags.context }
+      'Narrow the window with --since/--until or filter with --entity, --device or --event-context.',
+    parameters: { context_id: flags.eventContext }
   });
   return result
     .map(mapEntry)

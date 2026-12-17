@@ -18,7 +18,7 @@ export function registerCall(parent: Command, ctx: HactlContext) {
           `hactl call script.report --response`
         ],
         details: `Find service IDs and accepted --data fields with
-\`hactl get services\`. A service Home Assistant marks as requiring a response,
+\`hactl get service\`. A service Home Assistant marks as requiring a response,
 such as weather.get_forecasts or calendar.get_events, is called and its
 response data printed, as with --response. Reloading an integration is a
 service call too: \`hactl call homeassistant.reload_config_entry\`.

@@ -66,7 +66,7 @@ Switches take no value. Repeat only options marked repeatable.
 
 Output and errors
   JSON except logs and template strings (text), watch (NDJSON) and
-  get packages --source (YAML). Only the active token is redacted.
+  get package --source (YAML). Only the active token is redacted.
   Failures leave stdout empty except lines already streamed by watch or logs
   --follow. Stderr starts with a code and message, then an optional hint.
   Exit: 0 success, 251 unknown command, 252 invalid input, 1 other failure.

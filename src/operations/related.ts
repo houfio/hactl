@@ -1,17 +1,57 @@
-import { NotFoundError } from '../core/errors.ts';
+import type { ResourceEnv } from '../apply/types.ts';
+import { ConflictError, NotFoundError } from '../core/errors.ts';
 import { withHa, type ConnectionEnv } from '../ha/http.ts';
 import { relatedOf, renameKinds } from '../ha/related.ts';
+import { relatedKinds } from '../kinds/index.ts';
 import type { Kind } from '../kinds/kind.ts';
+import { documentReferences } from './documents.ts';
+
+export async function reverseReferences(context: ResourceEnv, kind: string, id: string) {
+  return withHa(context, async (ha) => {
+    const rows = await documentReferences({ ...ha, context });
+    return rows
+      .filter(({ target }) => target.kind === kind && target.id === id)
+      .map((row) => ({ kind: row.kind, id: row.id, path: row.path }));
+  });
+}
 
 export type RelatedKind = Kind & { readonly related: NonNullable<Kind['related']> };
 
 export async function relatedResources(deps: ConnectionEnv, kind: RelatedKind, id: string) {
-  kind.related.checkId?.(id);
-  return withHa(deps, async ({ session, read }) => {
-    if (!(await kind.related.ids({ session, read })).has(id)) {
+  return withHa(deps, async (env) => {
+    const { related } = kind;
+    let target = id;
+    if ('identities' in related) {
+      const matches = (await related.identities(env)).filter((row) => row.id === id);
+      if (matches.length > 1)
+        throw new ConflictError(`Multiple runtime entities for ${kind.name} "${id}"`);
+      if (!matches[0]) throw new NotFoundError(`No runtime entity for ${kind.name} "${id}"`);
+      target = matches[0].entity;
+    } else if (!(await related.ids(env)).has(id)) {
       throw new NotFoundError(`${kind.name} "${id}" does not exist`);
     }
-    const related = renameKinds(await relatedOf(session, kind.related.itemType ?? kind.name, id));
-    return Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0));
+    const groups = renameKinds(await relatedOf(env.session, related.itemType ?? kind.name, target));
+    const result = new Map<string, Set<string>>();
+    await Promise.all(
+      Object.entries(groups).map(async ([name, ids]) => {
+        const spec = relatedKinds.find((k) => k.name === name)?.related;
+        const mapped =
+          spec && 'identities' in spec && ids.length
+            ? new Map((await spec.identities(env)).map((row) => [row.entity, row.id]))
+            : undefined;
+        for (const runtime of ids) {
+          const config = mapped?.get(runtime);
+          const key = mapped && !config ? 'entity' : name;
+          const values = result.get(key) ?? new Set<string>();
+          values.add(config ?? runtime);
+          result.set(key, values);
+        }
+      })
+    );
+    return Object.fromEntries(
+      [...result]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([name, ids]) => [name, [...ids].sort()])
+    );
   });
 }

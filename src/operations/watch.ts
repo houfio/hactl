@@ -229,7 +229,7 @@ export async function watch(
           fail(
             new TimeoutError(
               `"${flags.until}" was not reached within ${timeout.text}`,
-              'Check the target with `hactl get entities` or try a longer --timeout.'
+              'Check the target with `hactl get entity` or try a longer --timeout.'
             )
           );
         } else {

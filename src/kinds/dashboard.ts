@@ -8,12 +8,13 @@ import {
   UsageError,
   NotFoundError
 } from '../core/errors.ts';
+import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { compact } from '../core/util.ts';
 import { isObject } from '../core/util.ts';
 import { parseResult } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { entityReference } from './entity.ts';
-import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
+import { defineKind, type HaEnv, type WriteEnv, type WriteMethods } from './kind.ts';
 
 const dashboardEntrySchema = type({
   'id?': 'string',
@@ -201,8 +202,8 @@ const dashboardRead = async (
   id: string
 ): Promise<LiveRead<Record<string, unknown>, DashboardLive>> => {
   await assertNotRecoveryMode(env.session);
-  const dashboards = await listDashboards(env.session);
-  const dashboard = dashboards.find((item) => item.id === id);
+  const entries = await listDashboards(env.session);
+  const dashboard = entries.find((item) => item.id === id);
   if (dashboard === undefined) {
     return { absent: true } as const;
   }
@@ -339,9 +340,32 @@ const dashboardWrite: WriteMethods<
   }
 };
 
+const dashboardSearch = (row: DashboardSummary) => ({ id: row.id, name: row.title, texts: [] });
+async function dashboards({ session }: HaEnv) {
+  await assertNotRecoveryMode(session);
+  return listDashboards(session);
+}
+
+async function storedDashboards(env: HaEnv) {
+  return (await dashboards(env))
+    .filter((entry) => entry.mode === 'storage')
+    .map((entry) =>
+      Object.assign(dashboardSearch(entry), {
+        async load() {
+          const read = await readDashboardBody(env.session, entry, false);
+          return read.absent ? null : read.body;
+        }
+      })
+    );
+}
+
 export const dashboard = defineKind({
+  documents: {
+    list: storedDashboards,
+    references: (body, rules) => referencesOf(body, dashboardRules(rules))
+  },
+  search: async (env: HaEnv) => (await dashboards(env)).map(dashboardSearch),
   name: 'dashboard',
-  plural: 'dashboards',
   brief: 'storage dashboards only',
   get: {
     brief: 'List named dashboards, or show one dashboard body',
@@ -369,15 +393,19 @@ Pass "hash" as --if-hash <sha256> to \`hactl apply dashboard <url-path>\`.
 
 Review the output before sharing it.`,
     examples: [
-      `hactl get dashboards`,
-      `hactl get dashboards --limit 5`,
-      `hactl get dashboards energy-overview`
+      `hactl get dashboard`,
+      `hactl get dashboard --limit 5`,
+      `hactl get dashboard energy-overview`
     ],
     idBrief: 'Dashboard URL path',
     idPlaceholder: 'url-path',
-    list: async (env) => {
-      await assertNotRecoveryMode(env.session);
-      return (await listDashboards(env.session)).map((entry) =>
+    flags: { search: searchFlag('URL path and title') },
+    check(flags: ListFlags & { search?: string }, id) {
+      if (id !== undefined && flags.search !== undefined)
+        throw new UsageError('--search requires a list');
+    },
+    list: async (env, flags: ListFlags & { search?: string }) => {
+      return filterSearch(await dashboards(env), flags.search, dashboardSearch).map((entry) =>
         compact({ id: entry.id, title: entry.title, mode: entry.mode })
       );
     },
@@ -387,7 +415,7 @@ Review the output before sharing it.`,
       if (live.absent) {
         throw new NotFoundError(
           `dashboard "${id}" does not exist`,
-          'Run `hactl get dashboards` to list named dashboards. The default dashboard is not managed by hactl.'
+          'Run `hactl get dashboard` to list named dashboards. The default dashboard is not managed by hactl.'
         );
       }
       return compact({
@@ -408,6 +436,14 @@ Review the output before sharing it.`,
   },
   sync: {
     folder: 'dashboards',
+    inventory: async (env: HaEnv) =>
+      (await storedDashboards(env)).map(({ id, load }) => ({
+        id,
+        verify: async () => {
+          await load();
+          return true;
+        }
+      })),
     representation:
       'Storage dashboard settings and saved body as YAML. Use the URL path of a named dashboard, not the default or a YAML dashboard.',
     order: 9,

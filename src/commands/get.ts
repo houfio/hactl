@@ -19,15 +19,15 @@ collections, use hactl search.
 With an ID: one JSON object or not_found. Neither list option accepts an ID.
 
 For JSON-compatible documents, add --config to an ID to export editable JSON.
-Use get packages <id> --source for exact YAML. Neither creates a lock or files.
+Use get package <id> --source for exact YAML. Neither creates a lock or files.
 
 Use hactl search to find IDs and hactl related to follow links. Zones are
-entities: hactl get entities --domain zone. Stored editor configs need an admin
+entities: hactl get entity --domain zone. Stored editor configs need an admin
 token. Components and packages require SSH. See hactl apply <kind> --help for edits or
 hactl delete <kind> --help for removal.
 
 ${capabilityTable()}`);
-  for (const { name, plural, write, singleton, withReader } of kinds)
+  for (const { name, write, singleton, withReader } of kinds)
     withReader(
       <F extends ListFlags, I extends { readonly id?: string | undefined }>(
         spec: KindGet<F, I>
@@ -35,11 +35,11 @@ ${capabilityTable()}`);
         const file = write?.input.type === 'file' ? write : undefined;
         const run = getResource(name, spec, file);
         const command = group
-          .command(plural)
+          .command(name)
           .summary(spec.brief)
           .description(
             page({
-              examples: spec.examples ?? ['hactl get ' + plural],
+              examples: spec.examples ?? ['hactl get ' + name],
               notice: spec.notice,
               details:
                 file && !singleton

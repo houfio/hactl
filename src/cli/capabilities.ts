@@ -29,13 +29,13 @@ export function capabilityTable(): string {
 }
 
 export function pullHelp(name: SyncKind) {
-  const { plural, sync, write, get, singleton } = syncKind(name);
+  const { sync, write, get, singleton } = syncKind(name);
   const id = write.exampleId;
   const command = `hactl sync pull ${name}${singleton ? '' : ` ${id}`}`;
   const details = [
     singleton
-      ? `No ID. Inspect with hactl get ${plural}. Unconfigured: not_found.`
-      : `ID: ${get.idBrief}. List with hactl get ${plural}. An unavailable item fails with not_found.`,
+      ? `No ID. Inspect with hactl get ${name}. Unconfigured: not_found.`
+      : `ID: ${get.idBrief}. List with hactl get ${name}. An unavailable item fails with not_found.`,
     `Path: ${itemPath(name, id)} in the sync workspace (see hactl sync --help). ${sync.representation}`,
     'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
     'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
@@ -60,29 +60,29 @@ export function pullHelp(name: SyncKind) {
   };
 }
 
-export function deleteHelp({ name, plural, write, get }: Writable) {
+export function deleteHelp({ name, write, get }: Writable) {
   return page({
     notice: `${write.usesSsh ? 'Requires SSH.' : 'Use an admin token.'} Without --dry-run this removes the item without confirmation.`,
     examples: [`hactl delete ${name} ${write.exampleId} --dry-run`],
-    details: `${get.idBrief} from hactl get ${plural}. ${write.deleteHelp ?? ''}
+    details: `${get.idBrief} from hactl get ${name}. ${write.deleteHelp ?? ''}
 
 Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.`
   });
 }
 
-export function applyHelp({ name, plural, write, singleton }: Applicable) {
+export function applyHelp({ name, write, singleton }: Applicable) {
   const { input, canCreate, exampleId } = write;
   const argument = input.type === 'dir' ? `--dir ./${exampleId}` : '--file item.yaml';
   const suffix = singleton ? '' : ` ${exampleId}`;
   const example = `hactl apply ${name}${suffix} ${argument} --dry-run`;
   const sample =
     input.type === 'file'
-      ? `\n\nFor an existing item, start with hactl get ${plural}${suffix} --config > item.yaml. Edit the complete document and preview: omitted settings reset. To guard the write, replace --dry-run with --if-hash followed by the preview hash.\n\nitem.yaml\n${input.example
+      ? `\n\nFor an existing item, start with hactl get ${name}${suffix} --config > item.yaml. Edit the complete document and preview: omitted settings reset. To guard the write, replace --dry-run with --if-hash followed by the preview hash.\n\nitem.yaml\n${input.example
           .split('\n')
           .map((line) => `  ${line}`)
           .join('\n')}`
       : '';
-  const details = `${singleton ? 'No ID. Inspect with' : 'ID:'} hactl get ${plural}. ${write.help}${sample}
+  const details = `${singleton ? 'No ID. Inspect with' : 'ID:'} hactl get ${name}. ${write.help}${sample}
 
 Preview: operation, kind, id, live hash (if present), diff, issues and any validation errors. Nothing is written.
 

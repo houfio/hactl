@@ -18,7 +18,7 @@ export function registerInit(parent: Command, ctx: HactlContext) {
 
 JSON: operation (init or noop), createDirectory and addInclude. Preview and noop write nothing. Changes add verified and restartRequired. A configuration edit adds backup, the config-relative path to a private copy of the original. Protect it like configuration.yaml.
 
-Use hactl get packages to inspect files. Run hactl check --strict before a separate hactl restart. If setup fails, inspect the files and any configuration.yaml.hactl-backup-* over SSH. Restore only after reviewing intervening changes, then check again.`
+Use hactl get package to inspect files. Run hactl check --strict before a separate hactl restart. If setup fails, inspect the files and any configuration.yaml.hactl-backup-* over SSH. Restore only after reviewing intervening changes, then check again.`
       })
     )
     .option('--dry-run', 'Preview setup without creating files or directories')

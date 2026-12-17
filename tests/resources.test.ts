@@ -132,40 +132,40 @@ async function setup() {
 const ids = (result: { json: () => unknown }) =>
   (result.json() as { id: string }[]).map((item) => item.id);
 
-test('get services lists summaries and filters by domain, without any SSH call', async () => {
+test('get service lists summaries and filters by domain, without any SSH call', async () => {
   const { get, ssh } = await setup();
   assert.deepEqual(
-    ids(await get('services')),
+    ids(await get('service')),
     ['light.turn_on', 'light.turn_off', 'weather.get_forecasts'].sort()
   );
-  assert.deepEqual((await get('services', '--domain', 'weather')).json(), [
+  assert.deepEqual((await get('service', '--domain', 'weather')).json(), [
     { id: 'weather.get_forecasts', name: 'Get forecasts', description: 'Get the forecast.' }
   ]);
-  assert.deepEqual((await get('services', '--domain', 'foo')).json(), []);
+  assert.deepEqual((await get('service', '--domain', 'foo')).json(), []);
   assert.equal(ssh.calls.length, 0);
 });
 
-test('get services <id> shows one service with its fields', async () => {
+test('get service <id> shows one service with its fields', async () => {
   const { get } = await setup();
-  const result = (await get('services', 'weather.get_forecasts')).json() as { response: string };
+  const result = (await get('service', 'weather.get_forecasts')).json() as { response: string };
   assert.equal(result.response, 'required');
   assert.equal(
-    (await get('services', 'light.nope')).stderr,
+    (await get('service', 'light.nope')).stderr,
     'not_found: service "light.nope" does not exist\n'
   );
 });
 
 test('an unknown id fails with not_found and prints nothing', async () => {
   const { get } = await setup();
-  const result = await get('entities', 'light.nope');
+  const result = await get('entity', 'light.nope');
   assert.notEqual(result.exitCode, 0);
   assert.equal(result.stdout, '');
   assert.equal(result.stderr, 'not_found: entity "light.nope" does not exist\n');
 });
 
-test('get devices lists summaries, filters by area, and shows one in full', async () => {
+test('get device lists summaries, filters by area, and shows one in full', async () => {
   const { get } = await setup();
-  assert.deepEqual((await get('devices')).json(), [
+  assert.deepEqual((await get('device')).json(), [
     {
       id: 'dev-kitchen',
       name: 'Kitchen ceiling',
@@ -176,8 +176,8 @@ test('get devices lists summaries, filters by area, and shows one in full', asyn
     },
     { id: 'dev-plug', name: 'Desk plug', integrations: ['matter'] }
   ]);
-  assert.deepEqual(ids(await get('devices', '--area', 'kitchen')), ['dev-kitchen']);
-  assert.deepEqual((await get('devices', 'dev-plug')).json(), {
+  assert.deepEqual(ids(await get('device', '--area', 'kitchen')), ['dev-kitchen']);
+  assert.deepEqual((await get('device', 'dev-plug')).json(), {
     id: 'dev-plug',
     name: 'Desk plug',
     integrations: ['matter'],
@@ -185,9 +185,9 @@ test('get devices lists summaries, filters by area, and shows one in full', asyn
   });
 });
 
-test('get entities lists entities with a state as summaries', async () => {
+test('get entity lists entities with a state as summaries', async () => {
   const { get } = await setup();
-  const result = await get('entities');
+  const result = await get('entity');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [
     { id: 'automation.hall_light', name: 'Hall light', state: 'on', integration: 'automation' },
@@ -222,26 +222,26 @@ test('get entities lists entities with a state as summaries', async () => {
   ]);
 });
 
-test('get entities filters by domain, area and device, combined', async () => {
+test('get entity filters by domain, area and device, combined', async () => {
   const { get } = await setup();
-  assert.deepEqual(ids(await get('entities', '--domain', 'sensor')), [
+  assert.deepEqual(ids(await get('entity', '--domain', 'sensor')), [
     'sensor.hall_temp',
     'sensor.yaml_only'
   ]);
-  assert.deepEqual(ids(await get('entities', '--area', 'kitchen')), ['light.kitchen']);
-  assert.deepEqual(ids(await get('entities', '--device', 'dev-kitchen')), [
+  assert.deepEqual(ids(await get('entity', '--area', 'kitchen')), ['light.kitchen']);
+  assert.deepEqual(ids(await get('entity', '--device', 'dev-kitchen')), [
     'light.kitchen',
     'sensor.hall_temp'
   ]);
-  assert.deepEqual(ids(await get('entities', '--domain', 'light', '--area', 'hall')), []);
+  assert.deepEqual(ids(await get('entity', '--domain', 'light', '--area', 'hall')), []);
 });
 
 test('a filter value that does not exist fails with not_found', async () => {
   const { get } = await setup();
   const cases = [
-    [['entities', '--area', 'foo'], 'area "foo" does not exist'],
-    [['entities', '--device', 'foo'], 'device "foo" does not exist'],
-    [['devices', '--area', 'foo'], 'area "foo" does not exist']
+    [['entity', '--area', 'foo'], 'area "foo" does not exist'],
+    [['entity', '--device', 'foo'], 'device "foo" does not exist'],
+    [['device', '--area', 'foo'], 'area "foo" does not exist']
   ] as const;
   await Promise.all(
     cases.map(async ([args, message]) => {
@@ -250,13 +250,13 @@ test('a filter value that does not exist fails with not_found', async () => {
       assert.equal(result.stderr, `not_found: ${message}\n`);
     })
   );
-  assert.deepEqual((await get('devices', '--area', 'hall')).json(), []);
-  assert.deepEqual((await get('entities', '--domain', 'foo')).json(), []);
+  assert.deepEqual((await get('device', '--area', 'hall')).json(), []);
+  assert.deepEqual((await get('entity', '--domain', 'foo')).json(), []);
 });
 
-test('get entities <id> shows a disabled entity in full', async () => {
+test('get entity <id> shows a disabled entity in full', async () => {
   const { get } = await setup();
-  assert.deepEqual((await get('entities', 'sensor.unused')).json(), {
+  assert.deepEqual((await get('entity', 'sensor.unused')).json(), {
     id: 'sensor.unused',
     name: 'Signal strength',
     device: 'dev-plug',
@@ -268,7 +268,7 @@ test('get entities <id> shows a disabled entity in full', async () => {
   });
 });
 
-test('get devices carries via and entryType when set, and drops them when absent', async () => {
+test('get device carries via and entryType when set, and drops them when absent', async () => {
   const { get, ha } = await setup();
   ha.results['config/device_registry/list'] = (
     ha.results['config/device_registry/list'] as { id: string }[]
@@ -277,7 +277,7 @@ test('get devices carries via and entryType when set, and drops them when absent
       ? Object.assign({}, device, { via_device_id: 'dev-kitchen', entry_type: 'service' })
       : device
   );
-  const list = (await get('devices')).json() as Record<string, unknown>[];
+  const list = (await get('device')).json() as Record<string, unknown>[];
   const plug = list.find((device) => device['id'] === 'dev-plug')!;
   assert.equal(plug['via'], 'dev-kitchen');
   assert.equal(plug['entryType'], 'service');
@@ -286,7 +286,7 @@ test('get devices carries via and entryType when set, and drops them when absent
   assert.equal('entryType' in kitchen, false);
 });
 
-test('get areas <id> adds aliases and icon when set', async () => {
+test('get area <id> adds aliases and icon when set', async () => {
   const { get, ha } = await setup();
   ha.results['config/area_registry/list'] = (
     ha.results['config/area_registry/list'] as { area_id: string }[]
@@ -295,7 +295,7 @@ test('get areas <id> adds aliases and icon when set', async () => {
       ? Object.assign({}, area, { aliases: ['cook'], icon: 'mdi:silverware' })
       : area
   );
-  assert.deepEqual((await get('areas', 'kitchen')).json(), {
+  assert.deepEqual((await get('area', 'kitchen')).json(), {
     id: 'kitchen',
     name: 'Kitchen',
     labels: [],
@@ -304,7 +304,7 @@ test('get areas <id> adds aliases and icon when set', async () => {
   });
 });
 
-test('get services takes missing names and descriptions from the translations', async () => {
+test('get service takes missing names and descriptions from the translations', async () => {
   const { get, ha } = await setup();
   const key = 'component.light.services.turn_on';
   ha.results['frontend/get_translations'] = {
@@ -314,7 +314,7 @@ test('get services takes missing names and descriptions from the translations', 
       [`${key}.fields.brightness.name`]: 'Other'
     }
   };
-  const service = (await get('services', 'light.turn_on')).json() as {
+  const service = (await get('service', 'light.turn_on')).json() as {
     description: string;
     fields: { id: string; name?: string }[];
   };
@@ -329,38 +329,38 @@ test('get services takes missing names and descriptions from the translations', 
   );
 });
 
-test('get services <domain> points to --domain', async () => {
+test('get service <domain> points to --domain', async () => {
   const { get } = await setup();
   assert.equal(
-    (await get('services', 'light')).stderr,
-    'not_found: service "light" does not exist\nhint: List this domain with `hactl get services --domain light`.\n'
+    (await get('service', 'light')).stderr,
+    'not_found: service "light" does not exist\nhint: List this domain with `hactl get service --domain light`.\n'
   );
 });
 
-test('get floors and labels list summaries and show one in full', async () => {
+test('get floor and labels list summaries and show one in full', async () => {
   const { get } = await setup();
-  assert.deepEqual((await get('floors')).json(), [
+  assert.deepEqual((await get('floor')).json(), [
     { id: 'attic', name: 'Attic' },
     { id: 'ground', name: 'Ground', level: 0 }
   ]);
-  assert.deepEqual((await get('floors', 'attic')).json(), {
+  assert.deepEqual((await get('floor', 'attic')).json(), {
     id: 'attic',
     name: 'Attic',
     aliases: ['loft'],
     icon: 'mdi:home-roof'
   });
-  assert.deepEqual((await get('labels')).json(), [
+  assert.deepEqual((await get('label')).json(), [
     { id: 'energy', name: 'Energy' },
     { id: 'night', name: 'Night', description: 'Used at night' }
   ]);
-  assert.deepEqual((await get('labels', 'night')).json(), {
+  assert.deepEqual((await get('label', 'night')).json(), {
     id: 'night',
     name: 'Night',
     description: 'Used at night',
     color: 'blue'
   });
-  assert.equal((await get('floors', 'nope')).stderr, 'not_found: floor "nope" does not exist\n');
-  assert.equal((await get('labels', 'nope')).stderr, 'not_found: label "nope" does not exist\n');
+  assert.equal((await get('floor', 'nope')).stderr, 'not_found: floor "nope" does not exist\n');
+  assert.equal((await get('label', 'nope')).stderr, 'not_found: label "nope" does not exist\n');
 });
 
 const configEntries = [
@@ -414,10 +414,10 @@ const repairIssues = {
   ]
 };
 
-test('get integrations lists entries sorted by id as summaries', async () => {
+test('get integration lists entries sorted by id as summaries', async () => {
   const { get, ha } = await setup();
   ha.results['config_entries/get'] = configEntries;
-  const result = await get('integrations');
+  const result = await get('integration');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [
     { id: 'e-hue', domain: 'hue', title: 'Hue bridge', state: 'loaded', disabled: true },
@@ -432,10 +432,10 @@ test('get integrations lists entries sorted by id as summaries', async () => {
   ]);
 });
 
-test('get integrations <id> shows one entry in full, or not_found', async () => {
+test('get integration <id> shows one entry in full, or not_found', async () => {
   const { get, ha } = await setup();
   ha.results['config_entries/get'] = configEntries;
-  assert.deepEqual((await get('integrations', 'e-mqtt')).json(), {
+  assert.deepEqual((await get('integration', 'e-mqtt')).json(), {
     id: 'e-mqtt',
     domain: 'mqtt',
     title: 'Broker',
@@ -444,33 +444,33 @@ test('get integrations <id> shows one entry in full, or not_found', async () => 
     supportsUnload: true,
     supportsReconfigure: false
   });
-  const unknown = await get('integrations', 'e-nope');
+  const unknown = await get('integration', 'e-nope');
   assert.equal(unknown.stdout, '');
   assert.equal(unknown.stderr, 'not_found: integration "e-nope" does not exist\n');
 });
 
-test('get repairs filters by domain and severity, and shows one by id', async () => {
+test('get repair filters by domain and severity, and shows one by id', async () => {
   const { get, ha } = await setup();
   ha.results['repairs/list_issues'] = repairIssues;
-  assert.deepEqual(ids(await get('repairs', '--domain', 'mqtt')), ['mqtt/broker_deprecated']);
-  assert.deepEqual(ids(await get('repairs', '--severity', 'error')), ['zha/radio_changed']);
-  assert.deepEqual(ids(await get('repairs', '--severity', 'warning')), ['mqtt/broker_deprecated']);
-  assert.deepEqual(ids(await get('repairs', '--domain', 'nope')), []);
-  const one = await get('repairs', 'zha/radio_changed');
+  assert.deepEqual(ids(await get('repair', '--domain', 'mqtt')), ['mqtt/broker_deprecated']);
+  assert.deepEqual(ids(await get('repair', '--severity', 'error')), ['zha/radio_changed']);
+  assert.deepEqual(ids(await get('repair', '--severity', 'warning')), ['mqtt/broker_deprecated']);
+  assert.deepEqual(ids(await get('repair', '--domain', 'nope')), []);
+  const one = await get('repair', 'zha/radio_changed');
   assert.equal(one.exitCode, 0, one.stderr);
   assert.equal((one.json() as { ignored: boolean }).ignored, true);
-  const unknown = await get('repairs', 'mqtt/nope');
+  const unknown = await get('repair', 'mqtt/nope');
   assert.equal(unknown.stdout, '');
   assert.equal(unknown.stderr, 'not_found: repairs issue "mqtt/nope" does not exist\n');
   const [urls, sent] = [ha.urls.length, ha.sent.length];
-  const bad = await get('repairs', '--severity', 'fatal');
+  const bad = await get('repair', '--severity', 'fatal');
   assert.match(bad.stderr, /^usage_error/);
   assert.equal(bad.stdout, '');
   assert.equal(ha.urls.length, urls);
   assert.equal(ha.sent.length, sent);
 });
 
-test('get entities filters by floor through the area, and by own labels only', async () => {
+test('get entity filters by floor through the area, and by own labels only', async () => {
   const { get, ha } = await setup();
   ha.results['config/entity_registry/list'] = [
     { entity_id: 'light.kitchen', device_id: 'dev-kitchen' },
@@ -479,18 +479,18 @@ test('get entities filters by floor through the area, and by own labels only', a
   ha.results['config/device_registry/list'] = [
     { id: 'dev-kitchen', area_id: 'kitchen', labels: ['night'] }
   ];
-  assert.deepEqual(ids(await get('entities', '--floor', 'ground')), ['sensor.hall_temp']);
-  assert.deepEqual(ids(await get('entities', '--label', 'night')), ['sensor.hall_temp']);
-  assert.deepEqual(ids(await get('entities', '--floor', 'attic')), []);
+  assert.deepEqual(ids(await get('entity', '--floor', 'ground')), ['sensor.hall_temp']);
+  assert.deepEqual(ids(await get('entity', '--label', 'night')), ['sensor.hall_temp']);
+  assert.deepEqual(ids(await get('entity', '--floor', 'attic')), []);
   ha.results['config/area_registry/list'] = [
     { area_id: 'kitchen', name: 'Kitchen', floor_id: 'ground' },
     { area_id: 'hall', name: 'Hall' }
   ];
-  assert.deepEqual(ids(await get('entities', '--floor', 'ground')), ['light.kitchen']);
-  const floor = await get('entities', '--floor', 'nope');
+  assert.deepEqual(ids(await get('entity', '--floor', 'ground')), ['light.kitchen']);
+  const floor = await get('entity', '--floor', 'nope');
   assert.equal(floor.stdout, '');
   assert.equal(floor.stderr, 'not_found: floor "nope" does not exist\n');
-  const label = await get('entities', '--label', 'nope');
+  const label = await get('entity', '--label', 'nope');
   assert.equal(label.stderr, 'not_found: label "nope" does not exist\n');
 });
 
@@ -498,37 +498,37 @@ test('entity and device reads do not depend on unrelated registries', async () =
   const { get, ha } = await setup();
   for (const kind of ['floor', 'area', 'label'])
     ha.failures[`config/${kind}_registry/list`] = 'unavailable';
-  assert.deepEqual((await get('entities', '--domain', 'sensor', '--count')).json(), { count: 2 });
-  assert.deepEqual((await get('devices', '--count')).json(), { count: 2 });
-  assert.equal((await get('entities', '--floor', 'ground')).exitCode, 1);
-  assert.equal((await get('devices', '--area', 'hall')).exitCode, 1);
+  assert.deepEqual((await get('entity', '--domain', 'sensor', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('device', '--count')).json(), { count: 2 });
+  assert.equal((await get('entity', '--floor', 'ground')).exitCode, 1);
+  assert.equal((await get('device', '--area', 'hall')).exitCode, 1);
 });
 
 test('--limit truncates and --count counts the filtered list', async () => {
   const { get } = await setup();
-  assert.deepEqual(ids(await get('entities', '--limit', '2')), [
+  assert.deepEqual(ids(await get('entity', '--limit', '2')), [
     'automation.hall_light',
     'automation.legacy'
   ]);
-  assert.deepEqual(ids(await get('areas', '--limit', '1')), ['hall']);
-  assert.deepEqual((await get('entities', '--domain', 'sensor', '--count')).json(), { count: 2 });
-  assert.deepEqual((await get('areas', '--count')).json(), { count: 3 });
-  assert.deepEqual((await get('devices', '--count')).json(), { count: 2 });
-  assert.deepEqual((await get('floors', '--count')).json(), { count: 2 });
-  assert.deepEqual((await get('labels', '--count')).json(), { count: 2 });
-  assert.deepEqual((await get('services', '--domain', 'light', '--count')).json(), { count: 2 });
+  assert.deepEqual(ids(await get('area', '--limit', '1')), ['hall']);
+  assert.deepEqual((await get('entity', '--domain', 'sensor', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('area', '--count')).json(), { count: 3 });
+  assert.deepEqual((await get('device', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('floor', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('label', '--count')).json(), { count: 2 });
+  assert.deepEqual((await get('service', '--domain', 'light', '--count')).json(), { count: 2 });
 });
 
 test('--limit and --count misuse is a usage_error without connecting', async () => {
   const { get, ha } = await setup();
   await Promise.all(
     [
-      ['entities', '--limit', '2', '--count'],
-      ['entities', 'light.kitchen', '--limit', '2'],
-      ['entities', 'light.kitchen', '--count'],
-      ['areas', '--limit', '0'],
-      ['devices', '--limit', 'two'],
-      ['services', 'light.turn_on', '--limit', '3']
+      ['entity', '--limit', '2', '--count'],
+      ['entity', 'light.kitchen', '--limit', '2'],
+      ['entity', 'light.kitchen', '--count'],
+      ['area', '--limit', '0'],
+      ['device', '--limit', 'two'],
+      ['service', 'light.turn_on', '--limit', '3']
     ].map(async (args) => {
       const result = await get(...args);
       assert.equal(result.stdout, '', args.join(' '));

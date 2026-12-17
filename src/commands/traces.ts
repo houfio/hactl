@@ -13,7 +13,7 @@ export function registerTraces(parent: Command, ctx: HactlContext) {
         examples: [
           `hactl traces automation.evening`,
           `hactl traces automation.evening last --summary`,
-          `hactl traces --context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
+          `hactl traces --event-context 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE`
         ],
         details: `With an entity ID, prints the runs Home Assistant stored for that automation or
 script as a JSON array, oldest first, or []. Each run has "run", "start" and
@@ -29,8 +29,8 @@ left out.
 --summary applies only to a single run. It keeps the run's metadata plus the
 final step and steps with errors, omitting "variables".
 
---context <id> takes a Home Assistant event context ID (printed as "context"
-here and accepted by \`hactl logbook --context\`) and prints the run that
+--event-context <id> takes a Home Assistant event context ID (printed as "context"
+here and accepted by \`hactl logbook --event-context\`) and prints the run that
 produced it, if a trace is still stored. Cannot combine with <id> or <run>.
 This is an event context, not a hactl profile.
 
@@ -45,7 +45,7 @@ Access denied: ha_error. No answer within 10 seconds: timeout.`
     .argument('[id]', 'An automation.* or script.* entity ID')
     .argument('[run]', 'A run ID from the listing, or last')
     .option('--summary', 'Keep run metadata and only the final step and steps with errors')
-    .option('--context <id>', 'Print the run for this Home Assistant event context ID')
+    .option('--event-context <id>', 'Print the run for this Home Assistant event context ID')
     .action(async (id, run, flags) => {
       printJson(ctx, await readTraces(ctx, flags, id, run));
     });

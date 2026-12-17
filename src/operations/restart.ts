@@ -4,47 +4,36 @@ import {
   TimeoutError,
   UnreachableError
 } from '../core/errors.ts';
+import { parseDuration, startDurationTimer } from '../core/window.ts';
 import { readHa, type ConnectionEnv } from '../ha/http.ts';
 import type { Connect } from '../ha/socket.ts';
-import { openHa } from '../ha/websocket.ts';
+import { openHa, openHaUnlessClosed } from '../ha/websocket.ts';
 import { resolveActiveContext, type ActiveContext, adminHint } from '../local/active.ts';
 
-export const defaultTimeout = 300;
-const connectTimeoutMs = 10_000;
+export const defaultTimeout = '5m';
 const pollMs = 2_000;
 
 export interface RestartFlags {
-  readonly timeout?: number;
+  readonly timeout?: bigint;
 }
 
 /** RUNNING counts only after HA itself closed the call's connection; a local timeout is not that. */
 async function restartAndWait(
   connect: Connect,
   active: ActiveContext,
-  seconds: number
+  timeout: bigint
 ): Promise<{ seconds: number; version: string }> {
-  const deadline = Date.now() + seconds * 1000;
-  // Racing timers can outlive the command, so every delay is tracked and cleared.
-  const timers = new Set<ReturnType<typeof setTimeout>>();
-  const delay = (ms: number): Promise<void> =>
-    new Promise((resolve) => {
-      const timer = setTimeout(
-        () => {
-          timers.delete(timer);
-          resolve();
-        },
-        Math.max(ms, 0)
-      );
-      timers.add(timer);
-    });
+  const session = await openHa(connect, active);
+  const sent = Date.now();
+  const deadline = Promise.withResolvers<void>();
+  const cancel = startDurationTimer(timeout, deadline.resolve);
+  let poll: ReturnType<typeof setTimeout> | undefined;
   const timedOut = (last: string) =>
     new TimeoutError(
-      `Home Assistant was not running again ${seconds} seconds after the restart call (last: ${last})`,
+      `Home Assistant was not running again ${timeout / 1000n} seconds after the restart call (last: ${last})`,
       'Check `hactl logs` for why it did not come back, or try a longer --timeout.'
     );
   try {
-    const session = await openHa(connect, active);
-    const sent = Date.now();
     try {
       const call = session.send('call_service', { domain: 'homeassistant', service: 'restart' });
       const closed = session.lost().then(
@@ -56,7 +45,8 @@ async function restartAndWait(
           () => 'answered' as const,
           (error: unknown) => error
         ),
-        closed
+        closed,
+        deadline.promise
       ]);
       if (outcome instanceof AdminRequiredError) {
         throw new AdminRequiredError(
@@ -71,10 +61,7 @@ async function restartAndWait(
         // HA closed the session: the old process is stopping.
       } else if (outcome instanceof Error && !(outcome instanceof TimeoutError)) {
         throw outcome;
-      } else if (
-        (await Promise.race([closed, delay(deadline - Date.now()).then(() => 'expired')])) !==
-        'closed'
-      ) {
+      } else if ((await Promise.race([closed, deadline.promise])) !== 'closed') {
         throw timedOut('the connection never closed');
       }
     } finally {
@@ -84,35 +71,38 @@ async function restartAndWait(
     let last = 'unreachable';
     /* eslint-disable no-await-in-loop -- Polling is sequential: connect, ask, wait, retry. */
     for (;;) {
-      const remaining = deadline - Date.now();
-      if (remaining <= 0) {
-        throw timedOut(last);
-      }
-      try {
-        const probe = await openHa(connect, active, Math.min(remaining, connectTimeoutMs));
+      const probe = await openHaUnlessClosed(connect, active, deadline.promise).catch(() => null);
+      if (probe === undefined) throw timedOut(last);
+      if (probe) {
         try {
-          const config = await readHa(probe, 'coreConfig');
-          if (config.state === 'RUNNING') {
+          const config = await Promise.race([
+            readHa(probe, 'coreConfig').catch(() => null),
+            deadline.promise
+          ]);
+          if (config === undefined) throw timedOut(last);
+          if (config?.state === 'RUNNING') {
             return { seconds: Math.round((Date.now() - sent) / 100) / 10, version: config.version };
           }
-          last = config.state;
+          last = config?.state ?? 'unreachable';
         } finally {
           probe.close();
         }
-      } catch {
-        last = 'unreachable';
-      }
-      await delay(Math.min(pollMs, deadline - Date.now()));
+      } else last = 'unreachable';
+      const retry = new Promise<boolean>((resolve) => {
+        poll = setTimeout(() => resolve(true), pollMs);
+      });
+      if (!(await Promise.race([retry, deadline.promise]))) throw timedOut(last);
     }
     /* eslint-enable no-await-in-loop */
   } finally {
-    timers.forEach(clearTimeout);
+    cancel();
+    clearTimeout(poll);
   }
 }
 
 export async function restart(deps: ConnectionEnv, flags: RestartFlags) {
-  const seconds = flags.timeout ?? defaultTimeout;
+  const timeout = flags.timeout ?? parseDuration('--timeout', defaultTimeout);
   const active = await resolveActiveContext(deps);
-  const result = await restartAndWait(deps.connect, active, seconds);
+  const result = await restartAndWait(deps.connect, active, timeout);
   return { restarted: true, ...result };
 }

@@ -10,7 +10,7 @@ export function registerOverview(parent: Command, ctx: HactlContext) {
     .description(
       page({
         examples: [`hactl overview`],
-        details: `JSON: version, state and counts for entities with a state, devices, areas, floors, labels and services.
+        details: `JSON: version, state and counts for entities with a state, devices, areas, floors, labels, services and pendingUpdates (update entities in state on).
 
 domains: total per domain plus nonzero unavailable and unknown counts, sorted by domain.
 
@@ -18,7 +18,7 @@ unhealthyIntegrations: entries neither loaded nor manually disabled, sorted by I
 
 repairs: non-ignored total and bySeverity counts when available. Missing severity counts as warning.
 
-Denied, missing or unsupported integration and repair reads omit the corresponding section and add integrations or repairs to unavailable. Other errors stop the command. Try hactl get entities --state unavailable or hactl logs.`
+Denied, missing or unsupported integration and repair reads omit the corresponding section and add integrations or repairs to unavailable. Other errors stop the command. Try hactl get entity --state unavailable or hactl logs.`
       })
     )
     .action(async () => {

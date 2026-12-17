@@ -7,7 +7,7 @@ import { readFileInput } from '../local/input.ts';
 import { abortFlow, availableFlows, resumeFlow, startFlow } from '../operations/flow.ts';
 
 const effects = `Requires HA configuration permissions (normally admin). No --dry-run. Starting can immediately create an entry. Inspecting a step can advance it. Submitting options may reload an integration. Never retry blindly: a lost response can mean success and repeating a start can duplicate entries.`;
-const results = `JSON: a pending form (fields) or menu (menuOptions) includes id, domain, type and step. Keep the id (config:<flow_id> or options:<flow_id>) in the same HA context. References expire and cannot generally be listed. A created or updated result includes configEntry. Completion is not runtime health: check hactl get integrations <entry-id>.`;
+const results = `JSON: a pending form (fields) or menu (menuOptions) includes id, domain, type and step. Keep the id (config:<flow_id> or options:<flow_id>) in the same HA context. References expire and cannot generally be listed. A created or updated result includes configEntry. Completion is not runtime health: check hactl get integration <entry-id>.`;
 const limits = `Use trusted integrations only. Sensitivity metadata can be incomplete. Never supply credentials. Text defaults and suggestions are withheld. Sensitive fields, unsupported selectors, progress and external authorization stop the interaction. Cancel a pending step with hactl flow abort <ref>.`;
 const submission = `Send one JSON or YAML mapping, not a patch. Use next_step_id for one menu choice. For forms, include all editable values you want to retain: omitted settings may clear or reset. A default applies on omission; suggested is a proposed value, not automatically submitted. Only submit visible editable fields.`;
 const example = `Complete form example (use the fields HA returns):
@@ -39,7 +39,7 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     .description(
       page({
         examples: ['hactl flow available'],
-        details: `Read only. JSON array by domain, with name and type (helper or integration) when known. HA advertises handlers including custom integrations, not guaranteed compatibility: dependencies may be missing or later steps unsupported. Options depend on the installed entry; check supportsOptions with hactl get integrations <entry-id>.`
+        details: `Read only. JSON array by domain, with name and type (helper or integration) when known. HA advertises handlers including custom integrations, not guaranteed compatibility: dependencies may be missing or later steps unsupported. Options depend on the installed entry; check supportsOptions with hactl get integration <entry-id>.`
       })
     )
     .action(async () => {
@@ -67,7 +67,7 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
       page({
         notice: effects,
         examples: ['hactl flow options <entry-id>'],
-        details: `Use the native entry ID from hactl get integrations, not a helper ID. Requires supportsOptions; otherwise conflict.\n\n${results}\n\n${submission}\n\n${limits}`
+        details: `Use the native entry ID from hactl get integration, not a helper ID. Requires supportsOptions; otherwise conflict.\n\n${results}\n\n${submission}\n\n${limits}`
       })
     )
     .action(async (id) => {

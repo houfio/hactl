@@ -1,13 +1,21 @@
 import { join } from 'node:path';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConflictError, NotFoundError } from '../core/errors.ts';
+import { mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { removeLocal, watchItem, withWorkspace } from './guard.ts';
+import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { lockHashOf, locate, notAWorkspace, workspaceItems } from './lock.ts';
-import { checkTarget, inspectPath, itemPath, localHash } from './workspace.ts';
+import {
+  checkTarget,
+  inspectPath,
+  itemPath,
+  localHash,
+  scanWorkspace,
+  validId
+} from './workspace.ts';
 
 export function classify(
   base: string | undefined,
@@ -27,9 +35,54 @@ export function classify(
   return 'conflict';
 }
 
-export async function syncStatus(context: ResourceEnv, name?: SyncKind, id?: string, all = false) {
+async function unmanagedItems(context: ResourceEnv, { root, stored }: Workspace, name?: SyncKind) {
+  const files = await scanWorkspace(root);
+  const selected = name ? [name] : syncKinds.filter((k) => !syncKind(k).write.usesSsh);
+  const active = await resolveActiveContext(context);
+  if (name && syncKind(name).write.usesSsh) requireSshTarget(active.context);
+  return withHa(
+    context,
+    async (ha) => {
+      const rows = [];
+      for (const kind of selected) {
+        const target = syncKind(kind);
+        const locked = stored?.[kind] ?? {};
+        const known = new Set([
+          ...Object.keys(locked),
+          ...files.filter((f) => f.kind === kind).map((f) => f.id)
+        ]);
+        const tracked = new Set(Object.values(locked).map((entry) => entry.id));
+        // eslint-disable-next-line no-await-in-loop -- Limit reads across inventories as well as within each one.
+        const candidates = await target.sync.inventory({ ...ha, context });
+        const pending = candidates.filter(
+          ({ id, stableId }) =>
+            validId(target, id) && !known.has(id) && (!stableId || !tracked.has(stableId))
+        );
+        // eslint-disable-next-line no-await-in-loop -- Do not open every inventory at once.
+        const checked = await mapWithLimit(pending, 8, async ({ id, verify }) =>
+          verify && !(await verify()) ? undefined : id
+        );
+        for (const id of [...new Set(checked)].sort()) {
+          if (id !== undefined) rows.push({ kind, id, status: 'unmanaged' });
+        }
+      }
+      return rows;
+    },
+    active
+  );
+}
+
+export async function syncStatus(
+  context: ResourceEnv,
+  name?: SyncKind,
+  id?: string,
+  all = false,
+  unmanaged = false
+) {
   if (name && id !== undefined) checkTarget(name, id);
-  return withWorkspace(context.cwd, { readOnly: true }, async ({ root, stored }) => {
+  return withWorkspace(context.cwd, { readOnly: true }, async (workspace) => {
+    if (unmanaged) return unmanagedItems(context, workspace, name);
+    const { root, stored } = workspace;
     const items = await workspaceItems(root, stored);
     const selected = items.filter(
       (item) => (!name || name === item.kind) && (id === undefined || id === item.id)

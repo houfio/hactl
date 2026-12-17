@@ -12,8 +12,11 @@ const referenced = kinds.filter(
 );
 
 /** The ids a config may refer to, per kind that declares `reference.ids`. */
-export async function liveReferences(session: HaSession): Promise<ReferenceSets> {
-  const env = { session, read: haReader(session) };
+export async function liveReferences(
+  session: HaSession,
+  read = haReader(session)
+): Promise<ReferenceSets> {
+  const env = { session, read };
   const entries = await Promise.all(
     referenced.map(async (kind) => [kind.name, await kind.reference.ids(env)] as const)
   );

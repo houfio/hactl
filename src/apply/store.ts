@@ -50,7 +50,7 @@ export function referencesOf(
     }
     for (const [key, item] of Object.entries(value)) {
       const here = at === '' ? key : `${at}.${key}`;
-      const rule = rules[key];
+      const rule = Object.hasOwn(rules, key) ? rules[key] : undefined;
       if (rule !== undefined) {
         for (const id of strings(item)) {
           if (!template.test(id) && rule.accepts(id)) {

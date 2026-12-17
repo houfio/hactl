@@ -38,11 +38,9 @@ const definitions = [
 type Registered = (typeof definitions)[number];
 export type WritableKind = Extract<Registered, { write: object }>['name'];
 export type SyncKind = Extract<Registered, { sync: object }>['name'];
-export function validateRoutes(entries: readonly Pick<Kind, 'name' | 'plural'>[]) {
-  for (const key of ['name', 'plural'] as const) {
-    if (new Set(entries.map((k) => k[key])).size !== entries.length)
-      throw new Error(`Duplicate kind ${key}`);
-  }
+export function validateRoutes(entries: readonly Pick<Kind, 'name'>[]) {
+  if (new Set(entries.map((entry) => entry.name)).size !== entries.length)
+    throw new Error('Duplicate kind name');
 }
 validateRoutes(definitions);
 export const kinds: readonly Kind[] = definitions;

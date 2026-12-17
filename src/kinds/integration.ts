@@ -48,7 +48,7 @@ type ConfigEntry = typeof configEntry.infer;
 const singleEntry = type({ config_entry: configEntry });
 const restartBody = type({ require_restart: 'boolean' });
 
-/** The entry in `get integrations <id>` print form, which is also its file form. */
+/** The entry in `get integration <id>` print form, which is also its file form. */
 const entryForm = (entry: (typeof configEntries.infer)[number]) =>
   compact({
     id: entry.entry_id,
@@ -144,7 +144,7 @@ async function impactOf(session: HaSession, id: string): Promise<Impact> {
   };
 }
 
-/** The config entry in `get integrations <id>` print form, which is also its file form. */
+/** The config entry in `get integration <id>` print form, which is also its file form. */
 const readEntry = async (
   env: WriteEnv,
   id: string
@@ -190,7 +190,7 @@ const integrationWrite = {
       }
       throw error;
     }
-    const { require_restart: requireRestart } = parseResult(
+    const { require_restart: restartRequired } = parseResult(
       restartBody,
       result,
       `DELETE ${entryApi(id)}`
@@ -207,7 +207,7 @@ const integrationWrite = {
         `Home Assistant accepted the removal of "${id}", but the entry still exists`
       );
     }
-    return { back: { absent: true }, extras: { requireRestart } };
+    return { back: { absent: true }, extras: { restartRequired } };
   }
 } satisfies Omit<WriteMethods<Record<string, unknown>, ConfigEntry>, 'prepare'>;
 
@@ -244,7 +244,6 @@ const searchItem = (entry: Integration) => ({
 
 export const integration = defineKind({
   name: 'integration' as const,
-  plural: 'integrations',
   get: {
     brief: 'List integration config entries and their states, or show one entry',
     help: `Prints a JSON array sorted by config entry ID. An integration can have multiple
@@ -268,9 +267,9 @@ what the integration itself redacts. The read needs an admin token, can be
 several megabytes, and fails with not_found when the entry's integration offers
 no config entry diagnostics.`,
     examples: [
-      `hactl get integrations --status setup_error`,
-      `hactl get integrations --domain mqtt --count`,
-      `hactl get integrations 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --diagnostics`
+      `hactl get integration --status setup_error`,
+      `hactl get integration --domain mqtt --count`,
+      `hactl get integration 01JGFNKZ2GMEHB2BFZ2FAEXAMPLE --diagnostics`
     ],
     idBrief: 'Config entry ID',
     flags: {
@@ -313,7 +312,7 @@ no config entry diagnostics.`,
     order: 10,
     exampleId: '01JGFNKZ2GMEHB2BFZ2FAEXAMPLE',
     deleteHelp:
-      'Use the entry ID, not the domain. Preview lists removed entities, removed or unlinked devices and the subentry count. References to removed entities stay. The result includes requireRestart. To reload instead, use hactl call homeassistant.reload_config_entry.',
+      'Use the entry ID, not the domain. Preview lists removed entities, removed or unlinked devices and the subentry count. References to removed entities stay. The result includes restartRequired. To reload instead, use hactl call homeassistant.reload_config_entry.',
     input: { type: 'none' },
     ...integrationWrite
   },

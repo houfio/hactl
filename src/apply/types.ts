@@ -58,7 +58,7 @@ export interface ConfigProblem {
 export interface WriteResult {
   /** The id the write actually produced, when HA assigns it (name-derived creates). */
   readonly id?: string;
-  /** Extra fields merged into the result (`requireRestart`, `restartRequired`). */
+  /** Extra fields merged into the result, such as `restartRequired`. */
   readonly extras?: Readonly<Record<string, unknown>>;
   /** The read-back the write already made; skips the verify read. */
   readonly back?: LiveRead;

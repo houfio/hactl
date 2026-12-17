@@ -106,7 +106,6 @@ const searchItem = (texts: ReturnType<typeof areaTexts>) => (entry: Device) => (
 
 export const device = defineKind({
   name: 'device' as const,
-  plural: 'devices',
   get: {
     brief: 'List devices, or show one',
     help: `Prints a JSON array of devices sorted by "id", or [] if none match. With an ID, prints
@@ -116,7 +115,7 @@ from the device's identifiers), "via" (the parent device's ID, for one behind a
 bridge) and "entryType" (e.g. "service"). Unavailable fields are omitted. An ID adds
 "labels" when available and "disabled": true if the device is disabled.
 
-Use a domain with hactl get integrations --domain <domain> to find config entry IDs.
+Use a domain with hactl get integration --domain <domain> to find config entry IDs.
 
 --area keeps devices assigned to that area. An unknown area fails with not_found.
 --limit caps the list. --count prints {"count": n} for all matches. Neither can be used
@@ -129,8 +128,8 @@ Assistant returns it, unredacted beyond what the integration itself redacts.
 The read needs an admin token, can be several megabytes, and fails with
 not_found when no entry of the device offers device diagnostics.`,
     examples: [
-      `hactl get devices --area kitchen`,
-      `hactl get devices 3f9c0b7e1a2d4c5e8f6a7b8c9d0e1f2a --diagnostics`
+      `hactl get device --area kitchen`,
+      `hactl get device 3f9c0b7e1a2d4c5e8f6a7b8c9d0e1f2a --diagnostics`
     ],
     idBrief: 'Device ID',
     flags: {

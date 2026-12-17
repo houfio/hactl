@@ -1,7 +1,10 @@
 import { type } from 'arktype';
+import { liveReferences } from '../apply/refs.ts';
+import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigInvalidError, HaError } from '../core/errors.ts';
-import { getConfig, getJson } from '../ha/http.ts';
-import { resolveActiveContext, type SelectionEnv } from '../local/active.ts';
+import { getConfig, getJson, withHa } from '../ha/http.ts';
+import { resolveActiveContext } from '../local/active.ts';
+import { documentReferences } from './documents.ts';
 
 const checkTimeoutMs = 60_000;
 
@@ -12,7 +15,7 @@ const checkResult = type({
   'warnings?': 'string | null'
 });
 
-export async function checkConfig(deps: SelectionEnv & { fetch: typeof fetch }, strict = false) {
+export async function checkConfig(deps: ResourceEnv, strict = false, references = false) {
   const active = await resolveActiveContext(deps);
   const config = await getConfig(deps.fetch, active);
   if (!config.components.includes('config')) {
@@ -40,8 +43,29 @@ export async function checkConfig(deps: SelectionEnv & { fetch: typeof fetch }, 
       `configuration warnings: ${result.warnings}`,
       'Review the warnings and run `hactl check --strict` again before activation.'
     );
-  return {
+  const yaml = {
     valid: true,
     ...(result.warnings ? { warnings: result.warnings } : {})
   };
+  if (!references) return yaml;
+  return withHa(
+    deps,
+    async (ha) => {
+      const rows = await documentReferences({ ...ha, context: deps });
+      const live = await liveReferences(ha.session, ha.read);
+      const issues = rows.filter(({ target }) => !live[target.kind]?.has(target.id));
+      if (strict && issues.length) {
+        throw new ConfigInvalidError(
+          issues
+            .map(
+              ({ kind, id, path, target }) =>
+                `${kind} "${id}" at ${path}: missing ${target.kind} "${target.id}"`
+            )
+            .join('; ')
+        );
+      }
+      return { ...yaml, issues };
+    },
+    active
+  );
 }

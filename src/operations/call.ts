@@ -35,7 +35,7 @@ async function callRejected(response: Response, id: string): Promise<Error> {
   }
   return new HaError(
     `the call was rejected (HTTP ${response.status})`,
-    response.status === 400 ? `See \`hactl get services ${id}\` for its fields.` : undefined
+    response.status === 400 ? `See \`hactl get service ${id}\` for its fields.` : undefined
   );
 }
 
@@ -68,7 +68,7 @@ async function callService(
         `the call was sent, but ${id} gave no answer within 10 seconds`,
         domain === 'homeassistant' && service === 'restart'
           ? 'The restart may still succeed: `hactl restart` waits for Home Assistant to come back.'
-          : 'The service may still be running or have succeeded; use `hactl get entities` to check.'
+          : 'The service may still be running or have succeeded; use `hactl get entity` to check.'
       );
     }
     throw error;

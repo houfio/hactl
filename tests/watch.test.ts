@@ -202,7 +202,7 @@ test('--until fails with timeout when the state never arrives', async () => {
   assert.match(result.stderr, /timeout: "off" was not reached within 1s/);
   assert.match(
     result.stderr,
-    /hint: Check the target with `hactl get entities` or try a longer --timeout\./
+    /hint: Check the target with `hactl get entity` or try a longer --timeout\./
   );
 });
 

@@ -1,4 +1,4 @@
-import type { ReferenceRule } from '../apply/store.ts';
+import type { Reference, ReferenceRule } from '../apply/store.ts';
 import type {
   ApplyEnv,
   ConfigProblem,
@@ -155,6 +155,9 @@ export type WriteMethods<Form = unknown, Raw = unknown, Payload = unknown, Input
 
 /** The kind's sync side: folder layout, ordering and the lock/provides hooks. */
 interface KindSyncBase {
+  inventory(
+    env: GetEnv
+  ): Promise<readonly { id: string; stableId?: string; verify?(): Promise<boolean> }[]>;
   readonly representation: string;
   /** Folder under the workspace root that holds this kind's items. */
   readonly folder: string;
@@ -219,19 +222,25 @@ export interface KindReference {
 
 /** One `hactl search` hit source; the engine scores and filters. */
 export interface SearchItem extends SearchFields {
+  verify?(): Promise<boolean>;
   readonly state?: string | undefined;
   readonly area?: string | undefined;
 }
 
-/** The kind as a `hactl related` target. */
-interface KindRelated {
-  /** HA's search/related item_type; defaults to the kind name. */
-  readonly itemType?: string;
-  /** ID shape check, e.g. an entity ID in the kind's domain. */
-  checkId?(id: string): void;
-  /** The live IDs, for the not_found check. */
-  ids(env: HaEnv): Promise<ReadonlySet<string>>;
+export interface DocumentSource extends SearchFields {
+  load(): Promise<unknown>;
 }
+
+interface Documents {
+  list(env: GetEnv): Promise<readonly DocumentSource[]>;
+  references(body: unknown, rules: Readonly<Record<string, ReferenceRule>>): readonly Reference[];
+}
+
+/** The kind as a `hactl related` target. */
+type KindRelated = { readonly itemType?: string } & (
+  | { ids(env: HaEnv): Promise<ReadonlySet<string>> }
+  | { identities(env: HaEnv): Promise<readonly { id?: string | undefined; entity: string }[]> }
+);
 
 type WriteFor<T extends WriteInput['type']> = KindWrite & {
   readonly input: Extract<WriteInput, { type: T }>;
@@ -258,12 +267,11 @@ interface KindInfo {
   readonly singleton?: { readonly id: string; readonly path: string };
   /** Singular: apply kind, sync lock kind, capability-table row. */
   readonly name: string;
-  /** The `hactl get <plural>` route name. */
-  readonly plural: string;
   /** Capability-table note: a constraint the columns don't already show. */
   readonly brief?: string;
   readonly reference?: KindReference;
-  search?(env: HaEnv): Promise<readonly SearchItem[]>;
+  readonly documents?: Documents;
+  search?(env: GetEnv): Promise<readonly SearchItem[]>;
   readonly related?: KindRelated;
 }
 

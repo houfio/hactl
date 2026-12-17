@@ -43,9 +43,12 @@ test('a credential-like context name does not hide the field that failed validat
 test('command failures preserve exit codes, diagnostics and applicable hints', async () => {
   const home = await tempDir();
   const cases = [
+    [['get', 'entities'], 251, /^usage_error: /],
     [['nope'], 251, /^usage_error: /],
     [['ctx', 'describe', 'a'], 251, /^usage_error: /],
     [['ctx', 'list', '--nope'], 252, /^usage_error: /, /hint: /],
+    [['traces', '--context', 'event'], 252, /^usage_error/],
+    [['logbook', '--context', 'event'], 252, /^usage_error/],
     [['ctx', 'list', '--context', 'home-b'], 252, /^usage_error: /],
     [['ctx', 'set', 'a', '--install', 'nope'], 252, /^usage_error: /],
     [['ctx', 'set', 'a'], 252, /^usage_error: /],
@@ -89,7 +92,7 @@ test('bad switches and repeated single-value inputs fail before connecting', asy
     ['apply', '--file', '-', 'energy', '--file', '-'],
     ['apply', 'energy', '--file', '-', '--if-hash', hash, '--if-hash', hash],
     ['apply', 'energy', '--file', '-', '--dry-run=false'],
-    ['get', 'entities', '--no-count'],
+    ['get', 'entity', '--no-count'],
     ['sync', 'push', '--force', '--force'],
     ['sync', 'pull', 'all']
   ];
@@ -111,7 +114,7 @@ test('apply help states the special write rules', async () => {
   assert.match(result.stdout, /orphaned/);
   assert.match(result.stdout, /restartRequired/);
   const entry = await hactl(['delete', 'integration', '--help'], { home });
-  assert.match(entry.stdout, /requireRestart/);
+  assert.match(entry.stdout, /restartRequired/);
   assert.match(entry.stdout, /homeassistant\.reload_config_entry/);
   assert.match(result.stdout, /--if-hash/);
   assert.match(result.stdout, /--allow-unknown-refs/);

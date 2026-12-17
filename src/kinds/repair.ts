@@ -40,7 +40,6 @@ interface RepairFlags extends ListFlags {
 
 export const repair = defineKind({
   name: 'repair' as const,
-  plural: 'repairs',
   get: {
     brief: 'List Repairs issues, or show one',
     help: `Prints a JSON array of Repairs issues, ignored ones included, sorted by "id", or []
@@ -51,7 +50,7 @@ and "translationPlaceholders". Absent fields are omitted.
 --domain and --severity combine. An ID not found after filtering fails with
 not_found. --limit caps the sorted list. --count prints {"count": n}. Neither works
 with an ID, and they cannot be combined.`,
-    examples: [`hactl get repairs --severity critical`, `hactl get repairs mqtt/broker_deprecated`],
+    examples: [`hactl get repair --severity critical`, `hactl get repair mqtt/broker_deprecated`],
     idBrief: 'Issue ID in <domain>/<issue_id> form',
     flags: {
       domain: filterFlag('Only issues of this domain, e.g. mqtt', 'domain'),

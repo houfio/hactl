@@ -230,6 +230,8 @@ async function storedItems(session: HaSession, domain: HelperDomain) {
   return parseResult(itemList, await session.send(command), command);
 }
 
+const helperSearch = (row: HelperSummary) => ({ id: row.id, name: row.name, texts: row.entities });
+
 async function listHelpers(
   { session, read }: GetEnv,
   flags: HelperFlags
@@ -312,7 +314,7 @@ async function listHelpers(
   return filterSearch(
     rows.filter((row) => flags.domain === undefined || flags.domain === row.domain),
     flags.search,
-    (row) => ({ id: row.id, name: row.name, texts: row.entities })
+    helperSearch
   ).sort(byId);
 }
 
@@ -384,7 +386,7 @@ function storageTarget(id: string): HelperTarget {
   if (id.startsWith('entity:')) {
     throw new ConflictError(
       `helper "${id}" has no editable storage ID`,
-      `Inspect it with hactl get entities ${id.slice(7)}.`
+      `Inspect it with hactl get entity ${id.slice(7)}.`
     );
   }
   // HA assigns ULIDs to entries; older installations also have UUID hex IDs.
@@ -392,7 +394,7 @@ function storageTarget(id: string): HelperTarget {
   if (entry)
     throw new ConflictError(
       `helper "${id}" is managed by a config entry`,
-      `Inspect it with hactl get integrations ${entry}. Edit its options in Home Assistant.`
+      `Inspect it with hactl get integration ${entry}. Edit its options in Home Assistant.`
     );
   const domain = id.split('.')[0];
   if (!(helperDomains as readonly string[]).includes(domain ?? '')) {
@@ -503,11 +505,11 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
 
 export const helper = defineKind({
   name: 'helper',
-  plural: 'helpers',
+  search: async (env: GetEnv) => (await listHelpers(env, {})).map(helperSearch),
   brief: 'writes: storage only',
   get: {
     brief: 'List helpers or inspect one by its exact ID',
-    help: `Returns a JSON array sorted by id: { id, domain, name (when known), source, entities }. Inspect a listed id exactly as printed. A missing ID fails with not_found. Pass any ID in entities to hactl get entities <entity-id>.
+    help: `Returns a JSON array sorted by id: { id, domain, name (when known), source, entities }. Inspect a listed id exactly as printed. A missing ID fails with not_found. Pass any ID in entities to hactl get entity <entity-id>.
 
 --domain matches the integration domain, not the entity prefix. --search matches every word across ID, name and entity IDs, ignoring case. Filters combine before --limit or --count ({"count": n}). Use filters only on lists; choose either limit or count.
 
@@ -515,7 +517,7 @@ source describes how to manage the helper:
 
 storage: <domain>.<id> stays stable across entity renames. Only these helpers add hash (SHA-256 of canonical settings) and config on detail. Use --config to export, then hactl apply helper --help. Only storage supports apply helper, delete helper and sync.
 
-config_entry: <domain>.<entry-id> represents one entry, even with disabled or no entities. Detail adds configEntry, state and supportsOptions when available. Pass configEntry to hactl get integrations <entry-id> or hactl related integration <entry-id>. For native configuration see hactl flow available. If supportsOptions, use hactl flow options <entry-id> with configEntry, not the helper or entity ID.
+config_entry: <domain>.<entry-id> represents one entry, even with disabled or no entities. Detail adds configEntry, state and supportsOptions when available. Pass configEntry to hactl get integration <entry-id> or hactl related integration <entry-id>. For native configuration see hactl flow available. If supportsOptions, use hactl flow options <entry-id> with configEntry, not the helper or entity ID.
 
 yaml: <domain>.<id> identifies a known YAML definition. Edit its YAML file.
 
@@ -523,11 +525,11 @@ entity: entity:<entity-id> is a lookup by current entity ID, not a configuration
 
 The inventory needs access to helper collections. A failed required read fails the command rather than returning a partial list.`,
     examples: [
-      'hactl get helpers',
-      'hactl get helpers --domain template --search "solar power"',
-      'hactl get helpers input_number.target_temp'
+      'hactl get helper',
+      'hactl get helper --domain template --search "solar power"',
+      'hactl get helper input_number.target_temp'
     ],
-    idBrief: 'Exact ID from hactl get helpers',
+    idBrief: 'Exact ID from hactl get helper',
     flags: {
       domain: filterFlag('Exact helper integration domain', 'domain'),
       search: searchFlag('helper ID, name and entity IDs')
@@ -566,6 +568,8 @@ The inventory needs access to helper collections. A failed required read fails t
   },
   sync: {
     folder: 'helpers',
+    inventory: async (env: GetEnv) =>
+      (await listHelpers(env, {})).filter((item) => item.source === 'storage'),
     representation:
       'Storage helpers only. Use their settings as YAML without id and the helper ID, not its runtime entity.',
     order: 3,

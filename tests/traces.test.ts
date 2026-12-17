@@ -182,14 +182,14 @@ test('traces <id> <run> prints the steps in time order with mapped fields', asyn
   });
 });
 
-test('--context resolves a context id back to its run', async () => {
+test('--event-context resolves a context id back to its run', async () => {
   const { traces, ha } = await setup();
   ha.results['trace/contexts'] = {
     '01CTXHALL': { domain: 'automation', item_id: 'auto-hall-light', run_id: 'run-1' }
   };
   ha.results['trace/list'] = [hallTrace];
   ha.results['trace/get'] = hallTrace;
-  const result = (await traces('--context', '01CTXHALL')).json() as {
+  const result = (await traces('--event-context', '01CTXHALL')).json() as {
     run: string;
     context: string;
     steps: unknown[];
@@ -202,7 +202,7 @@ test('--context resolves a context id back to its run', async () => {
 test('an unknown context, run or last on an empty list is not_found', async () => {
   const { traces, ha } = await setup();
   ha.results['trace/list'] = [];
-  const context = await traces('--context', '01NOPE');
+  const context = await traces('--event-context', '01NOPE');
   assert.equal(context.stdout, '');
   assert.equal(context.stderr, 'not_found: no stored run has context "01NOPE"\n');
   const last = await traces('script.notify_all', 'last');
@@ -232,8 +232,8 @@ test('a non-automation id or bad shape is a usage_error without connecting', asy
     [
       ['light.kitchen'],
       ['not-an-id'],
-      ['automation.hall_light', 'run-1', '--context', '01X'],
-      ['--context', '01X', 'automation.hall_light'],
+      ['automation.hall_light', 'run-1', '--event-context', '01X'],
+      ['--event-context', '01X', 'automation.hall_light'],
       [],
       ['--summary']
     ].map(async (args) => {

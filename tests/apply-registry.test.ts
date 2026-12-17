@@ -71,7 +71,7 @@ describe('apply entity and device metadata', () => {
       hidden_by: 'integration',
       disabled_by: 'user'
     });
-    const get = ['get', 'entities', 'light.kitchen', '--config'];
+    const get = ['get', 'entity', 'light.kitchen', '--config'];
     const args = ['apply', 'entity', 'light.kitchen', '--file', '-'];
     assert.deepEqual(JSON.parse((await run(get)).stdout), {
       labels: ['lights'],
@@ -169,15 +169,29 @@ describe('delete integration', () => {
     assert.ok(body['entry']);
   });
 
-  it('deletes the entry and reports requireRestart', async () => {
+  it('deletes the entry and reports restartRequired', async () => {
     const { run, store } = await setup();
     const result = await run(['delete', 'integration', 'c1']);
     const body = JSON.parse(result.stdout);
     assert.partialDeepStrictEqual(body, { operation: 'delete', verified: true });
-    assert.equal(body['requireRestart'], false);
+    assert.equal(body['restartRequired'], false);
+    assert.equal('requireRestart' in body, false);
     assert.equal(
       store.entries.some((e) => e['entry_id'] === 'c1'),
       false
+    );
+  });
+
+  it('preserves a positive restart requirement', async () => {
+    const { run, fetch, store } = await setup();
+    fetch.respond = ({ url, init }) => {
+      const result = store.http(url, init);
+      assert.ok(result);
+      return init?.method === 'DELETE' ? Response.json({ require_restart: true }) : result;
+    };
+    assert.equal(
+      JSON.parse((await run(['delete', 'integration', 'c1'])).stdout).restartRequired,
+      true
     );
   });
 

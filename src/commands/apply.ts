@@ -36,7 +36,7 @@ Unknown literal references appear in issues and block writes with not_found unle
 
 Guard: pass the preview hash to --if-hash. A missing or changed target blocks a change with conflict. It does not guard no-ops or prevent edits between the read and write. Hashes use SHA-256 of canonical file JSON, exact package bytes or the sorted component manifest.
 
-Replacement: like sync push, --file describes all managed settings. Omitted optional fields reset, not merge. Export first with hactl get <plural> <id> --config (packages: --source), then edit and preview.
+Replacement: like sync push, --file describes all managed settings. Omitted optional fields reset, not merge. Export first with hactl get <kind> <id> --config (packages: --source), then edit and preview.
 
 Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Component and package changes add restartRequired without restarting HA.
 

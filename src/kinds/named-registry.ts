@@ -26,7 +26,6 @@ export function namedRegistry<
   const searchItem = (item: I) => ({ id: item.id, name: item.name, texts: spec.texts(item) });
   return defineKind({
     name,
-    plural,
     get: {
       brief: `List ${plural}, or show one`,
       help: `Prints a JSON array sorted by "id", or [] if none exist. With an ID, prints one

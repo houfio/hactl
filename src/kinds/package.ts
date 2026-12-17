@@ -5,7 +5,7 @@ import type { ListFlags } from '../core/list.ts';
 import { sha256 } from '../core/util.ts';
 import { configRoot, configScope, remoteCommand, runRemote } from '../ha/ssh.ts';
 import { scrubText } from '../local/secret.ts';
-import { defineKind, type WriteMethods } from './kind.ts';
+import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
 
 const layout =
   'Use packages: !include_dir_named packages directly under homeassistant in configuration.yaml and an existing flat packages directory.';
@@ -340,14 +340,20 @@ interface PackageFlags extends ListFlags {
 const activation =
   'Changes report restartRequired: true. Verification checks the file only. Run hactl check --strict before a separate hactl restart.';
 
+const inventory = async (env: ApplyEnv) => {
+  const data = await remote(env, `listing=yes\n${await directory(env)}`);
+  const ids = data.toString().split('\n').filter(Boolean);
+  if (!ids.every(validId)) throw layoutError();
+  return ids.sort().map((id) => ({ id }));
+};
+
 export const packageKind = defineKind({
   name: 'package',
-  plural: 'packages',
   get: {
     ssh: true,
     brief: 'List YAML packages or inspect one source file',
     notice: 'Requires SSH. Package IDs are filenames without .yaml.',
-    examples: ['hactl get packages', 'hactl get packages heating --source'],
+    examples: ['hactl get package', 'hactl get package heating --source'],
     help: `${layout} No links, nested directories or reserved secrets.yaml. Use lowercase slugs without extensions. List returns sorted { id } objects; --count returns {"count": n} and --limit caps the list. One ID returns { id, path, size, hash } with config-relative path, byte count and SHA-256, or not_found.
 
 --source requires one ID and no list flags. It preserves comments, HA tags and line endings without adding a newline. No lock is created. Export fails if token redaction would change the source. Review for secrets. See hactl apply package --help.`,
@@ -360,12 +366,7 @@ export const packageKind = defineKind({
         throw new UsageError('--source requires one package ID');
       if (id !== undefined) checkId(id);
     },
-    list: async (env) => {
-      const data = await remote(env, `listing=yes\n${await directory(env)}`);
-      const ids = data.toString().split('\n').filter(Boolean);
-      if (!ids.every(validId)) throw layoutError();
-      return ids.sort().map((id) => ({ id }));
-    },
+    list: inventory,
     summary: ['id'],
     one: async (env, id, flags) => {
       const item = await readPackage(env, id);
@@ -382,7 +383,7 @@ export const packageKind = defineKind({
     exampleId: 'heating',
     input: { type: 'source', parse: parseSource },
     usesSsh: true,
-    help: `${layout} Use a lowercase slug without extension, not secrets. Export first with hactl get packages heating --source > item.yaml. Keep a known-good copy.
+    help: `${layout} Use a lowercase slug without extension, not secrets. Export first with hactl get package heating --source > item.yaml. Keep a known-good copy.
 
 Supply one UTF-8 mapping up to 1 MiB, with unique keys. Use --file - for stdin. HA !secret and !include tags stay unresolved. The preview diff shows only size and SHA-256 for present live and local files. Comments and line endings count. No generated entities are owned or predicted.
 
@@ -391,6 +392,11 @@ ${activation} On warnings or errors, preview and reapply known-good source or re
     ...packageWrite
   },
   sync: {
+    inventory: async (env: GetEnv) =>
+      (await inventory(env)).map(({ id }) => ({
+        id,
+        verify: async () => !(await packageWrite.read(env, id)).absent
+      })),
     folder: 'packages',
     order: 12,
     representation: `Exact UTF-8 source without a generated header. Comments and line endings count. ${layout} ${activation}`,

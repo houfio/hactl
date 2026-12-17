@@ -101,6 +101,24 @@ const fieldNames = (kind: RegistryKind) => fieldDefs[kind].map((field) => field.
 
 /** The sync spec of the registry kinds; `order` is its write rank. */
 export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
+  async inventory({ read, session }) {
+    const entries: readonly RawRecord[] = await read(`${kind}Registry`);
+    return entries.flatMap((row) => {
+      const id = row[idField(kind)];
+      if (typeof id !== 'string') return [];
+      if (kind !== 'entity') return [{ id }];
+      // The list omits aliases; pull needs the extended entry and its permissions.
+      return typeof row['id'] === 'string'
+        ? [
+            {
+              id,
+              stableId: row['id'],
+              verify: async () => (await getEntityRecord(session, id)) !== undefined
+            }
+          ]
+        : [];
+    });
+  },
   folder: kind === 'entity' ? 'entities' : `${kind}s`,
   representation: `Registry metadata as YAML (${fieldNames(kind)}). Push replaces the record: omitted fields are cleared.`,
   order,

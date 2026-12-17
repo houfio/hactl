@@ -185,7 +185,6 @@ const searchItem = (texts: ReturnType<typeof areaTexts>) => (entry: Entity) => (
 
 export const entity = defineKind({
   name: 'entity' as const,
-  plural: 'entities',
   get: {
     brief: 'List entities with a state, or show one',
     help: `Prints a JSON array sorted by "id", or [] if no entities match. With an ID, prints one
@@ -208,11 +207,11 @@ Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
 "entityCategory" are the registry values, not state attributes. "area" is
 the entity's own area or
 its device's. "areaFrom" says which. When known, "configEntry" on detail is the
-entry ID for hactl get integrations <entry-id> or hactl related integration <entry-id>.`,
+entry ID for hactl get integration <entry-id> or hactl related integration <entry-id>.`,
     examples: [
-      `hactl get entities --domain light --area kitchen`,
-      `hactl get entities --state unavailable`,
-      `hactl get entities light.kitchen`
+      `hactl get entity --domain light --area kitchen`,
+      `hactl get entity --state unavailable`,
+      `hactl get entity light.kitchen`
     ],
     idBrief: 'Entity ID',
     flags: {

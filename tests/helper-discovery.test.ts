@@ -42,7 +42,7 @@ test('native helper ownership wins over platform and state, even when disabled o
   const { ha, run, fetch } = await inventory();
   const calls: string[] = [];
   ha.onCommand = (command) => calls.push(command);
-  const list = await run(['get', 'helpers']);
+  const list = await run(['get', 'helper']);
   assert.equal(list.stderr, '');
   assert.deepEqual(JSON.parse(list.stdout), [
     { id: 'entity:sensor.cost', source: 'entity', domain: 'template', entities: ['sensor.cost'] },
@@ -58,7 +58,7 @@ test('native helper ownership wins over platform and state, even when disabled o
   assert.equal(calls.length, 14);
   assert.equal(new Set(calls).size, 14);
   assert.equal(fetch.requests.length, 0);
-  const entry = await run(['get', 'helpers', 'group.Missing']);
+  const entry = await run(['get', 'helper', 'group.Missing']);
   assert.partialDeepStrictEqual(JSON.parse(entry.stdout), {
     configEntry: 'Missing',
     supportsOptions: false,
@@ -66,16 +66,16 @@ test('native helper ownership wins over platform and state, even when disabled o
     entities: []
   });
   assert.equal(
-    JSON.parse((await run(['get', 'helpers', 'entity:sensor.cost'])).stdout).source,
+    JSON.parse((await run(['get', 'helper', 'entity:sensor.cost'])).stdout).source,
     'entity'
   );
-  assert.match((await run(['get', 'helpers', 'group.missing'])).stderr, /^not_found:/);
+  assert.match((await run(['get', 'helper', 'group.missing'])).stderr, /^not_found:/);
 });
 
 test('filter helper records before counting or limiting, not their entities', async () => {
   const { run } = await inventory();
   const get = async (...args: string[]) =>
-    JSON.parse((await run(['get', 'helpers', ...args])).stdout);
+    JSON.parse((await run(['get', 'helper', ...args])).stdout);
   assert.deepEqual(
     await get('--domain', 'utility_meter', '--search', 'Power PEAK tariff', '--count'),
     { count: 1 }
@@ -90,12 +90,12 @@ test('filter helper records before counting or limiting, not their entities', as
 
 test('entry IDs navigate from registry-only entities to integration details', async () => {
   const { run } = await inventory();
-  const entity = JSON.parse((await run(['get', 'entities', 'sensor.off_peak'])).stdout);
+  const entity = JSON.parse((await run(['get', 'entity', 'sensor.off_peak'])).stdout);
   assert.equal(entity.configEntry, '01Meter');
-  const integration = JSON.parse((await run(['get', 'integrations', entity.configEntry])).stdout);
+  const integration = JSON.parse((await run(['get', 'integration', entity.configEntry])).stdout);
   assert.equal(integration.supportsOptions, true);
   assert.equal(
-    JSON.parse((await run(['get', 'helpers', 'utility_meter.01Meter'])).stdout).configEntry,
+    JSON.parse((await run(['get', 'helper', 'utility_meter.01Meter'])).stdout).configEntry,
     integration.id
   );
 });
@@ -105,7 +105,7 @@ test('discovery IDs never claim ownership or export partial documents', async ()
   const cwd = await tempDir();
   const requests = ['utility_meter.01JGFNKZ2GMEHB2BFZ2FAEXAMP', 'entity:sensor.cost'].flatMap(
     (id) => [
-      ['get', 'helpers', id, '--config'],
+      ['get', 'helper', id, '--config'],
       ['apply', 'helper', id, '--file', '-'],
       ['delete', 'helper', id],
       ['sync', 'pull', 'helper', id]
@@ -116,7 +116,7 @@ test('discovery IDs never claim ownership or export partial documents', async ()
       const result = await run(args, 'name: X', { cwd });
       assert.match(
         result.stderr,
-        /^conflict:.*\nhint: .*hactl get (integrations|entities)/,
+        /^conflict:.*\nhint: .*hactl get (integration|entity)/,
         args.join(' ')
       );
       assert.equal(result.stdout, '');
@@ -149,7 +149,7 @@ test('storage and YAML keep their stable IDs across renames and targeted reads s
     store.entities.push({ entity_id, platform: 'input_boolean', unique_id: id, original_name: id });
     store.pushState(entity_id, 'off');
   }
-  const rows = JSON.parse((await run(['get', 'helpers'])).stdout);
+  const rows = JSON.parse((await run(['get', 'helper'])).stdout);
   assert.deepEqual(rows, [
     {
       id: 'input_boolean.guest',
@@ -168,15 +168,15 @@ test('storage and YAML keep their stable IDs across renames and targeted reads s
     }
   ]);
   ha.failures['manifest/list'] = 'unavailable';
-  const failed = await run(['get', 'helpers']);
+  const failed = await run(['get', 'helper']);
   assert.equal(failed.stdout, '');
   assert.match(failed.stderr, /^ha_error:/);
-  assert.deepEqual(JSON.parse((await run(['get', 'helpers', 'input_boolean.guest'])).stdout), {
+  assert.deepEqual(JSON.parse((await run(['get', 'helper', 'input_boolean.guest'])).stdout), {
     ...rows[0],
     config: { name: 'Guest' }
   });
   assert.deepEqual(
-    JSON.parse((await run(['get', 'helpers', 'input_boolean.yaml'])).stdout),
+    JSON.parse((await run(['get', 'helper', 'input_boolean.yaml'])).stdout),
     rows[1]
   );
 });

@@ -40,7 +40,7 @@ const traceContexts = type({
 });
 
 export interface TraceFlags {
-  readonly context?: string;
+  readonly eventContext?: string;
   readonly summary?: boolean;
 }
 
@@ -214,13 +214,13 @@ export async function readTraces(
   id?: string,
   run?: string
 ) {
-  if (flags.context !== undefined && (id !== undefined || run !== undefined)) {
-    throw new UsageError('--context cannot be combined with <id> or <run>');
+  if (flags.eventContext !== undefined && (id !== undefined || run !== undefined)) {
+    throw new UsageError('--event-context cannot be combined with <id> or <run>');
   }
-  if (id === undefined && flags.context === undefined) {
-    throw new UsageError('pass an automation or script entity ID, or --context <id>');
+  if (id === undefined && flags.eventContext === undefined) {
+    throw new UsageError('pass an automation or script entity ID, or --event-context <id>');
   }
-  if (flags.summary === true && run === undefined && flags.context === undefined) {
+  if (flags.summary === true && run === undefined && flags.eventContext === undefined) {
     throw new UsageError('--summary applies to a single run, not to the list');
   }
   if (id !== undefined && !tracedEntity.test(id)) {
@@ -232,7 +232,7 @@ export async function readTraces(
     const [current, registry] = await Promise.all([read('states'), read('entityRegistry')]);
     const entityOf = entityNames(registry);
 
-    if (flags.context !== undefined) {
+    if (flags.eventContext !== undefined) {
       let found: { domain: string; item_id: string; run_id: string } | undefined;
       try {
         const contexts = parseResult(
@@ -240,12 +240,12 @@ export async function readTraces(
           await session.send('trace/contexts'),
           'trace/contexts'
         );
-        found = contexts[flags.context];
+        found = contexts[flags.eventContext];
       } catch (error) {
         throw explainTrace(error, undefined);
       }
       if (found === undefined) {
-        throw new NotFoundError(`no stored run has context "${flags.context}"`);
+        throw new NotFoundError(`no stored run has context "${flags.eventContext}"`);
       }
       const target: Target = {
         domain: found.domain,
