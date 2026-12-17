@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { setup as baseSetup } from './helpers.ts';
+import { setup as baseSetup, tempDir } from './helpers.ts';
 
 const metadata = 'recorder/get_statistics_metadata';
 const samples = 'recorder/statistics_during_period';
@@ -26,6 +28,115 @@ async function setup() {
   env.ha.results[metadata] = [sensor, meter];
   return env;
 }
+
+test('apply and sync resolve changed dashboard charts once from metadata, not samples', async () => {
+  const { run, ha, store } = await setup();
+  store.pushState('sensor.live', 'unavailable');
+  const apply = ['apply', 'dashboard', 'meter-view', '--file', '-'];
+  const push = ['sync', 'push'];
+  const cwd = await tempDir();
+  await mkdir(join(cwd, 'dashboards'));
+  const file = join(cwd, 'dashboards', 'meter-view.yaml');
+  const doc = (id: string) =>
+    JSON.stringify({
+      title: 'Meter',
+      config: {
+        views: [
+          {
+            cards: [
+              { type: 'statistic', entity: id },
+              {
+                type: 'statistics-graph',
+                entities: [id, { entity: id }, 'sensor.wind', 'sensor.live']
+              }
+            ]
+          }
+        ]
+      }
+    });
+  const valid = doc('meter:import');
+  const created = await run(apply, valid);
+  assert.equal(created.exitCode, 0, created.stderr);
+  assert.equal(ha.sent.filter((m) => m['type'] === metadata).length, 1);
+  assert.equal(
+    (await run(['sync', 'pull', 'dashboard', 'meter-view'], undefined, { cwd })).exitCode,
+    0
+  );
+  const invalid = doc('meter:missing');
+  await writeFile(file, invalid);
+  const issues = ['cards[0].entity', 'cards[1].entities', 'cards[1].entities[1].entity'].map(
+    (path) => ({
+      path: `views[0].${path}`,
+      kind: 'statistic',
+      reference: 'meter:missing'
+    })
+  );
+  assert.partialDeepStrictEqual((await run([...apply, '--dry-run'], invalid)).json(), {
+    operation: 'update',
+    issues
+  });
+  assert.partialDeepStrictEqual((await run([...push, '--dry-run'], undefined, { cwd })).json(), [
+    { operation: 'update', issues }
+  ]);
+  assert.match(
+    (await run(apply, invalid)).stderr,
+    /^not_found: statistic "meter:missing".*cards\[0\].entity/
+  );
+  assert.match(
+    (await run(push, undefined, { cwd })).stderr,
+    /^not_found: statistic "meter:missing"/
+  );
+  assert.deepEqual(store.dashboards.get('meter-view')?.body, JSON.parse(valid).config);
+  await writeFile(file, valid.replace('Meter', 'Costs'));
+  ha.failures[metadata] = { code: 'unknown_command', message: 'Unknown command' };
+  assert.match(
+    (await run([...push, '--allow-unknown-refs'], undefined, { cwd })).stderr,
+    /^ha_error:.*\nhint: .*Recorder/
+  );
+  assert.match((await run([...apply, '--dry-run'], valid)).stderr, /^ha_error:/);
+  delete ha.failures[metadata];
+  const updated = await run(push, undefined, { cwd });
+  assert.equal(updated.exitCode, 0, updated.stderr);
+  assert.equal(store.dashboards.get('meter-view')?.title, 'Costs');
+  assert.ok(!ha.sent.some((m) => m['type'] === samples));
+});
+
+test('ordinary dashboard entities never consult Recorder, even for a known external ID', async () => {
+  const { run, ha, store } = await setup();
+  store.pushState('sensor.live', '0');
+  ha.failures[metadata] = { code: 'unknown_command', message: 'Unknown command' };
+  const doc = {
+    title: 'Home',
+    config: {
+      views: [
+        {
+          cards: [
+            { type: 'statistic', entity: 'sensor.live' },
+            { type: 'tile', entity: 'meter:import' },
+            { type: 'history-graph', entities: [{ entity: 'sensor.wind' }] },
+            {
+              type: 'statistics-graph',
+              entities: ['{{ dynamic }}', 'none', 'sensor.live'],
+              tap_action: { entity: 'meter:import' }
+            }
+          ]
+        }
+      ]
+    }
+  };
+  const preview = await run(
+    ['apply', 'dashboard', 'my-home', '--file', '-', '--dry-run'],
+    JSON.stringify(doc)
+  );
+  assert.partialDeepStrictEqual(preview.json(), {
+    issues: [
+      { kind: 'entity', reference: 'meter:import', path: 'views[0].cards[1].entity' },
+      { kind: 'entity', reference: 'sensor.wind', path: 'views[0].cards[2].entities[0].entity' },
+      { kind: 'entity', reference: 'meter:import', path: 'views[0].cards[3].tap_action.entity' }
+    ]
+  });
+  assert.ok(!ha.sent.some((m) => m['type'] === metadata));
+});
 
 test('metadata distinguishes unsupported Recorder, permissions and an invalid row', async () => {
   const { run, ha } = await setup();

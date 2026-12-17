@@ -1,5 +1,5 @@
 import { planApply, type ApplyPlan } from '../apply/apply.ts';
-import { liveReferences, type ReferenceSets } from '../apply/refs.ts';
+import { liveReferences, type ReferenceLookup } from '../apply/refs.ts';
 import type { LiveRead } from '../apply/types.ts';
 import { ConfigError, ConflictError, NotFoundError } from '../core/errors.ts';
 import { syncKind, syncWriteOrder, type SyncKind } from '../kinds/index.ts';
@@ -17,7 +17,7 @@ export type Step =
       op: Candidate;
       plan: ApplyPlan;
       input: unknown;
-      refSets: ReferenceSets | undefined;
+      hasReference: ReferenceLookup;
     };
 export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: SyncLock) {
   // Remove ops resolve first: `keep` kinds fail, and the reference sets below
@@ -51,23 +51,16 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
   /* eslint-enable no-await-in-loop */
 
   // References count what the same push creates as known and deletes as unknown.
-  let refSets: ReferenceSets | undefined;
-  if (ops.some((op) => op.type === 'file')) {
-    const live = await liveReferences(env.session);
-    const merged: Record<string, Set<string>> = Object.fromEntries(
-      Object.entries(live).map(([name, ids]) => [name, new Set(ids)])
-    );
-    for (const op of ops) {
-      for (const ref of syncKind(op.kind).sync.provides?.(op.id) ?? []) {
-        if (op.type === 'file') {
-          (merged[ref.kind] ??= new Set()).add(ref.id);
-        } else if (!gone.has(op)) {
-          merged[ref.kind]?.delete(ref.id);
-        }
-      }
+  const hasLive = liveReferences(env.session);
+  const pending = new Map<string, boolean>();
+  for (const op of ops) {
+    if (gone.has(op)) continue;
+    for (const ref of syncKind(op.kind).sync.provides?.(op.id) ?? []) {
+      pending.set(`${ref.kind}:${ref.id}`, op.type === 'file');
     }
-    refSets = merged;
   }
+  const hasReference: ReferenceLookup = async (kind, id) =>
+    pending.get(`${kind}:${id}`) ?? hasLive(kind, id);
 
   /* eslint-disable no-await-in-loop -- Preflight reads run in scan order. */
   const deferred: { op: Extract<Candidate, { type: 'file' }>; live: LiveRead }[] = [];
@@ -106,7 +99,10 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
         continue;
       }
     }
-    const plan = await planApply(env, target, false, op.id, op.input, { refSets, live: at.live });
+    const plan = await planApply(env, target, false, op.id, op.input, {
+      hasReference,
+      live: at.live
+    });
     planned.push({ type: plan.operation === 'noop' ? 'refresh' : 'write', op, plan });
   }
   if (deferred.length > 0) {
@@ -123,9 +119,9 @@ export async function planPush(env: WriteEnv, ops: readonly Candidate[], lock: S
         type: 'deferred',
         op,
         input: op.input,
-        refSets,
+        hasReference,
         plan: await planApply(env, syncKind(op.kind), false, op.id, op.input, {
-          refSets,
+          hasReference,
           live,
           pending: true
         })

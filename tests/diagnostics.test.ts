@@ -10,14 +10,80 @@ const withConfig = { ...apiConfig, components: [...apiConfig.components, 'config
 
 /** A home whose active context `home` has a token; `respond` answers both requests. */
 async function checkSetup(env: Readonly<Record<string, string>> = {}) {
-  const { run, fetch } = await baseSetup();
+  const { run, fetch, store, ha } = await baseSetup();
   const check = (...args: string[]) => run(['check', ...args], undefined, { env: { ...env } });
   const valid = (body: unknown = { result: 'valid', errors: null, warnings: null }) => {
     fetch.respond = (request) =>
       request.url.endsWith('/api/config') ? jsonResponse(withConfig) : jsonResponse(body);
   };
-  return { check, fetch, valid };
+  return { check, fetch, valid, store, ha, run };
 }
+
+test('deployed chart issues distinguish missing statistics, missing entities and failed reads', async () => {
+  const { check, valid, store, ha, run } = await checkSetup();
+  valid();
+  const metadata = 'recorder/get_statistics_metadata';
+  ha.results[metadata] = [
+    { statistic_id: 'meter:import', source: 'meter', mean_type: 0, has_sum: true }
+  ];
+  store.dashboards.set('meter-view', {
+    itemId: 'main',
+    url_path: 'meter-view',
+    title: 'Meter',
+    mode: 'storage',
+    icon: null,
+    require_admin: false,
+    show_in_sidebar: true,
+    body: {
+      views: [
+        {
+          sections: [
+            {
+              cards: [
+                { type: 'statistic', entity: 'meter:import' },
+                {
+                  type: 'statistics-graph',
+                  entities: [
+                    'meter:import',
+                    { entity: 'meter:import' },
+                    { entity: 'meter:missing' },
+                    'sensor.missing'
+                  ]
+                },
+                { type: 'tile', entity: 'meter:import' }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  });
+  const source = { kind: 'dashboard', id: 'meter-view' };
+  const graph = 'views[0].sections[0].cards[1].entities';
+  assert.deepEqual((await check('--references')).json(), {
+    valid: true,
+    issues: [
+      { ...source, path: graph, target: { kind: 'entity', id: 'sensor.missing' } },
+      { ...source, path: `${graph}[2].entity`, target: { kind: 'statistic', id: 'meter:missing' } },
+      {
+        ...source,
+        path: 'views[0].sections[0].cards[2].entity',
+        target: { kind: 'entity', id: 'meter:import' }
+      }
+    ]
+  });
+  assert.match(
+    (await check('--references', '--strict')).stderr,
+    /^config_invalid: .*entities\[2\].entity: missing statistic "meter:missing"/
+  );
+  ha.failures[metadata] = { code: 'unknown_command', message: 'Unknown command' };
+  const failure = await check('--references');
+  assert.equal(failure.stdout, '');
+  assert.match(failure.stderr, /^ha_error:.*\nhint: .*Recorder/);
+  assert.deepEqual((await run(['related', 'statistic', 'meter:missing', '--references'])).json(), [
+    { ...source, path: `${graph}[2].entity` }
+  ]);
+});
 
 test('deployed reference validation distinguishes missing from unavailable and never runs after invalid YAML', async () => {
   const { run, store, fetch, ha } = await baseSetup();

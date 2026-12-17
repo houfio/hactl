@@ -27,6 +27,11 @@ reference scan. Adds issues: [{kind,id,path,target:{kind,id}}] for missing
 literal targets. An unavailable entity is not missing. "valid" describes YAML
 only. --strict fails on issues; failed reads never return partial results.
 
+Dashboard statistic and statistics-graph cards accept live entities or Recorder
+statistics, even without recent samples. Check external IDs with hactl get
+statistic. A failed metadata read aborts the scan rather than reporting missing
+IDs.
+
 On success, prints {"valid": true} as JSON, adding "warnings" as a string if
 non-empty. An invalid configuration fails config_invalid with no output, the
 error text on standard error. Only reload after success: hactl check && hactl call homeassistant.reload_all.

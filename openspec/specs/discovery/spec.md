@@ -114,6 +114,15 @@ Literal reference checks SHALL recognize entity, area, device, floor, label and 
 - **WHEN** a card title and its entity field contain the same entity ID
 - **THEN** only the entity field supplies reference evidence
 
+#### Scenario: Dashboard statistic sources
+- **WHEN** a `statistic` card's `entity` or a `statistics-graph` card's `entities` entry (string or object with `entity`) names an external `source:id`
+- **THEN** check Recorder metadata, not samples, and report a missing `statistic` with its field path and ID only if the lookup succeeds without that ID
+- **AND** a failed lookup aborts validation; entity-only fields still require an entity
+
+#### Scenario: Entity-backed charts
+- **WHEN** a statistic source uses an entity ID
+- **THEN** accept a live entity or a retained Recorder series, reporting a missing entity if neither exists
+
 ### Requirement: Reverse references
 `related <kind> <id> --references` SHALL return only literal references to that target from the stored document scan as unique `[{kind,id,path}]` rows sorted by source kind, ID and path. Accept literal target kinds only, including service, and reject others offline with `usage_error`. Allow a missing target so broken references can be investigated. Return `[]` for no evidence.
 

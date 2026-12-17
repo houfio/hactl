@@ -22,13 +22,24 @@ export interface Reference {
   readonly path: string;
   /** A kind name (`entity`, `area`, …), from the kinds' `reference.keys`. */
   readonly kind: string;
+  readonly fallback?: string;
   readonly id: string;
+}
+
+interface ParentField {
+  owner: Record<string, unknown>;
+  key: string;
 }
 
 /** Which kind a config key's values reference and which values count as its IDs. */
 export interface ReferenceRule {
   readonly kind: string;
   readonly accepts: (id: string) => boolean;
+  target?(
+    id: string,
+    owner: Record<string, unknown>,
+    parent?: ParentField
+  ): Pick<Reference, 'kind' | 'fallback'> | undefined;
 }
 
 const template = /\{\{|\{%/;
@@ -40,9 +51,9 @@ export function referencesOf(
   path = ''
 ): Reference[] {
   const refs: Reference[] = [];
-  const walk = (value: unknown, at: string): void => {
+  const walk = (value: unknown, at: string, parent?: ParentField): void => {
     if (Array.isArray(value)) {
-      value.forEach((item, index) => walk(item, `${at}[${index}]`));
+      value.forEach((item, index) => walk(item, `${at}[${index}]`, parent));
       return;
     }
     if (!isObject(value)) {
@@ -54,11 +65,12 @@ export function referencesOf(
       if (rule !== undefined) {
         for (const id of strings(item)) {
           if (!template.test(id) && rule.accepts(id)) {
-            refs.push({ path: here, kind: rule.kind, id });
+            const target = rule.target?.(id, value, parent) ?? { kind: rule.kind };
+            refs.push({ path: here, ...target, id });
           }
         }
       }
-      walk(item, here);
+      walk(item, here, { owner: value, key });
     }
   };
   walk(config, path);

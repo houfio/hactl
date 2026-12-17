@@ -51,9 +51,10 @@ export async function checkConfig(deps: ResourceEnv, strict = false, references 
   return withHa(
     deps,
     async (ha) => {
-      const rows = await documentReferences({ ...ha, context: deps });
-      const live = await liveReferences(ha.session, ha.read);
-      const issues = rows.filter(({ target }) => !live[target.kind]?.has(target.id));
+      const issues = await documentReferences(
+        { ...ha, context: deps },
+        liveReferences(ha.session, ha.read)
+      );
       if (strict && issues.length) {
         throw new ConfigInvalidError(
           issues

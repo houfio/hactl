@@ -33,6 +33,11 @@ const searchItem = ({ id, name, source, unit }: Statistic) => ({ id, name, texts
 
 export const statistic = defineKind({
   name: 'statistic',
+  reference: {
+    keys: [],
+    ids: async ({ session }: HaEnv) =>
+      new Set((await statisticMetadata(session)).map((row) => row.statistic_id))
+  },
   explicitSearch: true,
   search: async ({ session }: HaEnv) => (await statistics(session)).map(searchItem),
   get: {

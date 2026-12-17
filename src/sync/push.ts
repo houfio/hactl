@@ -156,7 +156,7 @@ async function executePush(
         const ready =
           step.type === 'deferred'
             ? await planApply(env, step.plan.kind, false, op.id, step.input, {
-                refSets: step.refSets
+                hasReference: step.hasReference
               })
             : step.plan;
         if (step.type === 'deferred') {

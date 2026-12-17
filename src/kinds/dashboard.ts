@@ -226,14 +226,28 @@ const dashboardRead = async (
   };
 };
 
-/** Cards name entities in `entity`/`entities` too; in automations `entity` is arbitrary event data. */
-const dashboardRules = (
-  referenceRules: Readonly<Record<string, ReferenceRule>>
-): Readonly<Record<string, ReferenceRule>> => ({
-  ...referenceRules,
-  entity: entityReference,
-  entities: entityReference
-});
+function chartTarget(id: string) {
+  // A Recorder series may outlive its source entity.
+  return id.includes(':') ? { kind: 'statistic' } : { kind: 'entity', fallback: 'statistic' };
+}
+
+function dashboardReferences(body: unknown, rules: Readonly<Record<string, ReferenceRule>>) {
+  return referencesOf(body, {
+    ...rules,
+    entity: {
+      ...entityReference,
+      target(id, card, parent) {
+        const graphEntry =
+          parent?.key === 'entities' && parent.owner['type'] === 'statistics-graph';
+        return card['type'] === 'statistic' || graphEntry ? chartTarget(id) : undefined;
+      }
+    },
+    entities: {
+      ...entityReference,
+      target: (id, card) => (card['type'] === 'statistics-graph' ? chartTarget(id) : undefined)
+    }
+  });
+}
 
 const dashboardWrite: WriteMethods<
   Record<string, unknown>,
@@ -263,7 +277,7 @@ const dashboardWrite: WriteMethods<
     return {
       form: dashboardForm(desired),
       write: desired,
-      refs: isObject(body) ? referencesOf(body, dashboardRules(referenceRules)) : []
+      refs: isObject(body) ? dashboardReferences(body, referenceRules) : []
     };
   },
 
@@ -362,7 +376,7 @@ async function storedDashboards(env: HaEnv) {
 export const dashboard = defineKind({
   documents: {
     list: storedDashboards,
-    references: (body, rules) => referencesOf(body, dashboardRules(rules))
+    references: dashboardReferences
   },
   search: async (env: HaEnv) => (await dashboards(env)).map(dashboardSearch),
   name: 'dashboard',
@@ -430,7 +444,7 @@ Review the output before sharing it.`,
     order: 4,
     exampleId: 'wall-panel',
     deleteHelp: 'Only storage dashboards can be removed. YAML dashboards are read-only.',
-    help: 'Use the URL path of a storage dashboard. Supply title, icon, sidebar, requireAdmin and config (omit config for no saved body). Creation needs a title and a hyphenated path not used by another panel. YAML dashboards are read-only.',
+    help: 'Use the URL path of a storage dashboard. Supply title, icon, sidebar, requireAdmin and config (omit config for no saved body). Creation needs a title and a hyphenated path not used by another panel. YAML dashboards are read-only. For statistic and statistics-graph cards, use hactl get statistic to verify external or retired series. Other entity fields still require entities.',
     input: { type: 'file', example: 'title: Wall panel' },
     ...dashboardWrite
   },
