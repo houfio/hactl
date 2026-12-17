@@ -26,8 +26,13 @@ A step's "child" names a script run it started as {"id", "run"}. Read it with
 \`hactl traces <id> <run>\`. The run's configuration and blueprint inputs are
 left out.
 
---summary applies only to a single run. It keeps the run's metadata plus the
-final step and steps with errors, omitting "variables".
+--summary applies only to a single run. It keeps run metadata and ordered steps
+with type, path, time and recorded trigger platform, entity, from/to, condition
+actual/operator/expected, selected branch, service, child and errors where known.
+Outcomes: passed, failed, skipped (explicit only), error or unknown. Repeated
+steps remain separate. An action attempt does not prove its effect. limitations
+identifies steps_unavailable or unknown_result. No live-state reconstruction,
+variable dumps, raw results or service data. Recorded errors can be sensitive.
 
 --event-context <id> takes a Home Assistant event context ID (printed as "context"
 here and accepted by \`hactl logbook --event-context\`) and prints the run that
@@ -44,7 +49,7 @@ Access denied: ha_error. No answer within 10 seconds: timeout.`
     )
     .argument('[id]', 'An automation.* or script.* entity ID')
     .argument('[run]', 'A run ID from the listing, or last')
-    .option('--summary', 'Keep run metadata and only the final step and steps with errors')
+    .option('--summary', 'Show recorded decisions and action attempts for a single run')
     .option('--event-context <id>', 'Print the run for this Home Assistant event context ID')
     .action(async (id, run, flags) => {
       printJson(ctx, await readTraces(ctx, flags, id, run));

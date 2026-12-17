@@ -24,7 +24,7 @@ async function restartAndWait(
   timeout: bigint
 ): Promise<{ seconds: number; version: string }> {
   const session = await openHa(connect, active);
-  const sent = Date.now();
+  const sent = performance.now();
   const deadline = Promise.withResolvers<void>();
   const cancel = startDurationTimer(timeout, deadline.resolve);
   let poll: ReturnType<typeof setTimeout> | undefined;
@@ -81,7 +81,10 @@ async function restartAndWait(
           ]);
           if (config === undefined) throw timedOut(last);
           if (config?.state === 'RUNNING') {
-            return { seconds: Math.round((Date.now() - sent) / 100) / 10, version: config.version };
+            return {
+              seconds: Math.round((performance.now() - sent) / 100) / 10,
+              version: config.version
+            };
           }
           last = config?.state ?? 'unreachable';
         } finally {

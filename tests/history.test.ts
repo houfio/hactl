@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { haFixtures, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
-const now = new Date('2026-01-01T09:00:00.000Z');
+const now = Temporal.Instant.from('2026-01-01T09:00:00.000Z');
 
 async function setup() {
   const { ha, run } = await baseSetup();
@@ -11,6 +11,47 @@ async function setup() {
   const history = (...args: string[]) => run(['history', ...args], undefined, { now });
   return { history, ha };
 }
+
+test('calendar windows share HA civil dates across recorder commands and reject unusable zones', async () => {
+  const { ha, run } = await baseSetup();
+  ha.results = {
+    ...fixtures,
+    get_config: { time_zone: 'America/Los_Angeles' },
+    'history/history_during_period': {},
+    'logbook/get_events': []
+  };
+  const flags = ['--since', 'yesterday', '--until', 'today'];
+  const options = { now: Temporal.Instant.from('2026-03-10T02:00Z') };
+  const raw = ['history', 'sensor.hall_temp'];
+  for (const res of [
+    await run([...raw, ...flags], undefined, options),
+    await run(['logbook', ...flags], undefined, options)
+  ])
+    assert.equal(res.exitCode, 0, res.stderr);
+  const queries = ha.sent.filter((m) => m['start_time']);
+  assert.equal(queries.length, 2);
+  for (const row of queries)
+    assert.partialDeepStrictEqual(row, {
+      start_time: '2026-03-08T08:00:00.000Z',
+      end_time: '2026-03-09T07:00:00.000Z'
+    });
+  ha.sent.length = 0;
+  assert.match(
+    (await run([...raw, '--since', 'today', '--until', 'yesterday'])).stderr,
+    /usage_error/
+  );
+  assert.deepEqual(ha.sent, []);
+  assert.match(
+    (await run([...raw, '--since', 'today', '--until', '2026-03-09T06:00Z'], undefined, options))
+      .stderr,
+    /usage_error/
+  );
+  ha.results['get_config'] = { time_zone: 'Invalid/Zone' };
+  assert.match((await run([...raw, ...flags])).stderr, /ha_error/);
+  ha.results['get_config'] = {};
+  assert.match((await run(['logbook', ...flags])).stderr, /ha_error/);
+  assert.ok(ha.sent.every((m) => m['type'] === 'get_config' || m['type'] === 'auth'));
+});
 
 test('history sends compact defaults and prints changes oldest first', async () => {
   const { history, ha } = await setup();
@@ -22,6 +63,7 @@ test('history sends compact defaults and prints changes oldest first', async () 
     ]
   };
   const result = await history('sensor.hall_temp');
+  assert.ok(!ha.sent.some((m) => m['type'] === 'get_config'));
   assert.ok(!ha.sent.some((message) => String(message['type']).startsWith('recorder/')));
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [

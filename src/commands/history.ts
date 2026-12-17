@@ -14,6 +14,8 @@ export function addHistoryCommand(parent: Command, ctx: HactlContext) {
         notice: `Defaults to the last hour. With --period, find IDs using hactl get statistic.`,
         examples: [
           `hactl history sensor.kitchen_temp`,
+          `hactl history sensor.kitchen_temp --since yesterday --until today`,
+          `hactl history meter:import --period hour --summary --since 7d`,
           `hactl history sensor.temp --since 7d --period hour --metric min --metric max`,
           `hactl history meter:import --since 365d --period month --metric change`,
           `hactl history sensor.kitchen_temp --since 7d --attributes`,
@@ -48,6 +50,18 @@ change (consumption during the period), lastReset (ISO 8601 UTC reset time).
 Values are numbers except timestamps. Missing metrics are omitted; zero is kept.
 --attributes and --all-changes are raw only. Invalid combinations fail usage_error.
 
+--period hour --summary replaces samples with one report per ID. No --limit.
+start/end bound the query. unit is the display unit, storedUnit the Recorder
+unit when known. first/last are observed bucket starts within [start,end),
+not reading times. latest uses only the last observed bucket; all three are
+omitted if empty. expected counts whole finished UTC hours. recorded counts
+distinct buckets even when a metric is absent. missing and gaps (inclusive
+start, exclusive end) reflect absence at query time, not a cause. excluded
+identifies partial, open or future intervals. Zero expected hours prove nothing.
+missingMetrics counts selected fields absent from recorded complete buckets;
+some fields are unsupported. Missing data is not zero consumption. Retention
+and delayed ingestion can affect results.
+
 An unknown ID fails not_found before samples are read.`,
         recovery:
           'If HA does not answer within 10 seconds (timeout), narrow the window or request fewer IDs.',
@@ -67,6 +81,7 @@ An unknown ID fails not_found before samples are read.`,
       ])
     )
     .option('--metric <metric>', `Only with --period (repeatable): ${metrics.join(', ')}`, collect)
+    .option('--summary', 'Report coverage and latest readings with --period hour')
     .option(
       '--since <time>',
       'Window start: duration, date or date-time (default one hour before the end)'

@@ -63,6 +63,42 @@ const hallTrace = {
   }
 };
 
+const decisionTrace = {
+  ...hallTrace,
+  config: {
+    actions: [
+      {
+        choose: [
+          { conditions: [{ condition: 'numeric_state', entity_id: 'sensor.temp', above: 4 }] }
+        ]
+      }
+    ]
+  },
+  trace: {
+    ...hallTrace.trace,
+    'action/0': [{ timestamp: '2026-01-01T08:00:01Z', result: { choice: 0 } }],
+    'action/0/choose/0/conditions/0/entity_id/0': [
+      {
+        timestamp: '2026-01-01T08:00:01Z',
+        result: { state: 0, result: false, wanted_state_above: 4 }
+      }
+    ],
+    'action/0/choose/1/conditions/0': [{ timestamp: '2026-01-01T08:00:01Z' }],
+    'action/0/choose/1/conditions/1': [
+      { timestamp: '2026-01-01T08:00:01Z', result: { skipped: true } }
+    ],
+    'action/0/choose/0/sequence/0': [
+      {
+        timestamp: '2026-01-01T08:00:01.000001Z',
+        result: {
+          params: { domain: 'light', service: 'turn_on', service_data: { message: 'private' } }
+        }
+      },
+      { timestamp: '2026-01-01T08:00:01.000002Z', error: 'unavailable' }
+    ]
+  }
+};
+
 async function setup() {
   const { ha, run } = await baseSetup();
   ha.results = { ...fixtures, 'trace/list': [], 'trace/contexts': {} };
@@ -179,6 +215,70 @@ test('traces <id> <run> prints the steps in time order with mapped fields', asyn
     item_id: 'auto-hall-light',
     run_id: 'run-1',
     id: sent?.['id']
+  });
+});
+
+test('single-run summaries preserve recorded decisions without payloads or state reads', async () => {
+  const { ha, traces } = await setup();
+  ha.results['trace/list'] = [decisionTrace];
+  ha.results['trace/get'] = decisionTrace;
+  ha.results['trace/contexts'] = {
+    ctx: { domain: 'automation', item_id: decisionTrace.item_id, run_id: 'run-1' }
+  };
+  const latest = await traces('automation.hall_light', 'last', '--summary');
+  assert.equal(latest.exitCode, 0, latest.stderr);
+  assert.doesNotMatch(latest.stdout, /private|1234|service_data|variables|attributes|params/);
+  const summary = latest.json();
+  assert.deepEqual((await traces('automation.hall_light', 'run-1', '--summary')).json(), summary);
+  assert.deepEqual((await traces('--event-context', 'ctx', '--summary')).json(), summary);
+  assert.ok(!ha.sent.some((m) => m['type'] === 'get_states'));
+  assert.partialDeepStrictEqual(summary, {
+    steps: [
+      { type: 'trigger', platform: 'state', entity: 'binary_sensor.hall_motion', to: 'on' },
+      { outcome: 'passed' },
+      { selected: 0 },
+      { entity: 'sensor.temp', outcome: 'failed', actual: 0, expected: 4, operator: 'above' },
+      { outcome: 'unknown' },
+      { outcome: 'skipped' },
+      { service: 'light.turn_on' },
+      { outcome: 'error', error: 'unavailable' },
+      { child: { run: 'run-child' }, service: 'script.notify_all' }
+    ],
+    limitations: [{ code: 'unknown_result', path: 'action/0/choose/1/conditions/0' }]
+  });
+  ha.results['trace/get'] = { ...decisionTrace, trace: {} };
+  assert.partialDeepStrictEqual((await traces('--event-context', 'ctx', '--summary')).json(), {
+    steps: [],
+    limitations: [{ code: 'steps_unavailable' }]
+  });
+});
+
+test('recorded wall times stay local, instants sort across offsets and missing services stay absent', async () => {
+  const { ha, traces } = await setup();
+  ha.results['trace/list'] = [hallTrace];
+  ha.results['trace/get'] = {
+    ...hallTrace,
+    trace: {
+      'action/0': [{ timestamp: '2026-01-01T07:00:00.000002Z', error: 'error {{ private }}' }],
+      'condition/0': [
+        {
+          timestamp: '2026-01-01T08:00:00.000001+01:00',
+          result: {
+            now_time: { isoformat: '08:00:00' },
+            after: { isoformat: '09:00:00' },
+            result: false
+          }
+        }
+      ]
+    }
+  };
+  const res = await traces('automation.hall_light', 'last', '--summary');
+  assert.doesNotMatch(res.stdout, /private|service/);
+  assert.partialDeepStrictEqual(res.json(), {
+    steps: [
+      { type: 'condition', actual: '08:00:00', expected: { after: '09:00:00' }, outcome: 'failed' },
+      { type: 'action', outcome: 'error' }
+    ]
   });
 });
 

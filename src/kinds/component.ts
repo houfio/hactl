@@ -511,7 +511,7 @@ const componentWrite: WriteMethods<ComponentForm, ComponentLive, ComponentInput,
         : await context.ssh(
             scope.target,
             remoteCommand(scope, writeScript(id, expected)),
-            await componentTar(desired.write, Math.floor(context.now().getTime() / 1000))
+            await componentTar(desired.write, Math.floor(context.now().epochMilliseconds / 1000))
           );
     if (result.code === guardMismatch) {
       throw new ConflictError(

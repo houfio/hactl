@@ -50,7 +50,7 @@ interface RunOptions {
   readonly onInterrupt?: HactlContext['onInterrupt'];
   readonly binary?: string;
   readonly platform?: string;
-  readonly now?: Date;
+  readonly now?: Temporal.Instant;
 }
 
 interface RunResult {
@@ -836,7 +836,7 @@ export interface Setup {
   readonly run: (
     args: readonly string[],
     input?: string,
-    options?: { env?: Record<string, string | undefined>; now?: Date; cwd?: string }
+    options?: { env?: Record<string, string | undefined>; now?: Temporal.Instant; cwd?: string }
   ) => Promise<RunResult>;
 }
 
@@ -882,7 +882,7 @@ export async function setup(options: SetupOptions = {}): Promise<Setup> {
   const runHactl = async (
     args: readonly string[],
     input?: string,
-    overrides?: { env?: Record<string, string | undefined>; now?: Date; cwd?: string }
+    overrides?: { env?: Record<string, string | undefined>; now?: Temporal.Instant; cwd?: string }
   ): Promise<RunResult> =>
     hactl(args, {
       home,
@@ -927,7 +927,10 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     onInterrupt: options.onInterrupt ?? (() => () => undefined),
     binary: options.binary,
     platform: options.platform ?? 'linux-x64',
-    now: options.now === undefined ? () => new Date() : () => options.now as Date
+    now:
+      options.now === undefined
+        ? () => Temporal.Now.instant()
+        : () => options.now as Temporal.Instant
   };
   const exitCode = await run(args, context);
   return { stdout, stderr, exitCode, json: () => JSON.parse(stdout) };

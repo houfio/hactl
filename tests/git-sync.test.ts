@@ -14,7 +14,7 @@ import { classify } from '../src/sync/status.ts';
 import type { FakeSsh } from './helpers.ts';
 import { jsonResponse, remoteComponent, saveAsHa, setup as baseSetup, tempDir } from './helpers.ts';
 
-const now = new Date('2026-01-01T09:00:00.000Z');
+const now = Temporal.Instant.from('2026-01-01T09:00:00.000Z');
 
 const automationConfig = {
   alias: 'Evening',

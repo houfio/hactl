@@ -81,13 +81,13 @@ async function ensureSidecar(key: string | undefined): Promise<void> {
   if (docker('inspect', '-f', '{{.State.Running}}', sidecar) !== 'true') {
     docker('start', sidecar);
   }
-  const end = Date.now() + 120_000;
+  const end = performance.now() + 120_000;
   for (;;) {
     try {
       docker('exec', sidecar, 'pidof', 'sshd');
       break;
     } catch {
-      if (Date.now() > end) {
+      if (performance.now() > end) {
         throw new Error(`Timed out waiting for ${sidecar}; run docker logs ${sidecar}.`);
       }
       // eslint-disable-next-line no-await-in-loop -- The next readiness probe waits for the last to finish.
@@ -114,9 +114,9 @@ function sidecarLines(): string {
 }
 
 async function pendingOnboarding(url: URL): Promise<Set<string>> {
-  const end = Date.now() + 180_000;
+  const end = performance.now() + 180_000;
   /* eslint-disable no-await-in-loop -- The next readiness probe waits for the last to finish. */
-  while (Date.now() < end) {
+  while (performance.now() < end) {
     const response = await fetch(url, {
       redirect: 'manual',
       signal: AbortSignal.timeout(5000)

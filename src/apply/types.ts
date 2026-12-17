@@ -10,7 +10,7 @@ export interface ApplyEnv {
   readonly context: {
     readonly ssh: SshRunner;
     readonly fetch: typeof fetch;
-    readonly now: () => Date;
+    readonly now: () => Temporal.Instant;
   };
   readonly active: ActiveContext;
   /** Always open for apply and sync; `get` may leave it unset for kinds that don't need it. */

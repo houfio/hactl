@@ -217,6 +217,9 @@ test('invalid period options and windows fail before connecting', async () => {
   await Promise.all(
     [
       ['--metric', 'sum'],
+      ['--summary'],
+      ['--period', 'day', '--summary'],
+      ['--period', 'hour', '--summary', '--limit', '1'],
       ['--period', 'quarter'],
       ['--period', 'day', '--metric', 'total'],
       ['--period', 'day', '--attributes'],
@@ -230,6 +233,118 @@ test('invalid period options and windows fail before connecting', async () => {
   );
   assert.deepEqual(ha.urls, []);
 });
+
+const summary = ['history', 'meter:import', '--period', 'hour', '--summary'];
+test('hourly summaries count intervals, preserve zeros and never backfill latest fields', async () => {
+  const { run, ha } = await setup();
+  const now = Temporal.Instant.from('2026-01-01T06:15Z');
+  const at = (h: number) =>
+    now.round({ smallestUnit: 'hour', roundingMode: 'floor' }).subtract({ hours: 6 - h })
+      .epochMilliseconds;
+  const row = (h: number) => ({ start: at(h), end: at(h + 1) });
+  const final = { ...row(4), state: 0, sum: 0, change: null };
+  ha.results[samples] = {
+    'meter:import': [final, { ...row(1), state: 1, change: 3, sum: 9 }, final]
+  };
+  const args = [
+    'history',
+    'meter:import',
+    'sensor.wind',
+    'meter:import',
+    '--summary',
+    '--period',
+    'hour',
+    '--since',
+    '2026-01-01T00:00Z',
+    '--until',
+    '2026-01-01T09:00Z',
+    '--metric',
+    'state',
+    '--metric',
+    'sum',
+    '--metric',
+    'change'
+  ];
+  const result = await run(args, undefined, { now });
+  assert.equal(result.exitCode, 0, result.stderr);
+  const [a, b, ...rest] = JSON.parse(result.stdout);
+  const stamp = (n: number) => `2026-01-01T0${n}:00:00.000Z`;
+  assert.deepEqual(a, {
+    id: 'meter:import',
+    unit: 'kWh',
+    storedUnit: 'Wh',
+    first: stamp(1),
+    last: stamp(4),
+    latest: { sum: 0, state: 0 },
+    start: stamp(0),
+    end: stamp(9),
+    expected: 6,
+    recorded: 2,
+    missing: 4,
+    missingMetrics: { change: 1 },
+    gaps: [
+      { start: stamp(0), end: stamp(1) },
+      { start: stamp(2), end: stamp(4) },
+      { start: stamp(5), end: stamp(6) }
+    ],
+    excluded: [
+      { start: stamp(6), end: stamp(7), reason: 'open' },
+      { start: stamp(7), end: stamp(9), reason: 'future' }
+    ]
+  });
+  assert.deepEqual(rest, []);
+  assert.equal(b.id, 'sensor.wind');
+  assert.equal(b.missing, 6);
+  assert.deepEqual(b.gaps, [{ start: stamp(0), end: stamp(6) }]);
+  assert.ok(!('first' in b || 'last' in b || 'latest' in b));
+  assert.deepEqual(
+    ha.sent.map((m) => m['type']),
+    ['auth', metadata, samples]
+  );
+});
+
+test('summary rejects malformed intervals, conflicting samples and unavailable Recorder', async () => {
+  const { ha, run } = await setup();
+  const now = Temporal.Instant.from('1970-01-01T01:00Z');
+  const row = { start: 0, end: 3600000, sum: 1 };
+  for (const bad of [
+    { ...row, sum: 2 },
+    { ...row, end: 1 },
+    { ...row, start: 1, end: 3600001 }
+  ]) {
+    ha.results[samples] = { 'meter:import': [row, bad] };
+    // eslint-disable-next-line no-await-in-loop -- Replace the fixture between calls.
+    const res = await run(summary, undefined, { now });
+    assert.match(res.stderr, /ha_error:/);
+    assert.equal(res.stdout, '');
+  }
+  ha.failures[samples] = { code: 'unknown_command', message: 'Unknown command' };
+  assert.match((await run(summary)).stderr, /ha_error:/);
+  ha.results[metadata] = [];
+  assert.match((await run(summary)).stderr, /not_found:/);
+});
+
+for (const [date, zone, hours] of [
+  ['2026-03-30', 'Europe/Vienna', 23],
+  ['2026-10-26', 'Europe/Vienna', 25],
+  ['2026-04-01', 'Asia/Kathmandu', 23]
+] as const) {
+  test(`HA calendar ${zone} before ${date} contains ${hours} complete Recorder hours`, async () => {
+    const { ha, run } = await setup();
+    ha.results['get_config'] = { time_zone: zone };
+    ha.results[samples] = {};
+    const now = Temporal.Instant.from(`${date}T12:00Z`);
+    const result = await run([...summary, '--since', 'yesterday', '--until', 'today'], undefined, {
+      now
+    });
+    const [report] = JSON.parse(result.stdout);
+    assert.equal(report.expected, hours);
+    assert.equal(report.missing, hours);
+    assert.equal(report.excluded.length, zone === 'Asia/Kathmandu' ? 2 : 0);
+    assert.equal(ha.sent.at(-1)?.['start_time'], report.start);
+    assert.equal(ha.sent.at(-1)?.['end_time'], report.end);
+  });
+}
 
 test('all native periods accept repeated metrics and send HA names once', async () => {
   await Promise.all(
@@ -275,7 +390,14 @@ test('mixed series use one window and preserve request order, HA change, and emp
   const start = '2026-03-28T23:00:00.000Z';
   const end = '2026-03-29T22:00:00.000Z';
   ha.results[samples] = {
-    'meter:import': [{ start: Date.parse(start), end: Date.parse(end), sum: 150, change: 0 }]
+    'meter:import': [
+      {
+        start: Temporal.Instant.from(start).epochMilliseconds,
+        end: Temporal.Instant.from(end).epochMilliseconds,
+        sum: 150,
+        change: 0
+      }
+    ]
   };
   const ids = ['meter:import', 'sensor.wind'];
   const result = await run([

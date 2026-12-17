@@ -50,7 +50,7 @@ async function environment() {
       connect: ha.connect,
       fetch: fetch.fetch,
       ssh: ssh.run,
-      now: () => new Date()
+      now: () => Temporal.Now.instant()
     }
   };
 }

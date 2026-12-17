@@ -14,6 +14,7 @@ export function addLogbookCommand(parent: Command, ctx: HactlContext) {
         notice: `Defaults to the last hour. For continuous sensor values, use hactl history.`,
         examples: [
           `hactl logbook`,
+          `hactl logbook --since yesterday --until today`,
           `hactl logbook --entity light.kitchen --since 24h`,
           `hactl logbook --device thermostat --limit 20`,
           `hactl logbook --event-context 01JR8YV3X5K9F2M7N1QWERTYUI`

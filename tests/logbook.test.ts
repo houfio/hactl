@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { haFixtures, setup as baseSetup } from './helpers.ts';
 
 const fixtures = await haFixtures();
-const now = new Date('2026-01-01T09:00:00.000Z');
+const now = Temporal.Instant.from('2026-01-01T09:00:00.000Z');
 
 const entries = [
   {

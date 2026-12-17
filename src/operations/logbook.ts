@@ -71,7 +71,10 @@ function mapEntry(entry: typeof logbookEntry.infer): Record<string, unknown> {
   });
 }
 
-export async function logbook(deps: ConnectionEnv & { now: () => Date }, flags: LogbookFlags) {
+export async function logbook(
+  deps: ConnectionEnv & { now: () => Temporal.Instant },
+  flags: LogbookFlags
+) {
   const result = await readRecorder(deps, flags, logbookEvents, {
     command: 'logbook/get_events',
     timeoutHint:
@@ -79,7 +82,7 @@ export async function logbook(deps: ConnectionEnv & { now: () => Date }, flags: 
     parameters: { context_id: flags.eventContext }
   });
   return result
-    .map(mapEntry)
-    .sort((a, b) => String(a['time']).localeCompare(String(b['time'])))
-    .slice(flags.limit === undefined ? 0 : -flags.limit);
+    .sort((a, b) => a.when - b.when)
+    .slice(flags.limit === undefined ? 0 : -flags.limit)
+    .map(mapEntry);
 }
