@@ -1,5 +1,4 @@
 import type { ApplyPlan, previewPlan } from '../apply/apply.ts';
-import { haReader } from '../ha/http.ts';
 import type { Identity, WriteEnv } from '../kinds/kind.ts';
 import { deployedEvidence, desiredEvidence, evidenceIndex } from './evidence.ts';
 
@@ -16,8 +15,8 @@ export async function addImpact(env: WriteEnv, rows: Preview[]) {
     ({ plan }) => plan.operation === 'delete' || (plan.kind.canRename && plan.desired?.changed)
   );
   if (!removals.length) return;
-  const read = haReader(env.session);
-  const { documents, skipped } = await deployedEvidence({ ...env, read });
+  const { read } = env;
+  const { documents, skipped } = await deployedEvidence(env);
   const projected = new Map(documents.map((doc) => [key(doc), doc]));
   const surviving = new Set<string>();
   for (const {

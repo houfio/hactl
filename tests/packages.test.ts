@@ -130,6 +130,7 @@ test('reverse lookup reads packages only for deployed references and fails close
     coverage: { complete: true }
   });
   const before = calls.length;
+  assert.equal(before, 3);
   await run(['search', 'sensor.source', '--config']);
   assert.equal(calls.length, before);
   ssh.run = async () => ({ code: 5, stdout: Buffer.alloc(0), stderr: '' });
@@ -141,6 +142,27 @@ test('reverse lookup reads packages only for deployed references and fails close
     coverage: { complete: false, skipped: [{ reason: 'unsupported_layout' }] }
   });
 });
+test('package scans reuse the layout digest but reject drift before a later load', async () => {
+  const { root, folder, ssh, run, calls } = await fixture();
+  await writeFile(
+    join(folder, 'cooling.yaml'),
+    `template:\n  - sensor:\n      - state: "{{ states('sensor.outside') }}"\n`
+  );
+  const args = ['related', 'entity', 'sensor.outside', '--references'];
+  assert.partialDeepStrictEqual((await run(args)).json(), { references: [{ id: 'cooling' }] });
+  assert.equal(calls.length, 4);
+  const execute = ssh.run;
+  calls.length = 0;
+  ssh.run = async (target, cmd, input) => {
+    if (calls.length === 3)
+      await writeFile(join(root, 'configuration.yaml'), include + '# changed\n');
+    return execute(target, cmd, input);
+  };
+  const failed = await run(args);
+  assert.equal(failed.stdout, '');
+  assert.match(failed.stderr, /^conflict: Package or configuration changed/);
+});
+
 test('init preserves existing YAML, backs up once, and does not contact the runtime', async () => {
   const line = 'packages: !include_dir_named packages';
   await Promise.all(

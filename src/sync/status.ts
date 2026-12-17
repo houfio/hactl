@@ -108,13 +108,13 @@ export async function syncStatus(
       requireSshTarget(active.context);
     return withHa(
       context,
-      async ({ session }) => {
+      async ({ session, read }) => {
         const rows = [];
         /* eslint-disable no-await-in-loop -- Fail deterministically and bound HA requests. */
         for (const { kind, id: key, local } of inputs) {
           const target = syncKind(kind);
           const locked = stored?.[kind]?.[key];
-          const at = await locate({ context, active, session }, target, key, locked?.id);
+          const at = await locate({ context, active, session, read }, target, key, locked?.id);
           if (at.id !== key) {
             checkTarget(kind, at.id);
             const occupied =

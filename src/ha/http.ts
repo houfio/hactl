@@ -22,6 +22,7 @@ import {
   areaRegistry,
   configEntries,
   coreConfig,
+  dashboardList,
   deviceRegistry,
   diagnosticsList,
   entityRegistry,
@@ -29,6 +30,8 @@ import {
   floorRegistry,
   labelRegistry,
   manifests,
+  panels,
+  recoveryConfig,
   repairIssues,
   services,
   states,
@@ -245,6 +248,12 @@ export function readHa<N extends ReadName>(session: HaSession, name: N): Promise
         return send('diagnostics/list', diagnosticsList);
       case 'coreConfig':
         return send('get_config', coreConfig);
+      case 'recoveryConfig':
+        return send('get_config', recoveryConfig);
+      case 'dashboardList':
+        return send('lovelace/dashboards/list', dashboardList);
+      case 'panels':
+        return send('get_panels', panels);
     }
   })();
   return result as Promise<ReadResult<N>>;
@@ -252,7 +261,13 @@ export function readHa<N extends ReadName>(session: HaSession, name: N): Promise
 
 export type HaReader = <N extends ReadName>(name: N) => Promise<ReadResult<N>>;
 
-/** Each read is sent once per session, so parallel callers share its result. */
+/** Execution guards and read-back must never reuse an inspection snapshot. */
+export const freshReader =
+  (session: HaSession): HaReader =>
+  (name) =>
+    readHa(session, name);
+
+/** Parallel callers share a result only for the lifetime of this inspection. */
 export function haReader(session: HaSession): HaReader {
   const sent = new Map<ReadName, Promise<unknown>>();
   return <N extends ReadName>(name: N): Promise<ReadResult<N>> => {

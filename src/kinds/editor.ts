@@ -5,7 +5,7 @@ import { ConflictError, HaError, NotFoundError, UsageError } from '../core/error
 import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { mapWithLimit, isObject, text } from '../core/util.ts';
 import { compact } from '../core/util.ts';
-import { getJson, parseResult, readHa } from '../ha/http.ts';
+import { getJson, parseResult, type HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { ActiveContext } from '../local/active.ts';
 import {
@@ -35,12 +35,8 @@ function entityConfigId(
 }
 
 /** Refuses a create over a same-id YAML-defined entity. */
-async function rejectYamlCollision(
-  session: HaSession,
-  kind: ConfigKind,
-  id: string
-): Promise<void> {
-  const states = await readHa(session, 'states');
+async function rejectYamlCollision(read: HaReader, kind: ConfigKind, id: string): Promise<void> {
+  const states = await read('states');
   const matchingState = states.find(
     (state) =>
       state.entity_id.startsWith(`${kind}.`) &&
@@ -52,7 +48,7 @@ async function rejectYamlCollision(
     kind === 'script' &&
     states.some((state) => state.entity_id.startsWith('script.'))
   ) {
-    const entries = await readHa(session, 'entityRegistry');
+    const entries = await read('entityRegistry');
     const entry = registryOwners(entries, 'script').get(`script.${id}`);
     if (entry === null) throw new ConflictError(`Ambiguous script ownership for ${id}`);
     if (entry !== undefined && states.some((state) => state.entity_id === entry.entity_id)) {
@@ -303,9 +299,9 @@ const editorWrite = (
       };
     },
 
-    async check({ session }, id, operation) {
+    async check({ read }, id, operation) {
       if (operation === 'create') {
-        await rejectYamlCollision(session, kind, id);
+        await rejectYamlCollision(read, kind, id);
       }
     },
 

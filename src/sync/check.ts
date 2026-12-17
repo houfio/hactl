@@ -60,7 +60,7 @@ export async function checkWorkspace(
       await withHa(
         context,
         async ({ session, read }) => {
-          const env = { session, active, context };
+          const env = { session, active, context, read };
           const { ordered, conflicts } = await planPush(
             env,
             ops,
@@ -100,8 +100,7 @@ export async function checkWorkspace(
             );
             const has = plannedReferences(
               env,
-              ordered.flatMap((step) => (step.plan ? [step.op] : [])),
-              read
+              ordered.flatMap((step) => (step.plan ? [step.op] : []))
             );
             const possible = new Set<string>();
             const refs = ordered

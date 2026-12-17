@@ -22,8 +22,8 @@ export function getResource<F extends ListFlags, I extends { readonly id?: strin
         throw new UsageError('--config requires one ID and cannot be combined with other options');
       }
       file.checkId(id);
-      return withHa(context, async ({ active, session }) => {
-        const live = await file.read({ context, active, session }, id);
+      return withHa(context, async (ha) => {
+        const live = await file.read({ context, ...ha }, id);
         if (live.absent) throw new NotFoundError(`${name} "${id}" not found`);
         if (live.readOnly) throw new ConflictError(`${name} "${id}" is ${live.readOnly}`);
         return live.form;

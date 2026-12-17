@@ -140,6 +140,17 @@ export const diagnosticsList = type({
 }).array();
 
 export const coreConfig = type({ version: 'string', state: 'string' });
+export const recoveryConfig = type({ 'recovery_mode?': 'boolean' });
+export const dashboardList = type({
+  'id?': 'string',
+  url_path: 'string',
+  mode: "'storage' | 'yaml'",
+  'title?': 'string | null',
+  'icon?': 'string',
+  'require_admin?': 'boolean',
+  'show_in_sidebar?': 'boolean'
+}).array();
+export const panels = type({ '[string]': 'unknown' });
 
 /** The standard reads' parsed result per name. */
 export interface ReadResults {
@@ -157,6 +168,9 @@ export interface ReadResults {
   readonly repairIssues: typeof repairIssues.infer;
   readonly diagnostics: typeof diagnosticsList.infer;
   readonly coreConfig: typeof coreConfig.infer;
+  readonly recoveryConfig: typeof recoveryConfig.infer;
+  readonly dashboardList: typeof dashboardList.infer;
+  readonly panels: typeof panels.infer;
 }
 
 export type ReadName = keyof ReadResults;

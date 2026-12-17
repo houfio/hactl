@@ -4,7 +4,7 @@ import type { LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, UsageError, NotFoundError } from '../core/errors.ts';
 import { filterFlag, filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact, isObject, text } from '../core/util.ts';
-import { parseResult, readHa } from '../ha/http.ts';
+import { parseResult, type HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
 import { registryOwners } from './registry.ts';
@@ -317,18 +317,16 @@ async function listHelpers(
 }
 
 /** A removed helper's registry entry survives as a restored:true placeholder; only a live state is a helper. */
-async function liveEntities(session: HaSession): Promise<ReadonlySet<string>> {
-  const current = await readHa(session, 'states');
+async function liveEntities(read: HaReader): Promise<ReadonlySet<string>> {
+  const current = await read('states');
   return new Set(
     current.filter((state) => state.attributes['restored'] !== true).map((state) => state.entity_id)
   );
 }
 
 /** YAML helpers register the same unique_id, so the registry finds them too. */
-async function helperRegistryEntry(session: HaSession, target: HelperTarget) {
-  return registryOwners(await readHa(session, 'entityRegistry')).get(
-    `${target.domain}.${target.itemId}`
-  );
+async function helperRegistryEntry(read: HaReader, target: HelperTarget) {
+  return registryOwners(await read('entityRegistry')).get(`${target.domain}.${target.itemId}`);
 }
 
 interface HelperLive {
@@ -339,16 +337,16 @@ interface HelperLive {
 }
 
 async function readHelper(
-  session: HaSession,
+  { session, read }: GetEnv,
   target: HelperTarget
 ): Promise<LiveRead<Fields, HelperLive>> {
   const items = await storedItems(session, target.domain);
   const item = items.find((entry) => entry.id === target.itemId);
-  const registered = await helperRegistryEntry(session, target);
+  const registered = await helperRegistryEntry(read, target);
   if (item === undefined) {
     if (registered === null)
       throw new ConflictError(`Ambiguous helper ownership for ${target.domain}.${target.itemId}`);
-    if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
+    if (registered !== undefined && (await liveEntities(read)).has(registered.entity_id)) {
       return {
         absent: false,
         form: {},
@@ -407,8 +405,8 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
   canDelete: true,
   checkId: storageTarget,
 
-  async read({ session }, id) {
-    return readHelper(session, storageTarget(id));
+  async read(env, id) {
+    return readHelper(env, storageTarget(id));
   },
 
   async prepare(id, input) {
@@ -417,14 +415,14 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
     return { form: settings, write: settings, refs: [] };
   },
 
-  async check({ session }, id, operation) {
+  async check({ read }, id, operation) {
     if (operation !== 'create') {
       return;
     }
     const target = storageTarget(id);
-    const registered = await helperRegistryEntry(session, target);
+    const registered = await helperRegistryEntry(read, target);
     if (registered === null) throw new ConflictError(`Ambiguous helper ownership for ${id}`);
-    if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
+    if (registered !== undefined && (await liveEntities(read)).has(registered.entity_id)) {
       throw new ConflictError(
         `${registered.entity_id} already exists and does not belong to a stored helper`,
         'Choose another id, or remove the YAML definition.'
@@ -440,7 +438,8 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
     return { diff: paths };
   },
 
-  async write({ session }, id, desired, live) {
+  async write(env, id, desired, live) {
+    const { session } = env;
     const target = storageTarget(id);
     if (desired === undefined) {
       // planApply only plans deletes of present items.
@@ -471,7 +470,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
       `${target.domain}/create`
     );
     if (created.id !== target.itemId) {
-      const live2 = await readHelper(session, {
+      const live2 = await readHelper(env, {
         domain: target.domain,
         itemId: created.id
       });
@@ -543,7 +542,7 @@ The inventory needs access to helper collections. A failed required read fails t
     one: async (env, id) => {
       const target = parseHelperId(id);
       if (!target) return undefined;
-      const live = await readHelper(env.session, target);
+      const live = await readHelper(env, target);
       if (live.absent) throw new NotFoundError(`helper "${id}" does not exist`);
       const summary = {
         id,

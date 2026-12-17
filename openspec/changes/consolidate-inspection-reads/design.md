@@ -61,6 +61,12 @@ test deltas separately.
 
 ## Risks / Trade-offs
 
+Keep one guarded read per file. The single-file fixture takes three SSH calls
+and the two-file fixture takes four. Batching the loads alone saves nothing
+for one file and one call for two, while the buffered SSH runner would need
+aggregate size enforcement, framing and per-file validation. The simpler
+approach meets the budget and rejects a layout change between file reads.
+
 - A stale reader can mask a conflict. Test remote edits, newly occupied IDs
   and incorrect read-back between phases, including with force.
 - Fewer reads can change error surfaces. Test missing and malformed responses,

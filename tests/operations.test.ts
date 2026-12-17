@@ -158,9 +158,9 @@ test('push planning resolves new references and puts missing items in reverse or
   const { context, store } = await environment();
   store.configs.set('script:old', { alias: 'Old', sequence: [] });
   store.configs.set('automation:old', { id: 'old', alias: 'Old', triggers: [], actions: [] });
-  const plan = await withHa(context, async ({ session, active }) =>
+  const plan = await withHa(context, async (ha) =>
     planPush(
-      { context, active, session },
+      { context, ...ha },
       [
         { type: 'missing', kind: 'script', id: 'old' },
         { type: 'missing', kind: 'automation', id: 'old' },

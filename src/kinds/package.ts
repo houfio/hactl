@@ -258,11 +258,11 @@ printf '%s' "$backup"`
   };
 }
 
-async function readPackage(env: ApplyEnv, id: string) {
+async function readPackage(env: ApplyEnv, id: string, guard?: string) {
   checkId(id);
   const bytes = await remote(
     env,
-    `${await directory(env)}
+    `${guard ?? (await directory(env))}
 if [ ! -e ${id}.yaml ]; then printf '0'; exit 0; fi
 [ "$(wc -c < ${id}.yaml)" -le ${maxBytes} ] || exit 5
 printf '1'
@@ -285,8 +285,12 @@ function sourceText(data: Buffer) {
   }
 }
 
-async function livePackage(env: ApplyEnv, id: string): Promise<LiveRead<string, string>> {
-  const item = await readPackage(env, id);
+async function livePackage(
+  env: ApplyEnv,
+  id: string,
+  guard?: string
+): Promise<LiveRead<string, string>> {
+  const item = await readPackage(env, id, guard);
   if (!item) return { absent: true };
   const source = sourceText(item.data);
   return { absent: false, form: source, raw: source, hash: item.metadata.hash };
@@ -344,10 +348,11 @@ const activation =
   'Changes report restartRequired: true. Verification checks the file only. Run hactl check --strict before a separate hactl restart.';
 
 const inventory = async (env: ApplyEnv) => {
-  const data = await remote(env, `listing=yes\n${await directory(env)}`);
+  const guard = await directory(env);
+  const data = await remote(env, `listing=yes\n${guard}`);
   const ids = data.toString().split('\n').filter(Boolean);
   if (!ids.every(validId)) throw layoutError();
-  return ids.sort().map((id) => ({ id }));
+  return { guard, items: ids.sort().map((id) => ({ id })) };
 };
 
 const sourceDocuments = {
@@ -415,11 +420,12 @@ const sourceDocuments = {
   async list(env: GetEnv) {
     if (!env.active.context.ssh) return 'ssh_not_configured';
     try {
-      return (await inventory(env)).map(({ id }) => ({
+      const { items, guard } = await inventory(env);
+      return items.map(({ id }) => ({
         id,
         file: `packages/${id}.yaml`,
         async load() {
-          const item = await readPackage(env, id);
+          const item = await readPackage(env, id, guard);
           if (!item) throw new ConflictError(`Package "${id}" disappeared during scan`);
           return item.data;
         }
@@ -451,7 +457,7 @@ export const packageKind = defineKind({
         throw new UsageError('--source requires one package ID');
       if (id !== undefined) checkId(id);
     },
-    list: inventory,
+    list: async (env) => (await inventory(env)).items,
     summary: ['id'],
     one: async (env, id, flags) => {
       const item = await readPackage(env, id);
@@ -478,11 +484,13 @@ ${activation} On warnings or errors, preview and reapply known-good source or re
   },
   sync: {
     deferredCheck: 'package_activation',
-    inventory: async (env: GetEnv) =>
-      (await inventory(env)).map(({ id }) => ({
+    inventory: async (env: GetEnv) => {
+      const { items, guard } = await inventory(env);
+      return items.map(({ id }) => ({
         id,
-        verify: async () => !(await packageWrite.read(env, id)).absent
-      })),
+        verify: async () => !(await livePackage(env, id, guard)).absent
+      }));
+    },
     folder: 'packages',
     order: 12,
     representation: `Exact UTF-8 source without a generated header. Comments and line endings count. ${layout} ${activation}`,

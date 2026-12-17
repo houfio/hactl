@@ -8,7 +8,7 @@ import {
   TimeoutError,
   UnreachableError
 } from '../core/errors.ts';
-import { withHa } from '../ha/http.ts';
+import { freshReader, withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
@@ -42,8 +42,8 @@ export async function syncPush(
 
     return withHa(
       context,
-      async ({ session }) => {
-        const env: WriteEnv = { context, active, session };
+      async ({ session, read }) => {
+        const env: WriteEnv = { context, active, session, read };
         const plan = await planPush(env, ops, lock);
         if (flags.dryRun) {
           const preview = await previewPush(env, plan, flags.references);
@@ -74,7 +74,14 @@ export async function syncPush(
         }
 
         validatePlans(checks, flags.allowUnknownRefs);
-        return executePush(env, workspace, lock, ordered, checkLocal, flags.allowUnknownRefs);
+        return executePush(
+          { ...env, read: freshReader(session) },
+          workspace,
+          lock,
+          ordered,
+          checkLocal,
+          flags.allowUnknownRefs
+        );
       },
       active
     );
@@ -151,9 +158,7 @@ async function executePush(
         // fails here like any other write.
         const ready =
           step.type === 'deferred'
-            ? await planApply(env, step.plan.kind, false, op.id, step.input, {
-                hasReference: step.hasReference
-              })
+            ? await planApply(env, step.plan.kind, false, op.id, step.input)
             : step.plan;
         if (step.type === 'deferred') {
           validatePlans([ready], allowUnknownRefs);

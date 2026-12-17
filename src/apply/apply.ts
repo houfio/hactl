@@ -7,7 +7,7 @@ import {
   UsageError
 } from '../core/errors.ts';
 import { compact } from '../core/util.ts';
-import { withHa } from '../ha/http.ts';
+import { freshReader, withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import {
   applicableKinds,
@@ -157,7 +157,10 @@ export async function planApply(
   const issues =
     options.deferReferences || desired === undefined || desired.refs.length === 0
       ? []
-      : await unknownRefs(desired.refs, options.hasReference ?? liveReferences(env.session));
+      : await unknownRefs(
+          desired.refs,
+          options.hasReference ?? liveReferences(env.session, env.read)
+        );
   const operation: ApplyOperation =
     desired === undefined
       ? 'delete'
@@ -250,7 +253,11 @@ async function writeItem(
       verified: true
     });
   }
-  const { id: writtenId, back, extras } = await commitPlan(env, plan);
+  const {
+    id: writtenId,
+    back,
+    extras
+  } = await commitPlan({ ...env, read: freshReader(env.session) }, plan);
   return compact({
     operation,
     kind: kind.name,
@@ -314,7 +321,7 @@ export async function runWrite(
   }
   return withHa(
     context,
-    async ({ session }) => writeItem({ context, active, session }, kind, flags, id, input),
+    async (ha) => writeItem({ context, ...ha }, kind, flags, id, input),
     active
   );
 }

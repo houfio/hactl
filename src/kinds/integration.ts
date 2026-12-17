@@ -17,7 +17,7 @@ import {
   type ListFlags
 } from '../core/list.ts';
 import { byId, compact, flag } from '../core/util.ts';
-import { getDiagnostics, getJson, parseResult, readHa } from '../ha/http.ts';
+import { getDiagnostics, getJson, parseResult, type HaReader } from '../ha/http.ts';
 import type { configEntries } from '../ha/schemas.ts';
 import { nullableText } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
@@ -120,11 +120,8 @@ interface Impact {
   readonly unlinkedDevices: readonly string[];
 }
 
-async function impactOf(session: HaSession, id: string): Promise<Impact> {
-  const [entities, devices] = await Promise.all([
-    readHa(session, 'entityRegistry'),
-    readHa(session, 'deviceRegistry')
-  ]);
+async function impactOf(read: HaReader, id: string): Promise<Impact> {
+  const [entities, devices] = await Promise.all([read('entityRegistry'), read('deviceRegistry')]);
   return {
     removedEntities: entities
       .filter((entity) => entity.config_entry_id === id)
@@ -165,8 +162,8 @@ const integrationWrite = {
 
   read: readEntry,
 
-  async diff({ session }, _id, live) {
-    const impact = await impactOf(session, live.absent ? '' : live.raw.entry_id);
+  async diff({ read }, _id, live) {
+    const impact = await impactOf(read, live.absent ? '' : live.raw.entry_id);
     const entry = live.absent ? undefined : live.raw;
     return {
       diff: {

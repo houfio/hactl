@@ -1,4 +1,3 @@
-import { type } from 'arktype';
 import { configHash, referencesOf, type ReferenceRule } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
 import {
@@ -11,28 +10,9 @@ import {
 import { filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { compact } from '../core/util.ts';
 import { isObject } from '../core/util.ts';
-import { parseResult } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { entityReference } from './entity.ts';
 import { defineKind, type HaEnv, type WriteEnv, type WriteMethods } from './kind.ts';
-
-const dashboardEntrySchema = type({
-  'id?': 'string',
-  url_path: 'string',
-  mode: "'storage' | 'yaml'",
-  'title?': 'string | null',
-  'icon?': 'string',
-  'require_admin?': 'boolean',
-  'show_in_sidebar?': 'boolean'
-});
-
-const dashboardListSchema = dashboardEntrySchema.array();
-
-const panelsSchema = type({ '[string]': 'unknown' });
-
-const recoveryConfigSchema = type({
-  'recovery_mode?': 'boolean'
-});
 
 interface DashboardSummary {
   readonly id: string;
@@ -73,9 +53,15 @@ type DashboardReadResult =
       readonly hash: string;
     };
 
-async function listDashboards(session: HaSession): Promise<DashboardSummary[]> {
-  const raw = await session.send('lovelace/dashboards/list');
-  const entries = parseResult(dashboardListSchema, raw, 'lovelace/dashboards/list');
+async function dashboards({ read }: HaEnv): Promise<DashboardSummary[]> {
+  // HA hides stored dashboard bodies in recovery mode.
+  if ((await read('recoveryConfig')).recovery_mode) {
+    throw new HaError(
+      'Home Assistant is in recovery mode, where stored dashboard bodies are hidden',
+      'Exit recovery mode before reading or editing dashboard bodies.'
+    );
+  }
+  const entries = await read('dashboardList');
   return entries
     .map((entry) =>
       compact({
@@ -91,26 +77,11 @@ async function listDashboards(session: HaSession): Promise<DashboardSummary[]> {
     .sort((a, b) => a.id.localeCompare(b.id));
 }
 
-/** HA hides stored dashboard bodies in recovery mode. */
-async function assertNotRecoveryMode(session: HaSession): Promise<void> {
-  const config = parseResult(recoveryConfigSchema, await session.send('get_config'), 'get_config');
-  if (config.recovery_mode === true) {
-    throw new HaError(
-      'Home Assistant is in recovery mode, where stored dashboard bodies are hidden',
-      'Exit recovery mode before reading or editing dashboard bodies.'
-    );
-  }
-}
-
 /** Only HA's exact `config_not_found` on a storage dashboard establishes a missing body. */
 async function readDashboardBody(
   session: HaSession,
-  dashboard: DashboardSummary,
-  checkRecovery = true
+  dashboard: DashboardSummary
 ): Promise<DashboardReadResult> {
-  if (checkRecovery) {
-    await assertNotRecoveryMode(session);
-  }
   try {
     // force: true bypasses HA's root-mtime YAML cache so edits to !include'd files are read.
     const raw = await session.send('lovelace/config', {
@@ -134,12 +105,6 @@ async function readDashboardBody(
     }
     throw error;
   }
-}
-
-/** get_panels covers every served URL path, including built-in panels and YAML-mode dashboards. */
-async function panels(session: HaSession): Promise<ReadonlySet<string>> {
-  const raw = await session.send('get_panels');
-  return new Set(Object.keys(parseResult(panelsSchema, raw, 'get_panels')));
 }
 
 const isMetaSame = (a: DashboardMeta, b: DashboardMeta): boolean =>
@@ -201,13 +166,12 @@ const dashboardRead = async (
   env: WriteEnv,
   id: string
 ): Promise<LiveRead<Record<string, unknown>, DashboardLive>> => {
-  await assertNotRecoveryMode(env.session);
-  const entries = await listDashboards(env.session);
+  const entries = await dashboards(env);
   const dashboard = entries.find((item) => item.id === id);
   if (dashboard === undefined) {
     return { absent: true } as const;
   }
-  const read = await readDashboardBody(env.session, dashboard, false);
+  const read = await readDashboardBody(env.session, dashboard);
   const data: DashboardData = {
     meta: metaOf(dashboard),
     body: read.absent ? null : read.body
@@ -281,7 +245,7 @@ const dashboardWrite: WriteMethods<
     };
   },
 
-  async check({ session }, id, operation, _live, desired) {
+  async check({ read }, id, operation, _live, desired) {
     if (operation !== 'create' || desired === undefined) {
       return;
     }
@@ -292,7 +256,7 @@ const dashboardWrite: WriteMethods<
     if (!id.includes('-')) {
       throw new UsageError(`dashboard URL path "${id}" must contain a hyphen`);
     }
-    if ((await panels(session)).has(id)) {
+    if (Object.hasOwn(await read('panels'), id)) {
       throw new ConflictError(
         `Home Assistant already serves a panel at "${id}"`,
         'Choose a different URL path, or remove the panel that owns it.'
@@ -355,18 +319,13 @@ const dashboardWrite: WriteMethods<
 };
 
 const dashboardSearch = (row: DashboardSummary) => ({ id: row.id, name: row.title, texts: [] });
-async function dashboards({ session }: HaEnv) {
-  await assertNotRecoveryMode(session);
-  return listDashboards(session);
-}
-
 async function storedDashboards(env: HaEnv) {
   return (await dashboards(env))
     .filter((entry) => entry.mode === 'storage')
     .map((entry) =>
       Object.assign(dashboardSearch(entry), {
         async load() {
-          const read = await readDashboardBody(env.session, entry, false);
+          const read = await readDashboardBody(env.session, entry);
           return read.absent ? null : read.body;
         }
       })

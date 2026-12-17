@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigError, ConflictError, HactlError, NotFoundError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
-import { withHa, type Ha } from '../ha/http.ts';
+import { freshReader, withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
@@ -182,8 +182,8 @@ export async function syncPull(
     const removedPaths = new Set<string>();
     await withHa(
       context,
-      async ({ session, read }: Ha) => {
-        const env = { context, active, session, read };
+      async ({ session, read }) => {
+        const env = { context, active, session, read: dryRun ? read : freshReader(session) };
         /* eslint-disable no-await-in-loop -- Project each change before deciding the next. */
         for (const target of targets) {
           let result: Preview | undefined;

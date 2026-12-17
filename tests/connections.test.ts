@@ -12,7 +12,7 @@ import {
   UnauthorizedError,
   UnreachableError
 } from '../src/core/errors.ts';
-import { getConfig, getJson } from '../src/ha/http.ts';
+import { getConfig, getJson, haReader } from '../src/ha/http.ts';
 import { createSshRunner, requireSshTarget, runRemote, shellQuote } from '../src/ha/ssh.ts';
 import { openHa } from '../src/ha/websocket.ts';
 import type { ActiveContext } from '../src/local/active.ts';
@@ -31,6 +31,31 @@ import {
 } from './helpers.ts';
 
 const token = new Secret('abc.def.ghi');
+
+test('inspection shares pending reads but not filters, failures across inspections or later snapshots', async () => {
+  const { ha } = await setup();
+  const session = await openHa(ha.connect, active());
+  try {
+    const read = haReader(session);
+    ha.results['config_entries/get'] = [];
+    await Promise.all([read('configEntries'), read('configEntries'), read('helperEntries')]);
+    assert.deepEqual(
+      ha.sent.filter((m) => m['type'] === 'config_entries/get').map((m) => m['type_filter']),
+      [undefined, ['helper']]
+    );
+    ha.failures['config/device_registry/list'] = 'denied';
+    await Promise.all([
+      assert.rejects(read('deviceRegistry'), HaError),
+      assert.rejects(read('deviceRegistry'), HaError)
+    ]);
+    assert.equal(ha.sent.filter((m) => m['type'] === 'config/device_registry/list').length, 1);
+    delete ha.failures['config/device_registry/list'];
+    ha.results['config/device_registry/list'] = [{ id: 'new' }];
+    assert.deepEqual(await haReader(session)('deviceRegistry'), [{ id: 'new' }]);
+  } finally {
+    session.close();
+  }
+});
 const context = (url = 'https://ha.example/'): ContextDefinition => ({
   name: 'home-b',
   url,

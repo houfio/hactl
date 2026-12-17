@@ -15,12 +15,10 @@ import type { EvidenceDocument } from '../local/evidence.ts';
 /** The env write specs run in: apply and sync always open a session. */
 export interface WriteEnv extends ApplyEnv {
   readonly session: HaSession;
-}
-
-/** The env `get` hooks run in: WriteEnv plus the session's cached reads. */
-export interface GetEnv extends WriteEnv {
   readonly read: HaReader;
 }
+
+export type GetEnv = WriteEnv;
 
 /** The session an engine opened plus its cached reads. */
 export interface HaEnv {

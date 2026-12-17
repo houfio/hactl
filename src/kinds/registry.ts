@@ -10,7 +10,7 @@ import {
   UsageError
 } from '../core/errors.ts';
 import { compact, text } from '../core/util.ts';
-import { parseResult, readHa } from '../ha/http.ts';
+import { parseResult, type HaReader } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
 import type { ReadResults } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
@@ -92,8 +92,8 @@ export function checkRegistryFilter(
     throw new NotFoundError(`${kind} "${id}" does not exist`);
 }
 
-const listOf = (session: HaSession, kind: RegistryKind): Promise<readonly RawRecord[]> =>
-  readHa(session, `${kind}Registry`);
+const listOf = (read: HaReader, kind: RegistryKind): Promise<readonly RawRecord[]> =>
+  read(`${kind}Registry`);
 
 function entityFileInput(input: Record<string, unknown>, path: string) {
   if ('entityId' in input) {
@@ -107,8 +107,8 @@ function entityFileInput(input: Record<string, unknown>, path: string) {
 
 const entityTracking = {
   stableId: (live: PresentLive): string => String((live.raw as RawRecord)['id']),
-  currentId: async ({ session }: WriteEnv, stableId: string) => {
-    const entry = (await listOf(session, 'entity')).find((item) => item['id'] === stableId);
+  currentId: async ({ read }: WriteEnv, stableId: string) => {
+    const entry = (await listOf(read, 'entity')).find((item) => item['id'] === stableId);
     const entityId = entry?.['entity_id'];
     return typeof entityId === 'string' ? entityId : undefined;
   }
@@ -412,11 +412,11 @@ export const registryWrite = (
     }
   },
 
-  async read({ session }, id) {
+  async read({ session, read }, id) {
     const record =
       kind === 'entity'
         ? await getEntityRecord(session, id)
-        : (await listOf(session, kind)).find((item) => item[idField(kind)] === id);
+        : (await listOf(read, kind)).find((item) => item[idField(kind)] === id);
     if (record === undefined) {
       return { absent: true };
     }
@@ -428,14 +428,14 @@ export const registryWrite = (
     return prepareRegistry(kind, id, input, live);
   },
 
-  async check({ session }, id, operation, live, desired) {
+  async check({ read }, id, operation, live, desired) {
     if (operation === 'delete' && kind === 'entity') {
-      await checkEntityDelete(session, id, live);
+      await checkEntityDelete(read, id, live);
       return;
     }
     if (operation === 'create' && desired !== undefined) {
       const name = desired.form['name'];
-      const records = await listOf(session, kind);
+      const records = await listOf(read, kind);
       const clash = records.find((record) => {
         const recordName = record['name'];
         return (
@@ -454,12 +454,12 @@ export const registryWrite = (
     if (operation === 'update' && kind === 'entity' && desired !== undefined) {
       const { newEntityId } = desired.write;
       if (newEntityId !== undefined) {
-        await checkEntityRename(session, id, newEntityId, live);
+        await checkEntityRename(read, id, newEntityId, live);
       }
     }
   },
 
-  async diff({ session }, id, live, desired) {
+  async diff({ session, read }, id, live, desired) {
     const paths = formDiff(live.absent ? {} : live.form, desired?.form ?? {});
     if (desired !== undefined || kind === 'device') {
       return { diff: paths };
@@ -470,7 +470,7 @@ export const registryWrite = (
       affected = Object.fromEntries(Object.entries(related).filter(([, ids]) => ids.length > 0));
     } else {
       const { kinds, matches } = dependents[kind];
-      const lists = await Promise.all(kinds.map((dependent) => listOf(session, dependent)));
+      const lists = await Promise.all(kinds.map((dependent) => listOf(read, dependent)));
       for (const [index, dependent] of kinds.entries()) {
         const ids = lists[index]!.filter((record) => matches(record, id))
           .map((record) => String(record[idField(dependent)]))
@@ -515,19 +515,19 @@ export const registryWrite = (
 
 /** The orphan rule: only a restored, unprovided or plain-state-less entity may be deleted. */
 async function checkEntityDelete(
-  session: HaSession,
+  read: HaReader,
   id: string,
   live: LiveRead<Record<string, unknown>, RawRecord>
 ): Promise<void> {
   const record = live.absent ? undefined : live.raw;
-  const states = await readHa(session, 'states');
+  const states = await read('states');
   const liveState = states.find((state) => state['entity_id'] === id);
   let orphan = liveState !== undefined && liveState['attributes']['restored'] === true;
   let uncertain = false;
   if (liveState === undefined && record !== undefined) {
     const configEntryId = record['config_entry_id'];
     if (typeof configEntryId === 'string' && configEntryId !== '') {
-      const entries = await readHa(session, 'configEntries');
+      const entries = await read('configEntries');
       const providing = entries.find((entry) => entry.entry_id === configEntryId);
       orphan = providing === undefined || providing.state !== 'loaded';
     } else if (record['disabled_by'] == null) {
@@ -552,7 +552,7 @@ async function checkEntityDelete(
 
 /** A rename is refused when another domain, registry entry or live state owns the new ID. */
 async function checkEntityRename(
-  session: HaSession,
+  read: HaReader,
   id: string,
   newEntityId: string,
   live: LiveRead<Record<string, unknown>, RawRecord>
@@ -563,10 +563,7 @@ async function checkEntityRename(
     throw check(`has a different domain than "${id}"`);
   }
   const record = live.absent ? undefined : live.raw;
-  const [entities, states] = await Promise.all([
-    listOf(session, 'entity'),
-    readHa(session, 'states')
-  ]);
+  const [entities, states] = await Promise.all([listOf(read, 'entity'), read('states')]);
   if (entities.some((e) => e['entity_id'] === newEntityId && e['id'] !== record?.['id'])) {
     throw check('is already registered to another entity');
   }

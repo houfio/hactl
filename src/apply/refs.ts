@@ -1,4 +1,4 @@
-import { haReader } from '../ha/http.ts';
+import type { HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { kinds } from '../kinds/index.ts';
 import type { Reference } from './store.ts';
@@ -8,7 +8,7 @@ export type ReferenceLookup = (kind: string, id: string) => Promise<boolean>;
 const sources = new Map(kinds.map((kind) => [kind.name, kind.reference]));
 
 /** Share reads across documents without requiring optional integrations for unrelated fields. */
-export function liveReferences(session: HaSession, read = haReader(session)): ReferenceLookup {
+export function liveReferences(session: HaSession, read: HaReader): ReferenceLookup {
   const cache = new Map<string, Promise<ReadonlySet<string>>>();
   return async (kind, id) => {
     let ids = cache.get(kind);
