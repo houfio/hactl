@@ -1,9 +1,11 @@
 import { isMap, isScalar, parseDocument, visit } from 'yaml';
+import { referencesOf, type ReferenceRule } from '../apply/store.ts';
 import type { ApplyEnv, LiveRead } from '../apply/types.ts';
 import { ConfigError, ConflictError, HaError, NotFoundError, UsageError } from '../core/errors.ts';
 import type { ListFlags } from '../core/list.ts';
-import { sha256 } from '../core/util.ts';
+import { isObject, sha256 } from '../core/util.ts';
 import { configRoot, configScope, remoteCommand, runRemote } from '../ha/ssh.ts';
+import { inspectYaml } from '../local/evidence.ts';
 import { scrubText } from '../local/secret.ts';
 import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
 
@@ -19,8 +21,9 @@ function checkId(id: string) {
     );
 }
 
+class UnsupportedLayout extends ConfigError {}
 function layoutError() {
-  return new ConfigError(
+  return new UnsupportedLayout(
     'Unsupported package layout',
     `${layout} Preview setup with hactl init packages --dry-run.`
   );
@@ -94,7 +97,7 @@ const haTags = [
   '!include_dir_merge_list'
 ].map((tag) => ({ tag, resolve: (value: string) => value }));
 
-function parseSource(bytes: Buffer) {
+function packageDocument(bytes: Buffer) {
   if (bytes.length > maxBytes) throw new UsageError(`Package source exceeds ${maxBytes} bytes`);
   try {
     const source = decode(bytes);
@@ -117,7 +120,7 @@ function parseSource(bytes: Buffer) {
       }
     });
     doc.toJS({ maxAliasCount: 50 });
-    return source;
+    return { source, doc };
   } catch {
     throw new UsageError(
       'Expected one UTF-8 YAML mapping with unique keys, valid HA tags and bounded nesting'
@@ -347,8 +350,86 @@ const inventory = async (env: ApplyEnv) => {
   return ids.sort().map((id) => ({ id }));
 };
 
+const sourceDocuments = {
+  potentialProviders(body: unknown) {
+    if (!isObject(body)) return [];
+    const ids: string[] = [];
+    for (const [section, value] of Object.entries(body)) {
+      const domain = section.split(' ')[0];
+      if (
+        domain &&
+        /^(input_(boolean|button|datetime|number|select|text)|counter|timer|script|group|utility_meter)$/.test(
+          domain
+        ) &&
+        isObject(value)
+      ) {
+        for (const key of Object.keys(value)) ids.push(`${domain}.${key}`);
+      }
+      if (domain === 'template')
+        for (const group of Array.isArray(value) ? value : [value]) {
+          if (!isObject(group)) continue;
+          for (const [platform, entries] of Object.entries(group)) {
+            for (const entry of Array.isArray(entries) ? entries : [entries]) {
+              if (!isObject(entry)) continue;
+              const explicit = entry['default_entity_id'],
+                name = entry['name'];
+              if (typeof explicit === 'string') ids.push(explicit);
+              else if (typeof name === 'string' && /^[a-z0-9 _-]+$/i.test(name))
+                ids.push(`${platform}.${name.trim().toLowerCase().replace(/[ -]+/g, '_')}`);
+            }
+          }
+        }
+    }
+    return ids.map((id) => ({ kind: 'entity', id }));
+  },
+  inspect(bytes: Buffer) {
+    const { source, doc } = packageDocument(bytes);
+    const result = inspectYaml(source, doc);
+    if (isObject(result.body))
+      for (const key of Object.keys(result.body)) {
+        if (!/^(automation|script|scene|template)(?: |$)/.test(key)) {
+          result.skipped.push({ path: key, reason: 'unsupported_section' });
+        }
+      }
+    return result;
+  },
+  references(body: unknown, rules: Readonly<Record<string, ReferenceRule>>) {
+    if (!isObject(body)) return [];
+    return Object.entries(body).flatMap(([key, value]) => {
+      if (!/^(automation|script|scene|template)(?: |$)/.test(key)) return [];
+      const refs = referencesOf(value, rules, key);
+      if (/^scene(?: |$)/.test(key) && Array.isArray(value))
+        value.forEach((scene, i) => {
+          if (isObject(scene) && isObject(scene['entities'])) {
+            for (const ref of referencesOf({ entity_id: Object.keys(scene['entities']) }, rules))
+              refs.push({ ...ref, path: `${key}[${i}].entities.${ref.id}` });
+          }
+        });
+      return refs;
+    });
+  },
+  async list(env: GetEnv) {
+    if (!env.active.context.ssh) return 'ssh_not_configured';
+    try {
+      return (await inventory(env)).map(({ id }) => ({
+        id,
+        file: `packages/${id}.yaml`,
+        async load() {
+          const item = await readPackage(env, id);
+          if (!item) throw new ConflictError(`Package "${id}" disappeared during scan`);
+          return item.data;
+        }
+      }));
+    } catch (error) {
+      if (error instanceof UnsupportedLayout) return 'unsupported_layout';
+      throw error;
+    }
+  }
+};
+
 export const packageKind = defineKind({
   name: 'package',
+  sourceDocuments,
   get: {
     ssh: true,
     brief: 'List YAML packages or inspect one source file',
@@ -381,7 +462,7 @@ export const packageKind = defineKind({
   write: {
     order: 12,
     exampleId: 'heating',
-    input: { type: 'source', parse: parseSource },
+    input: { type: 'source', parse: (bytes: Buffer) => packageDocument(bytes).source },
     usesSsh: true,
     help: `${layout} Use a lowercase slug without extension, not secrets. Export first with hactl get package heating --source > item.yaml. Keep a known-good copy.
 
@@ -392,6 +473,7 @@ ${activation} On warnings or errors, preview and reapply known-good source or re
     ...packageWrite
   },
   sync: {
+    deferredCheck: 'package_activation',
     inventory: async (env: GetEnv) =>
       (await inventory(env)).map(({ id }) => ({
         id,

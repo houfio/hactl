@@ -11,6 +11,7 @@ import {
 import { areaTexts } from './area.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
 import { checkRegistryFilter, registryEditHelp, registrySync, registryWrite } from './registry.ts';
+import { templateEvidence } from './template-evidence.ts';
 
 interface Entity {
   readonly id: string;
@@ -240,6 +241,7 @@ entry ID for hactl get integration <entry-id> or hactl related integration <entr
   sync: registrySync('entity', 8),
   reference: {
     keys: ['entity_id'],
+    template: templateEvidence,
     accepts: entityReference.accepts,
     ids: entityIds
   },

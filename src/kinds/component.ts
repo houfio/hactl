@@ -617,6 +617,7 @@ works with a domain, and they cannot be combined.`,
     ...componentWrite
   },
   sync: {
+    deferredCheck: 'component_activation',
     inventory: async (env: GetEnv) =>
       (await inventory(env)).map(({ id }) => ({
         id,

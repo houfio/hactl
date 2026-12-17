@@ -18,6 +18,13 @@ Configuration search, deployed reverse references and deployed reference validat
 
 ## ADDED Requirements
 
+### Requirement: Dependency precision
+Workspace lookup SHALL include managed registry assignments. Recognize static `has_value`, `expand`, state filters and literal bracket access. Track dynamic lookups even beside known calls; ignore descriptions and routine calculations. Give precise source lines where reliable and omit uncertain line numbers.
+
+#### Scenario: Mixed dependencies
+- **WHEN** an expression combines `now()`, `states('sensor.one')` and `expand(variable)`
+- **THEN** find the sensor and mark only the dynamic expansion unresolved
+
 ### Requirement: Reference source selection
 Deployed reverse lookup SHALL include the stored scan and read supported package sources over SSH when configured. Without SSH, report the package omission. `--workspace` with `--references` SHALL instead inspect present managed document files, including new and unchanged files and packages, under normal workspace path rules without credentials, network or writes. Reject `--workspace` without `--references` offline.
 

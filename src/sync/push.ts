@@ -13,10 +13,11 @@ import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { watchPath, withWorkspace, type Workspace } from './guard.ts';
-import { type SyncLock, workspaceItems, lockEntryOf, locate } from './lock.ts';
+import { candidates, type Target } from './candidates.ts';
+import { withWorkspace, type Workspace } from './guard.ts';
+import { type SyncLock, lockEntryOf, locate } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
-import { inspectFolder, itemPath, readSyncInput, localHash } from './workspace.ts';
+import { itemPath, localHash } from './workspace.ts';
 
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(
@@ -25,32 +26,13 @@ export async function syncPush(
     readonly dryRun?: boolean;
     readonly allowUnknownRefs?: boolean;
     readonly force?: boolean;
-  }
+  },
+  target?: Target
 ) {
   return withWorkspace(context.cwd, { readOnly: flags.dryRun === true }, async (workspace) => {
     const { root, stored } = workspace;
-    const items = await workspaceItems(root, stored);
+    const { ops, checkLocal } = await candidates(workspace, target);
     const lock = stored ?? {};
-    const ops: Candidate[] = [];
-    const snapshots = new Map<Candidate, () => Promise<void>>();
-    /* eslint-disable no-await-in-loop -- Parse files in scan order and capture inputs before contacting HA. */
-    for (const { kind, id, path } of items) {
-      const check = await watchPath(join(root, itemPath(kind, id)), path !== undefined);
-      const op: Candidate =
-        path === undefined
-          ? { kind, id, type: 'missing' }
-          : { kind, id, type: 'file', input: await readSyncInput({ kind, id, path }) };
-      ops.push(op);
-      snapshots.set(op, check);
-    }
-    /* eslint-enable no-await-in-loop */
-    async function checkLocal(op: Candidate) {
-      await workspace.check();
-      await inspectFolder(root, syncKind(op.kind));
-      const check = snapshots.get(op);
-      if (!check) throw new Error('Missing workspace snapshot');
-      await check();
-    }
     const active = await resolveActiveContext(context);
     if (ops.some((op) => syncKind(op.kind).write.usesSsh === true)) {
       requireSshTarget(active.context);

@@ -21,8 +21,8 @@ export async function watchItem(root: string, name: SyncKind, id: string) {
   await inspectFolder(root, kind);
   const label = itemPath(name, id);
   const file = join(root, label);
-  const unchanged = await watchPath(file);
   const stat = await inspectPath(file);
+  const unchanged = await watchPath(file, !!stat);
   if (stat && stat.isDirectory() !== (kind.write.input.type === 'dir'))
     throw new ConfigError(`Unexpected file type: ${label}`);
   const check = async () => {

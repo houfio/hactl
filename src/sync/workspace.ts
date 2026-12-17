@@ -127,6 +127,8 @@ async function fileBytes(item: WorkspaceItem) {
   });
 }
 
+export class InvalidInput extends ConfigError {}
+
 export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
   const kind = syncKind(item.kind);
   const input = kind.write.input;
@@ -142,10 +144,15 @@ export async function readSyncInput(item: WorkspaceItem): Promise<unknown> {
     const bytes = await fileBytes(item);
     if (input.type === 'source') return input.parse(bytes);
     const parsed = parseYamlMapping(bytes.toString('utf8'), `"${label}"`);
-    return kind.sync.fileInput?.(parsed, label) ?? parsed;
+    try {
+      return kind.sync.fileInput?.(parsed, label) ?? parsed;
+    } catch (error) {
+      if (error instanceof ConfigError) throw new InvalidInput(error.message, error.hint);
+      throw error;
+    }
   } catch (exc) {
     if (exc instanceof UsageError) {
-      throw new ConfigError(
+      throw new InvalidInput(
         input.type === 'source' ? `${itemPath(item.kind, item.id)}: ${exc.message}` : exc.message
       );
     }

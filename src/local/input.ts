@@ -69,7 +69,11 @@ function validateJsonValue(value: unknown, source: string): void {
 }
 
 /** Parses one YAML 1.2 mapping of JSON-compatible values with strict safety bounds. */
-export function parseYamlMapping(text: string, source: string): Record<string, unknown> {
+export function parseYamlMapping(
+  text: string,
+  source: string,
+  inspect?: (doc: ReturnType<typeof parseAllDocuments>[number]) => void
+): Record<string, unknown> {
   if (Buffer.byteLength(text, 'utf8') > MAX_INPUT_BYTES) {
     throw new UsageError(`${source} exceeds the ${MAX_INPUT_BYTES}-byte input limit`);
   }
@@ -83,7 +87,11 @@ export function parseYamlMapping(text: string, source: string): Record<string, u
   }
   const doc = docs[0]!;
   if (doc.errors.length > 0) {
-    throw new UsageError(`${source} is not valid YAML: ${doc.errors[0]!.message.split('\n')[0]}`);
+    const problem = doc.errors[0]!;
+    const pos = problem.linePos?.[0];
+    throw new UsageError(
+      `${source} is not valid YAML: ${problem.code}${pos ? ` at line ${pos.line}, column ${pos.col}` : ''}`
+    );
   }
   if (doc.warnings.length > 0) {
     throw new UsageError(
@@ -115,6 +123,7 @@ export function parseYamlMapping(text: string, source: string): Record<string, u
     throw new UsageError(`${source} must contain a YAML mapping, not a scalar or list`);
   }
   validateJsonValue(value, source);
+  inspect?.(doc);
   return value;
 }
 

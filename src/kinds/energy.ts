@@ -1,5 +1,5 @@
 import { type } from 'arktype';
-import { configHash } from '../apply/store.ts';
+import { configHash, referencesOf } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../core/errors.ts';
 import { isObject } from '../core/util.ts';
@@ -207,6 +207,29 @@ export const energy = defineKind({
     }
   },
   sync: {
+    localReferences(body) {
+      const keys = [
+        'stat_consumption',
+        'included_in_stat',
+        'stat_cost',
+        'stat_compensation',
+        'stat_soc',
+        'stat_rate',
+        'stat_rate_inverted',
+        'entity_capacity',
+        'entity_energy_price',
+        'entity_energy_price_export'
+      ];
+      for (const direction of ['from', 'to', 'from_grid', 'from_solar', 'to_home', 'to_grid'])
+        keys.push(`stat_rate_${direction}`, `stat_energy_${direction}`);
+      const rules = Object.fromEntries(
+        keys.map((key) => [
+          key,
+          { kind: key.startsWith('entity_') ? 'entity' : 'statistic', accepts: () => true }
+        ])
+      );
+      return referencesOf(body, rules);
+    },
     folder: '.',
     inventory: async (env: WriteEnv) => ((await read(env)).absent ? [] : [{ id: singleton.id }]),
     order: 10,

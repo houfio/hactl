@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { parse } from 'yaml';
 import { configHash } from '../src/apply/store.ts';
 import { parseTar } from '../src/ha/tar.ts';
+import { candidates } from '../src/sync/candidates.ts';
 import { withWorkspace } from '../src/sync/guard.ts';
 import { classify } from '../src/sync/status.ts';
 import type { FakeSsh } from './helpers.ts';
@@ -130,6 +131,27 @@ async function setup(configs?: Map<string, unknown>) {
 }
 
 const lockPath = (cwd: string) => join(cwd, 'hactl-lock.json');
+test('exact read selection snapshots only the requested file or deletion', async () => {
+  const cwd = await tempDir();
+  const select = (kind: 'energy' | 'script', id: string) =>
+    withWorkspace(
+      cwd,
+      { readOnly: true },
+      async (workspace) => (await candidates(workspace, { kind, id })).ops
+    );
+  await writeFile(join(cwd, 'energy.yaml'), '{}');
+  await symlink(cwd, join(cwd, 'scripts'));
+  assert.equal((await select('energy', 'preferences'))[0]?.type, 'file');
+  assert.deepEqual((await readdir(cwd)).sort(), ['energy.yaml', 'scripts']);
+  await assert.rejects(select('script', 'example'), /not a directory/);
+  await rm(join(cwd, 'scripts'));
+  await writeLock(cwd, { script: { example: 'a'.repeat(64) } });
+  assert.deepEqual(await select('script', 'example'), [
+    { kind: 'script', id: 'example', type: 'missing' }
+  ]);
+  await writeFile(join(cwd, '.hactl-sync.guard'), 'other');
+  await assert.rejects(select('script', 'example'), /busy/);
+});
 type LockItems = Record<string, Record<string, { hash: string; id?: string }>>;
 /** The version-checked lock's `items` map. */
 const readLock = async (cwd: string): Promise<LockItems> => {
@@ -224,7 +246,12 @@ test('writer guard refuses overlap and external changes, then releases on failur
   await writeLock(cwd, {});
   await assert.rejects(
     withWorkspace(cwd, { readOnly: false }, async () => {
-      for (const args of [['status'], ['forget', 'script', 'one', '--force']]) {
+      for (const args of [
+        ['status'],
+        ['forget', 'script', 'one', '--force'],
+        ['push', 'script', 'one', '--force'],
+        ['push', 'script', 'one', '--dry-run']
+      ]) {
         // eslint-disable-next-line no-await-in-loop -- Exercise both paths under one guard.
         assert.match((await run(['sync', ...args])).stderr, /^conflict: workspace busy/);
       }
@@ -591,6 +618,66 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
 
 // --- push ---
 
+test('exact push validates selectors offline and never interprets an unknown item as removal', async () => {
+  const { run, cwd, ha } = await setup();
+  await writeLock(cwd, {});
+  for (const result of await Promise.all(
+    [['script'], ['energy', 'preferences'], ['statistic', 'foo'], ['script', '../escape']].map(
+      (args) => run(['sync', 'push', ...args])
+    )
+  ))
+    assert.equal(result.exitCode, 252, result.stderr);
+  assert.match((await run(['sync', 'push', 'script', 'missing'])).stderr, /^not_found:/);
+  assert.deepEqual(ha.urls, []);
+});
+
+test('targeted push ignores unrelated conflicts and malformed files, and checkpoints only its item', async () => {
+  const { run, cwd, store } = await setup(
+    new Map([['script:other', saveAsHa('script', 'other', scriptConfig)]])
+  );
+  await mkdir(join(cwd, 'scripts'));
+  const file = join(cwd, 'scripts/one.yaml');
+  await writeFile(file, 'alias: One\nsequence: []');
+  await writeFile(join(cwd, 'scripts/broken.yaml'), '[');
+  const other = { hash: 'a'.repeat(64) };
+  await writeLock(cwd, { script: { other } });
+  const args = ['sync', 'push', 'script', 'one'];
+  const preview = await run([...args, '--dry-run']);
+  assert.partialDeepStrictEqual(preview.json(), [{ operation: 'create', id: 'one' }]);
+  assert.equal(store.configs.has('script:one'), false);
+  assert.equal((await run(args)).exitCode, 0);
+  assert.deepEqual((await readLock(cwd))['script']?.['other'], other);
+  assert.ok(!store.events.some((e) => e.includes('script:other')));
+  assert.deepEqual((await run([...args, '--dry-run'])).json(), []);
+  await rm(file);
+  assert.partialDeepStrictEqual((await run([...args, '--dry-run'])).json(), [
+    { operation: 'delete', id: 'one' }
+  ]);
+  assert.ok(store.configs.has('script:one'));
+  assert.match((await run(['sync', 'push', 'script', 'other'])).stderr, /^conflict:/);
+});
+
+test('only providers selected for deployment satisfy new dependencies', async () => {
+  const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'helpers'));
+  await mkdir(join(cwd, 'automations'));
+  await writeFile(join(cwd, 'helpers/input_boolean.guest.yaml'), 'name: Guest');
+  await writeFile(
+    join(cwd, 'automations/guest.yaml'),
+    'triggers: [{trigger: state, entity_id: input_boolean.guest}]\nactions: []'
+  );
+  const args = ['sync', 'push', 'automation', 'guest'];
+  assert.partialDeepStrictEqual((await run([...args, '--dry-run'])).json(), [
+    { issues: [{ path: 'triggers[0].entity_id', reference: 'input_boolean.guest' }] }
+  ]);
+  assert.match((await run(args)).stderr, /^not_found:/);
+  assert.equal(store.helpers.size, 0);
+  assert.equal((await run(['sync', 'push', 'helper', 'input_boolean.guest'])).exitCode, 0);
+  await rm(join(cwd, 'helpers/input_boolean.guest.yaml'));
+  assert.equal((await run(args)).exitCode, 0);
+  assert.equal(store.helpers.size, 1);
+});
+
 test('pull preview separates lock-only, unchanged and protected local changes', async () => {
   const { cwd, run } = await setup(
     new Map([['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]])
@@ -853,10 +940,84 @@ async function invalidAutomationWorkspace(
   await mkdir(join(cwd, 'automations'), { recursive: true });
   await writeFile(
     join(cwd, 'automations', 'bad.yaml'),
-    'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n  - action: light.turn_on\n    entity_id: light.nonexistent\n'
+    'alias: Bad\ntriggers: []\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n  - action: light.turn_on\n    entity_id: light.nonexistent\n'
   );
   await writeLock(cwd, {});
 }
+
+test('workspace check collects independent parse, native and ownership failures without deploying', async () => {
+  const { run, cwd, store } = await setup();
+  await invalidAutomationWorkspace(cwd, store);
+  await writeFile(join(cwd, 'helpers/input_number.level.yaml'), 'bad: [private');
+  await writeFile(join(cwd, 'helpers/input_boolean.guest_mode.yaml'), 'not a mapping');
+  store.configs.set('script:local', saveAsHa('script', 'local', scriptConfig));
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, 'scripts/local.yaml'), 'alias: Replacement\nsequence: []');
+  const before = await readFile(lockPath(cwd), 'utf8');
+  const args = ['check', '--workspace'];
+  const result = await run(args);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.doesNotMatch(result.stdout, /private|light.nonexistent/);
+  assert.match(result.stdout, /at line \d+, column \d+/);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.checked, 4);
+  assert.equal(report.valid, false);
+  assert.partialDeepStrictEqual(report.issues, [
+    { file: 'automations/bad.yaml', path: 'actions[0].repeat.alias', code: 'config_invalid' },
+    { file: 'helpers/input_boolean.guest_mode.yaml', code: 'config_error' },
+    { file: 'helpers/input_number.level.yaml', code: 'config_error' },
+    { file: 'scripts/local.yaml', code: 'conflict' }
+  ]);
+  const strict = await run([...args, '--strict']);
+  assert.equal(strict.stdout, '');
+  assert.match(strict.stderr, /^config_invalid:.*automations\/bad.*scripts\/local/);
+  assert.equal(await readFile(lockPath(cwd), 'utf8'), before);
+  assert.equal(
+    store.events.some((event) => /POST|check_config|\/(create|update|delete)$/.test(event)),
+    false
+  );
+});
+
+test('workspace checks unchanged dashboards against proposed providers and do not invent misses', async () => {
+  const { run, cwd, store, ha } = await setup();
+  store.dashboards.set('guest-room', {
+    itemId: 'main',
+    url_path: 'guest-room',
+    title: 'Guest',
+    mode: 'storage',
+    icon: null,
+    require_admin: false,
+    show_in_sidebar: true,
+    body: { views: [{ cards: [{ entity: 'input_boolean.guest' }] }] }
+  });
+  assert.equal((await run(['sync', 'pull', 'dashboard', 'guest-room'])).exitCode, 0);
+  await mkdir(join(cwd, 'helpers'));
+  const file = join(cwd, 'helpers/input_boolean.guest.yaml');
+  const args = ['check', '--workspace', '--references'];
+  await writeFile(file, 'name: Guest');
+  assert.deepEqual((await run(args)).json(), { checked: 2, valid: true, issues: [], deferred: [] });
+  await writeFile(file, '[]');
+  const blocked = JSON.parse((await run(args)).stdout);
+  assert.equal(blocked.issues.length, 1);
+  assert.partialDeepStrictEqual(blocked.deferred, [
+    { kind: 'dashboard', reason: 'invalid_provider' }
+  ]);
+  await rm(file);
+  assert.partialDeepStrictEqual((await run(args)).json(), {
+    valid: false,
+    issues: [
+      {
+        file: 'dashboards/guest-room.yaml',
+        path: 'views[0].cards[0].entity',
+        target: { kind: 'entity', id: 'input_boolean.guest' }
+      }
+    ]
+  });
+  ha.failures['lovelace/dashboards/list'] = { code: 'unauthorized', message: 'denied' };
+  const failed = await run(args);
+  assert.equal(failed.stdout, '');
+  assert.equal(failed.exitCode, 1);
+});
 
 test('push fails config_invalid on an invalid automation before writing anything', async () => {
   const { run, cwd, store } = await setup();
@@ -991,7 +1152,12 @@ for (const scenario of ['appeared', 'deleted', 'changed'] as const) {
       }
       return respond(request);
     };
-    const result = await run(['sync', 'push', '--force']);
+    const result = await run([
+      'sync',
+      'push',
+      ...(scenario === 'changed' ? ['script', 'sample'] : []),
+      '--force'
+    ]);
     assert.match(result.stderr, /^conflict: .*after 0 completed.*after planning/);
     assert.equal(reads, 2);
     assert.ok(!store.events.some((e) => e.startsWith('POST')));
@@ -1010,13 +1176,13 @@ test('lost create reply is uncertain; retry adopts without a second write', asyn
       throw new TypeError('lost reply');
     return response;
   };
-  const result = await run(['sync', 'push']);
+  const result = await run(['sync', 'push', 'script', 'sample']);
   assert.match(result.stderr, /^unreachable: .*outcome uncertain.*sync status/);
   assert.deepEqual(await readdir(cwd), ['scripts']);
   assert.deepEqual((await run(['sync', 'status'])).json(), [
     { kind: 'script', id: 'sample', status: 'untracked_match' }
   ]);
-  assert.deepEqual((await run(['sync', 'push'])).json(), {
+  assert.deepEqual((await run(['sync', 'push', 'script', 'sample'])).json(), {
     operations: [],
     restartRequired: false
   });
@@ -1573,6 +1739,11 @@ test('push fails when a file still references a helper it deletes', async () => 
   await writeLock(cwd, { automation: { guest: configHash(form) } });
   await run(['sync', 'pull', 'helper', 'input_boolean.guest_mode']);
   await rm(join(cwd, 'helpers', 'input_boolean.guest_mode.yaml'));
+  assert.partialDeepStrictEqual((await run(['check', '--workspace', '--references'])).json(), {
+    checked: 2,
+    valid: false,
+    issues: [{ file: 'automations/guest.yaml', target: { id: 'input_boolean.guest_mode' } }]
+  });
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 1);
   assert.match(
@@ -1811,6 +1982,10 @@ test('a targeted pull of a renamed entity with local edits fails conflict', asyn
 test('push refuses, even with --force, an entity renamed in HA', async () => {
   const { run, cwd, store } = await renamedLamp();
   await writeFile(join(cwd, 'entities', 'light.lamp.yaml'), 'name: My lamp\n');
+  assert.match(
+    (await run(['sync', 'push', 'entity', 'light.lamp', '--force'])).stderr,
+    /^conflict: .*renamed/
+  );
   const result = await run(['sync', 'push', '--force']);
   assert.equal(result.exitCode, 1);
   assert.match(

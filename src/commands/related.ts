@@ -26,15 +26,28 @@ export function addRelatedCommand(parent: Command, ctx: HactlContext) {
         examples: [
           `hactl related entity light.kitchen`,
           `hactl related entity light.kitchen --references`,
+          `hactl related entity light.kitchen --references --workspace`,
           `hactl related device 3b85b62854284a0891d755d769367098`,
           `hactl related automation evening_lights`
         ],
         details: `JSON: a sorted ID array per related kind. Empty kinds are omitted; no relations gives {}.
 
---references instead returns sorted unique [{kind,id,path}] source locations for
-literal ${joinOr(targets)} IDs, even missing ones. Requires admin access.
-Scans listed stored automations, scripts, scenes and named storage dashboards,
-not YAML-only items, templates or free text. No SSH. Failed reads abort the scan.
+--references accepts ${joinOr(targets)} IDs, even missing ones. Returns
+{references, coverage}. Each match has kind, id, path, evidence (literal or
+template), optional function, file and line. Deployed scans require admin
+access for stored automations, scripts, scenes and named storage dashboards.
+Configured SSH also reads supported packages. Failed reads abort the scan.
+--workspace instead reads present managed documents, registry assignments,
+Energy statistic and price references and packages locally
+without credentials. See hactl sync --help for workspace selection.
+
+Coverage gives source, documents inspected, complete, unresolvedTemplates
+and skipped locations with reasons. Missing SSH or unsupported package layouts
+limit coverage. Finds static entity calls to states, is_state, state_attr,
+is_state_attr, has_value, expand, state filters and direct dot or bracket
+access. Lines are omitted when offsets are uncertain. Never evaluates Jinja,
+resolves secrets or follows includes. Complete covers supported forms only.
+No matches do not prove a rename safe. Template hits are not write blockers.
 
 Use editor config IDs for automation, script and scene. Runtime-only items appear under entity.
 For integration give a config entry ID from
@@ -43,16 +56,22 @@ and "domain" lists integration domains such as "hue". An unsupported kind fails 
         related: 'Use hactl search --config to find text in templates, not just literal references.'
       })
     )
-    .option('--references', 'Find stored literal references instead of HA relationships')
+    .option(
+      '--references',
+      'Find literal and static template references instead of HA relationships'
+    )
+    .option('--workspace', 'Inspect local documents instead of HA (requires --references)')
     .argument('<kind>', kindBrief)
     .argument('<id>', 'Resource ID to inspect')
     .action(async (kind, id, flags) => {
+      if (flags.workspace && !flags.references)
+        throw new UsageError('--workspace requires --references');
       if (flags.references && !targets.includes(kind))
         throw new UsageError(`--references requires ${joinOr(targets)}`);
       printJson(
         ctx,
         flags.references
-          ? await reverseReferences(ctx, kind, id)
+          ? await reverseReferences(ctx, kind, id, flags.workspace)
           : await relatedResources(ctx, parseKind(kind), id)
       );
     });

@@ -175,6 +175,7 @@ test('Energy sync owns only the root snapshot and never resets on file removal',
   assert.deepEqual(JSON.parse((await run(['sync', 'status', 'energy'])).stdout), []);
   assert.equal((await run(push)).exitCode, 0);
   await writeFile(file, JSON.stringify({ device_consumption: [consumer] }));
+  assert.match((await run([...push, 'energy', '--dry-run'])).stdout, /sensor.sun/);
   assert.match((await run([...push, '--dry-run'])).stdout, /sensor.sun/);
   assert.deepEqual(writes, []);
   const result = await run(push);
@@ -183,6 +184,7 @@ test('Energy sync owns only the root snapshot and never resets on file removal',
   await writeFile(file, JSON.stringify({ ...empty, device_consumption: [consumer] }));
   assert.deepEqual(JSON.parse((await run(['sync', 'status'])).stdout), []);
   await rename(file, join(cwd, 'saved.yaml'));
+  assert.match((await run([...push, 'energy', '--force'])).stderr, /^config_error:/);
   assert.match(
     (await run([...push, '--force'])).stderr,
     /config_error: .*missing.*hint: .*sync forget energy\./s

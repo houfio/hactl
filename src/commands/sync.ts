@@ -16,7 +16,7 @@ import {
 import { syncPull } from '../sync/pull.ts';
 import { syncPush } from '../sync/push.ts';
 import { forget, syncStatus } from '../sync/status.ts';
-import { itemPath } from '../sync/workspace.ts';
+import { checkTarget, itemPath } from '../sync/workspace.ts';
 
 const kindNames = joinOr(syncKinds);
 const singletons = syncKinds.filter((name) => syncKind(name).singleton).join(', ');
@@ -132,19 +132,26 @@ Prints JSON { kind, id, path, removeLocal, dryRun } with a workspace-relative pa
   group
     .command('push')
     .helpGroup(workflow.write)
-    .summary('Apply the workspace to Home Assistant in dependency order')
+    .summary('Apply the workspace or one managed item to Home Assistant')
     .configureHelp(
       page({
         notice:
           'Writes to Home Assistant. Missing files can cause deletions. Changes before a failure can persist.',
-        examples: ['hactl sync push --dry-run', 'hactl sync push'],
+        examples: [
+          'hactl sync push --dry-run',
+          'hactl sync push',
+          'hactl sync push automation evening --dry-run',
+          'hactl sync push energy --dry-run'
+        ],
         details: `Preview: a JSON array of non-noops with kind, id, operation, diff, issues and validation "errors" where applicable. conflict marks stale items and takeovers even with --force; pending marks an entity to recheck. No HA, workspace or lock writes. An empty array can still mean a lock-only change.
 
 ${ownership}
 
 Registry files describe the entire record: omitted fields are cleared. Rename entities in HA or with hactl apply entity, not entityId in a file. Sync never creates or deletes devices or entities. Missing locked files fail with config_error. Missing live records fail with not_found or conflict when locked. An earlier create can register a pending entity; if still absent at write time it fails.
 
-Preflight parses every file, validates automations and scripts and checks references against planned creates and deletes. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
+Without a target, preflight parses every file. Give one kind and ID (kind only for a singleton) to plan, write and checkpoint just that item. Only selected changes affect reference checks. Unpushed dependencies are not deployed automatically. Unrelated file edits and remote conflicts are ignored, but workspace and lock guards still apply. A missing selected locked file can delete that item. Check unchanged consumers first with hactl check --workspace --references.
+
+Preflight validates selected automations and scripts and checks references against planned creates and deletes. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
 
 Write order: ${syncWriteOrder.join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
 
@@ -159,8 +166,12 @@ ${sensitive}`,
     .option('--dry-run', 'Print the planned operations without writing')
     .option('--allow-unknown-refs', 'Write even when a referenced id does not exist')
     .option('--force', 'Accept known conflicts and takeovers across the entire batch')
-    .action(async (flags) => {
-      printJson(ctx, await syncPush(ctx, flags));
+    .argument('[kind]', kindHelp, parseKind)
+    .argument('[id]', 'Exact workspace ID')
+    .action(async (kind, id, flags) => {
+      const target = kind ? { kind, id: targetId(syncKind(kind), id) } : undefined;
+      if (target) checkTarget(target.kind, target.id);
+      printJson(ctx, await syncPush(ctx, flags, target));
     });
   const pull = group
     .command('pull')

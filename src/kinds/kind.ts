@@ -10,6 +10,7 @@ import type {
 import type { ListFlags, SearchFields } from '../core/list.ts';
 import type { HaReader } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
+import type { EvidenceDocument } from '../local/evidence.ts';
 
 /** The env write specs run in: apply and sync always open a session. */
 export interface WriteEnv extends ApplyEnv {
@@ -155,6 +156,8 @@ export type WriteMethods<Form = unknown, Raw = unknown, Payload = unknown, Input
 
 /** The kind's sync side: folder layout, ordering and the lock/provides hooks. */
 interface KindSyncBase {
+  localReferences?(body: Record<string, unknown>): readonly Reference[];
+  readonly deferredCheck?: string;
   inventory(
     env: GetEnv
   ): Promise<readonly { id: string; stableId?: string; verify?(): Promise<boolean> }[]>;
@@ -212,6 +215,10 @@ export type KindSync = FileSync | DirSync;
 
 /** The kind as a reference target in configs. */
 export interface KindReference {
+  template?(source: string): {
+    matches: { id: string; form: string; offset: number }[];
+    unresolved: number[];
+  };
   /** Config keys whose values are IDs of this kind, e.g. entity_id or action/service. */
   readonly keys: readonly string[];
   /** Rejects values that only look like this kind's ID (all/none entities, malformed services). */
@@ -232,6 +239,7 @@ export interface DocumentSource extends SearchFields {
 }
 
 interface Documents {
+  readonly bodyKey?: string;
   list(env: GetEnv): Promise<readonly DocumentSource[]>;
   references(body: unknown, rules: Readonly<Record<string, ReferenceRule>>): readonly Reference[];
 }
@@ -271,6 +279,14 @@ interface KindInfo {
   readonly brief?: string;
   readonly reference?: KindReference;
   readonly documents?: Documents;
+  readonly sourceDocuments?: {
+    potentialProviders(body: unknown): { kind: string; id: string }[];
+    inspect(bytes: Buffer): EvidenceDocument;
+    references: Documents['references'];
+    list(
+      env: GetEnv
+    ): Promise<readonly { id: string; file: string; load(): Promise<Buffer> }[] | string>;
+  };
   search?(env: GetEnv): Promise<readonly SearchItem[]>;
   readonly explicitSearch?: true;
   readonly related?: KindRelated;

@@ -37,6 +37,79 @@ async function fixture(
 }
 
 const init = ['init', 'packages'];
+test('package consumers distinguish missing IDs from pending package entities', async () => {
+  const { run, cwd } = await fixture();
+  await mkdir(join(cwd, 'packages'));
+  await writeFile(
+    join(cwd, 'packages/new_package.yaml'),
+    `input_boolean:
+  future: {}
+automation:
+  - triggers:
+      - trigger: state
+        entity_id: [input_boolean.future, input_boolean.removed]
+    actions: []
+`
+  );
+  const result = await run(['check', '--workspace', '--references']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.issues.length, 1);
+  assert.equal(report.issues[0].target.id, 'input_boolean.removed');
+  assert.ok(report.deferred.some((row: { reason: string }) => row.reason === 'package_activation'));
+});
+test('strict workspace checks report package activation without claiming it ran', async () => {
+  const { run, cwd } = await fixture();
+  await mkdir(join(cwd, 'packages'));
+  await writeFile(join(cwd, 'packages/new_package.yaml'), source);
+  const result = await run(['check', '--workspace', '--strict']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.partialDeepStrictEqual(result.json(), {
+    valid: true,
+    checked: 1,
+    issues: [],
+    deferred: [{ check: 'package_activation', reason: 'requires_deployment' }]
+  });
+  assert.deepEqual(await readdir(cwd), ['packages']);
+});
+test('reverse lookup reads packages only for deployed references and fails closed on SSH errors', async () => {
+  const { file, run, ssh, calls } = await fixture();
+  await writeFile(
+    file,
+    `template:
+  - sensor:
+      - state: >
+          {{ states('sensor.source')
+             | float }}
+`
+  );
+  const args = ['related', 'entity', 'sensor.source', '--references'];
+  assert.partialDeepStrictEqual((await run(args)).json(), {
+    references: [
+      {
+        kind: 'package',
+        id: 'heating',
+        file: 'packages/heating.yaml',
+        path: 'template[0].sensor[0].state',
+        line: 4,
+        function: 'states',
+        evidence: 'template'
+      }
+    ],
+    coverage: { complete: true }
+  });
+  const before = calls.length;
+  await run(['search', 'sensor.source', '--config']);
+  assert.equal(calls.length, before);
+  ssh.run = async () => ({ code: 5, stdout: Buffer.alloc(0), stderr: '' });
+  const failed = await run(args);
+  assert.equal(failed.stdout, '');
+  assert.match(failed.stderr, /^ha_error/);
+  const unsupported = await fixture(undefined, 'default_config:\n');
+  assert.partialDeepStrictEqual((await unsupported.run(args)).json(), {
+    coverage: { complete: false, skipped: [{ reason: 'unsupported_layout' }] }
+  });
+});
 test('init preserves existing YAML, backs up once, and does not contact the runtime', async () => {
   const line = 'packages: !include_dir_named packages';
   await Promise.all(

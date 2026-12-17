@@ -116,6 +116,7 @@ export function validatePlans(plans: readonly ApplyPlan[], allowUnknownRefs = fa
 
 /** A caller can reuse an existing live read and include pending sync references. */
 interface PlanOptions {
+  readonly deferReferences?: boolean;
   readonly hasReference?: ReferenceLookup | undefined;
   /** A live read the caller already made; skips the read. */
   readonly live?: LiveRead | undefined;
@@ -152,7 +153,7 @@ export async function planApply(
   }
   const errors = desired === undefined ? undefined : await kind.write.validate?.(env, id, desired);
   const issues =
-    desired === undefined || desired.refs.length === 0
+    options.deferReferences || desired === undefined || desired.refs.length === 0
       ? []
       : await unknownRefs(desired.refs, options.hasReference ?? liveReferences(env.session));
   const operation: ApplyOperation =

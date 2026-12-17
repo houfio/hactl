@@ -197,30 +197,51 @@ const validateGroups: Readonly<
 const haPath = (key: string, path: readonly (string | number)[]): string =>
   key + path.map((part) => (typeof part === 'number' ? `[${part}]` : `.${part}`)).join('');
 
-/** Sends the present blocks as written in one `validate_config`; [] when the file has none. */
+// HA validates only the supplied blocks, not their presence or the execution mode.
 async function validateConfig(
   session: HaSession,
   groups: readonly { block: string; keys: readonly string[] }[],
   desired: Desired<unknown, Record<string, unknown>>
 ): Promise<ConfigProblem[]> {
   const sent: Record<string, unknown> = {};
+  const problems: ConfigProblem[] = [];
+  const mode = desired.write['mode'];
+  if (
+    mode !== undefined &&
+    (typeof mode !== 'string' || !['single', 'restart', 'queued', 'parallel'].includes(mode))
+  )
+    problems.push({ path: 'mode', message: 'Expected single, restart, queued or parallel' });
+  const blueprint = desired.write['use_blueprint'];
+  if (
+    blueprint !== undefined &&
+    (!isObject(blueprint) || typeof blueprint['path'] !== 'string' || !blueprint['path'].trim())
+  )
+    problems.push({ path: 'use_blueprint.path', message: 'Expected a blueprint path' });
   const fileKeys = new Map<string, string>();
   for (const { block, keys } of groups) {
     const key = keys.find((candidate) => Object.hasOwn(desired.write, candidate));
-    if (key !== undefined) {
+    if (key === undefined) {
+      if (block !== 'conditions' && blueprint === undefined)
+        problems.push({ path: keys[0]!, message: 'Required block is missing' });
+    } else if (
+      !Array.isArray(desired.write[key]) &&
+      !isObject(desired.write[key]) &&
+      !(block === 'conditions' && typeof desired.write[key] === 'string')
+    ) {
+      problems.push({ path: key, message: 'Expected a mapping or list' });
+    } else {
       sent[block] = desired.write[key];
       fileKeys.set(block, key);
     }
   }
   if (Object.keys(sent).length === 0) {
-    return [];
+    return problems;
   }
   const answer = parseResult(
     validationAnswer,
     await session.send('validate_config', sent),
     'validate_config'
   );
-  const problems: ConfigProblem[] = [];
   for (const [block, result] of Object.entries(answer)) {
     if (result.valid) {
       continue;
@@ -426,7 +447,7 @@ Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for
       exampleId: 'evening',
       deleteHelp:
         'Use the editor config ID, not the runtime entity ID. YAML-defined items are read-only.',
-      help: `Use the editor config id, not the entity ID. Supply the stored config object, not the full get result. An existing YAML definition blocks creation.${kind === 'scene' ? '' : ' HA validation failures appear in errors and block writes with config_invalid.'}`,
+      help: `Use the editor config id, not the entity ID. Supply the stored config object, not the full get result. An existing YAML definition blocks creation.${kind === 'scene' ? '' : ` Unless supplied by a blueprint, require ${kind === 'script' ? 'sequence' : 'triggers and actions (singular keys also accepted)'}. Modes: single, restart, queued, parallel. HA validates blocks, not runtime activation. Validation failures appear in errors and block writes with config_invalid.`}`,
       input: {
         type: 'file',
         example: {
@@ -438,6 +459,7 @@ Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for
       ...editorWrite(kind)
     },
     sync: {
+      ...(kind === 'scene' ? { deferredCheck: 'scene_activation' } : {}),
       inventory,
       folder,
       representation:

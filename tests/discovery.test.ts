@@ -396,15 +396,30 @@ test('literal references find missing IDs, scene keys, dashboard cards and servi
     show_in_sidebar: true,
     body: { views: [{ title: 'light.gone', cards: [{ entity: 'light.gone' }] }] }
   });
-  assert.deepEqual((await refs('entity', 'light.gone')).json(), [
-    { kind: 'dashboard', id: 'my-home', path: 'views[0].cards[0].entity' },
-    { kind: 'scene', id: 'party', path: 'entities.light.gone' },
-    { kind: 'script', id: 'report', path: 'sequence[0].target.entity_id' }
+  const lookup = async (kind: string, id: string) => JSON.parse((await refs(kind, id)).stdout);
+  assert.deepEqual((await lookup('entity', 'light.gone')).references, [
+    { kind: 'dashboard', id: 'my-home', path: 'views[0].cards[0].entity', evidence: 'literal' },
+    { kind: 'scene', id: 'party', path: 'entities.light.gone', evidence: 'literal' },
+    { kind: 'script', id: 'report', path: 'sequence[0].target.entity_id', evidence: 'literal' },
+    {
+      kind: 'script',
+      id: 'report',
+      path: 'sequence[0].target.entity_id[4]',
+      evidence: 'template',
+      function: 'states'
+    }
   ]);
-  assert.deepEqual((await refs('service', 'light.turn_on')).json(), [
-    { kind: 'script', id: 'report', path: 'sequence[0].action' }
+  assert.deepEqual((await lookup('service', 'light.turn_on')).references, [
+    { kind: 'script', id: 'report', path: 'sequence[0].action', evidence: 'literal' }
   ]);
-  assert.deepEqual((await refs('entity', 'all')).json(), []);
+  assert.partialDeepStrictEqual(await lookup('entity', 'all'), {
+    references: [],
+    coverage: {
+      source: 'deployed',
+      complete: false,
+      skipped: [{ kind: 'package', reason: 'ssh_not_configured' }]
+    }
+  });
 });
 
 test('related entity prints the related ids grouped and sorted by kind', async () => {

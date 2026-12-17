@@ -4,14 +4,18 @@ import { withHa, type ConnectionEnv } from '../ha/http.ts';
 import { relatedOf, renameKinds } from '../ha/related.ts';
 import { relatedKinds } from '../kinds/index.ts';
 import type { Kind } from '../kinds/kind.ts';
-import { documentReferences } from './documents.ts';
+import { deployedEvidence, evidenceReport, workspaceEvidence } from './evidence.ts';
 
-export async function reverseReferences(context: ResourceEnv, kind: string, id: string) {
+export async function reverseReferences(
+  context: ResourceEnv,
+  kind: string,
+  id: string,
+  workspace = false
+) {
+  if (workspace) return evidenceReport(kind, id, 'workspace', await workspaceEvidence(context.cwd));
   return withHa(context, async (ha) => {
-    const rows = await documentReferences({ ...ha, context });
-    return rows
-      .filter(({ target }) => target.kind === kind && target.id === id)
-      .map((row) => ({ kind: row.kind, id: row.id, path: row.path }));
+    const { documents, skipped } = await deployedEvidence({ ...ha, context });
+    return evidenceReport(kind, id, 'deployed', documents, skipped);
   });
 }
 

@@ -101,6 +101,7 @@ const fieldNames = (kind: RegistryKind) => fieldDefs[kind].map((field) => field.
 
 /** The sync spec of the registry kinds; `order` is its write rank. */
 export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
+  localReferences: (body) => refsOf(kind, body),
   async inventory({ read, session }) {
     const entries: readonly RawRecord[] = await read(`${kind}Registry`);
     return entries.flatMap((row) => {

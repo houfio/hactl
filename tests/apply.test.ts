@@ -161,9 +161,26 @@ action:
     assert.ok(result.stderr.includes('usage_error'), result.stderr);
   });
 
+  it('rejects incomplete editor documents and bad modes without a write', async () => {
+    const { run, store } = await setup();
+    const results = await Promise.all(
+      ['automation', 'script'].map((kind) =>
+        run(['apply', kind, 'bad', '--file', '-', '--allow-unknown-refs'], 'alias: Bad')
+      )
+    );
+    assert.match(results[0]!.stderr, /config_invalid:.*triggers/);
+    assert.match(results[1]!.stderr, /config_invalid:.*sequence/);
+    assert.match(
+      (await run(['apply', 'script', 'bad', '--file', '-'], 'sequence: []\nmode: invalid')).stderr,
+      /config_invalid:.*mode/
+    );
+    assert.equal(store.configs.size, 0);
+  });
+
   it('refuses a hallucinated entity reference and --allow-unknown-refs writes anyway', async () => {
     const { run, store } = await setup();
     const file = `alias: X
+triggers: []
 actions:
   - action: light.turn_on
     entity_id: light.not_real
@@ -186,6 +203,7 @@ actions:
   it('skips references inside templates', async () => {
     const { run } = await setup();
     const file = `alias: X
+triggers: []
 actions:
   - action: light.turn_on
     entity_id: "{{ states('sensor.made_up') }}"
@@ -234,7 +252,7 @@ entities:
     };
     const preview = await run(
       ['apply', 'automation', 'bad', '--file', '-', '--dry-run'],
-      'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
+      'alias: Bad\ntriggers: []\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
     );
     assert.equal(preview.exitCode, 0, preview.stderr);
     const body = JSON.parse(preview.stdout) as Record<string, unknown>;
@@ -256,7 +274,7 @@ entities:
     };
     const result = await run(
       ['apply', 'automation', 'bad', '--file', '-'],
-      'alias: Bad\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
+      'alias: Bad\ntriggers: []\nactions:\n  - repeat:\n      count: 2\n      sequence: []\n      alias: Misplaced\n'
     );
     assert.equal(result.exitCode, 1);
     assert.match(

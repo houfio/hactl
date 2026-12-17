@@ -80,9 +80,10 @@ test('deployed chart issues distinguish missing statistics, missing entities and
   const failure = await check('--references');
   assert.equal(failure.stdout, '');
   assert.match(failure.stderr, /^ha_error:.*\nhint: .*Recorder/);
-  assert.deepEqual((await run(['related', 'statistic', 'meter:missing', '--references'])).json(), [
-    { ...source, path: `${graph}[2].entity` }
-  ]);
+  assert.partialDeepStrictEqual(
+    (await run(['related', 'statistic', 'meter:missing', '--references'])).json(),
+    { references: [{ ...source, path: `${graph}[2].entity`, evidence: 'literal' }] }
+  );
 });
 
 test('deployed reference validation distinguishes missing from unavailable and never runs after invalid YAML', async () => {

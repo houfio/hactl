@@ -375,6 +375,7 @@ async function storedDashboards(env: HaEnv) {
 
 export const dashboard = defineKind({
   documents: {
+    bodyKey: 'config',
     list: storedDashboards,
     references: dashboardReferences
   },

@@ -97,7 +97,13 @@ Deduplicate identical evidence and sort after merging sources.
 
 `related --references` reports evidence, not validity. Even a literal template
 argument may intentionally tolerate an absent entity. Keep template and package
-discoveries advisory; do not quietly add them to apply or push blockers.
+discoveries advisory for writes. In workspace reports, separately inspect
+structured package consumers against the intended inventory. A missing target
+with a plausible provider in package source is deferred, never counted as live.
+Validate required editor blocks and execution modes locally before relying on
+HA's block-only validator. Prefer safe field diagnostics to raw parser errors.
+Use registry assignment rules for local evidence. Track unresolved dependency
+calls individually, not every expression with identifiers.
 
 ## Risks / Trade-offs
 

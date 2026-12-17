@@ -2,18 +2,45 @@ import type { Command } from '@commander-js/extra-typings';
 import { type HactlContext, printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { checkConfig } from '../operations/check.ts';
+import { checkWorkspace } from '../sync/check.ts';
 
 export function addCheckCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('check')
     .option('--strict', 'Fail with config_invalid on warnings or missing references')
-    .option('--references', 'Also check literal references in deployed storage documents')
-    .summary('Validate deployed YAML and configuration references')
+    .option('--references', 'Also check literal references in the selected configuration')
+    .option(
+      '--workspace',
+      'Validate all managed local files and planned removals instead of deployed YAML'
+    )
+    .summary('Check deployed YAML, workspace files and references')
     .configureHelp(
       page({
-        notice: `Read only. Requires the config integration and an admin token.`,
-        examples: [`hactl check`, `hactl check --strict`, `hactl check --references --strict`],
-        details: `Asks Home Assistant to check the YAML it would load on restart, includes,
+        notice: `Read only. Deployed checks require the config integration and an admin token.`,
+        examples: [
+          `hactl check`,
+          `hactl check --strict`,
+          `hactl check --references --strict`,
+          `hactl check --workspace --references --strict`
+        ],
+        details: `--workspace checks every managed document including unchanged files and
+locked removals using push preflight, without writing files or HA. Uses the
+same workspace and HA access as sync push (admin for stored configurations,
+SSH for packages and components). --references checks intended creates and
+deletes against live targets. Template evidence is advisory; use hactl related
+with --references --workspace. Structured package references are checked here,
+not on writes. Plausible package-provided entities are deferred, not confirmed.
+Editor checks require automation triggers and actions or a script sequence
+unless supplied by a blueprint. HA validates blocks, not the full runtime.
+
+Workspace JSON: {valid, checked, issues, deferred}. checked counts candidates;
+issues give kind, id, file, path ($ for root), severity, code, message and
+applicable target. Deferred checks give location, check and reason, not a pass.
+Completed reports exit 0; valid means no errors in requested checks. --strict
+fails config_invalid with issue locations on stderr and empty stdout. Deferred
+activation alone does not fail. Required read failures abort either mode.
+
+Without --workspace: asks Home Assistant to check the YAML it would load on restart, includes,
 packages and \`!secret\` included, not config entries or integration runtime
 setup. Use \`hactl overview\` for runtime health. Nothing is reloaded or restarted. No answer within 60
 seconds fails timeout. Only deployed files are checked, not a local candidate.
@@ -40,7 +67,12 @@ automation.reload\`. For changes that require a restart, \`hactl call
 homeassistant.restart\` sends one and \`hactl restart\` waits it out.`
       })
     )
-    .action(async ({ strict, references }) => {
-      printJson(ctx, await checkConfig(ctx, strict, references));
+    .action(async (flags) => {
+      printJson(
+        ctx,
+        flags.workspace
+          ? await checkWorkspace(ctx, flags)
+          : await checkConfig(ctx, flags.strict, flags.references)
+      );
     });
 }

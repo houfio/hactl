@@ -29,6 +29,17 @@ Without `--workspace`, `hactl check` SHALL have the active HA check its deployed
 
 ## ADDED Requirements
 
+### Requirement: Validation boundaries
+Shared apply and sync preflight SHALL require automation triggers and actions (including legacy keys), script sequences and valid execution modes. Workspace reports SHALL give safe structural reasons and locations. Check structured package consumers against intended targets; defer plausible package providers separately from confirmed misses. Do not claim that block validation proves runtime validity.
+
+#### Scenario: Missing required block
+- **WHEN** an automation has only an alias
+- **THEN** reject it even though HA has no supplied blocks to validate
+
+#### Scenario: Package dependency
+- **WHEN** a package references a removed helper and a different entity declared in package YAML
+- **THEN** report the removed helper and defer the pending entity rather than inventing a live provider
+
 ### Requirement: Whole workspace check
 `check --workspace` SHALL inspect the full push candidate set, including unchanged files and locked removals, without writing to HA, files, guards or the lock. Apply the same input checks, native validation, ownership and conflict rules as full push, except reference checks require `--references`. Do not substitute a deployed YAML check. Help SHALL explain connection and SSH requirements, strict mode and checks that require activation.
 
