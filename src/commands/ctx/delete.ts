@@ -8,7 +8,7 @@ export function registerContextDelete(parent: Command, ctx: HactlContext) {
   parent
     .command('delete')
     .summary('Delete a context and its stored token')
-    .description(
+    .configureHelp(
       page({
         notice: `Deletes the local profile and its keychain token without confirmation.`,
         examples: [`hactl ctx delete lab`],

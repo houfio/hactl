@@ -7,10 +7,16 @@ import { resolveActiveContext } from '../local/active.ts';
 export function registerInit(parent: Command, ctx: HactlContext) {
   parent
     .command('init')
-    .summary('Set up Home Assistant configuration')
+    .summary('Enable YAML packages over SSH')
+    .configureHelp(
+      page({
+        examples: ['hactl init packages --dry-run'],
+        details: 'See hactl init packages --help for setup, verification and recovery.'
+      })
+    )
     .command('packages')
     .summary('Enable YAML packages over SSH')
-    .description(
+    .configureHelp(
       page({
         notice: 'Without --dry-run this can edit configuration.yaml and create packages/ over SSH.',
         examples: ['hactl init packages --dry-run', 'hactl init packages', 'hactl check --strict'],

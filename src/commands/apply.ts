@@ -16,9 +16,10 @@ export function registerApply(parent: Command, ctx: HactlContext) {
     .option('--file <path|->', 'Item as a YAML 1.2 or JSON mapping, or - for stdin')
     .option('--dir <path>', 'Component source directory to mirror')
     .option('--allow-unknown-refs', 'Write even when a referenced id does not exist')
-    .summary('Create or update one Home Assistant item')
-    .description(
+    .summary('Create or replace managed configuration')
+    .configureHelp(
       page({
+        index: capabilityTable,
         notice: 'Most writes require an admin token. No automatic backup. Preview before writing.',
         examples: [
           'hactl apply automation evening --file item.yaml --dry-run',
@@ -41,9 +42,7 @@ Replacement: like sync push, --file describes all managed settings. Omitted opti
 Result: { operation, kind, id, hash, verified: true }. Equal input writes nothing. Changes are read back; mismatches fail with ha_error. Component and package changes add restartRequired without restarting HA.
 
 Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use sync forget to drop a local file and lock entry without changing HA.`
-      }) +
-        '\n\n' +
-        capabilityTable()
+      })
     );
   checkKindHelp(group, 'apply');
   group.action(() => {
@@ -52,7 +51,7 @@ Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use 
   for (const kind of applicableKinds) {
     const { name, write, singleton } = kind;
     const { brief, fullDescription } = applyHelp(kind);
-    const command = group.command(name).summary(brief).description(fullDescription);
+    const command = group.command(name).summary(brief).configureHelp(fullDescription);
     // The parent parses flags on either side of the kind; show only relevant options here.
     for (const option of group.options) {
       const key = option.attributeName();

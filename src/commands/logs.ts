@@ -9,8 +9,8 @@ import { coreLog, sourceLog } from '../operations/logs.ts';
 export function registerLogs(parent: Command, ctx: HactlContext) {
   parent
     .command('logs')
-    .summary('Print or follow Home Assistant logs')
-    .description(
+    .summary('Read or follow system and app logs')
+    .configureHelp(
       page({
         notice: `Requires an admin token. Supervisor and app logs require Supervisor. --follow streams until Ctrl+C or a closed pipe.`,
         examples: [

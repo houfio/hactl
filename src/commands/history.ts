@@ -8,13 +8,13 @@ import { history, metrics } from '../operations/history.ts';
 export function registerHistory(parent: Command, ctx: HactlContext) {
   parent
     .command('history')
-    .summary('Read entity state changes or Recorder statistics over a time window')
-    .description(
+    .summary('Read recorded state changes or long-term statistics')
+    .configureHelp(
       page({
-        notice: `Defaults to the last hour. For events and causes, use hactl logbook.`,
+        notice: `Defaults to the last hour. With --period, find IDs using hactl get statistic.`,
         examples: [
           `hactl history sensor.kitchen_temp`,
-          `hactl history sensor.kitchen_temp --since 7d --period hour --metric min --metric max`,
+          `hactl history sensor.temp --since 7d --period hour --metric min --metric max`,
           `hactl history meter:import --since 365d --period month --metric change`,
           `hactl history sensor.kitchen_temp --since 7d --attributes`,
           `hactl history sensor.kitchen_temp sensor.hall_temp --limit 5`
@@ -33,8 +33,8 @@ start to show the value at that time.
 
 ${windowHelp}
 
-With --period, pass statistic IDs from hactl get statistic, including external
-and retired IDs. Requires Recorder. Raw history and 5minute statistics are
+--period accepts external and retired statistic IDs. Requires Recorder.
+Raw history and 5minute statistics are
 short-term (purge_keep_days, 10 days by default). Hourly and coarser statistics
 are kept long-term. HA aligns calendar periods in its own timezone, so buckets
 can extend beyond the window and the current one may be incomplete.
@@ -48,8 +48,11 @@ change (consumption during the period), lastReset (ISO 8601 UTC reset time).
 Values are numbers except timestamps. Missing metrics are omitted; zero is kept.
 --attributes and --all-changes are raw only. Invalid combinations fail usage_error.
 
-An unknown ID fails not_found before samples are read.
-A window Home Assistant cannot answer within 10 seconds fails timeout.`
+An unknown ID fails not_found before samples are read.`,
+        recovery:
+          'If HA does not answer within 10 seconds (timeout), narrow the window or request fewer IDs.',
+        related:
+          'Use hactl get entity for raw history IDs, hactl get statistic for aggregates and hactl logbook for events and causes.'
       })
     )
     .argument('<id...>', 'Entity IDs, or statistic IDs with --period')

@@ -9,8 +9,8 @@ import { search, defaultLimit } from '../operations/search.ts';
 export function registerSearch(parent: Command, ctx: HactlContext) {
   parent
     .command('search')
-    .summary('Search Home Assistant resources by text')
-    .description(
+    .summary('Find resources or search stored configuration')
+    .configureHelp(
       page({
         notice: `Pass kind and id to hactl get <kind> <id>. For links, see hactl related --help.`,
         examples: [

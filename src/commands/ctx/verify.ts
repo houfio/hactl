@@ -7,7 +7,7 @@ export function registerContextVerify(parent: Command, ctx: HactlContext) {
   parent
     .command('verify')
     .summary('Verify connections and install type for the active context')
-    .description(
+    .configureHelp(
       page({
         examples: [`hactl ctx verify`],
         details: `Checks HTTP authentication without redirects, install type (hassio must be present for haos and absent for docker), then WebSocket authentication. Checks stop at the first failure. For install_mismatch, check the URL and install type with hactl ctx list before editing the profile.

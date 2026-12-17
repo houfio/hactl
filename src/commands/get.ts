@@ -9,8 +9,14 @@ import type { KindGet, ResourceFilter } from '../kinds/kind.ts';
 import { getResource } from '../operations/get.ts';
 
 export function registerGet(parent: Command, ctx: HactlContext) {
-  const group = parent.command('get').summary('Read resources from Home Assistant')
-    .description(`Singletons take no ID and return one object. For collections:
+  const group = parent
+    .command('get')
+    .summary('List, inspect and export resources')
+    .configureHelp(
+      page({
+        examples: ['hactl get entity --limit 5', 'hactl get automation --help'],
+        index: capabilityTable,
+        details: `Singletons take no ID and return one object. For collections:
 Without an ID: JSON summaries sorted by id, or by entity for automations,
 scripts and scenes. Use --limit for a shorter list or --count for a total.
 Where available, --search matches all words across fields, ignoring case.
@@ -24,9 +30,9 @@ Use get package <id> --source for exact YAML. Neither creates a lock or files.
 Use hactl search to find IDs and hactl related to follow links. Zones are
 entities: hactl get entity --domain zone. Stored editor configs need an admin
 token. Components and packages require SSH. See hactl apply <kind> --help for edits or
-hactl delete <kind> --help for removal.
-
-${capabilityTable()}`);
+hactl delete <kind> --help for removal.`
+      })
+    );
   for (const { name, write, singleton, withReader } of kinds)
     withReader(
       <F extends ListFlags, I extends { readonly id?: string | undefined }>(
@@ -37,7 +43,7 @@ ${capabilityTable()}`);
         const command = group
           .command(name)
           .summary(spec.brief)
-          .description(
+          .configureHelp(
             page({
               examples: spec.examples ?? ['hactl get ' + name],
               notice: spec.notice,

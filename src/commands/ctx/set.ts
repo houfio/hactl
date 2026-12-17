@@ -8,7 +8,7 @@ export function registerContextSet(parent: Command, ctx: HactlContext) {
   parent
     .command('set')
     .summary('Create or update a context')
-    .description(
+    .configureHelp(
       page({
         notice: `Saves a local profile without selecting it or testing the connection.`,
         examples: [

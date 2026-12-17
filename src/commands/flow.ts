@@ -1,6 +1,6 @@
 import type { Command } from '@commander-js/extra-typings';
 import { type HactlContext, printJson } from '../cli/context.ts';
-import { page } from '../cli/page.ts';
+import { page, workflow } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { parseRef } from '../ha/flow.ts';
 import { readFileInput } from '../local/input.ts';
@@ -21,22 +21,23 @@ For config_invalid correct the input using the field errors and reference on std
 export function registerFlow(parent: Command, ctx: HactlContext) {
   const flow = parent
     .command('flow')
-    .summary('Follow Home Assistant configuration forms and menus')
-    .description(
+    .summary('Follow stateful configuration forms and menus')
+    .configureHelp(
       page({
         notice: effects,
         examples: [
           'hactl flow available',
           'hactl flow start threshold',
-          'hactl flow submit config:<flow_id> --file form.yaml'
+          'hactl flow submit config:example --file form.yaml'
         ],
         details: [results, submission, example, limits].join('\n\n')
       })
     );
   flow
     .command('available')
+    .helpGroup(workflow.explore)
     .summary('List HA-advertised handlers without starting a flow')
-    .description(
+    .configureHelp(
       page({
         examples: ['hactl flow available'],
         details: `Read only. JSON array by domain, with name and type (helper or integration) when known. HA advertises handlers including custom integrations, not guaranteed compatibility: dependencies may be missing or later steps unsupported. Options depend on the installed entry; check supportsOptions with hactl get integration <entry-id>.`
@@ -49,7 +50,7 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     .command('start')
     .summary('Start creating a configuration entry')
     .argument('<domain>')
-    .description(
+    .configureHelp(
       page({
         notice: effects,
         examples: ['hactl flow start threshold'],
@@ -63,10 +64,10 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     .command('options')
     .summary('Start editing an existing entry in place')
     .argument('<entry-id>')
-    .description(
+    .configureHelp(
       page({
         notice: effects,
-        examples: ['hactl flow options <entry-id>'],
+        examples: ['hactl flow options 01JGFNKZ2GMEHB2BFZ2FAEXAMP'],
         details: `Use the native entry ID from hactl get integration, not a helper ID. Requires supportsOptions; otherwise conflict.\n\n${results}\n\n${submission}\n\n${limits}`
       })
     )
@@ -77,10 +78,10 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     .command('show')
     .summary('Ask HA for the current step')
     .argument('<ref>')
-    .description(
+    .configureHelp(
       page({
         notice: effects,
-        examples: ['hactl flow show config:<flow_id>'],
+        examples: ['hactl flow show config:example'],
         details: `HA runs the step again and may clear validation errors.\n\n${results}\n\n${limits}`
       })
     )
@@ -92,12 +93,12 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     .summary('Submit one form or menu selection')
     .argument('<ref>')
     .requiredOption('--file <path|->', 'YAML or JSON mapping; - reads stdin')
-    .description(
+    .configureHelp(
       page({
         notice: effects,
         examples: [
-          'hactl flow submit config:<flow_id> --file form.yaml',
-          'hactl flow submit options:<flow_id> --file -'
+          'hactl flow submit config:example --file form.yaml',
+          'hactl flow submit options:example --file -'
         ],
         details: [submission, example, results, limits].join('\n\n')
       })
@@ -115,9 +116,9 @@ export function registerFlow(parent: Command, ctx: HactlContext) {
     .command('abort')
     .summary('Cancel a pending interaction')
     .argument('<ref>')
-    .description(
+    .configureHelp(
       page({
-        examples: ['hactl flow abort options:<flow_id>'],
+        examples: ['hactl flow abort options:example'],
         details: `Use the config:<flow_id> or options:<flow_id> reference in the original HA context. Cancels without fetching the step. Does not undo completed changes. JSON: id and type "aborted". Expired references fail not_found.`
       })
     )

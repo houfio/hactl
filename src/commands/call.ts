@@ -8,8 +8,8 @@ import { runCall } from '../operations/call.ts';
 export function registerCall(parent: Command, ctx: HactlContext) {
   parent
     .command('call')
-    .summary('Call a service and print the reported state changes')
-    .description(
+    .summary('Run a service, including services that only return data')
+    .configureHelp(
       page({
         notice: `Runs without confirmation and can change Home Assistant. Preview the targets first.`,
         examples: [

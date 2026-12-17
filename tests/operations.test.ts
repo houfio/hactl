@@ -3,7 +3,6 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runWrite } from '../src/apply/apply.ts';
-import { capabilityTable } from '../src/cli/capabilities.ts';
 import { withHa } from '../src/ha/http.ts';
 import {
   kinds,
@@ -191,22 +190,9 @@ test('push planning resolves new references and puts missing items in reverse or
   );
 });
 
-test('the capability index excludes unsupported operations and rejects collisions', () => {
+test('the kind registry rejects collisions', () => {
   const first = kinds[0]!;
   assert.throws(() => validateRoutes([...kinds, first]), /name/);
-  const rows = capabilityTable().split('\n').slice(1);
-  assert.deepEqual(
-    rows.map((row) => row.split(/\s+/)[0]),
-    kinds.map((k) => k.name)
-  );
-  assert.match(
-    rows.find((row) => row.startsWith('component'))!,
-    /needs SSH/
-  );
-  assert.match(
-    rows.find((row) => row.startsWith('integration'))!,
-    /yes\s+no\s+no\s+yes/
-  );
 });
 
 test('SSH get falls back to list and enriches only the selected slice', async () => {

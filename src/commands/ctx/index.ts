@@ -1,7 +1,13 @@
 import type { Command } from '@commander-js/extra-typings';
+import { page } from '../../cli/page.ts';
 export function registerContext(parent: Command) {
-  return parent.command('ctx').summary('Manage Home Assistant connection profiles')
-    .description(`A context is a saved connection. Check selection with hactl ctx list.
+  return parent
+    .command('ctx')
+    .summary('Manage Home Assistant connection profiles')
+    .configureHelp(
+      page({
+        examples: ['hactl ctx list', 'hactl ctx verify'],
+        details: `A context is a saved connection. Check selection with hactl ctx list.
 
 Set up Home Assistant OS
   hactl ctx set home --url https://ha.example.com --install haos
@@ -31,5 +37,7 @@ Headless use
   is required. Protect the environment; hactl strips the token from child tools.
 
 JSON profiles include name, url, install (type and Docker container), optional
-ssh and token status. See hactl ctx list --help for active selection fields.`);
+ssh and token status. See hactl ctx list --help for active selection fields.`
+      })
+    );
 }

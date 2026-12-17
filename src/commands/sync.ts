@@ -2,7 +2,7 @@ import type { Command } from '@commander-js/extra-typings';
 import { pullHelp } from '../cli/capabilities.ts';
 import { type HactlContext, printJson } from '../cli/context.ts';
 import { checkKindHelp } from '../cli/flags.ts';
-import { page } from '../cli/page.ts';
+import { page, workflow } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { joinAnd, joinOr } from '../core/util.ts';
 import {
@@ -49,7 +49,7 @@ export function registerSync(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('sync')
     .summary('Keep workspace files and Home Assistant items in sync')
-    .description(
+    .configureHelp(
       page({
         examples: [
           'hactl sync status',
@@ -78,8 +78,9 @@ ${layout}`
     );
   group
     .command('status')
-    .summary('Compare workspace files, the last sync and live HA')
-    .description(
+    .helpGroup(workflow.explore)
+    .summary('Compare the workspace or discover unmanaged resources')
+    .configureHelp(
       page({
         notice:
           'Read only. Compares files and locked IDs, not every HA item. Components and packages need SSH.',
@@ -107,8 +108,9 @@ Status does not validate writes. Preview with hactl sync pull --dry-run or hactl
     });
   group
     .command('forget')
+    .helpGroup(workflow.local)
     .summary('Stop managing one item without changing HA')
-    .description(
+    .configureHelp(
       page({
         notice: 'Offline. Removes the local file or tree and lock entry, never the HA item.',
         examples: [
@@ -129,8 +131,9 @@ Prints JSON { kind, id, path, removeLocal, dryRun } with a workspace-relative pa
     });
   group
     .command('push')
+    .helpGroup(workflow.write)
     .summary('Apply the workspace to Home Assistant in dependency order')
-    .description(
+    .configureHelp(
       page({
         notice:
           'Writes to Home Assistant. Missing files can cause deletions. Changes before a failure can persist.',
@@ -143,15 +146,14 @@ Registry files describe the entire record: omitted fields are cleared. Rename en
 
 Preflight parses every file, validates automations and scripts and checks references against planned creates and deletes. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
 
-Changes or deletions in HA since the lock cause conflict unless edits match. Back up edits outside the workspace. Pull and review git diff before merging. --force accepts all known content conflicts in this batch, not late changes, failed checks or entity renames. Run hactl sync pull to move renamed entities.
-
 Write order: ${syncWriteOrder.join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
 
 Result: { operations: [{ kind, id, operation }], restartRequired }. Component and package changes require restart. No reload, YAML check or restart. Packages do not predict runtime entities. Run hactl check --strict before a separate hactl restart. No-ops only refresh the lock.
 
-${sensitive}
-
-For workspace paths and prerequisites see hactl sync --help.`
+${sensitive}`,
+        recovery:
+          'Changes or deletions in HA since the lock cause conflict unless edits match. Back up edits outside the workspace. Pull and review git diff before merging. --force accepts all known content conflicts in this batch, not late changes, failed checks or entity renames. Run hactl sync pull to move renamed entities.',
+        related: 'For workspace paths and prerequisites see hactl sync --help.'
       })
     )
     .option('--dry-run', 'Print the planned operations without writing')
@@ -162,8 +164,9 @@ For workspace paths and prerequisites see hactl sync --help.`
     });
   const pull = group
     .command('pull')
+    .helpGroup(workflow.local)
     .summary('Write live items into the workspace and lock them')
-    .description(
+    .configureHelp(
       page({
         notice: 'Pull changes only this machine. Review exported files before committing them.',
         examples: ['hactl sync pull automation evening --dry-run', 'hactl sync pull'],
@@ -193,11 +196,7 @@ For workspace paths and prerequisites see hactl sync --help.`
   for (const kind of syncKinds) {
     const { singleton } = syncKind(kind);
     const { brief, fullDescription } = pullHelp(kind);
-    const command = pull
-      .command(kind)
-      .summary(brief)
-      .description(fullDescription)
-      .configureHelp({ showGlobalOptions: true, helpWidth: 80 });
+    const command = pull.command(kind).summary(brief).configureHelp(fullDescription);
     if (singleton) command.action(() => execute({ kind, id: singleton.id }));
     else command.argument('<id>', 'Item ID').action((id) => execute({ kind, id }));
   }

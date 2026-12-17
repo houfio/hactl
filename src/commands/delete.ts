@@ -14,7 +14,7 @@ export function registerDelete(parent: Command, ctx: HactlContext) {
     .option('--dry-run', 'Preview removal and print the live hash without writing')
     .option('--if-hash <sha256>', 'Only remove when the live hash still matches', parseHash)
     .summary('Remove one Home Assistant item')
-    .description(
+    .configureHelp(
       page({
         notice: 'Removes the live item without confirmation or backup. Preview first.',
         examples: ['hactl delete automation evening --dry-run', 'hactl delete integration --help'],
@@ -29,7 +29,10 @@ Preview returns operation, kind, id, live hash, diff and issues. Pass the previe
   });
   for (const kind of deletableKinds) {
     const { name } = kind;
-    const command = group.command(name).summary(`Remove one ${name}`).description(deleteHelp(kind));
+    const command = group
+      .command(name)
+      .summary(`Remove one ${name}`)
+      .configureHelp(deleteHelp(kind));
     for (const option of group.options) command.addOption(option);
     command.argument('<id>', kind.get.idBrief).action(async (id) => {
       printJson(ctx, await runWrite(ctx, { ...group.opts(), delete: true }, name, id));

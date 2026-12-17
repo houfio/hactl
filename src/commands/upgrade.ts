@@ -7,7 +7,7 @@ export function registerUpgrade(parent: Command, ctx: HactlContext) {
   parent
     .command('upgrade')
     .summary('Upgrade hactl to the latest or a given release')
-    .description(
+    .configureHelp(
       page({
         notice: `Replaces the local standalone binary. No Home Assistant connection required.`,
         examples: [`hactl upgrade`, `hactl upgrade 0.9.0`],

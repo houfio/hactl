@@ -7,7 +7,7 @@ export function registerTraces(parent: Command, ctx: HactlContext) {
   parent
     .command('traces')
     .summary('Read automation and script runs')
-    .description(
+    .configureHelp(
       page({
         notice: `Use the entity ID, not the editor config ID. Requires an admin token. Stored variables can contain credentials.`,
         examples: [

@@ -66,7 +66,7 @@ For headless runs, set `HACTL_CONTEXT` to a saved connection and inject
 `HACTL_TOKEN` from your secret store. Check `hactl ctx list` before writing.
 
 Most commands print JSON. Check the exit status and read errors from stderr.
-See `hactl --help-all` for the error reference. Only the active token is
+See `hactl --errors` for the error reference. Only the active token is
 redacted, so review exports before sharing or committing them.
 
 [Run a local Home Assistant for development](scripts/README.md)

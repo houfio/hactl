@@ -2,7 +2,8 @@
 
 - Comment only what the code can't say: a non-obvious reason, an invariant, a workaround. Never restate a name or signature. Keep comments to one short line where possible.
 - Ignore backwards compatibility: breaking changes are fine, and never migrate existing data or config files.
-- The CLI is fully discoverable on its own: usage, behavior and output of every command go in its `--help`, never only elsewhere.
+- Built-in `--help` is authoritative. Users and agents with only the installed binary must be able to discover operations, inputs, outputs, effects and safe recovery without a skill or external docs.
+- Use long-form CLI options exclusively. Do not introduce shorthand flags or aliases.
 - `apply` means "make the resource look like this document." Use the same complete managed state for apply and sync. Default or clear omitted optional fields, reject missing required fields and impossible changes, and preserve HA-owned state.
 - Keep OpenSpec artifacts free of anyone's own setup: no real context names, devices or instance observations.
 - Kind-specific logic lives only in `src/kinds/`, each kind declared with `defineKind`; engines (`get`, `apply`, `sync`, `search`, `related`, reference checks) stay kind-agnostic and get any new per-kind behaviour as a typed hook, never an `if (kind === …)`.

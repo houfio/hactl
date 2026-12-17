@@ -9,7 +9,7 @@ export function registerContextTokenSet(parent: Command, ctx: HactlContext) {
   parent
     .command('token-set')
     .summary("Store a context's token in the OS keychain")
-    .description(
+    .configureHelp(
       page({
         notice: `Stores a token locally. Never pass a token as a command argument.`,
         examples: [`hactl ctx token-set home`],

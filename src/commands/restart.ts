@@ -8,7 +8,7 @@ export function registerRestart(parent: Command, ctx: HactlContext) {
   parent
     .command('restart')
     .summary('Restart Home Assistant and wait until it runs again')
-    .description(
+    .configureHelp(
       page({
         notice: `Restarts the instance immediately. Requires an admin token. No --dry-run.`,
         examples: [`hactl restart`, `hactl restart --timeout 1m`],
@@ -16,7 +16,8 @@ export function registerRestart(parent: Command, ctx: HactlContext) {
 
 Output: { restarted: true, seconds, version }. Seconds measures the time from the call to the first RUNNING response.
 
-A refused restart fails with ha_error. --timeout starts when the restart call is sent (default ${defaultTimeout}). On timeout check the last reported state and hactl logs before trying again.`
+A refused restart fails with ha_error. --timeout starts when the restart call is sent (default ${defaultTimeout}).`,
+        recovery: 'On timeout check the last reported state and hactl logs before trying again.'
       })
     )
     .option(

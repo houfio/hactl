@@ -5,7 +5,7 @@ import type { HactlContext } from '../src/cli/context.ts';
 import { errorMeanings } from '../src/cli/diagnostics.ts';
 import { writableKinds, syncKinds, syncKind } from '../src/kinds/index.ts';
 import { itemPath, validId } from '../src/sync/workspace.ts';
-import { hactl, tempDir } from './helpers.ts';
+import { hactl, setup, tempDir } from './helpers.ts';
 
 type Target = ReturnType<typeof app>['commands'][number];
 
@@ -59,12 +59,41 @@ async function parseExample(line: string) {
 function checkPage(target: Target, path: string[], check?: (text: string) => void) {
   test(`offline help: hactl ${path.join(' ')}`, async () => {
     const output = await offline([...path, '--help']);
+    assert.ok(
+      target
+        .createHelp()
+        .visibleOptions(target)
+        .every((option) => !option.short)
+    );
+    assert.doesNotMatch(output, /^  help \[command\]/m);
     check?.(output);
+    if (path.length) {
+      const authored = target.createHelp().commandDescription(target).split('Examples\n')[1];
+      const rendered = output.split('Examples\n')[1]?.split('\n\n')[0];
+      assert.ok(authored);
+      assert.equal(rendered, authored);
+      assert.doesNotMatch(rendered, /<[^ ]+>/);
+      assert.ok(output.indexOf('Options:') > output.indexOf('Examples\n'));
+      assert.ok(output.indexOf('Output and behaviour\n') > output.indexOf('Options:'));
+    }
     for (const line of output.split('\n')) assert.ok(line.length <= 80, line);
     if (target.commands.length) {
       if (!['apply', 'delete', 'sync pull'].includes(path.join(' ')))
         assert.equal(await offline(path), output);
-      for (const child of target.commands) assert.ok(output.includes(child.name()), child.name());
+      if (path.length) {
+        const lines = output.split('\n');
+        const index = lines.findIndex((line) => line.startsWith('Commands ('));
+        assert.ok(index >= 0 && index < 24, path.join(' '));
+        const rows = lines
+          .slice(index + 1, lines.indexOf('', index + 1))
+          .filter((line) => !line.startsWith('   '));
+        for (const child of target.commands)
+          assert.equal(
+            rows.filter((line) => line.trim().split(/\s+/)[0] === child.name()).length,
+            1,
+            child.name()
+          );
+      }
     } else {
       const screen = output.split('\n').slice(0, 24).join('\n');
       assert.match(screen, /Usage: hactl /);
@@ -72,8 +101,10 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
       if (target.options.some((o) => o.long === '--dry-run'))
         assert.match(screen, /Examples\n  hactl .*--dry-run/);
     }
-    const examples = output.match(/^  hactl [^\n]+$/gm) ?? [];
-    await Promise.all(examples.filter((line) => !line.trim().includes('  ')).map(parseExample));
+    const examples = path.length
+      ? output.split('Examples\n')[1]!.split('\n\n')[0]!.split('\n')
+      : (output.match(/^  hactl ctx [^\n]+$/gm) ?? []);
+    await Promise.all(examples.map(parseExample));
   });
   for (const child of target.commands) {
     const kind = ['apply', 'delete'].includes(path.join(' '))
@@ -104,6 +135,40 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
 }
 checkPage(app({} as HactlContext), []);
 
+test('retired and mixed switches fail offline with a canonical recovery path', async () => {
+  const { run: invoke, ha } = await setup();
+  const cases: [string, string, number?][] = [
+    ['-h', 'hactl --help'],
+    ['get -h', 'hactl get --help'],
+    ['sync pull entity -h', 'hactl sync pull entity --help'],
+    ['-v', 'hactl --version'],
+    ['-H', 'hactl --errors'],
+    ['--help-all', 'hactl --errors'],
+    ['--errors restart', 'hactl --errors'],
+    ['restart --errors', 'hactl --errors'],
+    ['--version --errors', 'hactl --errors'],
+    ['--help --errors', 'hactl --errors'],
+    ['--version -h', 'hactl --help'],
+    ['history sensor.temp --metric sum', 'hactl history --help'],
+    ['apply automation evening --file --errors', 'hactl --errors'],
+    ['get help entity', 'hactl get --help', 251],
+    ['bogus', 'hactl --help', 251],
+    ['get entity light.kitchen --bogus', 'hactl get entity --help'],
+    ['get entities', 'hactl get --help', 251]
+  ];
+  await Promise.all(
+    cases.map(async ([args, hint, status = 252]) => {
+      const result = await invoke(args.split(' '));
+      assert.equal(result.exitCode, status, args);
+      assert.equal(result.stdout, '');
+      assert.match(result.stderr, /^usage_error:/);
+      assert.ok(result.stderr.split('hint:')[1]?.includes(hint), result.stderr);
+      if (args === 'get entities') assert.match(result.stderr, /Did you mean entity/);
+    })
+  );
+  assert.deepEqual(ha.urls, []);
+});
+
 test('write commands expose exactly the kinds supporting each operation', () => {
   const root = app({} as HactlContext);
   for (const verb of ['apply', 'delete']) {
@@ -118,15 +183,15 @@ test('write commands expose exactly the kinds supporting each operation', () => 
 });
 
 test('help explains the choices between related workflows', async () => {
-  const read = async (...path: string[]) => (await offline([...path, '-h'])).replace(/\s+/g, ' ');
+  const read = async (...path: string[]) =>
+    (await offline([...path, '--help'])).replace(/\s+/g, ' ');
   const check = await read('check');
   for (const command of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart'])
     assert.ok(check.includes(command), command);
-  assert.equal(
-    await offline(['apply', 'entity', '-h']),
-    await offline(['apply', 'entity', '--help'])
-  );
   const ctx = await read('ctx');
+  const get = await read('get');
+  assert.match(get, /integration \[id\] yes no no yes/);
+  assert.match(get, /component \[domain\].*needs SSH/);
   assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
   assert.match(ctx, /--install docker --container/);
   const set = await read('ctx', 'set');
@@ -174,7 +239,7 @@ test('short root help points to the complete offline error reference', async () 
   }
   assert.match(stdout.split('\n').slice(0, 24).join('\n'), /hactl ctx verify/);
   for (const key of [
-    '--help-all',
+    '--errors',
     '--version',
     'logs',
     'template',
@@ -187,11 +252,29 @@ test('short root help points to the complete offline error reference', async () 
     'redacted'
   ])
     assert.ok(stdout.includes(key), key);
-  assert.ok(stdout.trimEnd().split('\n').length <= 48);
+  const navigation = stdout.split('\n').filter((line) => /^  [a-z]+(?: [a-z]+)?  +/.test(line));
+  const root = app({} as HactlContext);
+  for (const command of root.commands) {
+    const paths =
+      command.name() === 'sync'
+        ? command.commands.map((c) => `sync ${c.name()}`)
+        : [command.name()];
+    for (const path of paths)
+      assert.equal(navigation.filter((line) => line.startsWith(`  ${path}  `)).length, 1, path);
+  }
+  assert.match(stdout, /flow available .*handlers/);
+  for (const pair of [
+    /history .*statistics/,
+    /check .*references/,
+    /related .*references/,
+    /search .*configuration/,
+    /sync status .*unmanaged/
+  ])
+    assert.match(stdout, pair);
   assert.doesNotMatch(stdout, /Error codes|internal_error/);
-  const extended = await offline(['--help-all']);
-  assert.equal(extended, await offline(['-H']));
-  assert.ok(extended.indexOf('Change Home Assistant') < extended.indexOf('Error codes'));
+  const extended = await offline(['--errors']);
+  assert.match(extended, /^Error codes/);
+  assert.doesNotMatch(extended, /Change Home Assistant/);
   for (const line of extended.split('\n')) assert.ok(line.length <= 80, line);
   for (const [code, meaning] of Object.entries(errorMeanings)) {
     assert.ok(extended.replace(/\s+/g, ' ').includes(`${code} ${meaning}`), code);
@@ -246,8 +329,7 @@ test('pull help follows the workspace contract and fails offline for unsupported
       assert.ok(validId(kind, id));
       assert.ok(general.includes(name));
       const args = ['sync', 'pull', name];
-      const help = await offline([...args, '-h']);
-      assert.equal(help, await offline([...args, '--help']));
+      const help = await offline([...args, '--help']);
       for (const fact of [
         `hactl get ${kind.name}`,
         itemPath(name, id),
@@ -286,6 +368,11 @@ test('help respects escaped arguments and does not mistake a flag value for a ki
   const home = await tempDir();
   const arg = await hactl(['search', '--', '--help'], { home });
   assert.match(arg.stderr, /^no_context/);
+  await Promise.all(
+    ['-h', '-v', '-H', '--errors'].map(async (literal) => {
+      assert.match((await hactl(['search', '--', literal], { home })).stderr, /^no_context/);
+    })
+  );
   const file = await hactl(['apply', '--file', 'entity', '--help'], { home });
   assert.match(file.stdout, /Usage: hactl apply <kind>/);
   for (const result of await Promise.all(

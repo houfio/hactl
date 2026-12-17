@@ -7,7 +7,7 @@ export function registerContextList(parent: Command, ctx: HactlContext) {
   parent
     .command('list')
     .summary('List contexts and show which one is active')
-    .description(
+    .configureHelp(
       page({
         examples: [`hactl ctx list`],
         details: `Prints a JSON array in saved order, or [] if no contexts exist. Each entry has "name",

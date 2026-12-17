@@ -20,8 +20,8 @@ const targets = kinds.filter((k) => k.reference).map((k) => k.name);
 export function registerRelated(parent: Command, ctx: HactlContext) {
   parent
     .command('related')
-    .summary('List resources related to a target')
-    .description(
+    .summary('Follow relationships and find reverse references')
+    .configureHelp(
       page({
         examples: [
           `hactl related entity light.kitchen`,
@@ -39,7 +39,8 @@ not YAML-only items, templates or free text. No SSH. Failed reads abort the scan
 Use editor config IDs for automation, script and scene. Runtime-only items appear under entity.
 For integration give a config entry ID from
 \`hactl get integration\`. In the output, "integration" lists config entry IDs
-and "domain" lists integration domains such as "hue". An unsupported kind fails usage_error. Unknown IDs fail not_found and ambiguous mappings fail conflict.`
+and "domain" lists integration domains such as "hue". An unsupported kind fails usage_error. Unknown IDs fail not_found and ambiguous mappings fail conflict.`,
+        related: 'Use hactl search --config to find text in templates, not just literal references.'
       })
     )
     .option('--references', 'Find stored literal references instead of HA relationships')

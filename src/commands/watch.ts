@@ -9,7 +9,7 @@ export function registerWatch(parent: Command, ctx: HactlContext) {
   parent
     .command('watch')
     .summary('Stream live events as one JSON line each')
-    .description(
+    .configureHelp(
       page({
         notice: `Streams NDJSON until Ctrl+C or a closed pipe. Bound it with --count, --timeout or --until.`,
         examples: [

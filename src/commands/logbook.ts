@@ -8,8 +8,8 @@ import { logbook } from '../operations/logbook.ts';
 export function registerLogbook(parent: Command, ctx: HactlContext) {
   parent
     .command('logbook')
-    .summary('Read logbook entries over a time window')
-    .description(
+    .summary('Inspect activity by time or event context')
+    .configureHelp(
       page({
         notice: `Defaults to the last hour. For continuous sensor values, use hactl history.`,
         examples: [

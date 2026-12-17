@@ -8,8 +8,8 @@ export function registerCheck(parent: Command, ctx: HactlContext) {
     .command('check')
     .option('--strict', 'Fail with config_invalid on warnings or missing references')
     .option('--references', 'Also check literal references in deployed storage documents')
-    .summary('Validate the YAML configuration without applying it')
-    .description(
+    .summary('Validate deployed YAML and configuration references')
+    .configureHelp(
       page({
         notice: `Read only. Requires the config integration and an admin token.`,
         examples: [`hactl check`, `hactl check --strict`, `hactl check --references --strict`],

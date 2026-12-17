@@ -1,3 +1,5 @@
+import type { CommandUnknownOpts } from '@commander-js/extra-typings';
+import { wrapText } from '../core/util.ts';
 import { kinds, syncKind, type SyncKind } from '../kinds/index.ts';
 import { canApply, type Applicable, type Writable } from '../kinds/kind.ts';
 import { itemPath } from '../sync/workspace.ts';
@@ -5,26 +7,43 @@ import { page } from './page.ts';
 const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
 /** Create and update use apply; removal uses delete. */
-export function capabilityTable(): string {
-  const rows = kinds.map((kind) => [
-    kind.name,
-    'yes',
-    yesNo(kind.write?.canCreate === true),
-    yesNo(canApply(kind)),
-    yesNo(kind.write?.canDelete === true),
-    [kind.brief, kind.write?.usesSsh === true ? 'needs SSH' : '', kind.write?.note ?? '']
-      .filter(Boolean)
-      .join('; ')
-  ]);
+export function capabilityTable(command: CommandUnknownOpts): string {
+  const rows = command.commands.map((child) => {
+    const kind = kinds.find((k) => k.name === child.name())!;
+    return [
+      [
+        kind.name,
+        ...child.registeredArguments.map((arg) =>
+          arg.required ? `<${arg.name()}>` : `[${arg.name()}]`
+        )
+      ].join(' '),
+      'yes',
+      yesNo(kind.write?.canCreate === true),
+      yesNo(canApply(kind)),
+      yesNo(kind.write?.canDelete === true),
+      [
+        command.name() === 'get' ? child.summary() : '',
+        kind.brief,
+        kind.write?.usesSsh === true ? 'needs SSH' : '',
+        kind.write?.note ?? ''
+      ]
+        .filter(Boolean)
+        .join('; ') || '-'
+    ];
+  });
   const header = ['Kind', 'Get', 'Create', 'Update', 'Delete', 'Notes'];
-  const widths = header.map((_, column) =>
-    Math.max(header[column]!.length, ...rows.map((row) => row[column]!.length))
-  );
-  const line = (cells: readonly string[]) =>
-    cells
-      .map((cell, column) => cell.padEnd(widths[column]!))
-      .join('  ')
-      .trimEnd();
+  const widths = header
+    .slice(0, -1)
+    .map((_, column) =>
+      Math.max(header[column]!.length, ...rows.map((row) => row[column]!.length))
+    );
+  const line = (cells: readonly string[]) => {
+    const prefix = widths.map((width, i) => cells[i]!.padEnd(width) + ' ').join('');
+    return (
+      prefix +
+      wrapText(cells.at(-1)!, 80 - prefix.length).replaceAll('\n', '\n' + ' '.repeat(prefix.length))
+    );
+  };
   return [line(header), ...rows.map(line)].join('\n');
 }
 
@@ -38,24 +57,26 @@ export function pullHelp(name: SyncKind) {
       : `ID: ${get.idBrief}. List with hactl get ${name}. An unavailable item fails with not_found.`,
     `Path: ${itemPath(name, id)} in the sync workspace (see hactl sync --help). ${sync.representation}`,
     'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
-    'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
     sync.tracking &&
       'Requires a registry entry. Pull follows renames by registry ID. Resolve an occupied destination first, even with --force. Rename in HA, not via entityId in the file.',
     sync.keep
       ? write.canCreate
         ? `A missing locked file blocks push. Use hactl sync forget ${name} to stop tracking without changing HA.`
         : 'Sync never creates or deletes these records. A missing locked file blocks push.'
-      : 'Removing a locked item from the workspace can delete it in HA on push.',
-    'Review with git diff and hactl sync push --dry-run before pushing.'
+      : 'Removing a locked item from the workspace can delete it in HA on push.'
   ]
     .filter(Boolean)
     .join('\n\n');
   return {
     brief: `Export one ${name} to the workspace`,
     fullDescription: page({
+      showGlobalOptions: true,
       examples: [`${command} --dry-run`, command],
       notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`,
-      details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}`
+      details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}`,
+      recovery:
+        'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
+      related: 'Review with git diff and hactl sync push --dry-run before pushing.'
     })
   };
 }
@@ -66,7 +87,8 @@ export function deleteHelp({ name, write, get }: Writable) {
     examples: [`hactl delete ${name} ${write.exampleId} --dry-run`],
     details: `${get.idBrief} from hactl get ${name}. ${write.deleteHelp ?? ''}
 
-Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.`
+Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.`,
+    recovery: `On conflict or an uncertain result, check hactl get ${name} before retrying. Preview again before using a new hash.`
   });
 }
 
@@ -86,7 +108,7 @@ export function applyHelp({ name, write, singleton }: Applicable) {
 
 Preview: operation, kind, id, live hash (if present), diff, issues and any validation errors. Nothing is written.
 
-Write: operation, kind, id, verified and the resulting hash. A stale --if-hash blocks changes with conflict. See hactl apply --help for shared checks and failures.${write.canDelete ? ` For removal see hactl delete ${name} --help.` : ''}`;
+Write: operation, kind, id, verified and the resulting hash.`;
   return {
     brief: `Apply ${name}: ${canCreate ? 'create, ' : ''}update`,
     fullDescription: page({
@@ -97,7 +119,9 @@ Write: operation, kind, id, verified and the resulting hash. A stale --if-hash b
           : write.usesSsh
             ? 'Requires SSH. A mirror removes omitted files.'
             : 'Use an admin token. Without --dry-run this changes Home Assistant.',
-      details
+      details,
+      recovery: `A stale --if-hash blocks changes with conflict. Inspect the current ${name}, reconcile edits and preview again before using a new hash.`,
+      related: `See hactl apply --help for shared checks and failures.${write.canDelete ? ` For removal see hactl delete ${name} --help.` : ''}`
     })
   };
 }

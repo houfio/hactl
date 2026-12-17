@@ -6,8 +6,8 @@ import { overview } from '../operations/overview.ts';
 export function registerOverview(parent: Command, ctx: HactlContext) {
   parent
     .command('overview')
-    .summary('Print a read-only summary of the instance')
-    .description(
+    .summary('Inspect health, integrations, repairs and pending updates')
+    .configureHelp(
       page({
         examples: [`hactl overview`],
         details: `JSON: version, state and counts for entities with a state, devices, areas, floors, labels, services and pendingUpdates (update entities in state on).

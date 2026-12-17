@@ -8,7 +8,7 @@ export function registerContextUse(parent: Command, ctx: HactlContext) {
   parent
     .command('use')
     .summary('Select a context globally or for this project')
-    .description(
+    .configureHelp(
       page({
         notice: `Changes local selection only. HACTL_CONTEXT still takes precedence.`,
         examples: [`hactl ctx use home`, `hactl ctx use home --project`],

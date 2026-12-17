@@ -7,7 +7,7 @@ export function registerTemplate(parent: Command, ctx: HactlContext) {
   parent
     .command('template')
     .summary('Render a Jinja template on Home Assistant')
-    .description(
+    .configureHelp(
       page({
         examples: [
           `hactl template "{{ states('sensor.outside_temperature') }}"`,
