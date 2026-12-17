@@ -260,7 +260,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** they are written as `kitchen`, `12` and `true` without quotes
 
 ### Requirement: Push operations
-`hactl sync push` SHALL plan one `hactl apply` per managed item, subject to existing kind protections and conflict checks:
+`hactl sync push` SHALL plan one `hactl apply` per managed item in scope (all by default, one for targeted push), subject to existing kind protections and conflict checks:
 
 | File | Locked | Plan |
 | --- | --- | --- |
@@ -301,7 +301,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** its operation lists the problem in `errors` as `hactl apply --dry-run` does, and nothing changes
 
 ### Requirement: Push checks before writing
-Before its first write, push SHALL parse every file and run every check `apply` runs before writing (config validation, references, YAML-defined collisions, dashboard paths, component removal blocked by an integration entry). References to the entity IDs of helpers and scripts the same push creates SHALL count as known. Any failure SHALL stop push before writing anything. `--allow-unknown-refs` SHALL be passed to every operation.
+Before its first write, push SHALL parse every selected file and run every check `apply` runs before writing (config validation, references, YAML-defined collisions, dashboard paths, component removal blocked by an integration entry). Use only providers in the selected plan to adjust live targets. Any failure SHALL stop push before writing anything. `--allow-unknown-refs` SHALL apply only to missing references in that plan.
 
 #### Scenario: Automation uses a new helper
 - **GIVEN** the workspace adds `helpers/input_boolean.guest_mode.yaml` and an automation referencing `input_boolean.guest_mode`
@@ -701,3 +701,27 @@ Unfiltered unmanaged status SHALL enumerate API-backed sync kinds only. Explicit
 #### Scenario: No implicit SSH
 - **WHEN** no SSH target is configured
 - **THEN** unfiltered discovery avoids SSH and `sync status package --unmanaged` fails `ssh_not_configured`
+
+### Requirement: Exact push target
+`sync push <kind> [id]` SHALL accept exactly one syncable item using targeted pull identity rules, no ID for singletons. Reject unsupported kinds, wrong arity and invalid IDs offline with `usage_error`. Resolve only its safe path and lock entry before item reads. Fail `not_found` without HA access if neither file nor entry exists in a valid workspace. Preview and execution SHALL keep their existing JSON shapes and safety checks.
+
+#### Scenario: Unrelated work
+- **GIVEN** a malformed dashboard file, an unrelated remote edit and an independent changed automation
+- **WHEN** previewing and pushing only the automation
+- **THEN** preview only that automation and update only its HA configuration and lock entry; do not parse or refresh the other items
+
+#### Scenario: Dependency not selected
+- **WHEN** a selected automation needs a new helper present only in the workspace
+- **THEN** preview names the missing target and path, normal push fails `not_found` and neither resource is written
+
+#### Scenario: Destructive selection
+- **WHEN** targeting a missing locked file
+- **THEN** preview its deletion or enforce the usual protected-kind refusal; never remove any unrelated item
+
+#### Scenario: Scope does not bypass guards
+- **WHEN** the selected live item conflicts, a workspace writer is active, the shared lock is invalid or the selected input drifts
+- **THEN** enforce full push protections including the existing limits of `--force`
+
+#### Scenario: Scope guidance
+- **WHEN** reading `sync push --help`
+- **THEN** show exact-item and singleton previews, warn about deletions and point to `check --workspace --references` for unchanged consumers outside the selection
