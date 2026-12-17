@@ -10,6 +10,21 @@ import {
 } from '../src/operations/evidence.ts';
 import { setup, tree } from './helpers.ts';
 
+test('ambiguous script owners share one readable document without claiming a runtime entity', async () => {
+  const { store, run, fetch } = await setup();
+  store.configs.set('script:notify', { sequence: [{ target: { entity_id: 'light.gone' } }] });
+  for (const entity_id of ['script.one', 'script.two']) {
+    store.entities.push({ entity_id, platform: 'script', unique_id: 'notify' });
+    store.pushState(entity_id, 'off');
+  }
+  const result = await run(['related', 'entity', 'light.gone', '--references']);
+  assert.partialDeepStrictEqual(result.json(), {
+    references: [{ kind: 'script', id: 'notify', path: 'sequence[0].target.entity_id' }]
+  });
+  assert.equal(fetch.requests.filter((req) => req.url.endsWith('/script/config/notify')).length, 1);
+  assert.equal('entity' in JSON.parse((await run(['get', 'script', 'notify'])).stdout), false);
+});
+
 test('chart alternatives share locations without treating ordinary cards as statistics', async () => {
   const { store, run, ha } = await setup();
   const ids = ['sensor.a', 'sensor.b', 'sensor.c', 'sensor.d', 'sensor.retired'];

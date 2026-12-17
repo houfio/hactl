@@ -345,16 +345,19 @@ const editorKind = <N extends ConfigKind>(
   provides?: KindSync['provides']
 ) => {
   const folder = `${kind}s`;
-  const summaries = async ({ read }: HaEnv): Promise<EditorSummary[]> => {
+  const summaries = async ({ read }: HaEnv, ambiguous?: Set<string>): Promise<EditorSummary[]> => {
     const states = (await read('states')).filter((row) => row.entity_id.startsWith(`${kind}.`));
     // A renamed script keeps its editor key in the registry, not its object ID.
     const scripts = new Map<string, string | undefined>();
     if (kind === 'script' && states.length) {
       const rows = await read('entityRegistry');
       const owners = registryOwners(rows, kind);
-      for (const row of rows)
-        if (row.platform === kind && row.unique_id)
-          scripts.set(row.entity_id, owners.get(`${kind}.${row.unique_id}`)?.unique_id);
+      for (const row of rows) {
+        if (row.platform !== kind || !row.unique_id) continue;
+        const owner = owners.get(`${kind}.${row.unique_id}`);
+        scripts.set(row.entity_id, owner?.unique_id);
+        if (owner === null) ambiguous?.add(row.unique_id);
+      }
     }
     return states
       .map((state) =>
@@ -375,19 +378,18 @@ const editorKind = <N extends ConfigKind>(
     name: row.name,
     texts: [row.entity]
   });
-  const candidates = async (env: GetEnv) =>
-    (await summaries(env)).flatMap((row) => {
-      const id = row.id;
-      return id
-        ? [
-            {
-              ...project(row),
-              id,
-              load: () => fetchConfig(env.context.fetch, env.active, kind, id)
-            }
-          ]
-        : [];
-    });
+  const candidates = async (env: GetEnv) => {
+    // A shared editor key identifies one document, not its runtime owner.
+    const ambiguous = new Set<string>();
+    const rows = await summaries(env, ambiguous);
+    const items = rows.flatMap((row) => (row.id ? [project(row)] : []));
+    for (const id of ambiguous) items.push({ id, name: undefined, texts: [] });
+    return items.map((item) =>
+      Object.assign(item, {
+        load: () => fetchConfig(env.context.fetch, env.active, kind, item.id)
+      })
+    );
+  };
   const inventory = async (env: GetEnv) =>
     (await candidates(env)).map(({ load, ...item }) =>
       Object.assign(item, { verify: async () => (await load()) !== null })
