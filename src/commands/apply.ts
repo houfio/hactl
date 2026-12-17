@@ -11,12 +11,16 @@ export function addApplyCommand(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('apply')
     .usage('<kind> [id] [options]')
+    .optionsGroup('Preview:')
     .option('--dry-run', 'Print the operation, hash, diff, issues and errors without writing')
     .option('--references', 'With --dry-run, inspect references to the old entity ID on rename')
+    .optionsGroup('Write guard:')
     .option('--if-hash <sha256>', 'Only write when the live hash still matches', parseHash)
+    .optionsGroup('Input:')
     .option('--file <path|->', 'Item as a YAML 1.2 or JSON mapping, or - for stdin')
     .option('--dir <path>', 'Component source directory to mirror')
-    .option('--allow-unknown-refs', 'Write even when a referenced id does not exist')
+    .optionsGroup('Write overrides:')
+    .option('--allow-unknown-refs', 'Allow missing literal targets for kinds that check references')
     .summary('Create or replace managed configuration')
     .configureHelp(
       page({
@@ -63,7 +67,7 @@ Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use 
         (key === 'references' && kind.canRename) ||
         key === 'ifHash' ||
         key === (write.input.type === 'dir' ? 'dir' : 'file') ||
-        (key === 'allowUnknownRefs' && write.input.type !== 'source')
+        (key === 'allowUnknownRefs' && write.checksReferences)
       )
         command.addOption(option);
     }

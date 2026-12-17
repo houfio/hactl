@@ -220,6 +220,7 @@ const dashboardWrite: WriteMethods<
   Record<string, unknown>
 > = {
   canCreate: true,
+  checksReferences: true,
   canDelete: true,
 
   // HA only requires a hyphen on create, which the check hook enforces.

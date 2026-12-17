@@ -8,6 +8,8 @@ import { watch } from '../operations/watch.ts';
 export function addWatchCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('watch')
+    .usage(`[state selectors] [stop conditions]
+       hactl watch --event <type> [--count <n>] [--timeout <duration>]`)
     .summary('Stream live events as one JSON line each')
     .configureHelp(
       page({
@@ -46,13 +48,16 @@ A lost connection fails with unreachable. Watch does not reconnect. A line's
 \`hactl traces --event-context\`.`
       })
     )
-    .option('--event <type>', 'Stream this event type instead of state_changed')
+    .optionsGroup('Events:')
+    .option('--event <type>', 'Stream this event type instead of state changes')
+    .optionsGroup('State selectors:')
     .option('--entity <entity_id>', 'Entity ID to watch (repeatable)', collect)
     .option('--device <device_id>', 'Watch entities of this device (repeatable)', collect)
     .option('--domain <domain>', 'Domain of entities to watch (repeatable)', collect)
     .option('--area <area_id>', 'Watch entities in this area (repeatable)', collect)
     .option('--floor <floor_id>', 'Watch entities on this floor (repeatable)', collect)
     .option('--label <label_id>', 'Watch entities with this label (repeatable)', collect)
+    .optionsGroup('Stop conditions:')
     .option(
       '--count <n>',
       'Stop after this many printed lines (positive whole number)',
@@ -63,7 +68,7 @@ A lost connection fails with unreachable. Watch does not reconnect. A line's
       'Stop after a positive duration in s, m, h or d, such as 30s',
       (input: string) => ({ ms: parseDuration('--timeout', input), text: input })
     )
-    .option('--until <state>', 'Stop successfully when a covered entity reaches this state')
+    .option('--until <state>', 'With state selectors only: stop when an entity reaches this state')
     .action(async (flags) => {
       const interrupted = Promise.withResolvers<void>();
       const off = ctx.onInterrupt(() => interrupted.resolve());

@@ -154,8 +154,9 @@ test('Energy coverage distinguishes absent preferences, unsupported HA, and fail
 });
 
 test('workspace references are local, including incomplete empty results', async () => {
-  const { run, ha } = await setup();
+  const { run, ha, fetch, ssh } = await setup();
   const cwd = await tree({
+    'energy.yaml': 'device_consumption:\n  - stat_consumption: meter:gas\n',
     'packages/daily.yaml': `template:
   - sensor:
       - state: |
@@ -164,11 +165,17 @@ test('workspace references are local, including incomplete empty results', async
 `
   });
   const args = ['related', 'entity', 'sensor.one'];
-  assert.equal((await run([...args, '--workspace'])).exitCode, 252);
-  const local = await run([...args, '--references', '--workspace'], undefined, {
+  const options = {
     cwd,
     env: { HACTL_CONTEXT: 'missing' }
-  });
+  };
+  const local = await run([...args, '--workspace'], undefined, options);
+  assert.partialDeepStrictEqual(
+    (await run(['related', 'statistic', 'meter:gas', '--workspace'], undefined, options)).json(),
+    { references: [{ file: 'energy.yaml' }] }
+  );
+  assert.deepEqual(fetch.requests, []);
+  assert.deepEqual(ssh.calls, []);
   assert.partialDeepStrictEqual(local.json(), {
     references: [{ file: 'packages/daily.yaml', line: 4, evidence: 'template' }],
     coverage: { source: 'workspace', complete: false, unresolvedTemplates: 1 }

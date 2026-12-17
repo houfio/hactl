@@ -68,6 +68,12 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
     assert.doesNotMatch(output, /^  help \[command\]/m);
     check?.(output);
     if (path.length) {
+      const syntax = output.split('Output and behaviour\n')[0] ?? '';
+      const listed = [...syntax.matchAll(/^  (--[\w-]+)\s/gm)].map((match) => match[1]);
+      const helper = target.createHelp();
+      const expected = [...helper.visibleOptions(target), ...helper.visibleGlobalOptions(target)];
+      assert.deepEqual(listed.sort(), expected.map((option) => option.long).sort());
+      assert.equal(new Set(listed).size, listed.length);
       const authored = target.createHelp().commandDescription(target).split('Examples\n')[1];
       const rendered = output.split('Examples\n')[1]?.split('\n\n')[0];
       assert.ok(authored);
@@ -127,6 +133,20 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
             assert.equal(text.includes('--dir'), path[0] === 'apply' && write.input.type === 'dir');
             assert.doesNotMatch(text, /--delete/);
             if (path[0] === 'delete') assert.ok(write.canDelete);
+            if (path[0] === 'apply')
+              assert.equal(
+                text.includes('--allow-unknown-refs'),
+                [
+                  'automation',
+                  'script',
+                  'scene',
+                  'dashboard',
+                  'energy',
+                  'area',
+                  'device',
+                  'entity'
+                ].includes(name)
+              );
             if (write.usesSsh) assert.match(text, /SSH/);
           }
         : undefined
@@ -186,6 +206,29 @@ test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) =>
     (await offline([...path, '--help'])).replace(/\s+/g, ' ');
   const check = await read('check');
+  assert.match(
+    await read('history'),
+    /Usage: .*--period <period>.*hactl history <id\.\.\.> --summary .*State changes \(default\):.*Statistics .*Metrics .*Time window:.*Output:/
+  );
+  assert.match(
+    await read('watch'),
+    /Usage: .*hactl watch --event .*Events:.*State selectors:.*Stop conditions:/
+  );
+  assert.match(
+    await read('related'),
+    /Usage: .*--references hactl related <kind> <id> --workspace/
+  );
+  assert.match(await read('get', 'entity'), /Selection: .*--domain .*Output: .*--limit/);
+  assert.match(
+    await read('call'),
+    /Targets: .*--entity .*Service input: .*--data .*Preview or response:/
+  );
+  for (const page of await Promise.all([
+    read('apply'),
+    read('apply', 'entity'),
+    read('sync', 'push')
+  ]))
+    assert.match(page, /Preview: --dry-run .*--references .*Write overrides: --allow-unknown-refs/);
   assert.match(
     await read('related'),
     /both entity and statistic lookups.*possible consumers.*literal references only/

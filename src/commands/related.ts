@@ -14,25 +14,27 @@ function parseKind(input: string): RelatedKind {
   return kind;
 }
 
-const kindBrief = `Resource kind: ${joinOr(relatedKindNames)}`;
 const targets = kinds.filter((k) => k.reference).map((k) => k.name);
 
 export function addRelatedCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('related')
+    .usage(`<kind> <id>
+       hactl related <kind> <id> --references
+       hactl related <kind> <id> --workspace`)
     .summary('Follow relationships and find reverse references')
     .configureHelp(
       page({
         examples: [
           `hactl related entity light.kitchen`,
           `hactl related entity light.kitchen --references`,
-          `hactl related entity light.kitchen --references --workspace`,
+          `hactl related entity light.kitchen --workspace`,
           `hactl related device 3b85b62854284a0891d755d769367098`,
           `hactl related automation evening_lights`
         ],
-        details: `JSON: a sorted ID array per related kind. Empty kinds are omitted; no relations gives {}.
+        details: `Without flags, HA relationships give a sorted JSON ID array per related kind. Empty kinds are omitted; no relations gives {}.
 
---references accepts ${joinOr(targets)} IDs, even missing ones. Returns
+Choose --references or --workspace, not both. Both accept ${joinOr(targets)} IDs, even missing ones. Returns
 {references, coverage}. Each match has kind, id, path, evidence (literal or
 template), optional function, file and line. Deployed scans require admin
 access for stored automations, scripts, scenes and named storage dashboards.
@@ -58,28 +60,31 @@ Lines are omitted when offsets are uncertain. Never evaluates Jinja,
 resolves secrets or follows includes. Complete covers supported forms only.
 No matches do not prove a rename safe. Template hits are not write blockers.
 
-Use editor config IDs for automation, script and scene. Runtime-only items appear under entity.
+For native relationships, use editor config IDs for automation, script and scene. Runtime-only items appear under entity.
 For integration give a config entry ID from
 \`hactl get integration\`. In the output, "integration" lists config entry IDs
 and "domain" lists integration domains such as "hue". An unsupported kind fails usage_error. Unknown IDs fail not_found and ambiguous mappings fail conflict.`,
         related: 'Use hactl search --config to find text in templates, not just literal references.'
       })
     )
-    .option(
-      '--references',
-      'Find literal and static template references instead of HA relationships'
+    .option('--references', 'Find literal and static template references in deployed configuration')
+    .option('--workspace', 'Find references in local files without contacting HA')
+    .argument(
+      '<kind>',
+      `Native relationships: ${joinOr(relatedKindNames)}. Reference targets: ${joinOr(targets)}`
     )
-    .option('--workspace', 'Inspect local documents instead of HA (requires --references)')
-    .argument('<kind>', kindBrief)
     .argument('<id>', 'Resource ID to inspect')
     .action(async (kind, id, flags) => {
-      if (flags.workspace && !flags.references)
-        throw new UsageError('--workspace requires --references');
-      if (flags.references && !targets.includes(kind))
-        throw new UsageError(`--references requires ${joinOr(targets)}`);
+      if (flags.workspace && flags.references)
+        throw new UsageError(
+          'Use --workspace alone for local files or --references alone for deployed configuration'
+        );
+      const reverse = flags.workspace || flags.references;
+      if (reverse && !targets.includes(kind))
+        throw new UsageError(`Reference lookup requires ${joinOr(targets)}`);
       printJson(
         ctx,
-        flags.references
+        reverse
           ? await reverseReferences(ctx, kind, id, flags.workspace)
           : await relatedResources(ctx, parseKind(kind), id)
       );

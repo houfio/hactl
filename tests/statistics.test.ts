@@ -217,9 +217,11 @@ test('invalid period options and windows fail before connecting', async () => {
   await Promise.all(
     [
       ['--metric', 'sum'],
-      ['--summary'],
+      ['--summary', '--limit', '1'],
+      ['--summary', '--attributes'],
+      ['--summary', '--all-changes'],
       ['--period', 'day', '--summary'],
-      ['--period', 'hour', '--summary', '--limit', '1'],
+      ['--period', 'hour', '--summary'],
       ['--period', 'quarter'],
       ['--period', 'day', '--metric', 'total'],
       ['--period', 'day', '--attributes'],
@@ -228,13 +230,15 @@ test('invalid period options and windows fail before connecting', async () => {
     ].map(async (args) => {
       const result = await run(['history', 'meter:import', ...args]);
       assert.equal(result.exitCode, 252, args.join(' '));
+      if (args.includes('--summary') && args.includes('--period'))
+        assert.match(result.stderr, /--summary alone/);
       assert.equal(result.stdout, '');
     })
   );
   assert.deepEqual(ha.urls, []);
 });
 
-const summary = ['history', 'meter:import', '--period', 'hour', '--summary'];
+const summary = ['history', 'meter:import', '--summary'];
 test('only summaries without bounds use the previous 24 completed hours', async () => {
   const { run, ha } = await setup();
   ha.results[samples] = {};
@@ -311,8 +315,6 @@ test('hourly summaries count intervals, preserve zeros and never backfill latest
     'sensor.wind',
     'meter:import',
     '--summary',
-    '--period',
-    'hour',
     '--since',
     '2026-01-01T00:00Z',
     '--until',

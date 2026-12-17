@@ -217,6 +217,7 @@ entry ID for hactl get integration <entry-id> or hactl related integration <entr
       `hactl get entity light.kitchen`
     ],
     idBrief: 'Entity ID',
+    groupOptions: true,
     flags: {
       domain: filterFlag('Only entities in this domain, e.g. light', 'domain'),
       area: filterFlag('Only entities in this area', 'id'),

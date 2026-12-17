@@ -272,6 +272,10 @@ async function writeItem(
 function inputPath(kind: Writable, id: string, flags: WriteFlags) {
   if (flags.delete) return;
   const { input } = kind.write;
+  if (flags.allowUnknownRefs && !kind.write.checksReferences)
+    throw new UsageError(
+      `Remove --allow-unknown-refs: apply ${kind.name} does not check references`
+    );
   const target = kind.singleton ? kind.name : `${kind.name} ${id}`;
   if (input.type === 'dir') {
     if (flags.file !== undefined)
@@ -279,8 +283,6 @@ function inputPath(kind: Writable, id: string, flags: WriteFlags) {
     if (flags.dir === undefined) throw new UsageError(`apply ${target} requires --dir <path>`);
     return flags.dir;
   }
-  if (input.type === 'source' && flags.allowUnknownRefs)
-    throw new UsageError('--allow-unknown-refs does not apply to source files');
   if (flags.dir !== undefined) throw new UsageError(`--dir only applies to ${dirKinds.join(', ')}`);
   if (flags.file === undefined) throw new UsageError(`apply ${target} requires --file <path|->`);
   return flags.file;

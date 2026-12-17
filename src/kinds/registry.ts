@@ -400,6 +400,7 @@ export const registryWrite = (
   kind: RegistryKind
 ): WriteMethods<Record<string, unknown>, RawRecord, RegistryWrite, Record<string, unknown>> => ({
   canCreate: creatable(kind),
+  checksReferences: kind !== 'floor' && kind !== 'label',
   canDelete: kind !== 'device',
   ...(creatable(kind) && {
     deleteHelp:

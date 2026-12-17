@@ -285,6 +285,7 @@ const editorWrite = (
   const groups = validateGroups[kind];
   return {
     canCreate: true,
+    checksReferences: true,
     canDelete: true,
 
     checkId() {},

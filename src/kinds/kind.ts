@@ -57,6 +57,7 @@ export interface KindGetBase<
   /** The noun in `not_found` errors; defaults to the kind name. */
   readonly itemLabel?: string;
   readonly flags?: Filters<F>;
+  readonly groupOptions?: boolean;
   /** Pre-connection validation beyond the built-in checkListFlags, e.g. diagnostics rules. */
   check?(flags: F, id: string | undefined): void;
   /** The full items, sorted; `id` is set for single-item mode and may steer the reads. */
@@ -101,6 +102,7 @@ interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = un
   readonly exampleId: string;
   readonly help: string;
   readonly input: WriteInput<Input>;
+  readonly checksReferences?: boolean;
   readonly canCreate: boolean;
   readonly canDelete: boolean;
   /** The kind reads/writes over the context's SSH route; checked before connecting. */

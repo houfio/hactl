@@ -28,7 +28,7 @@ locked removals using push preflight, without writing files or HA. Uses the
 same workspace and HA access as sync push (admin for stored configurations,
 SSH for packages and components). --references checks intended creates and
 deletes against live targets. Template evidence is advisory; use hactl related
-with --references --workspace. Energy references are also checked on writes.
+with --workspace. Energy references are also checked on writes.
 Structured package references are checked here, not on writes. Explicit package providers can defer a missing
 target until activation. Display names are not evidence of an entity ID.
 Editor checks require automation triggers and actions or a script sequence

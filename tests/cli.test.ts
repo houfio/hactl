@@ -108,6 +108,45 @@ test('bad switches and repeated single-value inputs fail before connecting', asy
   assert.deepEqual(ha.urls, []);
 });
 
+test('related selects exactly one source before connecting or opening local files', async () => {
+  const { run, ha } = await setup();
+  await Promise.all(
+    [['--workspace', '--references'], ['--references', '--workspace'], ['--workspace']].map(
+      async (flags) => {
+        const result = await run(['related', 'integration', 'missing', ...flags]);
+        assert.equal(result.exitCode, 252);
+        assert.equal(result.stdout, '');
+        assert.match(
+          result.stderr,
+          flags.length === 2 ? /--workspace alone/ : /Reference lookup requires/
+        );
+      }
+    )
+  );
+  assert.deepEqual(ha.urls, []);
+});
+
+test('unsupported reference overrides fail on either side of the kind before reading input', async () => {
+  const { run, ha, ssh } = await setup();
+  const flag = '--allow-unknown-refs';
+  await Promise.all(
+    ['floor', 'label', 'helper', 'component', 'package'].flatMap((kind) => {
+      const item = [kind, 'missing', kind === 'component' ? '--dir' : '--file', 'not-present'];
+      return [
+        [flag, ...item],
+        [...item, flag, '--dry-run']
+      ].map(async (args) => {
+        const result = await run(['apply', ...args]);
+        assert.equal(result.exitCode, 252);
+        assert.equal(result.stdout, '');
+        assert.match(result.stderr, new RegExp(`Remove ${flag}: apply ${kind}`));
+      });
+    })
+  );
+  assert.deepEqual(ha.urls, []);
+  assert.deepEqual(ssh.calls, []);
+});
+
 test('apply help states the special write rules', async () => {
   const home = await tempDir();
   const result = await hactl(['apply', '--help'], { home });

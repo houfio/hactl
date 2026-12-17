@@ -212,14 +212,17 @@ interface HistoryFlags extends RecorderFlags {
 }
 
 export async function history(deps: HistoryEnv, flags: HistoryFlags, entityIds: string[]) {
-  if (flags.summary && (flags.period !== 'hour' || flags.limit !== undefined))
-    throw new UsageError('--summary requires --period hour and cannot be combined with --limit');
-  if (flags.period !== undefined) {
+  if (flags.summary && (flags.period !== undefined || flags.limit !== undefined))
+    throw new UsageError('Use --summary alone for hourly coverage, without --period or --limit');
+  const period = flags.summary ? 'hour' : flags.period;
+  if (period !== undefined) {
     if (flags.attributes || flags.allChanges)
-      throw new UsageError('--attributes and --all-changes cannot be combined with --period');
-    return periodHistory(deps, flags, entityIds, flags.period, flags.metric ?? metrics);
+      throw new UsageError(
+        '--attributes and --all-changes require raw history, without --period or --summary'
+      );
+    return periodHistory(deps, flags, entityIds, period, flags.metric ?? metrics);
   }
-  if (flags.metric) throw new UsageError('--metric requires --period');
+  if (flags.metric) throw new UsageError('--metric requires --period or --summary');
   const result = await readRecorder(deps, { ...flags, entity: entityIds }, historyResult, {
     command: 'history/history_during_period',
     timeoutHint: 'Narrow the window with --since/--until or pass fewer entity IDs.',

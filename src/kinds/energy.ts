@@ -176,6 +176,7 @@ const energyReferences = (body: Record<string, unknown>) => referencesOf(body, r
 
 const write: WriteMethods<Form, string[], Form, Record<string, unknown>> = {
   canCreate: true,
+  checksReferences: true,
   canDelete: false,
   checkId(id) {
     if (id !== singleton.id) throw new UsageError('Energy takes no ID');

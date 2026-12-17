@@ -53,12 +53,14 @@ hactl delete <kind> --help for removal.`
                   : spec.help
             })
           );
+        if (spec.groupOptions) command.optionsGroup('Editable configuration:');
         if (file)
           command.option('--config', 'Print editable JSON for apply --file, without tracking it');
         if (singleton) {
           command.action(async (flags) => printJson(ctx, await run(ctx, flags as F, singleton.id)));
           return;
         }
+        if (spec.groupOptions) command.optionsGroup('Selection:');
         for (const [key, f] of Object.entries(
           (spec.flags ?? {}) as Record<string, ResourceFilter>
         )) {
@@ -68,6 +70,7 @@ hactl delete <kind> --help for removal.`
           if (f.type === 'choice') option.choices([...f.values]);
           command.addOption(option);
         }
+        if (spec.groupOptions) command.optionsGroup('Output:');
         command
           .argument('[' + (spec.idPlaceholder ?? 'id') + ']', spec.idBrief)
           .option(

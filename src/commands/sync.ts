@@ -168,8 +168,10 @@ ${sensitive}`,
         related: 'For workspace paths and prerequisites see hactl sync --help.'
       })
     )
+    .optionsGroup('Preview:')
     .option('--dry-run', 'Print the planned operations without writing')
     .option('--references', 'With --dry-run, inspect references surviving selected deletions')
+    .optionsGroup('Write overrides:')
     .option('--allow-unknown-refs', 'Write even when a referenced id does not exist')
     .option('--force', 'Accept known conflicts and takeovers across the entire batch')
     .argument('[kind]', kindHelp, parseKind)
