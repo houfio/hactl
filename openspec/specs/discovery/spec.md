@@ -154,7 +154,7 @@ Workspace lookup SHALL include managed registry assignments. Recognize static `h
 - **THEN** find the sensor and mark only the dynamic expansion unresolved
 
 ### Requirement: Reference source selection
-Deployed reverse lookup SHALL inspect stored documents, managed Energy preferences, registry assignments and supported package sources over configured SSH. Report missing SSH as an omission. `--workspace` with `--references` SHALL instead inspect present managed documents, including new and unchanged files and packages, under normal workspace path rules without credentials, network or writes. Reject `--workspace` without `--references` offline.
+`related --references` SHALL inspect deployed stored documents, managed Energy preferences, registry assignments and supported packages over configured SSH. Report missing SSH as an omission. `related --workspace` SHALL use the same [reverse references](#requirement-reverse-references) contract for present managed files under workspace rules without credentials, network or writes. With no flag use native HA relationships. Reject both together offline with `usage_error`.
 
 #### Scenario: Local edits are distinct
 - **WHEN** a dashboard uses the target only in its workspace copy
@@ -171,6 +171,10 @@ Deployed reverse lookup SHALL inspect stored documents, managed Energy preferenc
 #### Scenario: Missing source versus failure
 - **WHEN** HA explicitly has no Energy preferences
 - **THEN** count no Energy document; a confirmed unsupported integration instead limits coverage, while permission, transport or malformed required responses abort without partial output
+
+#### Scenario: Workspace selection
+- **WHEN** running `related statistic meter:import --workspace` without an active context
+- **THEN** include new and unchanged managed files and packages; adding `--references` instead fails with guidance to use `--workspace` alone
 
 ### Requirement: Static template evidence
 In supported template expressions, reverse lookup SHALL identify literal entity arguments to `states`, `is_state`, `state_attr` and `is_state_attr`, and direct `states.domain.object` access. Mark evidence `template` with the function or access form. Never execute Jinja, follow includes, resolve secrets or infer constructed IDs. Skip comments, raw blocks, prose and quoted code. Static discoveries supplement, not replace, structured literal references.

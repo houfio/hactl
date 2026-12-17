@@ -178,7 +178,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** it fails with `timeout`
 
 ### Requirement: Period history
-`history <id>... --period <period>` SHALL query HA statistics for `5minute`, `hour`, `day`, `week`, `month` or `year` using the shared time window. Validate all IDs against Recorder metadata, not live entities. Unknown IDs fail `not_found` before fetching samples. No SSH or admin privileges are required. Without `--period`, keep raw entity state history and do not request statistics.
+`history <id>... --period <period>` SHALL query HA statistics for `5minute`, `hour`, `day`, `week`, `month` or `year` using the shared time window. For both samples and summaries validate IDs against Recorder metadata, not live entities. Unknown IDs fail `not_found` before fetching samples. No SSH or admin privileges are required. Without either `--period` or `--summary`, keep raw entity state history and do not request statistics.
 
 #### Scenario: Mixed series
 - **GIVEN** a retired sensor and an external meter both have Recorder metadata but neither has a current state
@@ -190,7 +190,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** name it in `not_found`, make no period query and print no partial result
 
 ### Requirement: Statistic metrics
-With `--period`, repeatable `--metric` SHALL request only the selected metrics from HA, defaulting to all: `mean`, `min`, `max`, `sum`, `state`, `change` and `lastReset`. Use HA's `change`, not local subtraction. Unknown periods or metrics, `--metric` without `--period`, or `--attributes` or `--all-changes` with `--period` SHALL fail offline with `usage_error`.
+For samples or summaries, repeatable `--metric` SHALL request only the selected metrics from HA, defaulting to all: `mean`, `min`, `max`, `sum`, `state`, `change` and `lastReset`. Use HA's `change`, not local subtraction. Unknown periods or metrics, `--metric` in raw mode, or `--attributes` or `--all-changes` in either statistic mode SHALL fail offline with `usage_error`.
 
 #### Scenario: Consumption only
 - **WHEN** running `hactl history meter:import --since 365d --period month --metric change`
@@ -260,7 +260,7 @@ Decision outcomes SHALL distinguish `passed`, `failed`, `skipped`, `error` and `
 - **THEN** reject before any sample or logbook request
 
 ### Requirement: Hourly statistic summaries
-`history <id>... --period hour --summary` SHALL return one report per distinct ID in request order, not samples. Include ID, requested bounds, display and stored units when known, first and last recorded bucket starts in the window and latest selected non-null metrics from the last bucket only. Use UTC ISO timestamps and normal metric rules. Reject summary without hourly statistics or with `--limit` offline.
+`history <id>... --summary` SHALL query hourly statistics and return one report per distinct ID in request order, not samples. Include ID, requested bounds, display and stored units when known, first and last recorded bucket starts in the window and latest selected non-null metrics from the last bucket only. Use UTC ISO timestamps and normal metric rules. Reject `--summary` with any `--period` or `--limit` offline with `usage_error`.
 
 #### Scenario: Summary defaults
 - **WHEN** neither bound is given
@@ -273,6 +273,10 @@ Decision outcomes SHALL distinguish `passed`, `failed`, `skipped`, `error` and `
 #### Scenario: Known but empty
 - **WHEN** a known series has no recorded buckets in the window
 - **THEN** omit first, last and latest and report all complete hours missing; unknown IDs and failed reads retain their normal errors
+
+#### Scenario: Redundant hourly period
+- **WHEN** running `history meter:import --period hour --summary`
+- **THEN** reject before connecting and suggest using `--summary` alone
 
 ### Requirement: Hourly coverage
 Each summary SHALL report `expected`, `recorded`, `missing` and consecutive missing ranges `gaps` with inclusive start and exclusive end. Count only whole Recorder hours contained in the requested window and finished by now. Count each interval once regardless of metric presence. Exclude and identify partial or future intervals separately. Help SHALL distinguish time coverage, metric availability and actual consumption.
