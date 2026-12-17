@@ -258,6 +258,7 @@ test('help explains the choices between related workflows', async () => {
   assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
   assert.match(await read('search'), /default 20/);
+  assert.match(await read('search'), /--workspace instead of --references/);
   assert.match(await read('apply', 'entity'), /Omitted fields are cleared.*get entity .*--config/);
   assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
   assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);

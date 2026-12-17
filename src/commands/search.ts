@@ -37,7 +37,7 @@ automations, scripts, scenes and named storage dashboard bodies, not YAML-only
 items. Returns one hit per document with sorted "paths" (keys and [indexes],
 $ for root text), never snippets. A failed read fails the scan. Use
 hactl related <kind> <id> --references for structured references and static
-template evidence. Add --workspace to inspect managed files instead of HA.
+template evidence in HA. Use --workspace instead of --references to inspect local files.
 --kind narrows the kinds searched (repeatable). Use get <kind> --search for the same matching with structured filters, native order, --count and no default limit.`
       })
     )
