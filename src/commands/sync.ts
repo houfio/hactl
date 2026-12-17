@@ -144,7 +144,7 @@ Prints JSON { kind, id, path, removeLocal, dryRun } with a workspace-relative pa
           'hactl sync push helper input_boolean.guest --dry-run --references',
           'hactl sync push energy --dry-run'
         ],
-        details: `Preview: a JSON array with kind, id, operation, diff, issues and validation "errors" where applicable. Includes unchanged items as noop only when they have issues or errors that could block a write. conflict marks stale items and takeovers even with --force; pending marks an entity to recheck. No HA, workspace or lock writes. An empty array can still mean a lock-only change.
+        details: `Preview: a JSON array with kind, id, operation, diff, issues and validation "errors" where applicable. Includes unchanged items as noop only for issues, errors or deferred references. conflict marks stale items and takeovers even with --force; pending marks an entity file to recheck. No HA, workspace or lock writes. An empty array can still mean a lock-only change.
 
 ${ownership}
 
@@ -157,6 +157,8 @@ ${impactHelp}
 Only deletion rows receive impact. One scan projects selected changes as if they succeeded. Unselected consumers use their deployed versions, even when fixed locally. In contrast, hactl check --workspace --references checks the whole workspace and can miss the consequences of a targeted deletion.
 
 Preflight validates selected automations and scripts and checks references against planned creates and deletes. Energy statistic IDs require Recorder metadata; price and capacity entities must exist or be provided by the plan. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
+
+Runtime entity IDs are not predicted. If an earlier helper or editor creation could register a missing entity in its domain, preview lists it in deferred as {path, kind, reference, reason: "entity_registration"}. A script's direct action uses its editor ID, not its runtime entity. Push checks the exact entity ID against fresh HA data before processing the consumer. Even a typo in that domain can fail late with not_found. Earlier verified changes remain applied and locked. Correct the reference and retry.
 
 Write order: ${syncWriteOrder.join(', ')}. Deletes run in reverse. Each verified operation updates hactl-lock.json. If HA assigns a different ID, rename the file and update references. Failures identify the item and completed count. Verify uncertain outcomes in HA and run hactl sync status before retrying. Fresh checks reduce races but cannot guarantee atomic HA writes.
 

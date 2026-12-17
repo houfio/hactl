@@ -7,7 +7,7 @@ import { referenceRules, syncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { candidates, type Target } from './candidates.ts';
 import { withWorkspace } from './guard.ts';
-import { plannedReferences, planPush, providedKeys } from './plan.ts';
+import { mayRegister, plannedReferences, planPush, providedKeys } from './plan.ts';
 import { itemPath } from './workspace.ts';
 
 function location({ kind, id }: Target, path = '$') {
@@ -25,7 +25,7 @@ type Deferred = Location &
     | { check: string; reason: 'requires_deployment' }
     | {
         check: 'reference';
-        reason: 'invalid_provider' | 'package_activation';
+        reason: 'invalid_provider' | 'package_activation' | 'entity_registration';
         target: { kind: string; id: string };
       }
   );
@@ -96,10 +96,11 @@ export async function checkWorkspace(
           }
           if (flags.references) {
             // Invalid files can defer a check, never satisfy it.
+            const invalidProviders = [...issues];
             const invalid = new Set(
-              (await Promise.all(issues.map((item) => providedKeys(item, read, true)))).flat()
+              (await Promise.all(invalidProviders.map((item) => providedKeys(item, read)))).flat()
             );
-            const has = plannedReferences(env, ordered);
+            const { has, pendingRegistration } = plannedReferences(env, ordered);
             const possible = new Set<string>();
             const refs = ordered
               .flatMap(({ op, plan }) => {
@@ -122,13 +123,21 @@ export async function checkWorkspace(
                 });
                 return [];
               });
-            for (const { op, path, kind, id } of await unknownRefs(refs, has)) {
-              if (possible.has(`${kind}:${id}`)) {
+            for (const ref of await unknownRefs(refs, has)) {
+              const { op, path, kind, id } = ref;
+              const reason = pendingRegistration(op, ref)
+                ? 'entity_registration'
+                : invalidProviders.some((item) => mayRegister(item, ref))
+                  ? 'invalid_provider'
+                  : possible.has(`${kind}:${id}`)
+                    ? 'package_activation'
+                    : undefined;
+              if (reason) {
                 deferred.push({
                   ...location(op, path),
                   check: 'reference',
                   target: { kind, id },
-                  reason: 'package_activation'
+                  reason
                 });
                 continue;
               }

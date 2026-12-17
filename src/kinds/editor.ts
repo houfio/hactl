@@ -485,20 +485,18 @@ Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for
         'Stored editor config as YAML. Use the config id, not the runtime entity ID. YAML-defined items cannot be exported.',
       order: syncOrder,
       ...(provides === undefined ? {} : { provides }),
-      createsEntities: true
+      mayRegister: (_id, target) => target.kind === 'entity' && target.id.startsWith(`${kind}.`)
     },
     related: { identities: summaries }
   });
 };
 
 export const automation = editorKind('automation', 0, 6);
-export const script = editorKind('script', 1, 4, async (id, read, creating) => {
+export const script = editorKind('script', 1, 4, async (id, read) => {
   const entry = registryOwners(await read('entityRegistry'), 'script').get(`script.${id}`);
   // The direct action keeps the editor ID even when its entity is renamed.
   return [
-    ...(entry === null || (!entry && !creating)
-      ? []
-      : [{ kind: 'entity', id: entry?.entity_id ?? `script.${id}` }]),
+    ...(entry ? [{ kind: 'entity', id: entry.entity_id }] : []),
     { kind: 'service', id: `script.${id}` }
   ];
 });

@@ -1,5 +1,6 @@
 import { planApply, type ApplyPlan } from '../apply/apply.ts';
 import { liveReferences, unknownRefs, type ReferenceLookup } from '../apply/refs.ts';
+import type { Reference } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
 import {
   ConfigError,
@@ -10,7 +11,7 @@ import {
 } from '../core/errors.ts';
 import type { HaReader } from '../ha/http.ts';
 import { syncKind, syncWriteOrder } from '../kinds/index.ts';
-import type { WriteEnv } from '../kinds/kind.ts';
+import type { Identity, WriteEnv } from '../kinds/kind.ts';
 import type { Target } from './candidates.ts';
 import { type SyncLock, lockHashOf, locate } from './lock.ts';
 import { itemPath } from './workspace.ts';
@@ -18,36 +19,51 @@ import { itemPath } from './workspace.ts';
 export type Candidate = Target & ({ type: 'file'; input: unknown } | { type: 'missing' });
 export type Step =
   | { type: 'unlock'; op: Candidate; plan: undefined }
-  | { type: 'refresh' | 'write' | 'delete'; op: Candidate; plan: ApplyPlan }
+  | { type: 'refresh' | 'write' | 'delete'; op: Candidate; plan: ApplyPlan; waiting?: Reference[] }
   | {
       type: 'deferred';
       op: Candidate;
       plan: ApplyPlan;
       input: unknown;
     };
-export async function providedKeys(op: Target, read: HaReader, allowPrediction: boolean) {
-  const refs = await syncKind(op.kind).sync.provides?.(op.id, read, allowPrediction);
+export async function providedKeys(op: Target, read: HaReader) {
+  const refs = await syncKind(op.kind).sync.provides?.(op.id, read);
   return refs?.map((ref) => `${ref.kind}:${ref.id}`) ?? [];
 }
 
-export function plannedReferences(env: WriteEnv, steps: readonly Step[]): ReferenceLookup {
+export function mayRegister(op: Target, target: Identity) {
+  return syncKind(op.kind).sync.mayRegister?.(op.id, target) ?? false;
+}
+
+export function plannedReferences(env: WriteEnv, steps: readonly Step[]) {
   const { read } = env;
   const hasLive = liveReferences(env.session, read);
+  const targets = new Map<string, boolean>();
   async function inventory() {
     const entries = await Promise.all(
       steps.map(async ({ op, plan }) => {
         if (!plan) return [];
-        const keys = await providedKeys(op, read, plan.operation === 'create');
+        const keys = await providedKeys(op, read);
         return keys.map((key) => [key, plan.operation !== 'delete'] as const);
       })
     );
-    return new Map(entries.flat());
+    for (const [key, present] of entries.flat()) targets.set(key, present);
   }
   let pending: ReturnType<typeof inventory> | undefined;
-  return async (kind, id) => {
+  const has: ReferenceLookup = async (kind, id) => {
     pending ??= inventory();
-    return (await pending).get(`${kind}:${id}`) ?? hasLive(kind, id);
+    await pending;
+    return targets.get(`${kind}:${id}`) ?? hasLive(kind, id);
   };
+  function pendingRegistration(consumer: Target, ref: Identity) {
+    if (targets.has(`${ref.kind}:${ref.id}`)) return false;
+    for (const { op, plan } of steps) {
+      if (op === consumer) break;
+      if (plan?.operation === 'create' && mayRegister(op, ref)) return true;
+    }
+    return false;
+  }
+  return { has, pendingRegistration };
 }
 
 async function current(env: WriteEnv, op: Candidate, lock: SyncLock) {
@@ -149,14 +165,15 @@ export async function planPush(
       reject(op, error);
     }
   }
+  const creators = new Set(
+    planned.flatMap(({ op, plan }) =>
+      plan?.operation === 'create' && plan.kind.sync?.mayRegister ? [op.kind] : []
+    )
+  );
   if (deferred.length > 0) {
-    const creates = planned.some(
-      ({ op, plan }) =>
-        plan?.operation === 'create' && syncKind(op.kind).sync.createsEntities === true
-    );
     for (const { op, live } of deferred) {
       try {
-        if (!creates) throw new NotFoundError(`${op.kind} "${op.id}" does not exist`);
+        if (!creators.size) throw new NotFoundError(`${op.kind} "${op.id}" does not exist`);
         planned.push({
           type: 'deferred',
           op,
@@ -172,26 +189,39 @@ export async function planPush(
       }
     }
   }
-  // A consumer can precede its provider. Resolve only once all operations are known.
-  if (!report) {
-    const has = plannedReferences(env, planned);
-    for (const step of planned) {
-      const refs = step.plan?.desired?.refs;
-      if (step.plan && refs?.length)
-        step.plan = { ...step.plan, issues: await unknownRefs(refs, has) };
-    }
-  }
   /* eslint-enable no-await-in-loop */
 
   const rank = (kind: Target['kind']) => syncWriteOrder.indexOf(kind);
+  // Within a kind, put consumers of that domain after independent providers.
+  const waitsOnPeer = (step: Step) =>
+    Number(
+      creators.has(step.op.kind) &&
+        step.plan?.desired?.refs.some((ref) => mayRegister(step.op, ref))
+    );
   const ordered = [
     ...planned
       .filter((entry) => entry.type !== 'delete' && entry.type !== 'unlock')
-      .sort((a, b) => rank(a.op.kind) - rank(b.op.kind)),
+      .sort((a, b) => rank(a.op.kind) - rank(b.op.kind) || waitsOnPeer(a) - waitsOnPeer(b)),
     ...planned
       .filter((entry) => entry.type === 'delete' || entry.type === 'unlock')
       .sort((a, b) => rank(b.op.kind) - rank(a.op.kind))
   ];
+
+  if (!report) {
+    const { has, pendingRegistration } = plannedReferences(env, ordered);
+    for (const step of ordered) {
+      if (!step.plan?.desired?.refs.length) continue;
+      // eslint-disable-next-line no-await-in-loop -- Share lazy inventory reads in write order.
+      const missing = await unknownRefs(step.plan.desired.refs, has);
+      const issues: Reference[] = [];
+      for (const ref of missing) {
+        if (step.type !== 'deferred' && pendingRegistration(step.op, ref))
+          (step.waiting ??= []).push(ref);
+        else issues.push(ref);
+      }
+      step.plan = { ...step.plan, issues };
+    }
+  }
 
   // Only a matching file can silently adopt an existing live ID.
   const conflicts = ordered.filter(({ op, plan }) => {

@@ -173,12 +173,7 @@ interface KindSyncBase {
   readonly item?: string;
   /** The lock hash of a present live read; defaults to configHash(live.form). */
   lockHash?(live: PresentLive): string;
-  /** Only a creation can satisfy a check with a predicted runtime identity. */
-  provides?(
-    id: string,
-    read: HaReader,
-    allowPrediction: boolean
-  ): readonly Pick<Reference, 'kind' | 'id'>[] | Promise<readonly Pick<Reference, 'kind' | 'id'>[]>;
+  provides?(id: string, read: HaReader): readonly Identity[] | Promise<readonly Identity[]>;
   /** Follows renames made in HA: the internal id pins the item across entity-id changes. */
   readonly tracking?: {
     /** The internal id of a present live read, recorded in the lock entry. */
@@ -188,8 +183,8 @@ interface KindSyncBase {
   };
   /** Sync never deletes the kind; a locked id without a file is config_error, not a delete. */
   readonly keep?: true;
-  /** A create of this kind registers entities other ops may wait on (pending). */
-  readonly createsEntities?: true;
+  /** A possible registration can defer a check, never satisfy it. */
+  mayRegister?(id: string, target: Identity): boolean;
   /** An unlocked file for an absent item may be planned pending when another op creates it. */
   readonly awaitsEntities?: true;
   /** Hint appended to a targeted pull's not_found. */

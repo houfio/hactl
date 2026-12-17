@@ -284,7 +284,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** `kitchen_motion` is not changed or deleted
 
 ### Requirement: Push preview
-`hactl sync push --dry-run` SHALL print a JSON array of `{ kind, id, operation, diff, issues, errors }`, as `hactl apply --dry-run` reports them, for every planned operation that is not a no-op, adding `conflict: true` to each operation push would refuse, and SHALL NOT change HA, the workspace or the lock.
+`sync push --dry-run` SHALL return a JSON array of apply previews `{kind, id, operation, diff, issues, errors}` without HA, workspace or lock changes. Mark conflicts with `conflict: true`. Report pending references in `deferred` as `{path, kind, reference, reason: "entity_registration"}`. Include every change and any no-op with deferred checks, issues or errors.
 
 #### Scenario: Review before pushing
 - **WHEN** running `hactl sync push --dry-run` after editing one automation
@@ -301,12 +301,12 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** its operation lists the problem in `errors` as `hactl apply --dry-run` does, and nothing changes
 
 ### Requirement: Push checks before writing
-Before its first write, push SHALL parse every selected file and run every check `apply` runs before writing (config validation, references, YAML-defined collisions, dashboard paths, component removal blocked by an integration entry). Use only providers in the selected plan to adjust live targets. Any failure SHALL stop push before writing anything. `--allow-unknown-refs` SHALL apply only to missing references in that plan.
+Before its first write, push SHALL parse every selected file and run all available `apply` checks (config validation, references, YAML-defined collisions, dashboard paths, component removal blocked by an integration entry). Use only providers in the selected plan to adjust live targets. Preflight failures SHALL stop push before writing anything. `--allow-unknown-refs` SHALL apply only to missing references, never failed reads.
 
 #### Scenario: Automation uses a new helper
 - **GIVEN** the workspace adds `helpers/input_boolean.guest_mode.yaml` and an automation referencing `input_boolean.guest_mode`
 - **WHEN** the user pushes
-- **THEN** the reference check passes, the helper is created before the automation, and both are verified
+- **THEN** defer the missing reference, create and verify the helper, and confirm the exact entity exists before writing the automation
 
 #### Scenario: Unknown reference
 - **WHEN** one of three changed automations references `light.nonexistent`
@@ -318,7 +318,11 @@ Before its first write, push SHALL parse every selected file and run every check
 - **THEN** push fails with `config_invalid` naming the automation's first problem, writes nothing and leaves the lock unchanged
 
 ### Requirement: Push references to items it creates or deletes
-Push's reference check SHALL count the areas, floors and labels the same push creates, and the entity IDs of the helpers and scripts it creates, as known, and the same items of the ones it deletes as unknown.
+Push SHALL recognize selected area, floor and label IDs and direct script services, never infer runtime IDs from storage keys, and treat confirmed removals as missing. Defer an unresolved entity only if no alternative resolves it and an earlier creation can register its domain. Never defer removals. Check deferred IDs against fresh HA states and registry data before each consumer, even a no-op.
+
+#### Scenario: Different runtime ID
+- **WHEN** a helper is verified but the required entity is still missing and no missing-reference override was given
+- **THEN** stop with `not_found` before writing the consumer and preserve the verified helper's checkpoint
 
 #### Scenario: Entity moves into a new area
 - **GIVEN** the workspace adds `areas/office.yaml` and changes `entities/light.desk.yaml` to `area: office`

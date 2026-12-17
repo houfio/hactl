@@ -189,7 +189,7 @@ Shared apply and sync preflight SHALL require automation triggers and actions (i
 
 #### Scenario: Pending provider
 - **WHEN** a new helper supplies an entity used by an automation
-- **THEN** accept the planned target; if the helper file is invalid, report its error and mark the dependent check unresolved, not passed
+- **THEN** report a [pending runtime reference](../git-sync/spec.md#requirement-push-references-to-items-it-creates-or-deletes) as deferred with `check: reference` and `reason: entity_registration`; if the helper file is invalid, report its error and defer the unresolved check as `invalid_provider`
 
 ### Requirement: Workspace validation report
 Non-strict workspace checks SHALL return `{valid,checked,issues,deferred}` and exit 0 for completed reports. Count inspected candidates once. Sort findings by workspace-relative file, document path and code. Include kind, ID, file, path (`$` for the root), severity, code, message and applicable target. `valid` means no errors in requested checks. Report unperformed checks separately with their location, check and reason.

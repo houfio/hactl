@@ -247,7 +247,7 @@ A verified component change SHALL report `restartRequired: true`; apply SHALL NO
 - **THEN** verification tolerates the derived value, not a changed source, lost device or reordered list
 
 ### Requirement: Discovery does not grant ownership
-For a known read-only helper, `get --config`, `apply helper`, `delete helper` and `sync pull helper` SHALL fail with `conflict` and point to its actual management route when known. Only storage helper IDs qualify for workspace files and predicted entity references. Invalid workspace IDs SHALL fail `config_error` before writes. The capability table SHALL qualify helper writes as storage only.
+For a known read-only helper, `get --config`, `apply helper`, `delete helper` and `sync pull helper` SHALL fail with `conflict` and point to its actual management route when known. Only storage helper IDs qualify for workspace files. Invalid workspace IDs SHALL fail `config_error` before writes. The capability table SHALL qualify helper writes as storage only.
 
 #### Scenario: No partial export
 - **WHEN** requesting `get helper <id> --config` for an options-backed helper

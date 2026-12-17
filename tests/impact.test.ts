@@ -212,7 +212,7 @@ test('targeted removal keeps live consumers while a full preview overlays select
   await writeFile(script, 'bad: [');
   assert.deepEqual(JSON.parse((await targeted()).stdout)[0], target);
   await writeFile(script, `sequence: [{variables: {new: "{{ states('${entity}') }}"}}]`);
-  // The new helper's predicted ID collides with the old helper's renamed entity.
+  // A matching storage key does not establish runtime ownership.
   const replacement = join(cwd, `helpers/${entity}.yaml`);
   await writeFile(replacement, 'name: Replacement');
   assert.partialDeepStrictEqual(JSON.parse((await full()).stdout).at(-1).impact.references, [

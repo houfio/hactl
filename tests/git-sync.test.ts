@@ -911,6 +911,8 @@ test('push creates helpers before the automation that references them', async ()
 
 test('an unknown reference fails push before anything is written', async () => {
   const { run, cwd, store } = await setup();
+  await mkdir(join(cwd, 'helpers'));
+  await writeFile(join(cwd, 'helpers/input_boolean.guest.yaml'), 'name: Guest');
   await mkdir(join(cwd, 'automations'), { recursive: true });
   await writeFile(
     join(cwd, 'automations', 'bad.yaml'),
@@ -922,6 +924,24 @@ test('an unknown reference fails push before anything is written', async () => {
   assert.match(result.stderr, /allow-unknown-refs/);
   assert.equal(store.events.filter((event) => event.startsWith('POST')).length, 0);
   assert.equal(store.configs.has('automation:bad'), false);
+  assert.equal(store.helpers.size, 0);
+});
+
+test('a failed registration read blocks the consumer even with the missing-reference override', async () => {
+  const { run, cwd, ha, store } = await setup();
+  await mkdir(join(cwd, 'helpers'));
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, 'helpers/input_boolean.guest.yaml'), 'name: Guest');
+  await writeFile(
+    join(cwd, 'scripts/caller.yaml'),
+    'sequence: [{condition: state, entity_id: input_boolean.guest, state: "on"}]'
+  );
+  ha.onCommand = (cmd) => {
+    if (cmd === 'get_states' && store.helpers.size) ha.failures[cmd] = 'denied';
+  };
+  const failed = await run(['sync', 'push', '--allow-unknown-refs']);
+  assert.match(failed.stderr, /^ha_error: .*after 1 completed operation.*denied/);
+  assert.equal(store.configs.has('script:caller'), false);
 });
 
 test('push --dry-run lists an unknown reference in issues', async () => {
@@ -1042,7 +1062,27 @@ test('workspace checks unchanged dashboards against proposed providers and do no
   const file = join(cwd, 'helpers/input_boolean.guest.yaml');
   const args = ['check', '--workspace', '--references'];
   await writeFile(file, 'name: Guest');
-  assert.deepEqual((await run(args)).json(), { checked: 2, valid: true, issues: [], deferred: [] });
+  assert.partialDeepStrictEqual((await run(args)).json(), {
+    checked: 2,
+    valid: true,
+    issues: [],
+    deferred: [
+      {
+        kind: 'dashboard',
+        check: 'reference',
+        reason: 'entity_registration',
+        target: { kind: 'entity', id: 'input_boolean.guest' }
+      }
+    ]
+  });
+  assert.partialDeepStrictEqual((await run(['sync', 'push', '--dry-run'])).json(), [
+    { kind: 'helper', operation: 'create' },
+    {
+      kind: 'dashboard',
+      operation: 'noop',
+      deferred: [{ path: 'views[0].cards[0].entity', reference: 'input_boolean.guest' }]
+    }
+  ]);
   await writeFile(file, '[]');
   const blocked = JSON.parse((await run(args)).stdout);
   assert.equal(blocked.issues.length, 1);
@@ -1757,7 +1797,7 @@ test('push fails when a file still references an area it deletes', async () => {
   );
 });
 
-test('only new providers predict entities; an existing script still provides its service', async () => {
+test('new providers defer runtime references but the script service is known', async () => {
   const { run, cwd, store } = await setup();
   const helper = 'input_boolean.guest';
   const script = 'script.remind';
@@ -1770,7 +1810,24 @@ test('only new providers predict entities; an existing script still provides its
     `sequence: [{action: ${script}}, {action: light.turn_on, target: {entity_id: [${helper}, ${script}]}}]`
   );
   const check = ['check', '--workspace', '--references'];
-  assert.partialDeepStrictEqual((await run(check)).json(), { valid: true });
+  assert.partialDeepStrictEqual((await run(check)).json(), {
+    valid: true,
+    issues: [],
+    deferred: [
+      { reason: 'entity_registration', target: { id: helper } },
+      { reason: 'entity_registration', target: { id: script } }
+    ]
+  });
+  const proposed = JSON.parse((await run(['sync', 'push', '--dry-run'])).stdout);
+  assert.deepEqual(
+    proposed.map((row: { id: string }) => row.id),
+    [helper, 'remind', 'caller']
+  );
+  assert.deepEqual(
+    proposed[2].deferred.map((row: { reference: string }) => row.reference),
+    [helper, script]
+  );
+  assert.deepEqual(proposed[2].issues, []);
   store.helpers.set(helper, {
     domain: 'input_boolean',
     id: 'guest',
@@ -1786,6 +1843,45 @@ test('only new providers predict entities; an existing script still provides its
     preview[0].issues.map((issue: { reference: string }) => issue.reference),
     [helper, script]
   );
+});
+
+test('a different runtime ID stops the consumer after checkpointing the helper', async () => {
+  const { run, cwd, store, ha } = await setup();
+  await mkdir(join(cwd, 'helpers'));
+  await mkdir(join(cwd, 'scripts'));
+  const id = 'input_boolean.guest';
+  await writeFile(join(cwd, `helpers/${id}.yaml`), 'name: Guest');
+  const file = join(cwd, 'scripts/caller.yaml');
+  await writeFile(file, `sequence: [{condition: state, entity_id: ${id}, state: "on"}]`);
+  const actual = 'input_boolean.visitors';
+  ha.onCommand = () => {
+    const entry = store.entities.find((row) => row['entity_id'] === id);
+    if (entry) entry['entity_id'] = actual;
+  };
+  const result = await run(['sync', 'push', '--force']);
+  assert.match(result.stderr, /^not_found: .*after 1 completed operation.*input_boolean\.guest/);
+  assert.equal(store.configs.has('script:caller'), false);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'helper'), [id]);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), []);
+  await writeFile(file, `sequence: [{condition: state, entity_id: ${actual}, state: "on"}]`);
+  assert.equal((await run(['sync', 'push'])).exitCode, 0);
+});
+
+test('a script can register a different entity before a same-kind consumer', async () => {
+  const { run, cwd, store, ha } = await setup();
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, 'scripts/remind.yaml'), 'sequence: []');
+  await writeFile(
+    join(cwd, 'scripts/caller.yaml'),
+    'sequence: [{action: script.remind}, {condition: state, entity_id: script.visitors, state: "off"}]'
+  );
+  ha.onCommand = (cmd) => {
+    if (cmd === 'get_states' && store.configs.has('script:remind'))
+      store.pushState('script.visitors', 'off');
+  };
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(store.configs.has('script:caller'));
 });
 
 test('a renamed helper provides only its actual entity and loses it on removal', async () => {
@@ -1818,8 +1914,11 @@ test('a renamed helper provides only its actual entity and loses it on removal',
   assert.deepEqual(await check(), [id]);
   await rm(join(cwd, `helpers/${id}.yaml`));
   assert.deepEqual(await check(), [id, runtime]);
+  await writeFile(join(cwd, 'helpers/input_boolean.replacement.yaml'), 'name: Replacement');
+  assert.deepEqual(await check(), [runtime]);
   assert.equal((await run(['sync', 'push'])).exitCode, 1);
   assert.ok(store.helpers.has(id));
+  assert.equal(store.helpers.has('input_boolean.replacement'), false);
 });
 
 test('script services belong to the selected plan, not every script on disk', async () => {

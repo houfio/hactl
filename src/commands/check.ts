@@ -37,7 +37,9 @@ unless supplied by a blueprint. HA validates blocks, not the full runtime.
 Workspace JSON: {valid, checked, issues, deferred}. checked counts candidates;
 issues give kind, id, file, path ($ for root), severity, code, message and
 applicable target. Deferred checks give location, check, reason and applicable
-target, not a pass.
+target, not a pass. With --references, entity_registration means an earlier
+creation could register a missing entity in that domain. Only sync push can
+check its exact ID after creation. A direct script action uses the editor ID.
 Completed reports exit 0; valid means no errors in requested checks. --strict
 fails config_invalid with issue locations on stderr and empty stdout. Deferred
 activation alone does not fail. Required read failures abort either mode.

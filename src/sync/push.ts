@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import { commitPlan, validatePlans, planApply, previewPlan } from '../apply/apply.ts';
+import { liveReferences, unknownRefs } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import {
   ConflictError,
@@ -113,7 +114,13 @@ async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan, refe
   const rows = [];
   for (const step of ordered) {
     if (step.type === 'unlock') continue;
-    if (step.type === 'refresh' && !step.plan.issues.length && !step.plan.errors?.length) continue;
+    if (
+      step.type === 'refresh' &&
+      !step.waiting &&
+      !step.plan.issues.length &&
+      !step.plan.errors?.length
+    )
+      continue;
     // eslint-disable-next-line no-await-in-loop -- Preserve write order and first error.
     const preview = await previewPlan(env, step.plan);
     rows.push({
@@ -121,6 +128,16 @@ async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan, refe
       file: itemPath(step.op.kind, step.op.id),
       preview: {
         ...preview,
+        ...(step.type !== 'deferred' && step.waiting
+          ? {
+              deferred: step.waiting.map(({ path, kind, id }) => ({
+                path,
+                kind,
+                reference: id,
+                reason: 'entity_registration'
+              }))
+            }
+          : {}),
         ...(conflicts.includes(step) ? { conflict: true } : {}),
         ...(step.type === 'deferred' ? { pending: true } : {})
       }
@@ -144,6 +161,10 @@ async function executePush(
     const { op } = step;
     let writing = false;
     try {
+      if (step.type !== 'unlock' && step.type !== 'deferred' && step.waiting) {
+        const issues = await unknownRefs(step.waiting, liveReferences(env.session, env.read));
+        validatePlans([{ ...step.plan, issues }], allowUnknownRefs);
+      }
       if (step.type === 'refresh' && !step.plan.live.absent) {
         const old = lock[op.kind]?.[op.id];
         const next = lockEntryOf(syncKind(op.kind), step.plan.live);

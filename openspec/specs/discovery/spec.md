@@ -237,10 +237,10 @@ Equivalent managed fields SHALL yield the same target identities and evidence ty
 - **THEN** retain static evidence in all inspected representations, including a local line when known, without making it a write blocker
 
 ### Requirement: Confirmed runtime identities
-Discovery and projected evidence SHALL use the same unambiguous registry ownership for helpers and editor items. A predicted ID allowed for a selected creation SHALL NOT establish what an existing item owns or suppress an at-risk identity. Preserve [projected evidence](#requirement-projected-reference-evidence) limitations when identity is uncertain.
+Discovery and projected evidence SHALL use the same unambiguous registry ownership for helpers and editor items. A selected creation SHALL NOT establish what an existing item owns or suppress an at-risk identity. Preserve [projected evidence](#requirement-projected-reference-evidence) limitations when identity is uncertain.
 
-#### Scenario: Collision with a predicted provider
-- **WHEN** a selected creation predicts the renamed runtime ID of a helper being removed
+#### Scenario: Collision with a new storage key
+- **WHEN** a new helper's storage key matches the renamed runtime ID of a helper being removed
 - **THEN** retain references to the confirmed old identity instead of asserting the new helper will assume it
 
 #### Scenario: Incomplete ownership

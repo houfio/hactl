@@ -243,6 +243,11 @@ test('help explains the choices between related workflows', async () => {
   }
   assert.doesNotMatch(await read('apply', 'script'), /--references/);
   assert.match(await read('sync', 'push'), /Unselected consumers use their deployed versions/);
+  assert.match(
+    await read('sync', 'push'),
+    /deferred .*entity_registration.*fresh HA data.*remain applied and locked/
+  );
+  assert.match(check, /entity_registration.*exact ID after creation/);
   for (const command of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart'])
     assert.ok(check.includes(command), command);
   const ctx = await read('context');
