@@ -10,6 +10,7 @@
 
 ## Keep it simple
 
+- Keep the README a concise introduction and quickstart, not a command reference. Put feature-specific examples, flags, output formats and operational details in built-in `--help`. New functionality normally needs no README changes.
 - Keep the CLI small and coherent. Before adding a command or flag, consider extending, merging, renaming or replacing existing functionality. Prefer one canonical way to perform an operation. Add commands for distinct operations, not just new capabilities. Leave generic tasks to tools like Git and the shell.
 - Organize specs around cohesive capabilities, not individual commands or resource kinds. Extend an existing capability unless the new behaviour has an independent responsibility.
 - Give each observable rule one home in the specs. Reference shared rules, state exceptions explicitly and keep scenarios that clarify distinct outcomes. A refactor alone does not change requirements.
