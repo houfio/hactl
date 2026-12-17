@@ -490,11 +490,13 @@ Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for
 };
 
 export const automation = editorKind('automation', 0, 6);
-export const script = editorKind('script', 1, 4, async (id, read) => {
+export const script = editorKind('script', 1, 4, async (id, read, creating) => {
   const entry = registryOwners(await read('entityRegistry'), 'script').get(`script.${id}`);
   // The direct action keeps the editor ID even when its entity is renamed.
   return [
-    ...(entry === null ? [] : [{ kind: 'entity', id: entry?.entity_id ?? `script.${id}` }]),
+    ...(entry === null || (!entry && !creating)
+      ? []
+      : [{ kind: 'entity', id: entry?.entity_id ?? `script.${id}` }]),
     { kind: 'service', id: `script.${id}` }
   ];
 });

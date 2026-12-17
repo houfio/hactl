@@ -95,13 +95,11 @@ export async function checkWorkspace(
               });
           }
           if (flags.references) {
+            // Invalid files can defer a check, never satisfy it.
             const invalid = new Set(
-              (await Promise.all(issues.map((item) => providedKeys(item, read)))).flat()
+              (await Promise.all(issues.map((item) => providedKeys(item, read, true)))).flat()
             );
-            const has = plannedReferences(
-              env,
-              ordered.flatMap((step) => (step.plan ? [step.op] : []))
-            );
+            const has = plannedReferences(env, ordered);
             const possible = new Set<string>();
             const refs = ordered
               .flatMap(({ op, plan }) => {

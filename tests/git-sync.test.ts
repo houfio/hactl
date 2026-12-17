@@ -1757,6 +1757,37 @@ test('push fails when a file still references an area it deletes', async () => {
   );
 });
 
+test('only new providers predict entities; an existing script still provides its service', async () => {
+  const { run, cwd, store } = await setup();
+  const helper = 'input_boolean.guest';
+  const script = 'script.remind';
+  await mkdir(join(cwd, 'helpers'));
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, `helpers/${helper}.yaml`), 'name: Guest');
+  await writeFile(join(cwd, 'scripts/remind.yaml'), 'sequence: []');
+  await writeFile(
+    join(cwd, 'scripts/caller.yaml'),
+    `sequence: [{action: ${script}}, {action: light.turn_on, target: {entity_id: [${helper}, ${script}]}}]`
+  );
+  const check = ['check', '--workspace', '--references'];
+  assert.partialDeepStrictEqual((await run(check)).json(), { valid: true });
+  store.helpers.set(helper, {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  store.configs.set('script:remind', { sequence: [] });
+  assert.partialDeepStrictEqual((await run(check)).json(), {
+    valid: false,
+    issues: [{ target: { id: helper } }, { target: { id: script } }]
+  });
+  const preview = JSON.parse((await run(['sync', 'push', '--dry-run'])).stdout);
+  assert.deepEqual(
+    preview[0].issues.map((issue: { reference: string }) => issue.reference),
+    [helper, script]
+  );
+});
+
 test('a renamed helper provides only its actual entity and loses it on removal', async () => {
   const { run, cwd, store } = await setup();
   const id = 'input_boolean.guest',

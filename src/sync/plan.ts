@@ -1,5 +1,5 @@
 import { planApply, type ApplyPlan } from '../apply/apply.ts';
-import { liveReferences, type ReferenceLookup } from '../apply/refs.ts';
+import { liveReferences, unknownRefs, type ReferenceLookup } from '../apply/refs.ts';
 import type { LiveRead } from '../apply/types.ts';
 import {
   ConfigError,
@@ -25,19 +25,23 @@ export type Step =
       plan: ApplyPlan;
       input: unknown;
     };
-export async function providedKeys(op: Target, read: HaReader) {
-  const refs = await syncKind(op.kind).sync.provides?.(op.id, read);
+export async function providedKeys(op: Target, read: HaReader, allowPrediction: boolean) {
+  const refs = await syncKind(op.kind).sync.provides?.(op.id, read, allowPrediction);
   return refs?.map((ref) => `${ref.kind}:${ref.id}`) ?? [];
 }
 
-export function plannedReferences(env: WriteEnv, ops: readonly Candidate[]): ReferenceLookup {
+export function plannedReferences(env: WriteEnv, steps: readonly Step[]): ReferenceLookup {
   const { read } = env;
   const hasLive = liveReferences(env.session, read);
   async function inventory() {
-    const keys = await Promise.all(ops.map((op) => providedKeys(op, read)));
-    return new Map(
-      keys.flatMap((ids, i) => ids.map((id) => [id, ops[i]?.type === 'file'] as const))
+    const entries = await Promise.all(
+      steps.map(async ({ op, plan }) => {
+        if (!plan) return [];
+        const keys = await providedKeys(op, read, plan.operation === 'create');
+        return keys.map((key) => [key, plan.operation !== 'delete'] as const);
+      })
     );
+    return new Map(entries.flat());
   }
   let pending: ReturnType<typeof inventory> | undefined;
   return async (kind, id) => {
@@ -104,13 +108,6 @@ export async function planPush(
   }
   /* eslint-enable no-await-in-loop */
 
-  // References count what the same push creates as known and deletes as unknown.
-  // A report resolves references after all invalid providers are known.
-  const hasReference = plannedReferences(
-    env,
-    ops.filter((op) => !gone.has(op))
-  );
-
   /* eslint-disable no-await-in-loop -- Preflight reads run in scan order. */
   const deferred: { op: Extract<Candidate, { type: 'file' }>; live: LiveRead }[] = [];
   const planned: Step[] = [];
@@ -144,8 +141,7 @@ export async function planPush(
         }
       }
       const plan = await planApply(env, target, false, op.id, op.input, {
-        deferReferences: !!report,
-        hasReference,
+        deferReferences: true,
         live: at.live
       });
       planned.push({ type: plan.operation === 'noop' ? 'refresh' : 'write', op, plan });
@@ -166,8 +162,7 @@ export async function planPush(
           op,
           input: op.input,
           plan: await planApply(env, syncKind(op.kind), false, op.id, op.input, {
-            deferReferences: !!report,
-            hasReference,
+            deferReferences: true,
             live,
             pending: true
           })
@@ -175,6 +170,15 @@ export async function planPush(
       } catch (error) {
         reject(op, error);
       }
+    }
+  }
+  // A consumer can precede its provider. Resolve only once all operations are known.
+  if (!report) {
+    const has = plannedReferences(env, planned);
+    for (const step of planned) {
+      const refs = step.plan?.desired?.refs;
+      if (step.plan && refs?.length)
+        step.plan = { ...step.plan, issues: await unknownRefs(refs, has) };
     }
   }
   /* eslint-enable no-await-in-loop */

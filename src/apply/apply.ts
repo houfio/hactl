@@ -19,7 +19,7 @@ import { canApply, type Writable, type WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { readFileInput } from '../local/input.ts';
 import { addImpact } from '../operations/impact.ts';
-import { liveReferences, unknownRefs, type ReferenceLookup } from './refs.ts';
+import { liveReferences, unknownRefs } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
 import type {
   ResourceEnv,
@@ -119,7 +119,6 @@ export function validatePlans(plans: readonly ApplyPlan[], allowUnknownRefs = fa
 /** A caller can reuse an existing live read and include pending sync references. */
 interface PlanOptions {
   readonly deferReferences?: boolean;
-  readonly hasReference?: ReferenceLookup | undefined;
   /** A live read the caller already made; skips the read. */
   readonly live?: LiveRead | undefined;
   /** Plans an absent non-creatable item as `update` instead of not_found (pending entity). */
@@ -157,10 +156,7 @@ export async function planApply(
   const issues =
     options.deferReferences || desired === undefined || desired.refs.length === 0
       ? []
-      : await unknownRefs(
-          desired.refs,
-          options.hasReference ?? liveReferences(env.session, env.read)
-        );
+      : await unknownRefs(desired.refs, liveReferences(env.session, env.read));
   const operation: ApplyOperation =
     desired === undefined
       ? 'delete'
