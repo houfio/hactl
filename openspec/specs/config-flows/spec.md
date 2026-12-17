@@ -60,7 +60,7 @@ At any step hactl SHALL distinguish creation from options completion by verified
 
 #### Scenario: Options completion
 - **WHEN** HA reports `create_entry` for an options update without a new entry
-- **THEN** return `updated` with the original entry ID for inspection via `get integrations`
+- **THEN** return `updated` with the original entry ID for inspection via `get integration`
 
 ### Requirement: Failure and cancellation
 `flow abort <ref>` SHALL cancel the named pending interaction and return `{ id, type: "aborted" }`. Malformed references or input fail `usage_error` offline; expired references fail `not_found`. Rejected fields from HTTP 400 or a form with errors SHALL fail `config_invalid` with empty stdout, useful field errors and the resumable reference on stderr. Never retry a mutation automatically.
@@ -71,7 +71,7 @@ At any step hactl SHALL distinguish creation from options completion by verified
 
 #### Scenario: Lost completion
 - **WHEN** a submitted create might have succeeded but its reply was lost
-- **THEN** report `ha_error` with uncertainty and direct the caller to inspect `get integrations` or `get helpers` before starting again
+- **THEN** report `ha_error` with uncertainty and direct the caller to inspect `get integration` or `get helper` before starting again
 
 ### Requirement: Protocol boundaries
 hactl SHALL validate the current flow ID, namespace-specific handler and step shape before submission. Apply the same checks after every transition. Refuse external, progress, detected credential, identifiable reconfiguration, unsupported or malformed steps with `ha_error`. Give cancellation guidance for a known pending reference. If HA aborts, report a safe reason without suggesting resume or inferring success.
@@ -120,10 +120,10 @@ Root help SHALL classify `flow available` as read-only and other flow commands a
 
 #### Scenario: Verify an integration update
 - **WHEN** following help for a completed or uncertain options submission
-- **THEN** direct users to inspect the original ID with `get integrations`, distinguish completion from runtime health and warn against blind retries
+- **THEN** direct users to inspect the original ID with `get integration`, distinguish completion from runtime health and warn against blind retries
 
 #### Scenario: Start from an existing helper
-- **WHEN** following help from `get helpers` to `flow options`
+- **WHEN** following help from `get helper` to `flow options`
 - **THEN** the examples use the native config entry ID, not the helper ID or one of its generated entity IDs
 
 #### Scenario: No simulated preview

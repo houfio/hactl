@@ -110,7 +110,7 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 
 #### Scenario: Other credentials are printed
 - **GIVEN** an automation config contains a webhook ID
-- **WHEN** running `hactl get automations evening_lights`
+- **WHEN** running `hactl get automation evening_lights`
 - **THEN** the webhook ID is printed unchanged
 
 ### Requirement: Commands resolve the active context

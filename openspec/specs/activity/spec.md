@@ -64,7 +64,7 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 - **THEN** it prints the newest two, the older of the two first
 
 ### Requirement: Logbook filters
-`--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. HA matches `--device` only against entries it records with that device, such as device events, not against state changes of the device's entities. `--context <id>` SHALL limit them to entries of that HA event context, such as what one automation run caused; it is not a hactl profile. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.
+`--entity` and `--device` SHALL each be repeatable and limit the entries to those ids. HA matches `--device` only against entries it records with that device, such as device events, not against state changes of the device's entities. `--event-context <id>` SHALL limit them to entries of that HA event context, such as what one automation run caused; it is not a hactl profile. An `--entity` or `--device` that does not exist SHALL fail with `not_found` before the logbook is read.
 
 #### Scenario: Several entities
 - **WHEN** running `hactl logbook --entity light.hall --entity light.kitchen`
@@ -72,7 +72,7 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 
 #### Scenario: One run
 - **GIVEN** `hactl traces automation.hall_light last` printed `context` `01ABC`
-- **WHEN** running `hactl logbook --context 01ABC`
+- **WHEN** running `hactl logbook --event-context 01ABC`
 - **THEN** it prints the entries of that run, such as the automation triggering and the light turning on
 
 #### Scenario: Unknown entity
@@ -110,11 +110,11 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 - **THEN** that step has `child` with `id` `script.notify_all` and the script's `run`
 
 ### Requirement: Run behind a context
-`hactl traces --context <context-id>` SHALL print the automation or script run that produced that HA event context, as `hactl traces <id> <run>` would, respecting `--summary`. Combining it with `<id>` or `<run>` SHALL fail with `usage_error` before connecting, and an unknown context SHALL fail with `not_found`.
+`hactl traces --event-context <context-id>` SHALL print the automation or script run that produced that HA event context, as `hactl traces <id> <run>` would, respecting `--summary`. Combining it with `<id>` or `<run>` SHALL fail with `usage_error` before connecting, and an unknown context SHALL fail with `not_found`.
 
 #### Scenario: Correlate from the logbook
 - **GIVEN** HA maps context `01ABC` to a run of `automation.hall_light`
-- **WHEN** running `hactl traces --context 01ABC`
+- **WHEN** running `hactl traces --event-context 01ABC`
 - **THEN** it prints that run with its steps and `context` `01ABC`
 
 ### Requirement: Stream state changes as NDJSON
@@ -156,7 +156,7 @@ While watching, `hactl watch` SHALL keep the WebSocket alive (detecting a silent
 - **THEN** `hactl watch` exits with code 0 without printing an error
 
 ### Requirement: Stopping conditions
-`hactl watch` SHALL stop with code 0 after `--count <n>` lines or when a covered entity reaches `--until <state>`; it subscribes first, then prints `{ time, id, state, context }` for an entity already in that state. `--timeout` (whole number plus `s`, `m`, `h` or `d`) SHALL end it with code 0, or `timeout` when `--until` is unmet. `--until` without a state filter or with `--event`, and invalid values, SHALL fail with `usage_error` before connecting.
+`hactl watch` SHALL stop with code 0 after `--count <n>` lines or when a covered entity reaches `--until <state>`; it subscribes first, then prints `{ time, id, state, context }` for an entity already in that state. [CLI timeout](../cli/spec.md#requirement-timeout-durations) `--timeout` SHALL end it with code 0, or `timeout` when `--until` is unmet. `--until` without a state filter or with `--event`, and invalid values, SHALL fail with `usage_error` before connecting.
 
 #### Scenario: Wait until state reached
 - **GIVEN** `cover.garage` is `opening` and becomes `open` after 3 seconds

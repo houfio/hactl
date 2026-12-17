@@ -105,7 +105,7 @@ A submitted item equal to the live one SHALL be a `noop` that writes nothing. Af
 - **THEN** the read-back matches and the output has `verified: true`
 
 ### Requirement: Reference checks
-Before writing an automation, script, scene, dashboard, area, entity or device, apply SHALL check every literal entity, area, device, floor, label and service reference against the live instance, skipping Jinja templates and the entity IDs `all` and `none`. An unknown reference SHALL fail with `not_found` naming it, without writing, unless `--allow-unknown-refs` is given.
+Before writing an automation, script, scene, dashboard, area, entity or device, apply SHALL check [literal references](../discovery/spec.md#requirement-literal-reference-evidence) against the live instance. An unknown reference SHALL fail with `not_found` naming it, without writing, unless `--allow-unknown-refs` is given.
 
 #### Scenario: Hallucinated entity ID
 - **GIVEN** `light.nonexistent` does not exist
@@ -189,7 +189,7 @@ For `area`, `floor` and `label`, the file SHALL hold the writable fields of `get
 - **THEN** it fails with `conflict` and nothing changes
 
 ### Requirement: Integrations
-`hactl delete integration <entry-id>` SHALL remove the config entry by ID. The preview's `diff` SHALL list the entities the entry owns, the devices removed because it is their only entry and the devices only unlinked. The result SHALL add HA's `requireRestart`. The removal cannot be undone and references to its entities stay.
+`hactl delete integration <entry-id>` SHALL remove the config entry by ID. The preview's `diff` SHALL list the entities the entry owns, the devices removed because it is their only entry and the devices only unlinked. The result SHALL add HA's `require_restart` boolean as `restartRequired`. The removal cannot be undone and references to its entities stay.
 
 #### Scenario: Preview a removal
 - **WHEN** running `hactl delete integration 01ABC --dry-run`
@@ -246,7 +246,7 @@ A verified component change SHALL report `restartRequired: true`; apply SHALL NO
 For a known read-only helper, `get --config`, `apply helper`, `delete helper` and `sync pull helper` SHALL fail with `conflict` and point to its actual management route when known. Only storage helper IDs qualify for workspace files and predicted entity references. Invalid workspace IDs SHALL fail `config_error` before writes. The capability table SHALL qualify helper writes as storage only.
 
 #### Scenario: No partial export
-- **WHEN** requesting `get helpers <id> --config` for an options-backed helper
+- **WHEN** requesting `get helper <id> --config` for an options-backed helper
 - **THEN** fail with empty stdout without opening an options flow or acquiring a lock
 
 #### Scenario: No indirect creation
@@ -291,7 +291,7 @@ Package files SHALL be bounded UTF-8 YAML with one mapping, no duplicate keys an
 
 #### Scenario: Delete-only kind
 - **WHEN** a user requests `hactl delete integration --help`
-- **THEN** the example uses `delete integration <entry-id> --dry-run` and the page explains impact and the `requireRestart` result without suggesting a file update
+- **THEN** the example uses `delete integration <entry-id> --dry-run` and the page explains impact and the `restartRequired` result without suggesting a file update
 
 #### Scenario: Unsupported kind
 - **WHEN** a user requests `hactl apply service --help`

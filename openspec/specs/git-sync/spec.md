@@ -466,7 +466,7 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **THEN** users can find a `{"workspace":"ha"}` example, nearest-file precedence, safe relative paths, omission versus `.`, first pull and preview, workspace-relative results, lock location and how to change context without replacing the workspace
 
 ### Requirement: Status scope
-`hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout.
+Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout.
 
 #### Scenario: First push
 - **GIVEN** a valid workspace file but no lock
@@ -483,7 +483,7 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **THEN** the command propagates the error, not a deletion or a partial list
 
 ### Requirement: Status classification
-Each row SHALL contain `{ kind, id, status }`. Compare file forms to v1: exact package bytes, component manifests, otherwise canonical JSON. Report observed state, not permission to perform an operation. Unlocked files SHALL report `local_added` if absent remotely, `untracked_match` if identical, or `takeover` if different. Locked items follow the cases below, with tracked renames taking precedence.
+Each ordinary status row SHALL contain `{ kind, id, status }`. Compare file forms to v1: exact package bytes, component manifests, otherwise canonical JSON. Report observed state, not permission to perform an operation. Unlocked files SHALL report `local_added` if absent remotely, `untracked_match` if identical, or `takeover` if different. Locked items follow the cases below, with tracked renames taking precedence.
 
 #### Scenario: One side changed
 - **WHEN** only one side differs from the base
@@ -682,4 +682,22 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 
 #### Scenario: Compare before pulling
 - **WHEN** reading sync help
-- **THEN** it explains that status compares files and lock entries rather than discovering HA, and directs users to `sync pull --dry-run` for local effects including skipped edits
+- **THEN** it explains that ordinary status compares files and lock entries while `--unmanaged` explicitly discovers additional HA items, and directs users to `sync pull --dry-run` for local effects including skipped edits
+
+### Requirement: Unmanaged inventory
+`sync status [kind] --unmanaged` SHALL list live pull candidates absent from both workspace paths and lock entries, as `{kind,id,status:"unmanaged"}` in status order. Exclude renamed locked entities by registry identity. Use the existing safe workspace directory even if empty. Do not write or invoke Git. Reject an ID or `--all` with `usage_error` offline. Failed reads produce no partial list.
+
+#### Scenario: Inventory before adoption
+- **WHEN** running `sync status automation --unmanaged` in an empty directory
+- **THEN** list discoverable stored automations, not YAML-only items, without creating a lock or changing what bare pull manages
+
+#### Scenario: Do not rediscover renames or takeovers
+- **WHEN** one live item has an unlocked file and another is a renamed locked entity
+- **THEN** neither appears as unmanaged; ordinary status retains its existing classifications
+
+### Requirement: Inventory coverage
+Unfiltered unmanaged status SHALL enumerate API-backed sync kinds only. Explicit kind selection SHALL restrict reads to that kind and use its normal prerequisites, including SSH for package or component. Only list items with a readable pull representation; absent singleton preferences are not candidates. Help SHALL explain coverage and targeted pull previews.
+
+#### Scenario: No implicit SSH
+- **WHEN** no SSH target is configured
+- **THEN** unfiltered discovery avoids SSH and `sync status package --unmanaged` fails `ssh_not_configured`
