@@ -36,7 +36,7 @@ const layoutItems = syncKinds.map((name) => {
 });
 
 const ownership = `An unlocked file can take ownership without writing if it matches HA. Different content blocks the batch unless forced. A missing locked file can delete the live item or fail for protected records. To stop managing an item, use hactl sync forget <kind> <id>.`;
-const sensitive = `Storage configs cannot use !secret. Files may contain credentials such as webhook IDs. Check hactl ctx list before syncing. Commit .hactl.json to select a profile for the project; HACTL_CONTEXT takes precedence.`;
+const sensitive = `Storage configs cannot use !secret. Files may contain credentials such as webhook IDs. Check hactl context list before syncing. Commit .hactl.json to select a profile for the project; HACTL_CONTEXT takes precedence.`;
 const layout = `Files in the workspace: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components and packages need SSH. Components mirror exactly; packages track source bytes, not runtime entities. Stored configs need an admin token.`;
 const workspace = `By default sync uses the current directory. To run from anywhere in a project, put {"workspace":"ha"} in its .hactl.json. Only the nearest file applies. Paths start at that file's directory: "." selects it; omitting workspace keeps the caller's directory. Use / between folders. No absolute paths, .., home shortcuts or symlinks. HACTL_CONTEXT changes the context only.
 
@@ -45,7 +45,7 @@ Start with hactl sync pull <kind> <id> (preview with --dry-run). Only a targeted
 Pull and forget report workspace-relative paths. For scripts/evening.yaml in workspace ha, use --file ha/scripts/evening.yaml from the project root. Explicit --file and --dir paths stay relative to the caller.`;
 const lock = `hactl-lock.json (version 1) maps kind and ID under items to the last pulled or pushed hash (sha256 of file form). Entities also record the internal registry id to follow renames. Start with hactl sync pull <kind> <id>. Without a lock, untargeted pull and push without files fail with config_error.`;
 
-export function registerSync(parent: Command, ctx: HactlContext) {
+export function addSyncCommand(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('sync')
     .summary('Keep workspace files and Home Assistant items in sync')

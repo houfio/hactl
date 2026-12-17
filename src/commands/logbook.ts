@@ -5,7 +5,7 @@ import { page } from '../cli/page.ts';
 import { windowHelp } from '../core/window.ts';
 import { logbook } from '../operations/logbook.ts';
 
-export function registerLogbook(parent: Command, ctx: HactlContext) {
+export function addLogbookCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('logbook')
     .summary('Inspect activity by time or event context')

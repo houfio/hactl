@@ -18,7 +18,7 @@ const example = `Complete form example (use the fields HA returns):
 
 For config_invalid correct the input using the field errors and reference on stderr. On not_found inspect installed entries before restarting a flow.`;
 
-export function registerFlow(parent: Command, ctx: HactlContext) {
+export function addFlowCommand(parent: Command, ctx: HactlContext) {
   const flow = parent
     .command('flow')
     .summary('Follow stateful configuration forms and menus')

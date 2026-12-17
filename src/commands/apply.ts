@@ -7,7 +7,7 @@ import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
 import { applicableKinds } from '../kinds/index.ts';
 
-export function registerApply(parent: Command, ctx: HactlContext) {
+export function addApplyCommand(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('apply')
     .usage('<kind> [id] [options]')

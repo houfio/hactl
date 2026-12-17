@@ -3,14 +3,14 @@ import { type HactlContext, printJson } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
 import { verifyContext } from '../../operations/verify.ts';
 
-export function registerContextVerify(parent: Command, ctx: HactlContext) {
+export function addContextVerifyCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('verify')
     .summary('Verify connections and install type for the active context')
     .configureHelp(
       page({
-        examples: [`hactl ctx verify`],
-        details: `Checks HTTP authentication without redirects, install type (hassio must be present for haos and absent for docker), then WebSocket authentication. Checks stop at the first failure. For install_mismatch, check the URL and install type with hactl ctx list before editing the profile.
+        examples: [`hactl context verify`],
+        details: `Checks HTTP authentication without redirects, install type (hassio must be present for haos and absent for docker), then WebSocket authentication. Checks stop at the first failure. For install_mismatch, check the URL and install type with hactl context list before editing the profile.
 
 SSH is tested only if configured. It needs a known host key, noninteractive login and a readable /config/.HA_VERSION. For docker, the SSH user must be able to inspect and execute commands in the running container.
 

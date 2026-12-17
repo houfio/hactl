@@ -5,7 +5,7 @@ import { page } from '../cli/page.ts';
 import { parseData, parseServiceId } from '../kinds/service.ts';
 import { runCall } from '../operations/call.ts';
 
-export function registerCall(parent: Command, ctx: HactlContext) {
+export function addCallCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('call')
     .summary('Run a service, including services that only return data')

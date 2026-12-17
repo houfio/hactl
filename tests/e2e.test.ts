@@ -25,9 +25,9 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
     return result;
   };
 
-  await run(['ctx', 'set', 'home-a', '--url', 'https://a.example', '--install', 'haos']);
+  await run(['context', 'set', 'home-a', '--url', 'https://a.example', '--install', 'haos']);
   await run([
-    'ctx',
+    'context',
     'set',
     'home-b',
     '--url',
@@ -39,12 +39,12 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
     '--ssh',
     'lex@server'
   ]);
-  await run(['ctx', 'token-set', 'home-b'], { tokenInput: `${token}\n` });
-  await run(['ctx', 'use', 'home-a']);
+  await run(['context', 'token-set', 'home-b'], { tokenInput: `${token}\n` });
+  await run(['context', 'use', 'home-a']);
 
   type Entry = { name: string; token: string; active?: unknown };
   const list = async (cwd?: string) =>
-    (await run(['ctx', 'list'], cwd === undefined ? {} : { cwd })).json() as Entry[];
+    (await run(['context', 'list'], cwd === undefined ? {} : { cwd })).json() as Entry[];
   assert.deepEqual(
     (await list()).filter((c) => c.active !== undefined).map((c) => c.name),
     ['home-a']
@@ -55,10 +55,10 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
   assert.deepEqual(inProject?.active, { source: 'project', path: join(proj, '.hactl.json') });
   assert.equal(inProject?.token, 'set');
 
-  const use = await run(['ctx', 'use', 'home-a'], { cwd: proj });
+  const use = await run(['context', 'use', 'home-a'], { cwd: proj });
   assert.match(use.stderr, /stays active here/);
 
-  await run(['ctx', 'delete', 'home-b']);
+  await run(['context', 'delete', 'home-b']);
   assert.equal(keychain.tokens.has('home-b'), false);
 
   // Everything lives under XDG_CONFIG_HOME, never under ~/.config.

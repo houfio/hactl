@@ -36,8 +36,8 @@ Each GitHub release SHALL include standalone binaries `hactl-darwin-arm64`, `hac
 
 #### Scenario: No Node needed
 - **GIVEN** a Linux x64 machine without Node
-- **WHEN** a user runs the downloaded `hactl-linux-x64 ctx list`
-- **THEN** it behaves as `hactl ctx list` does from source
+- **WHEN** a user runs the downloaded `hactl-linux-x64 context list`
+- **THEN** it behaves as `hactl context list` does from source
 
 #### Scenario: Verify a binary
 - **WHEN** running `gh attestation verify <binary> --repo houfio/hactl` on a released binary

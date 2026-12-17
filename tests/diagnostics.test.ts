@@ -101,7 +101,7 @@ test('a non-admin token gets ha_error for a 401 on the check itself', async () =
   const result = await check();
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /^ha_error: .*admin/);
-  assert.match(result.stderr, /hint: Store an admin token with `hactl ctx token-set home`/);
+  assert.match(result.stderr, /hint: Store an admin token with `hactl context token-set home`/);
 });
 
 test('an instance without the config component fails without sending the check', async () => {

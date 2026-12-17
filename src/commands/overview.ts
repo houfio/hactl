@@ -3,7 +3,7 @@ import { type HactlContext, printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { overview } from '../operations/overview.ts';
 
-export function registerOverview(parent: Command, ctx: HactlContext) {
+export function addOverviewCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('overview')
     .summary('Inspect health, integrations, repairs and pending updates')

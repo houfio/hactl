@@ -20,8 +20,8 @@ function checkInstall(context: ContextDefinition, config: HaConfig): void {
       supervised ? 'reports' : 'does not report'
     } the hassio component`,
     supervised
-      ? `Run \`hactl ctx set ${context.name} --install haos\`.`
-      : `Run \`hactl ctx set ${context.name} --install docker --container <name>\`.`
+      ? `Run \`hactl context set ${context.name} --install haos\`.`
+      : `Run \`hactl context set ${context.name} --install docker --container <name>\`.`
   );
 }
 
@@ -39,7 +39,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
       const detail = inspect.stderr.trim();
       throw new ContainerNotRunningError(
         `container "${install.container}" is not running on ${target}${detail === '' ? '' : `: ${detail}`}`,
-        `Check that the container is running and your SSH login can run Docker, or correct the name with \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that the container is running and your SSH login can run Docker, or correct the name with \`hactl context set ${context.name} --container <name>\`.`
       );
     }
     const read = await runRemote(
@@ -50,7 +50,7 @@ async function checkSsh(ssh: SshRunner, context: ContextDefinition, target: stri
     if (read.code !== 0) {
       throw new ConfigDirMissingError(
         `container "${install.container}" on ${target} has no readable ${versionFile}`,
-        `Check that /config is readable, or select the Home Assistant container with \`hactl ctx set ${context.name} --container <name>\`.`
+        `Check that /config is readable, or select the Home Assistant container with \`hactl context set ${context.name} --container <name>\`.`
       );
     }
     return;

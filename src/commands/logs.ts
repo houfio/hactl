@@ -6,7 +6,7 @@ import { UsageError } from '../core/errors.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { coreLog, sourceLog } from '../operations/logs.ts';
 
-export function registerLogs(parent: Command, ctx: HactlContext) {
+export function addLogsCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('logs')
     .summary('Read or follow system and app logs')

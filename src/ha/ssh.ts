@@ -63,7 +63,7 @@ export function requireSshTarget(context: ContextDefinition): string {
   if (context.ssh === undefined) {
     throw new SshNotConfiguredError(
       `context "${context.name}" has no SSH target`,
-      `Run \`hactl ctx set ${context.name} --ssh <target>\`.`
+      `Run \`hactl context set ${context.name} --ssh <target>\`.`
     );
   }
   return context.ssh;

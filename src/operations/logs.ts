@@ -148,7 +148,7 @@ async function openLog(
   if (status >= 300 && status < 400) {
     throw new UnreachableError(
       `cannot reach ${url}: it redirects`,
-      `Set the final URL with \`hactl ctx set ${target.name} --url <url>\`.`
+      `Set the final URL with \`hactl context set ${target.name} --url <url>\`.`
     );
   }
   throw new HaError(`GET ${path} returned HTTP ${status}`);

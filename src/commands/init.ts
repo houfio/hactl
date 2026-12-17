@@ -4,7 +4,7 @@ import { page } from '../cli/page.ts';
 import { initPackages } from '../kinds/package.ts';
 import { resolveActiveContext } from '../local/active.ts';
 
-export function registerInit(parent: Command, ctx: HactlContext) {
+export function addInitCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('init')
     .summary('Enable YAML packages over SSH')

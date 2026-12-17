@@ -3,7 +3,7 @@ import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { readTraces } from '../operations/traces.ts';
 
-export function registerTraces(parent: Command, ctx: HactlContext) {
+export function addTracesCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('traces')
     .summary('Read automation and script runs')

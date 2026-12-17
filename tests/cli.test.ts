@@ -31,7 +31,7 @@ test('--version prints the package.json version and exits 0', async () => {
 
 test('a credential-like context name does not hide the field that failed validation', async () => {
   const result = await hactl(
-    ['ctx', 'set', 'secret-lab', '--url', 'invalid', '--install', 'haos'],
+    ['context', 'set', 'secret-lab', '--url', 'invalid', '--install', 'haos'],
     {
       home: await tempDir()
     }
@@ -45,15 +45,16 @@ test('command failures preserve exit codes, diagnostics and applicable hints', a
   const cases = [
     [['get', 'entities'], 251, /^usage_error: /],
     [['nope'], 251, /^usage_error: /],
-    [['ctx', 'describe', 'a'], 251, /^usage_error: /],
-    [['ctx', 'list', '--nope'], 252, /^usage_error: /, /hint: /],
+    [['ctx', 'list'], 251, /^usage_error: unknown command 'ctx'/],
+    [['context', 'describe', 'a'], 251, /^usage_error: /],
+    [['context', 'list', '--nope'], 252, /^usage_error: /, /hint: /],
     [['traces', '--context', 'event'], 252, /^usage_error/],
     [['logbook', '--context', 'event'], 252, /^usage_error/],
-    [['ctx', 'list', '--context', 'home-b'], 252, /^usage_error: /],
-    [['ctx', 'set', 'a', '--install', 'nope'], 252, /^usage_error: /],
-    [['ctx', 'set', 'a'], 252, /^usage_error: /],
-    [['ctx', 'delete', 'Home_B'], 252, /^usage_error: invalid context name "Home_B"/],
-    [['ctx', 'delete', 'nope'], 1, /^context_not_found: /, /hint: /]
+    [['context', 'list', '--context', 'home-b'], 252, /^usage_error: /],
+    [['context', 'set', 'a', '--install', 'nope'], 252, /^usage_error: /],
+    [['context', 'set', 'a'], 252, /^usage_error: /],
+    [['context', 'delete', 'Home_B'], 252, /^usage_error: invalid context name "Home_B"/],
+    [['context', 'delete', 'nope'], 1, /^context_not_found: /, /hint: /]
   ] as const;
   await Promise.all(
     cases.map(async ([args, exitCode, diagnostic, hint]) => {

@@ -17,7 +17,7 @@ function parseKind(input: string): RelatedKind {
 const kindBrief = `Resource kind: ${joinOr(relatedKindNames)}`;
 const targets = kinds.filter((k) => k.reference).map((k) => k.name);
 
-export function registerRelated(parent: Command, ctx: HactlContext) {
+export function addRelatedCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('related')
     .summary('Follow relationships and find reverse references')

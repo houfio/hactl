@@ -1,31 +1,25 @@
 import { Command, CommanderError, type CommandUnknownOpts } from '@commander-js/extra-typings';
 import pkg from '../../package.json' with { type: 'json' };
-import { registerApply } from '../commands/apply.ts';
-import { registerCall } from '../commands/call.ts';
-import { registerCheck } from '../commands/check.ts';
-import { registerContextDelete } from '../commands/ctx/delete.ts';
-import { registerContext } from '../commands/ctx/index.ts';
-import { registerContextList } from '../commands/ctx/list.ts';
-import { registerContextSet } from '../commands/ctx/set.ts';
-import { registerContextTokenSet } from '../commands/ctx/token-set.ts';
-import { registerContextUse } from '../commands/ctx/use.ts';
-import { registerContextVerify } from '../commands/ctx/verify.ts';
-import { registerDelete } from '../commands/delete.ts';
-import { registerFlow } from '../commands/flow.ts';
-import { registerGet } from '../commands/get.ts';
-import { registerHistory } from '../commands/history.ts';
-import { registerInit } from '../commands/init.ts';
-import { registerLogbook } from '../commands/logbook.ts';
-import { registerLogs } from '../commands/logs.ts';
-import { registerOverview } from '../commands/overview.ts';
-import { registerRelated } from '../commands/related.ts';
-import { registerRestart } from '../commands/restart.ts';
-import { registerSearch } from '../commands/search.ts';
-import { registerSync } from '../commands/sync.ts';
-import { registerTemplate } from '../commands/template.ts';
-import { registerTraces } from '../commands/traces.ts';
-import { registerUpgrade } from '../commands/upgrade.ts';
-import { registerWatch } from '../commands/watch.ts';
+import { addApplyCommand } from '../commands/apply.ts';
+import { addCallCommand } from '../commands/call.ts';
+import { addCheckCommand } from '../commands/check.ts';
+import { addContextCommand } from '../commands/context/index.ts';
+import { addDeleteCommand } from '../commands/delete.ts';
+import { addFlowCommand } from '../commands/flow.ts';
+import { addGetCommand } from '../commands/get.ts';
+import { addHistoryCommand } from '../commands/history.ts';
+import { addInitCommand } from '../commands/init.ts';
+import { addLogbookCommand } from '../commands/logbook.ts';
+import { addLogsCommand } from '../commands/logs.ts';
+import { addOverviewCommand } from '../commands/overview.ts';
+import { addRelatedCommand } from '../commands/related.ts';
+import { addRestartCommand } from '../commands/restart.ts';
+import { addSearchCommand } from '../commands/search.ts';
+import { addSyncCommand } from '../commands/sync.ts';
+import { addTemplateCommand } from '../commands/template.ts';
+import { addTracesCommand } from '../commands/traces.ts';
+import { addUpgradeCommand } from '../commands/upgrade.ts';
+import { addWatchCommand } from '../commands/watch.ts';
 import { HactlError, UsageError } from '../core/errors.ts';
 import { errorMessage, wrapText } from '../core/util.ts';
 import type { HactlContext } from './context.ts';
@@ -51,16 +45,16 @@ function rootHelp(root: CommandUnknownOpts) {
   return `hactl <command> [options] - Manage Home Assistant instances
 
 Connect Home Assistant OS (create a long-lived token in your HA profile first)
-  hactl ctx set home --url https://ha.example.com --install haos
-  hactl ctx token-set home
-  hactl ctx use home
-  hactl ctx verify
-For containers, SSH and profile selection see hactl ctx --help.
+  hactl context set home --url https://ha.example.com --install haos
+  hactl context token-set home
+  hactl context use home
+  hactl context verify
+For containers, SSH and profile selection see hactl context --help.
 
 ${navigation.join('\n\n')}
 
-Before writing, check hactl ctx list. Preview HA changes with --dry-run except
-for restart and stateful flows (which may create immediately). Export first:
+Check hactl context list before writing. Preview with --dry-run except for
+restart and stateful flows (which may create immediately). Export first:
 apply and sync push replace managed settings; omitted fields reset.
 
 Use hactl <command> --help for examples. Use -- to end option parsing.
@@ -75,7 +69,7 @@ Output and errors
 
 Headless use
   Set HACTL_CONTEXT to a saved profile. A non-empty HACTL_TOKEN overrides
-  its keychain token. See hactl ctx --help for selection rules.
+  its keychain token. See hactl context --help for selection rules.
 
 --help    --version    --errors (error codes and recovery)
 `;
@@ -109,36 +103,30 @@ export function app(ctx: HactlContext) {
     .configureOutput({ writeOut: (s) => ctx.process.stdout.write(s), writeErr: () => {} })
     .configureHelp({ helpWidth: 80 });
   root.commandsGroup(workflow.local);
-  const profiles = registerContext(root);
-  registerContextList(profiles, ctx);
-  registerContextUse(profiles, ctx);
-  registerContextSet(profiles, ctx);
-  registerContextDelete(profiles, ctx);
-  registerContextTokenSet(profiles, ctx);
-  registerContextVerify(profiles, ctx);
-  registerUpgrade(root, ctx);
+  addContextCommand(root, ctx);
+  addUpgradeCommand(root, ctx);
   root.commandsGroup(workflow.explore);
-  registerOverview(root, ctx);
-  registerGet(root, ctx);
-  registerSearch(root, ctx);
-  registerRelated(root, ctx);
+  addOverviewCommand(root, ctx);
+  addGetCommand(root, ctx);
+  addSearchCommand(root, ctx);
+  addRelatedCommand(root, ctx);
   root.commandsGroup(workflow.investigate);
-  registerHistory(root, ctx);
-  registerTraces(root, ctx);
-  registerLogbook(root, ctx);
-  registerWatch(root, ctx);
-  registerTemplate(root, ctx);
-  registerLogs(root, ctx);
-  registerCheck(root, ctx);
+  addHistoryCommand(root, ctx);
+  addTracesCommand(root, ctx);
+  addLogbookCommand(root, ctx);
+  addWatchCommand(root, ctx);
+  addTemplateCommand(root, ctx);
+  addLogsCommand(root, ctx);
+  addCheckCommand(root, ctx);
   root.commandsGroup(workflow.write);
-  registerApply(root, ctx);
-  registerDelete(root, ctx);
-  registerCall(root, ctx);
-  registerFlow(root, ctx);
-  registerInit(root, ctx);
-  registerRestart(root, ctx);
+  addApplyCommand(root, ctx);
+  addDeleteCommand(root, ctx);
+  addCallCommand(root, ctx);
+  addFlowCommand(root, ctx);
+  addInitCommand(root, ctx);
+  addRestartCommand(root, ctx);
   root.commandsGroup('');
-  registerSync(root, ctx);
+  addSyncCommand(root, ctx);
   guardOptions(root);
   root.configureHelp({ formatHelp: rootHelp });
   return root;

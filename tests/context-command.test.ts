@@ -25,7 +25,7 @@ async function withContexts(...names: string[]) {
 }
 
 const dockerB = [
-  'ctx',
+  'context',
   'set',
   'home-b',
   '--url',
@@ -38,7 +38,7 @@ const dockerB = [
   'lex@server'
 ];
 
-test('ctx set creates a context, prints its entry and does not switch to it', async () => {
+test('context set creates a context, prints its entry and does not switch to it', async () => {
   const home = await tempDir();
   const result = await hactl(dockerB, { home });
   assert.equal(result.exitCode, 0, result.stderr);
@@ -57,24 +57,24 @@ test('ctx set creates a context, prints its entry and does not switch to it', as
     ssh: 'lex@server',
     token: 'missing'
   });
-  assert.match(result.stderr, /^hint: .*hactl ctx token-set home-b/);
+  assert.match(result.stderr, /^hint: .*hactl context token-set home-b/);
   await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
 });
 
-test('ctx use --project does not write when global settings are invalid', async () => {
+test('context use --project does not write when global settings are invalid', async () => {
   const { home, keychain } = await withContexts('home-a');
   const cwd = await tempDir();
   await writeFile(join(folderOf(home), 'config.json'), '{"unknown":true}');
-  const result = await hactl(['ctx', 'use', 'home-a', '--project'], { home, cwd, keychain });
+  const result = await hactl(['context', 'use', 'home-a', '--project'], { home, cwd, keychain });
   assert.match(result.stderr, /^config_error:/);
   await assert.rejects(readFile(join(cwd, '.hactl.json')), { code: 'ENOENT' });
 });
 
-test('ctx set saves a context without ssh', async () => {
+test('context set saves a context without ssh', async () => {
   const home = await tempDir();
   const result = await hactl(
     [
-      'ctx',
+      'context',
       'set',
       'home-c',
       '--url',
@@ -93,10 +93,13 @@ test('ctx set saves a context without ssh', async () => {
   assert.equal('ssh' in (result.json() as object), false);
 });
 
-test('ctx set updates only the given fields', async () => {
+test('context set updates only the given fields', async () => {
   const home = await tempDir();
   await hactl(dockerB, { home });
-  assert.equal((await hactl(['ctx', 'set', 'home-b', '--ssh', 'lex@other'], { home })).exitCode, 0);
+  assert.equal(
+    (await hactl(['context', 'set', 'home-b', '--ssh', 'lex@other'], { home })).exitCode,
+    0
+  );
   assert.deepEqual(await storedContexts(home), [
     {
       name: 'home-b',
@@ -105,7 +108,10 @@ test('ctx set updates only the given fields', async () => {
       ssh: 'lex@other'
     }
   ]);
-  assert.equal((await hactl(['ctx', 'set', 'home-b', '--container', 'ha2'], { home })).exitCode, 0);
+  assert.equal(
+    (await hactl(['context', 'set', 'home-b', '--container', 'ha2'], { home })).exitCode,
+    0
+  );
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
     url: 'https://b.example/',
@@ -114,10 +120,10 @@ test('ctx set updates only the given fields', async () => {
   });
 });
 
-test('ctx set --install haos drops the container', async () => {
+test('context set --install haos drops the container', async () => {
   const home = await tempDir();
   await hactl(dockerB, { home });
-  const result = await hactl(['ctx', 'set', 'home-b', '--install', 'haos'], { home });
+  const result = await hactl(['context', 'set', 'home-b', '--install', 'haos'], { home });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
@@ -127,10 +133,10 @@ test('ctx set --install haos drops the container', async () => {
   });
 });
 
-test('ctx set --no-ssh removes ssh and keeps the other fields', async () => {
+test('context set --no-ssh removes ssh and keeps the other fields', async () => {
   const home = await tempDir();
   await hactl(dockerB, { home });
-  const result = await hactl(['ctx', 'set', 'home-b', '--no-ssh'], { home });
+  const result = await hactl(['context', 'set', 'home-b', '--no-ssh'], { home });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
@@ -139,11 +145,11 @@ test('ctx set --no-ssh removes ssh and keeps the other fields', async () => {
   });
 });
 
-test('ctx set --no-ssh with --ssh fails with usage_error and writes nothing', async () => {
+test('context set --no-ssh with --ssh fails with usage_error and writes nothing', async () => {
   const home = await tempDir();
   await hactl(dockerB, { home });
   const before = await readFile(join(folderOf(home), 'contexts.json'), 'utf8');
-  const result = await hactl(['ctx', 'set', 'home-b', '--no-ssh', '--ssh', 'x@y'], { home });
+  const result = await hactl(['context', 'set', 'home-b', '--no-ssh', '--ssh', 'x@y'], { home });
   assert.match(result.stderr, /^usage_error: --ssh and --no-ssh/);
   assert.equal(await readFile(join(folderOf(home), 'contexts.json'), 'utf8'), before);
 });
@@ -165,24 +171,24 @@ test('the removed --component and --no-components flags fail with usage_error', 
 for (const [label, args, pattern] of [
   [
     'an invalid name',
-    ['ctx', 'set', 'Home_B', '--url', 'https://x', '--install', 'haos'],
+    ['context', 'set', 'Home_B', '--url', 'https://x', '--install', 'haos'],
     /invalid context name/
   ],
-  ['--install missing on create', ['ctx', 'set', 'new-one', '--url', 'https://x'], /--install/],
-  ['--url missing on create', ['ctx', 'set', 'new-one', '--install', 'haos'], /--url/],
+  ['--install missing on create', ['context', 'set', 'new-one', '--url', 'https://x'], /--install/],
+  ['--url missing on create', ['context', 'set', 'new-one', '--install', 'haos'], /--url/],
   [
     '--container missing for docker',
-    ['ctx', 'set', 'd', '--url', 'https://x', '--install', 'docker'],
+    ['context', 'set', 'd', '--url', 'https://x', '--install', 'docker'],
     /docker contexts require --container/
   ],
   [
     '--container on haos',
-    ['ctx', 'set', 'h', '--url', 'https://x', '--install', 'haos', '--container', 'c'],
+    ['context', 'set', 'h', '--url', 'https://x', '--install', 'haos', '--container', 'c'],
     /--container only applies to docker/
   ],
-  ['an invalid url', ['ctx', 'set', 'h', '--url', 'nope', '--install', 'haos'], /url/]
+  ['an invalid url', ['context', 'set', 'h', '--url', 'nope', '--install', 'haos'], /url/]
 ] as const) {
-  test(`ctx set fails with usage_error for ${label}, writing nothing`, async () => {
+  test(`context set fails with usage_error for ${label}, writing nothing`, async () => {
     const home = await tempDir();
     const result = await hactl(args, { home });
     assert.notEqual(result.exitCode, 0);
@@ -193,11 +199,11 @@ for (const [label, args, pattern] of [
   });
 }
 
-test('ctx list prints every entry and marks only the active one', async () => {
+test('context list prints every entry and marks only the active one', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   keychain.tokens.set('home-b', 'x.y');
-  await hactl(['ctx', 'use', 'home-b'], { home, keychain });
-  const result = await hactl(['ctx', 'list'], { home, keychain });
+  await hactl(['context', 'use', 'home-b'], { home, keychain });
+  const result = await hactl(['context', 'list'], { home, keychain });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [
     {
@@ -216,12 +222,12 @@ test('ctx list prints every entry and marks only the active one', async () => {
   ]);
 });
 
-test('ctx list shows a project selection with its path', async () => {
+test('context list shows a project selection with its path', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   const proj = await tempDir();
   await mkdir(join(proj, 'sub'));
   await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'home-b' }));
-  const result = await hactl(['ctx', 'list'], { home, keychain, cwd: join(proj, 'sub') });
+  const result = await hactl(['context', 'list'], { home, keychain, cwd: join(proj, 'sub') });
   const active = (result.json() as { name: string; active: unknown }[]).map((e) => [
     e.name,
     e.active
@@ -232,27 +238,27 @@ test('ctx list shows a project selection with its path', async () => {
   ]);
 });
 
-test('ctx list without a keychain succeeds with token unknown', async () => {
+test('context list without a keychain succeeds with token unknown', async () => {
   const { home } = await withContexts('home-a');
-  const result = await hactl(['ctx', 'list'], { home, keychain: await noKeychain() });
+  const result = await hactl(['context', 'list'], { home, keychain: await noKeychain() });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal((result.json() as { token: string }[])[0]?.token, 'unknown');
 });
 
-test('ctx list with an undefined selection fails with context_not_found naming the file', async () => {
+test('context list with an undefined selection fails with context_not_found naming the file', async () => {
   const { home, keychain } = await withContexts('home-a');
   const proj = await tempDir();
   await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'nope' }));
-  const result = await hactl(['ctx', 'list'], { home, keychain, cwd: proj });
+  const result = await hactl(['context', 'list'], { home, keychain, cwd: proj });
   assert.equal(result.stdout, '');
   assert.ok(result.stderr.startsWith('context_not_found: '));
   assert.ok(result.stderr.includes(join(proj, '.hactl.json')));
   assert.match(result.stderr, /home-a/);
 });
 
-test('ctx use sets the global context and prints the entry', async () => {
+test('context use sets the global context and prints the entry', async () => {
   const { home, keychain } = await withContexts('home-a');
-  const result = await hactl(['ctx', 'use', 'home-a'], { home, keychain });
+  const result = await hactl(['context', 'use', 'home-a'], { home, keychain });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stderr, '');
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
@@ -262,12 +268,16 @@ test('ctx use sets the global context and prints the entry', async () => {
   });
 });
 
-test('ctx use --project writes .hactl.json in the folder and leaves the global one', async () => {
+test('context use --project writes .hactl.json in the folder and leaves the global one', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
-  await hactl(['ctx', 'use', 'home-a'], { home, keychain });
+  await hactl(['context', 'use', 'home-a'], { home, keychain });
   const proj = await tempDir();
   const projectPath = join(proj, '.hactl.json');
-  const result = await hactl(['ctx', 'use', 'home-b', '--project'], { home, keychain, cwd: proj });
+  const result = await hactl(['context', 'use', 'home-b', '--project'], {
+    home,
+    keychain,
+    cwd: proj
+  });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(result.stderr, '');
   assert.deepEqual(await readJson(projectPath), { context: 'home-b' });
@@ -278,14 +288,14 @@ test('ctx use --project writes .hactl.json in the folder and leaves the global o
   });
 });
 
-test('ctx use --project preserves the local workspace without copying it to children', async () => {
+test('context use --project preserves the local workspace without copying it to children', async () => {
   const { home, keychain } = await withContexts('home-a');
   const root = await tempDir();
   const child = join(root, 'tools');
   await mkdir(child);
   await writeFile(join(root, '.hactl.json'), '{"workspace":"./ha"}');
   const select = async (cwd: string) => {
-    const result = await hactl(['ctx', 'use', 'home-a', '--project'], { home, keychain, cwd });
+    const result = await hactl(['context', 'use', 'home-a', '--project'], { home, keychain, cwd });
     assert.equal(result.exitCode, 0, result.stderr);
     return readJson(join(cwd, '.hactl.json'));
   };
@@ -293,34 +303,34 @@ test('ctx use --project preserves the local workspace without copying it to chil
   assert.deepEqual(await select(child), { context: 'home-a' });
 });
 
-test('ctx use --project writes nothing for an unknown context or over an invalid file', async () => {
+test('context use --project writes nothing for an unknown context or over an invalid file', async () => {
   const { home, keychain } = await withContexts('home-a');
   const proj = await tempDir();
   const projectPath = join(proj, '.hactl.json');
   const options = { home, keychain, cwd: proj };
-  const unknown = await hactl(['ctx', 'use', 'nope', '--project'], options);
+  const unknown = await hactl(['context', 'use', 'nope', '--project'], options);
   assert.match(unknown.stderr, /^context_not_found: /);
   await assert.rejects(readFile(projectPath), /ENOENT/);
 
   await writeFile(projectPath, '{"url":"x"}');
-  const invalid = await hactl(['ctx', 'use', 'home-a', '--project'], options);
+  const invalid = await hactl(['context', 'use', 'home-a', '--project'], options);
   assert.match(invalid.stderr, /^config_error: /);
   assert.equal(await readFile(projectPath, 'utf8'), '{"url":"x"}');
 });
 
-test('ctx use of an unknown context fails and leaves the global setting unchanged', async () => {
+test('context use of an unknown context fails and leaves the global setting unchanged', async () => {
   const { home, keychain } = await withContexts('home-a');
-  await hactl(['ctx', 'use', 'home-a'], { home, keychain });
-  const result = await hactl(['ctx', 'use', 'nope'], { home, keychain });
+  await hactl(['context', 'use', 'home-a'], { home, keychain });
+  const result = await hactl(['context', 'use', 'nope'], { home, keychain });
   assert.match(result.stderr, /^context_not_found: /);
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
 });
 
-test('ctx delete removes the context, token and selection, printing the entry as it was', async () => {
+test('context delete removes the context, token and selection, printing the entry as it was', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   keychain.tokens.set('home-a', 'token-a');
-  await hactl(['ctx', 'use', 'home-a'], { home, keychain });
-  const result = await hactl(['ctx', 'delete', 'home-a'], { home, keychain });
+  await hactl(['context', 'use', 'home-a'], { home, keychain });
+  const result = await hactl(['context', 'delete', 'home-a'], { home, keychain });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
     name: 'home-a',
@@ -337,10 +347,10 @@ test('ctx delete removes the context, token and selection, printing the entry as
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), {});
 });
 
-test('ctx delete with an environment token deletes the stored token and prints the entry as it was', async () => {
+test('context delete with an environment token deletes the stored token and prints the entry as it was', async () => {
   const { home, keychain } = await withContexts('home-b');
   keychain.tokens.set('home-b', 'stored');
-  const result = await hactl(['ctx', 'delete', 'home-b'], {
+  const result = await hactl(['context', 'delete', 'home-b'], {
     home,
     keychain,
     env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' }
@@ -357,16 +367,16 @@ test('ctx delete with an environment token deletes the stored token and prints t
   assert.deepEqual(await storedContexts(home), []);
 });
 
-test('ctx delete of an unknown context fails with context_not_found listing the names', async () => {
+test('context delete of an unknown context fails with context_not_found listing the names', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
-  const result = await hactl(['ctx', 'delete', 'nope'], { home, keychain });
+  const result = await hactl(['context', 'delete', 'nope'], { home, keychain });
   assert.match(result.stderr, /^context_not_found: /);
   assert.match(result.stderr, /home-a, home-b/);
 });
 
-test('ctx token-set stores the token from standard input and prints the entry', async () => {
+test('context token-set stores the token from standard input and prints the entry', async () => {
   const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['ctx', 'token-set', 'home-b'], {
+  const result = await hactl(['context', 'token-set', 'home-b'], {
     home,
     keychain,
     tokenInput: 'abc.def\n'
@@ -377,9 +387,9 @@ test('ctx token-set stores the token from standard input and prints the entry', 
   assert.equal(result.stdout.includes('abc.def'), false);
 });
 
-test('ctx token-set stores in the keychain while the entry shows the env token', async () => {
+test('context token-set stores in the keychain while the entry shows the env token', async () => {
   const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['ctx', 'token-set', 'home-b'], {
+  const result = await hactl(['context', 'token-set', 'home-b'], {
     home,
     keychain,
     env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' },
@@ -391,25 +401,32 @@ test('ctx token-set stores in the keychain while the entry shows the env token',
   assert.equal(result.stdout.includes('abc.def'), false);
 });
 
-test('ctx token-set rejects --token with a targeted usage_error', async () => {
+test('context token-set rejects --token with a targeted usage_error', async () => {
   const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['ctx', 'token-set', 'home-b', '--token', 'abc'], { home, keychain });
+  const result = await hactl(['context', 'token-set', 'home-b', '--token', 'abc'], {
+    home,
+    keychain
+  });
   assert.match(result.stderr, /^usage_error: the token cannot be passed as a flag/);
   assert.match(result.stderr, /standard input/);
   assert.equal(keychain.tokens.has('home-b'), false);
 });
 
-test('ctx token-set with empty input fails with usage_error and stores nothing', async () => {
+test('context token-set with empty input fails with usage_error and stores nothing', async () => {
   const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['ctx', 'token-set', 'home-b'], { home, keychain, tokenInput: '\n' });
+  const result = await hactl(['context', 'token-set', 'home-b'], {
+    home,
+    keychain,
+    tokenInput: '\n'
+  });
   assert.match(result.stderr, /^usage_error: /);
   assert.equal(keychain.tokens.has('home-b'), false);
 });
 
-test('ctx token-set without a keychain fails with keychain_unavailable and writes no file', async () => {
+test('context token-set without a keychain fails with keychain_unavailable and writes no file', async () => {
   const { home } = await withContexts('home-b');
   const before = await readFile(join(folderOf(home), 'contexts.json'), 'utf8');
-  const result = await hactl(['ctx', 'token-set', 'home-b'], {
+  const result = await hactl(['context', 'token-set', 'home-b'], {
     home,
     keychain: await noKeychain(),
     tokenInput: 'abc.def'
@@ -425,7 +442,7 @@ test('invalid project settings prevent context, keychain and global selection mu
   await writeFile(settings, '{"context":"home-a"}');
   await writeFile(join(cwd, '.hactl.json'), '{"unknown":true}');
   const results = await Promise.all(
-    [dockerB, ['ctx', 'token-set', 'home-a'], ['ctx', 'use', 'home-a']].map((args) =>
+    [dockerB, ['context', 'token-set', 'home-a'], ['context', 'use', 'home-a']].map((args) =>
       hactl(args, { home, cwd, keychain, tokenInput: 'new-token' })
     )
   );
@@ -437,12 +454,12 @@ test('invalid project settings prevent context, keychain and global selection mu
   assert.equal(await readFile(settings, 'utf8'), '{"context":"home-a"}');
 });
 
-test('ctx use under an overriding project file prints no active and warns', async () => {
+test('context use under an overriding project file prints no active and warns', async () => {
   const { home, keychain } = await withContexts('home-a', 'home-b');
   const proj = await tempDir();
   const projectPath = join(proj, '.hactl.json');
   await writeFile(projectPath, JSON.stringify({ context: 'home-b' }));
-  const result = await hactl(['ctx', 'use', 'home-a'], { home, keychain, cwd: proj });
+  const result = await hactl(['context', 'use', 'home-a'], { home, keychain, cwd: proj });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-a' });
   assert.ok(!('active' in (result.json() as object)));
@@ -450,9 +467,9 @@ test('ctx use under an overriding project file prints no active and warns', asyn
   assert.equal(await readFile(projectPath, 'utf8'), JSON.stringify({ context: 'home-b' }));
 });
 
-test('ctx list with an env token shows env for it, and unknown without a keychain', async () => {
+test('context list with an env token shows env for it, and unknown without a keychain', async () => {
   const { home } = await withContexts('home-a', 'home-b');
-  const result = await hactl(['ctx', 'list'], {
+  const result = await hactl(['context', 'list'], {
     home,
     keychain: await noKeychain(),
     env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' }

@@ -22,16 +22,16 @@ Create a long-lived access token in your Home Assistant profile. Give the
 connection a name, replace the example URL and paste the token when prompted:
 
 ```sh
-hactl ctx set home --url https://ha.example.com --install haos
-hactl ctx token-set home
-hactl ctx use home
-hactl ctx verify
+hactl context set home --url https://ha.example.com --install haos
+hactl context token-set home
+hactl context use home
+hactl context verify
 hactl overview
 ```
 
 For Home Assistant Container, use `--install docker --container homeassistant`
 with your container name. Tokens go in the OS keychain. Linux needs a running
-Secret Service and `secret-tool`. See `hactl ctx --help` for multiple instances and SSH.
+Secret Service and `secret-tool`. See `hactl context --help` for multiple instances and SSH.
 
 ## Try it
 
@@ -63,7 +63,7 @@ before writing.
 ## Scripts and agents
 
 For headless runs, set `HACTL_CONTEXT` to a saved connection and inject
-`HACTL_TOKEN` from your secret store. Check `hactl ctx list` before writing.
+`HACTL_TOKEN` from your secret store. Check `hactl context list` before writing.
 
 Most commands print JSON. Check the exit status and read errors from stderr.
 See `hactl --errors` for the error reference. Only the active token is

@@ -132,7 +132,7 @@ export class ConflictError extends HactlError {
 
 export function definedNamesHint(names: readonly string[]): string {
   return names.length === 0
-    ? 'Create one with `hactl ctx set`.'
+    ? 'Create one with `hactl context set`.'
     : `Defined contexts: ${names.join(', ')}.`;
 }
 

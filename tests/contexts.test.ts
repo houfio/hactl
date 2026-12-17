@@ -137,7 +137,7 @@ test('a URL with credentials is rejected without repeating them', async () => {
   const env = { XDG_CONFIG_HOME: home };
   await Promise.all(
     ['https://u:hunter2@b.example', 'u:hunter2@b.example'].map(async (url) => {
-      const set = await hactl(['ctx', 'set', 'home-b', '--url', url, '--install', 'haos'], {
+      const set = await hactl(['context', 'set', 'home-b', '--url', url, '--install', 'haos'], {
         home,
         env
       });
@@ -150,7 +150,7 @@ test('a URL with credentials is rejected without repeating them', async () => {
   await writeJsonFile(join(home, 'hactl', 'contexts.json'), {
     contexts: [{ name: 'home-b', url: 'https://u:hunter2@b.example', install: haos }]
   });
-  const list = await hactl(['ctx', 'list'], { home, env });
+  const list = await hactl(['context', 'list'], { home, env });
   assert.match(list.stderr, /^config_error: .*contexts\.json.*url/);
   assert.doesNotMatch(list.stderr, /hunter2/);
 });
@@ -411,13 +411,13 @@ test('an undefined selection from a project file fails with context_not_found na
   assert.equal(transport.calls, 0);
 });
 
-test('a missing token fails with token_missing naming ctx token-set and HACTL_TOKEN, before any call', async () => {
+test('a missing token fails with token_missing naming context token-set and HACTL_TOKEN, before any call', async () => {
   const { home, keychain, transport } = await activeSetup('home-b');
   await assert.rejects(
     useHa({ env: {}, cwd: home, homedir: home, keychain }, transport),
     (error: unknown) => {
       assert.ok(error instanceof TokenMissingError);
-      assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
+      assert.match(error.hint ?? '', /hactl context token-set home-b/);
       assert.match(error.hint ?? '', /HACTL_TOKEN/);
       return true;
     }

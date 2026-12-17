@@ -135,7 +135,7 @@ test('a rejected token fails with unauthorized and a token-set hint', async () =
   ha.token = 'other';
   await assert.rejects(openHa(ha.connect, active()), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
-    assert.match(error.hint ?? '', /hactl ctx token-set home-b/);
+    assert.match(error.hint ?? '', /hactl context token-set home-b/);
     return true;
   });
 });
@@ -296,24 +296,24 @@ test('an editor write refused with 404 and a message keeps the editor hint', asy
   assert.match(result.stderr, /editor-managed, not defined in YAML/);
 });
 
-test('the redirect hint names ctx set --url', async () => {
+test('the redirect hint names context set --url', async () => {
   const fake = new FakeFetch();
   fake.respond = () => {
     throw new TypeError('fetch failed', { cause: new Error('unexpected redirect') });
   };
   await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
     assert.ok(error instanceof UnreachableError);
-    assert.match(error.hint ?? '', /hactl ctx set home-b --url/);
+    assert.match(error.hint ?? '', /hactl context set home-b --url/);
     return true;
   });
 });
 
-test('the 401 hint names ctx token-set', async () => {
+test('the 401 hint names context token-set', async () => {
   const fake = new FakeFetch();
   fake.respond = () => new Response('', { status: 401 });
   await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
-    assert.match(error.hint ?? '', /^Store a new token with `hactl ctx token-set home-b`/);
+    assert.match(error.hint ?? '', /^Store a new token with `hactl context token-set home-b`/);
     return true;
   });
 });
@@ -376,7 +376,7 @@ test('a context without ssh fails with ssh_not_configured', () => {
       }),
     (error: unknown) => {
       assert.ok(error instanceof SshNotConfiguredError);
-      assert.match(error.hint ?? '', /hactl ctx set home-c --ssh <target>/);
+      assert.match(error.hint ?? '', /hactl context set home-c --ssh <target>/);
       return true;
     }
   );
@@ -487,7 +487,7 @@ async function verifySetup(options: { active?: string; config?: unknown } = {}) 
     if (name !== undefined) {
       await writeFile(join(folder, 'config.json'), JSON.stringify({ context: name }));
     }
-    return hactl(['ctx', 'verify', ...args], { home, keychain, fetch, ssh, ha });
+    return hactl(['context', 'verify', ...args], { home, keychain, fetch, ssh, ha });
   };
   return { home, run, keychain, fetch, ssh, ha };
 }
@@ -509,7 +509,7 @@ test('a missing token fails with token_missing before any request or SSH call', 
 test('verify uses HACTL_TOKEN for the context HACTL_CONTEXT names', async () => {
   const { home, keychain, fetch, ssh, ha } = await verifySetup();
   ha.token = 'env-secret-verifyToken';
-  const result = await hactl(['ctx', 'verify'], {
+  const result = await hactl(['context', 'verify'], {
     home,
     keychain,
     fetch,
@@ -527,7 +527,7 @@ test('a docker context on a HAOS host fails with install_mismatch suggesting hao
   const { run, ssh } = await verifySetup({ config: apiConfig });
   const result = await run('home-b');
   assertFails(result, 'install_mismatch');
-  assert.match(result.stderr, /hactl ctx set home-b --install haos/);
+  assert.match(result.stderr, /hactl context set home-b --install haos/);
   assert.equal(ssh.calls.length, 0);
 });
 
@@ -535,7 +535,7 @@ test('a haos context without a Supervisor fails with install_mismatch suggesting
   const { run } = await verifySetup({ config: withoutHassio });
   const result = await run('home-a');
   assertFails(result, 'install_mismatch');
-  assert.match(result.stderr, /hactl ctx set home-a --install docker --container <name>/);
+  assert.match(result.stderr, /hactl context set home-a --install docker --container <name>/);
 });
 
 test('a stopped container fails with container_not_running naming the container and target', async () => {
@@ -584,7 +584,7 @@ test('verify checks the active context', async () => {
 test('an environment token refused over WebSocket fails unauthorized naming HACTL_TOKEN', async () => {
   const { home, keychain, fetch, ssh, ha } = await verifySetup();
   ha.token = 'some-other-token';
-  const result = await hactl(['ctx', 'verify'], {
+  const result = await hactl(['context', 'verify'], {
     home,
     keychain,
     fetch,

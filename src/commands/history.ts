@@ -5,7 +5,7 @@ import { page } from '../cli/page.ts';
 import { windowHelp } from '../core/window.ts';
 import { history, metrics } from '../operations/history.ts';
 
-export function registerHistory(parent: Command, ctx: HactlContext) {
+export function addHistoryCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('history')
     .summary('Read recorded state changes or long-term statistics')

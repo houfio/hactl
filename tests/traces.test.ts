@@ -222,7 +222,7 @@ test('a token refused for traces fails with ha_error asking for an admin token',
   assert.equal(
     result.stderr,
     'ha_error: Home Assistant refused trace/list: it needs an admin token\n' +
-      'hint: Store an admin token with `hactl ctx token-set home`.\n'
+      'hint: Store an admin token with `hactl context token-set home`.\n'
   );
 });
 

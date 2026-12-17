@@ -81,7 +81,7 @@ function transportError(
   return new UnreachableError(
     `cannot reach ${url}: ${cause}`,
     /redirect/i.test(cause)
-      ? `Set the final URL with \`hactl ctx set ${active.context.name} --url <url>\`.`
+      ? `Set the final URL with \`hactl context set ${active.context.name} --url <url>\`.`
       : undefined
   );
 }

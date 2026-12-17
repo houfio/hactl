@@ -3,7 +3,7 @@ import { type HactlContext, printJson } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { checkConfig } from '../operations/check.ts';
 
-export function registerCheck(parent: Command, ctx: HactlContext) {
+export function addCheckCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('check')
     .option('--strict', 'Fail with config_invalid on warnings or missing references')

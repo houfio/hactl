@@ -26,7 +26,7 @@ npm run dev:up -- --ssh ~/.ssh/id_ed25519.pub
 
 This adds an SSH sidecar container with a `docker` CLI that can reach the engine
 socket, so the `ssh` route works exactly like `docker exec` on a remote host. It
-also prints `HA_SSH`, the target to pass to `hactl ctx set --ssh`, and
+also prints `HA_SSH`, the target to pass to `hactl context set --ssh`, and
 `HA_SSH_KNOWN_HOST`, a line to append to `~/.ssh/known_hosts` yourself (hactl
 requires strict host-key checking and the script never touches your SSH files).
 `npm run dev:down` removes the sidecar too.

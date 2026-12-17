@@ -70,7 +70,7 @@ jobs:
         run: |
           version="$(./hactl-linux-x64 --version)"
           test "$version" = "${TAG#v}" || { echo "--version printed '$version', expected '${TAG#v}'"; exit 1; }
-          XDG_CONFIG_HOME="$(mktemp -d)" ./hactl-linux-x64 ctx list
+          XDG_CONFIG_HOME="$(mktemp -d)" ./hactl-linux-x64 context list
 
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:

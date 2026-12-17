@@ -8,7 +8,7 @@ import { kinds } from '../kinds/index.ts';
 import type { KindGet, ResourceFilter } from '../kinds/kind.ts';
 import { getResource } from '../operations/get.ts';
 
-export function registerGet(parent: Command, ctx: HactlContext) {
+export function addGetCommand(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('get')
     .summary('List, inspect and export resources')

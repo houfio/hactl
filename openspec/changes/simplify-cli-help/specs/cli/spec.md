@@ -7,9 +7,9 @@ Every command and group `--help` SHALL document its arguments, flags with defaul
 - **WHEN** running `hactl call --help`
 - **THEN** it documents the service argument, every flag, the output shape and that it can change the instance
 
-#### Scenario: ctx alone
-- **WHEN** running `hactl ctx`
-- **THEN** it prints the `ctx` help listing every subcommand, and exits with code 0
+#### Scenario: context alone
+- **WHEN** running `hactl context`
+- **THEN** it prints the `context` help listing every subcommand, and exits with code 0
 
 #### Scenario: Canonical child help
 - **WHEN** running `hactl get help entity`
@@ -20,7 +20,7 @@ Valid help SHALL print text to stdout and exit 0 without reading tokens or opera
 
 #### Scenario: Start without configuration
 - **WHEN** running `hactl --help` without a context
-- **THEN** setup through `ctx verify` appears in the first 24 lines at 80 columns, and the page distinguishes reads, local changes and instance changes without listing every error
+- **THEN** setup through `context verify` appears in the first 24 lines at 80 columns, and the page distinguishes reads, local changes and instance changes without listing every error
 - **AND** the page retains output formats, redaction limits, exit statuses and headless selection
 
 #### Scenario: Navigate without a workspace

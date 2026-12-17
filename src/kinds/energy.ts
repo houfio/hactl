@@ -200,7 +200,7 @@ export const energy = defineKind({
     ...write,
     order: 12,
     exampleId: singleton.id,
-    help: `${guidance} Check hactl ctx list. To add one consumer, append it to the exported device_consumption list, retaining every existing source and consumer. Review removals before saving. The minimal example below clears all other lists. Sync reserves energy.yaml at the workspace root.`,
+    help: `${guidance} Check hactl context list. To add one consumer, append it to the exported device_consumption list, retaining every existing source and consumer. Review removals before saving. The minimal example below clears all other lists. Sync reserves energy.yaml at the workspace root.`,
     input: {
       type: 'file',
       example: 'device_consumption:\n  - stat_consumption: sensor.plug_energy'

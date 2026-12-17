@@ -254,12 +254,12 @@ test('the executable exits 0 on Ctrl+C while following a log', { timeout: 20000 
       `read -r ignored || :\nprintf '%s\\n' '${token}'`
     )
   };
-  const created = await hactl(['ctx', 'set', 'test', '--url', url, '--install', 'haos'], {
+  const created = await hactl(['context', 'set', 'test', '--url', url, '--install', 'haos'], {
     home,
     env
   });
   assert.equal(created.exitCode, 0, created.stderr);
-  const selected = await hactl(['ctx', 'use', 'test'], { home, env });
+  const selected = await hactl(['context', 'use', 'test'], { home, env });
   assert.equal(selected.exitCode, 0, selected.stderr);
   const path = (relative: string) => fileURLToPath(new URL(relative, import.meta.url));
   const child = spawn(

@@ -4,7 +4,7 @@ import { page } from '../../cli/page.ts';
 import { parseContextName } from '../../local/contexts.ts';
 import { setContext, type SetFlags } from '../../operations/profiles.ts';
 
-export function registerContextSet(parent: Command, ctx: HactlContext) {
+export function addContextSetCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('set')
     .summary('Create or update a context')
@@ -12,8 +12,8 @@ export function registerContextSet(parent: Command, ctx: HactlContext) {
       page({
         notice: `Saves a local profile without selecting it or testing the connection.`,
         examples: [
-          `hactl ctx set home --url https://ha.example.com --install haos`,
-          `hactl ctx set lab --url http://ha.example.com --install docker --container ha`
+          `hactl context set home --url https://ha.example.com --install haos`,
+          `hactl context set lab --url http://ha:8123 --install docker --container ha`
         ],
         details: `Creating requires --url and --install: haos for Home Assistant OS, docker for Home
 Assistant Container. A docker context needs --container unless one is saved. Updating
@@ -25,7 +25,7 @@ Context names start with a lowercase letter or digit and can also contain dashes
 credentials, a query or a fragment. --no-ssh removes the SSH target and cannot be
 combined with --ssh.
 
-Returns the saved profile as JSON (see hactl ctx list --help). A missing token adds a hint on stderr. For the first example, run hactl ctx token-set home, hactl ctx use home, then hactl ctx verify. For headless use see hactl ctx --help.`
+Returns the saved profile as JSON (see hactl context list --help). A missing token adds a hint on stderr. For the first example, run hactl context token-set home, hactl context use home, then hactl context verify. For headless use see hactl context --help.`
       })
     )
     .argument('<name>', 'Context name', parseContextName)
@@ -44,7 +44,7 @@ Returns the saved profile as JSON (see hactl ctx list --help). A missing token a
       const entry = await setContext(ctx, flags as SetFlags, name);
       printJson(ctx, entry);
       if (entry.token === 'missing') {
-        ctx.process.stderr.write(`hint: Store a token with \`hactl ctx token-set ${name}\`.\n`);
+        ctx.process.stderr.write(`hint: Store a token with \`hactl context token-set ${name}\`.\n`);
       }
     });
 }

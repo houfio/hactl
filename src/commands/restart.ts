@@ -4,7 +4,7 @@ import { page } from '../cli/page.ts';
 import { parseDuration } from '../core/window.ts';
 import { restart, defaultTimeout } from '../operations/restart.ts';
 
-export function registerRestart(parent: Command, ctx: HactlContext) {
+export function addRestartCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('restart')
     .summary('Restart Home Assistant and wait until it runs again')

@@ -6,7 +6,7 @@ import { UsageError } from '../core/errors.ts';
 import { defaultSearchKinds, searchKindNames } from '../kinds/index.ts';
 import { search, defaultLimit } from '../operations/search.ts';
 
-export function registerSearch(parent: Command, ctx: HactlContext) {
+export function addSearchCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('search')
     .summary('Find resources or search stored configuration')

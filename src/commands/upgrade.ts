@@ -3,7 +3,7 @@ import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { upgrade, parseVersion } from '../operations/upgrade.ts';
 
-export function registerUpgrade(parent: Command, ctx: HactlContext) {
+export function addUpgradeCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('upgrade')
     .summary('Upgrade hactl to the latest or a given release')

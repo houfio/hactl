@@ -5,7 +5,7 @@ import { page } from '../cli/page.ts';
 import { parseDuration } from '../core/window.ts';
 import { watch } from '../operations/watch.ts';
 
-export function registerWatch(parent: Command, ctx: HactlContext) {
+export function addWatchCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('watch')
     .summary('Stream live events as one JSON line each')

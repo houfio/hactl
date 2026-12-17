@@ -103,7 +103,7 @@ function checkPage(target: Target, path: string[], check?: (text: string) => voi
     }
     const examples = path.length
       ? output.split('Examples\n')[1]!.split('\n\n')[0]!.split('\n')
-      : (output.match(/^  hactl ctx [^\n]+$/gm) ?? []);
+      : (output.match(/^  hactl context [^\n]+$/gm) ?? []);
     await Promise.all(examples.map(parseExample));
   });
   for (const child of target.commands) {
@@ -188,16 +188,16 @@ test('help explains the choices between related workflows', async () => {
   const check = await read('check');
   for (const command of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart'])
     assert.ok(check.includes(command), command);
-  const ctx = await read('ctx');
+  const ctx = await read('context');
   const get = await read('get');
   assert.match(get, /integration \[id\] yes no no yes/);
   assert.match(get, /component \[domain\].*needs SSH/);
   assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
   assert.match(ctx, /--install docker --container/);
-  const set = await read('ctx', 'set');
+  const set = await read('context', 'set');
   assert.match(set, /--no-ssh/);
-  assert.match(set, /ctx token-set home.*ctx use home.*ctx verify/);
-  assert.match(await read('ctx', 'token-set'), /HACTL_CONTEXT.*HACTL_TOKEN/);
+  assert.match(set, /context token-set home.*context use home.*context verify/);
+  assert.match(await read('context', 'token-set'), /HACTL_CONTEXT.*HACTL_TOKEN/);
   assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
   assert.match(await read('search'), /default 20/);
@@ -231,13 +231,13 @@ test('short root help points to the complete offline error reference', async () 
     ['Explore (read only)', ['overview', 'search', 'sync status']],
     ['Troubleshoot (read only)', ['watch']],
     ['Change Home Assistant', ['call', 'restart', 'apply', 'delete', 'sync push']],
-    ['Manage locally', ['ctx', 'sync pull', 'sync forget']]
+    ['Manage locally', ['context', 'sync pull', 'sync forget']]
   ] as const) {
     const group = groups.find((block) => block.startsWith(label)) ?? '';
     for (const command of commands)
       assert.ok(group.includes(`  ${command} `), `${command} belongs in ${label}`);
   }
-  assert.match(stdout.split('\n').slice(0, 24).join('\n'), /hactl ctx verify/);
+  assert.match(stdout.split('\n').slice(0, 24).join('\n'), /hactl context verify/);
   for (const key of [
     '--errors',
     '--version',

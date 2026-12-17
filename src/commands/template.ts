@@ -3,7 +3,7 @@ import { printJson, type HactlContext } from '../cli/context.ts';
 import { page } from '../cli/page.ts';
 import { renderTemplate, renderSeconds, answerMs } from '../operations/template.ts';
 
-export function registerTemplate(parent: Command, ctx: HactlContext) {
+export function addTemplateCommand(parent: Command, ctx: HactlContext) {
   parent
     .command('template')
     .summary('Render a Jinja template on Home Assistant')

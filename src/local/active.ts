@@ -26,14 +26,14 @@ export function envToken(
 export function adminHint(active: ActiveContext): string {
   return active.source === 'env'
     ? 'Set HACTL_TOKEN to a long-lived access token from a Home Assistant administrator.'
-    : `Store an admin token with \`hactl ctx token-set ${active.context.name}\`.`;
+    : `Store an admin token with \`hactl context token-set ${active.context.name}\`.`;
 }
 
 /** A rejected stored token is replaced with token-set; a rejected HACTL_TOKEN only in the environment. */
 export function unauthorizedHint(active: ActiveContext): string {
   return active.source === 'env'
     ? 'Set HACTL_TOKEN to a new long-lived access token.'
-    : `Store a new token with \`hactl ctx token-set ${active.context.name}\`.`;
+    : `Store a new token with \`hactl context token-set ${active.context.name}\`.`;
 }
 
 export type SelectionEnv = SettingsEnvironment & {
@@ -57,7 +57,7 @@ export async function resolveActiveContext(environment: SelectionEnv): Promise<A
     const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
     throw new NoContextError(
       'no context is selected',
-      `Select one with \`hactl ctx use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
+      `Select one with \`hactl context use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
     );
   }
   const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
@@ -74,7 +74,7 @@ export async function resolveActiveContext(environment: SelectionEnv): Promise<A
   if (token === undefined) {
     throw new TokenMissingError(
       `no token is stored for context "${definition.name}"`,
-      `Store one with \`hactl ctx token-set ${definition.name}\`, or set HACTL_TOKEN with HACTL_CONTEXT.`
+      `Store one with \`hactl context token-set ${definition.name}\`, or set HACTL_TOKEN with HACTL_CONTEXT.`
     );
   }
   return resolved(token, 'keychain');

@@ -38,7 +38,7 @@ Expected failures SHALL use stable codes: `usage_error`, `config_error`, `contex
 - **THEN** standard error starts with `internal_error`
 
 ### Requirement: Command effects
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `sync status` SHALL only read the instance. `ctx`, `upgrade`, `sync pull` and `sync forget` SHALL change only this machine. `call`, `restart`, `apply`, `delete` and `sync push` can change HA, and every `--dry-run` SHALL only read. Root help SHALL state this classification and that `call` also runs services that only return data.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check` and `sync status` SHALL only read the instance. `context`, `upgrade`, `sync pull` and `sync forget` SHALL change only this machine. `call`, `restart`, `apply`, `delete` and `sync push` can change HA, and every `--dry-run` SHALL only read. Root help SHALL state this classification and that `call` also runs services that only return data.
 
 #### Scenario: Dry-run never writes
 - **WHEN** a mutating command is run with `--dry-run`
@@ -49,7 +49,7 @@ Expected failures SHALL use stable codes: `usage_error`, `config_error`, `contex
 - **THEN** it names every read-only command, the writers that only change this machine and every command that can change the instance
 
 ### Requirement: Input validation
-Malformed arguments, flags and flag combinations SHALL fail with `usage_error` before opening any connection or SSH session. The count flags (`--limit`, `--lines` and `watch --count`) SHALL accept only decimal digits forming an integer from 1 through `Number.MAX_SAFE_INTEGER`. A flag SHALL be accepted at most once unless documented as repeatable. Boolean switches SHALL take no value and only explicitly supported negative forms such as `ctx set --no-ssh` SHALL be accepted.
+Malformed arguments, flags and flag combinations SHALL fail with `usage_error` before opening any connection or SSH session. The count flags (`--limit`, `--lines` and `watch --count`) SHALL accept only decimal digits forming an integer from 1 through `Number.MAX_SAFE_INTEGER`. A flag SHALL be accepted at most once unless documented as repeatable. Boolean switches SHALL take no value and only explicitly supported negative forms such as `context set --no-ssh` SHALL be accepted.
 
 #### Scenario: Bad flag combination
 - **WHEN** a command is run with mutually exclusive flags
@@ -74,16 +74,16 @@ Every command and group `--help` SHALL document its arguments, flags with defaul
 - **WHEN** running `hactl call --help`
 - **THEN** it documents the service argument, every flag, the output shape and that it can change the instance
 
-#### Scenario: ctx alone
-- **WHEN** running `hactl ctx`
-- **THEN** it prints the `ctx` help listing every subcommand, and exits with code 0
+#### Scenario: context alone
+- **WHEN** running `hactl context`
+- **THEN** it prints the `context` help listing every subcommand, and exits with code 0
 
 ### Requirement: Offline navigation
 Valid help SHALL print text to stdout and exit 0 without reading tokens or operation inputs, prompting, connecting or making changes. Root help SHALL show setup and group commands by task and effect without expanding child syntax. Group help SHALL name children and show how to reach their help. Normal root help SHALL fit in 48 lines at 80 columns and point to `--help-all` for the complete error reference.
 
 #### Scenario: Start without configuration
 - **WHEN** running `hactl --help` without a context
-- **THEN** setup through `ctx verify` appears in the first 24 lines at 80 columns, and the page distinguishes reads, local changes and instance changes without listing every error
+- **THEN** setup through `context verify` appears in the first 24 lines at 80 columns, and the page distinguishes reads, local changes and instance changes without listing every error
 - **AND** the page retains output formats, redaction limits, exit statuses and headless selection
 
 #### Scenario: Navigate without a workspace

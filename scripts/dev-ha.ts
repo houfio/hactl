@@ -267,8 +267,8 @@ async function longLivedToken(url: URL, token: string): Promise<string> {
 
 async function configureLocal(url: URL, password: string): Promise<void> {
   const env = { ...process.env, HACTL_CONTEXT: 'local', HACTL_TOKEN: '' };
-  const ctx = (args: string[], input?: string) => {
-    const result = spawnSync(process.execPath, [join(root, 'src/cli.ts'), 'ctx', ...args], {
+  const runContext = (args: string[], input?: string) => {
+    const result = spawnSync(process.execPath, [join(root, 'src/cli.ts'), 'context', ...args], {
       env,
       input,
       encoding: 'utf8'
@@ -282,7 +282,7 @@ async function configureLocal(url: URL, password: string): Promise<void> {
     }
     return result;
   };
-  const profiles = JSON.parse(ctx(['list']).stdout) as {
+  const profiles = JSON.parse(runContext(['list']).stdout) as {
     name: string;
     install: { container?: string };
   }[];
@@ -293,10 +293,10 @@ async function configureLocal(url: URL, password: string): Promise<void> {
     );
   }
   const pending = await pendingOnboarding(url);
-  ctx(['set', 'local', '--url', url.origin, '--install', 'docker', '--container', name]);
-  if (ctx(['verify']).status !== 0) {
-    ctx(['token-set', 'local'], await authenticate(url, password, pending));
-    if (ctx(['verify']).status !== 0) throw new Error('The new local token was rejected.');
+  runContext(['set', 'local', '--url', url.origin, '--install', 'docker', '--container', name]);
+  if (runContext(['verify']).status !== 0) {
+    runContext(['token-set', 'local'], await authenticate(url, password, pending));
+    if (runContext(['verify']).status !== 0) throw new Error('The new local token was rejected.');
     console.log('Updated the local token in the OS keychain.');
   }
   console.log(
