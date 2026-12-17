@@ -16,6 +16,7 @@ import {
   type WriteMethods,
   type KindSync
 } from './kind.ts';
+import { registryOwners } from './registry.ts';
 
 /** The three automation-layer config kinds HA's editor UI manages. */
 const configKinds = ['automation', 'script', 'scene'] as const;
@@ -52,10 +53,8 @@ async function rejectYamlCollision(
     states.some((state) => state.entity_id.startsWith('script.'))
   ) {
     const entries = await readHa(session, 'entityRegistry');
-    const entry = entries.find(
-      (item) =>
-        item.entity_id.startsWith('script.') && item.platform === 'script' && item.unique_id === id
-    );
+    const entry = registryOwners(entries, 'script').get(`script.${id}`);
+    if (entry === null) throw new ConflictError(`Ambiguous script ownership for ${id}`);
     if (entry !== undefined && states.some((state) => state.entity_id === entry.entity_id)) {
       yamlEntityId = entry.entity_id;
     }
@@ -352,18 +351,20 @@ const editorKind = <N extends ConfigKind>(
   const summaries = async ({ read }: HaEnv): Promise<EditorSummary[]> => {
     const states = (await read('states')).filter((row) => row.entity_id.startsWith(`${kind}.`));
     // A renamed script keeps its editor key in the registry, not its object ID.
-    const scripts = new Map(
-      kind === 'script' && states.length
-        ? (await read('entityRegistry'))
-            .filter((r) => r.platform === 'script')
-            .map((r) => [r.entity_id, r.unique_id])
-        : []
-    );
+    const scripts = new Map<string, string | undefined>();
+    if (kind === 'script' && states.length) {
+      const rows = await read('entityRegistry');
+      const owners = registryOwners(rows, kind);
+      for (const row of rows)
+        if (row.platform === kind && row.unique_id)
+          scripts.set(row.entity_id, owners.get(`${kind}.${row.unique_id}`)?.unique_id);
+    }
     return states
       .map((state) =>
         compact({
-          id:
-            scripts.get(state.entity_id) ?? entityConfigId(kind, state.entity_id, state.attributes),
+          id: scripts.has(state.entity_id)
+            ? scripts.get(state.entity_id)
+            : entityConfigId(kind, state.entity_id, state.attributes),
           entity: state.entity_id,
           name: text(state.attributes['friendly_name']),
           state: state.state,
@@ -402,10 +403,9 @@ const editorKind = <N extends ConfigKind>(
     },
     name: kind,
     async removedTargets(id: string, read: GetEnv['read']) {
-      const rows = (await read('entityRegistry')).filter(
-        (row) => row.platform === kind && row.unique_id === id
-      );
-      const entity = rows.length === 1 ? rows[0]?.entity_id : undefined;
+      const entity = registryOwners(await read('entityRegistry'), kind).get(
+        `${kind}.${id}`
+      )?.entity_id;
       const targets = kind === 'script' ? [{ kind: 'service', id: `script.${id}` }] : [];
       if (entity) targets.push({ kind: 'entity', id: entity });
       return { targets, complete: !!entity };
@@ -494,12 +494,10 @@ Use the config "id" for hactl related ${kind} <id>. Use the runtime "entity" for
 
 export const automation = editorKind('automation', 0, 6);
 export const script = editorKind('script', 1, 4, async (id, read) => {
-  const entry = (await read('entityRegistry')).find(
-    (row) => row.platform === 'script' && row.unique_id === id
-  );
+  const entry = registryOwners(await read('entityRegistry'), 'script').get(`script.${id}`);
   // The direct action keeps the editor ID even when its entity is renamed.
   return [
-    { kind: 'entity', id: entry?.entity_id ?? `script.${id}` },
+    ...(entry === null ? [] : [{ kind: 'entity', id: entry?.entity_id ?? `script.${id}` }]),
     { kind: 'service', id: `script.${id}` }
   ];
 });

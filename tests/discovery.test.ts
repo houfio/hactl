@@ -400,7 +400,8 @@ test('literal references find missing IDs, scene keys, dashboard cards and servi
   assert.deepEqual((await lookup('entity', 'light.gone')).references, [
     { kind: 'dashboard', id: 'my-home', path: 'views[0].cards[0].entity', evidence: 'literal' },
     { kind: 'scene', id: 'party', path: 'entities.light.gone', evidence: 'literal' },
-    { kind: 'script', id: 'report', path: 'sequence[0].target.entity_id', evidence: 'literal' },
+    { kind: 'script', id: 'report', path: 'sequence[0].target.entity_id[0]', evidence: 'literal' },
+    { kind: 'script', id: 'report', path: 'sequence[0].target.entity_id[1]', evidence: 'literal' },
     {
       kind: 'script',
       id: 'report',

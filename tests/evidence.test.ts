@@ -1,8 +1,89 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { syncKind } from '../src/kinds/index.ts';
 import { templateEvidence } from '../src/kinds/template-evidence.ts';
-import { evidenceReport, workspaceEvidence } from '../src/operations/evidence.ts';
+import {
+  desiredEvidence,
+  evidenceIndex,
+  evidenceReport,
+  workspaceEvidence
+} from '../src/operations/evidence.ts';
 import { setup, tree } from './helpers.ts';
+
+test('chart alternatives share locations without treating ordinary cards as statistics', async () => {
+  const { store, run, ha } = await setup();
+  const ids = ['sensor.a', 'sensor.b', 'sensor.c', 'sensor.d', 'sensor.retired'];
+  const body = {
+    views: [
+      {
+        cards: [
+          { type: 'statistic', entity: ids[0] },
+          {
+            type: 'statistics-graph',
+            entities: [ids[1], ids[1], ids[2], { entity: ids[3] }, { entity: ids[4] }, 'meter:gas']
+          },
+          { type: 'entity', entity: 'sensor.plain' }
+        ]
+      }
+    ]
+  };
+  store.dashboards.set('meter-view', {
+    itemId: 'main',
+    url_path: 'meter-view',
+    title: 'Meter',
+    mode: 'storage',
+    icon: null,
+    require_admin: false,
+    show_in_sidebar: true,
+    body
+  });
+  const cwd = await tree({ 'dashboards/meter-view.yaml': JSON.stringify({ config: body }) });
+  const local = evidenceIndex('workspace', await workspaceEvidence(cwd));
+  assert.equal(ha.sent.length, 0);
+  await Promise.all(
+    ids.map(async (id) => {
+      const matches = local.references('statistic', id);
+      assert.equal(matches.length, id === 'sensor.b' ? 2 : 1);
+      assert.deepEqual(matches, local.references('entity', id));
+      await Promise.all(
+        ['entity', 'statistic'].map(async (kind) => {
+          const live = JSON.parse((await run(['related', kind, id, '--references'])).stdout);
+          assert.deepEqual(
+            live.references.map((r: { path: string }) => r.path),
+            matches.map((r) => r.path.slice('config.'.length))
+          );
+        })
+      );
+    })
+  );
+  assert.ok(!ha.sent.some((x) => String(x['type']).startsWith('recorder/')));
+  assert.equal(local.references('statistic', 'sensor.plain').length, 0);
+  assert.equal(local.references('entity', 'meter:gas').length, 0);
+  assert.equal(local.references('statistic', 'meter:gas').length, 1);
+});
+
+test('assignment metadata is not a template source in local or projected documents', async () => {
+  const name = "{{ states('sensor.prose') }} {{ states(variable) }}";
+  const area = { name, labels: ['work'] };
+  const energy = { device_consumption: [{ name, stat_consumption: 'meter:gas' }] };
+  const cwd = await tree({
+    'areas/study.yaml': JSON.stringify(area),
+    'energy.yaml': JSON.stringify(energy)
+  });
+  const projected = [
+    desiredEvidence(syncKind('area'), 'study', area, 'areas/study.yaml'),
+    desiredEvidence(syncKind('energy'), 'preferences', energy, 'energy.yaml')
+  ].filter((x) => x !== undefined);
+  for (const index of [
+    evidenceIndex('workspace', await workspaceEvidence(cwd)),
+    evidenceIndex('projected', projected)
+  ]) {
+    assert.equal(index.coverage.unresolvedTemplates, 0);
+    assert.deepEqual(index.references('entity', 'sensor.prose'), []);
+    assert.equal(index.references('label', 'work')[0]?.path, 'labels[0]');
+    assert.equal(index.references('statistic', 'meter:gas').length, 1);
+  }
+});
 
 test('deployed assignments and Energy references match exported paths without reading editor details for registry rows', async () => {
   const { ha, run } = await setup();

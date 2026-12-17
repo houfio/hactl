@@ -50,7 +50,7 @@ export const statistic = defineKind({
     ],
     help: `Requires Recorder. Lists metadata sorted by id, not samples. Each result has id, source, optional name and unit, mean (none, arithmetic or circular) and sum (whether totals are supported). One ID adds storedUnit and unitClass when known. Unknown IDs fail not_found.
 
-The unit is HA's display unit, otherwise its stored unit. Filters combine before --limit or --count. Use hactl history <id> --period day --since 30d for samples, even for external or retired IDs. Check coverage with hactl history <id> --period hour --summary. Find consumers with hactl related statistic <id> --references; add --workspace for local files including Energy preferences.`,
+The unit is HA's display unit, otherwise its stored unit. Filters combine before --limit or --count. Use hactl history <id> --period day --since 30d for samples, even for external or retired IDs. Check coverage with hactl history <id> --period hour --summary. Find consumers with hactl related statistic <id> --references; add --workspace for local files including Energy preferences. Statistic cards and graphs using an entity ID appear under both lookups even if only the Recorder series remains.`,
     flags: {
       source: filterFlag('Exact statistic source', 'source'),
       unit: filterFlag('Exact output unit', 'unit'),

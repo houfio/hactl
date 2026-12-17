@@ -43,6 +43,11 @@ Configured SSH also reads supported packages. Failed reads abort the scan.
 Energy statistic and price references and packages locally
 without credentials. See hactl sync --help for workspace selection.
 
+Statistic cards and statistics graphs with entity IDs match both entity and
+statistic lookups. These are possible consumers: a retained series may still
+work after entity removal. External series match only statistic lookups.
+Registry assignments and Energy preferences contribute literal references only.
+
 Coverage gives source, documents inspected, complete, unresolvedTemplates
 and skipped locations with reasons. Missing SSH or unsupported package layouts
 limit coverage. Finds static entity calls to states, is_state, state_attr,

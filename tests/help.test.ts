@@ -186,6 +186,11 @@ test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) =>
     (await offline([...path, '--help'])).replace(/\s+/g, ' ');
   const check = await read('check');
+  assert.match(
+    await read('related'),
+    /both entity and statistic lookups.*possible consumers.*literal references only/
+  );
+  assert.match(await read('get', 'statistic'), /both lookups.*Recorder series remains/);
   for (const page of await Promise.all([
     read('delete', 'helper'),
     read('apply', 'entity'),

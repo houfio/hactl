@@ -14,6 +14,9 @@ import { scanDocuments, documentKinds } from './documents.ts';
 const recognizers = kinds.flatMap(({ name, reference }) =>
   reference?.template ? [{ kind: name, inspect: reference.template }] : []
 );
+const templateSources = new Set(
+  kinds.filter((k) => k.documents || k.sourceDocuments).map((k) => k.name)
+);
 
 interface Location {
   kind: string;
@@ -29,49 +32,23 @@ export async function workspaceEvidence(cwd: string) {
   return withWorkspace(cwd, { readOnly: true }, async ({ root, stored }) => {
     const documents: Evidence[] = [];
     for (const { kind, id, path } of await workspaceItems(root, stored)) {
-      const { documents: api, sourceDocuments: source, sync } = syncKind(kind);
-      if (!path || (!api && !source && !sync.localReferences)) continue;
+      const resource = syncKind(kind);
+      const source = resource.sourceDocuments;
+      if (!path || (!resource.documents && !source && !resource.sync.localReferences)) continue;
       const file = itemPath(kind, id);
       // eslint-disable-next-line no-await-in-loop -- Bound file reads to one document.
       const bytes = await readFile(path).catch(() => {
         throw new ConfigError(`Cannot read ${file}`);
       });
       try {
-        if (source) {
-          const document = source.inspect(bytes);
-          documents.push({
-            kind,
-            id,
-            file,
-            document,
-            refs: source.references(document.body, referenceRules)
-          });
-        } else {
+        const collect = (document: EvidenceDocument) => {
+          const item = extract(resource, { kind, id, file }, document);
+          if (item) documents.push(item);
+        };
+        if (source) collect(source.inspect(bytes));
+        else {
           const text = bytes.toString('utf8');
-          parseYamlMapping(text, file, (doc) => {
-            const document = inspectYaml(text, doc);
-            const key = api?.bodyKey;
-            const body = key && isObject(document.body) ? document.body[key] : document.body;
-            if (key && body === undefined) return;
-            const refs = api
-              ? api.references(body, referenceRules)
-              : isObject(body)
-                ? (sync.localReferences?.(body) ?? [])
-                : [];
-            if (key)
-              document.strings = document.strings.filter(
-                (s) => s.path === key || s.path.startsWith(`${key}.`)
-              );
-            documents.push({
-              kind,
-              id,
-              file,
-              document,
-              refs: key
-                ? refs.map((ref) => Object.assign({}, ref, { path: `${key}.${ref.path}` }))
-                : refs
-            });
-          });
+          parseYamlMapping(text, file, (doc) => collect(inspectYaml(text, doc)));
         }
       } catch (error) {
         if (error instanceof UsageError)
@@ -109,28 +86,32 @@ export function desiredEvidence(
   form: unknown,
   file?: string
 ): Evidence | undefined {
-  const location = compact({ kind: kind.name, id, file });
-  const source = kind.sourceDocuments;
-  if (source && typeof form === 'string') {
-    const document = source.inspect(Buffer.from(form));
-    return { ...location, document, refs: source.references(document.body, referenceRules) };
-  }
-  const api = kind.documents;
-  if (api) {
-    const body = api.bodyKey && isObject(form) ? form[api.bodyKey] : form;
-    if (body === undefined) return;
-    const refs = api.references(body, referenceRules);
-    if (!api.bodyKey) return { ...location, refs, document: apiDocument(body) };
-    const key = api.bodyKey;
-    return {
-      ...location,
-      document: apiDocument({ [key]: body }),
-      refs: refs.map((r) => Object.assign({}, r, { path: `${key}.${r.path}` }))
-    };
-  }
-  if (kind.sync?.localReferences && isObject(form))
-    return { ...location, document: apiDocument(form), refs: kind.sync.localReferences(form) };
-  return;
+  if (!kind.documents && !kind.sourceDocuments && !kind.sync?.localReferences) return;
+  const document =
+    kind.sourceDocuments && typeof form === 'string'
+      ? kind.sourceDocuments.inspect(Buffer.from(form))
+      : apiDocument(form);
+  return extract(kind, compact({ kind: kind.name, id, file }), document);
+}
+
+function extract(kind: Kind, location: Location, document: EvidenceDocument): Evidence | undefined {
+  const key = kind.documents?.bodyKey;
+  const body = key && isObject(document.body) ? document.body[key] : document.body;
+  if (body === undefined) return;
+  const source = kind.documents ?? kind.sourceDocuments;
+  const refs = source
+    ? source.references(body, referenceRules)
+    : isObject(body)
+      ? kind.sync?.localReferences?.(body)
+      : undefined;
+  if (!refs) return;
+  if (!key) return { ...location, document, refs };
+  document.strings = document.strings.filter((s) => s.path === key || s.path.startsWith(`${key}.`));
+  return {
+    ...location,
+    document,
+    refs: refs.map((r) => Object.assign({}, r, { path: `${key}.${r.path}` }))
+  };
 }
 
 export async function deployedEvidence(env: GetEnv) {
@@ -208,7 +189,7 @@ export function evidenceIndex(
     const elements = new Map<string, string[]>();
     for (const item of document.strings) {
       const parent = item.path.replace(/\[\d+\]$/, '');
-      if (!location.file || parent === item.path) continue;
+      if (parent === item.path) continue;
       const key = JSON.stringify([parent, item.value]);
       const paths = elements.get(key) ?? [];
       paths.push(item.path);
@@ -216,13 +197,16 @@ export function evidenceIndex(
     }
     for (const ref of refs) {
       const path = elements.get(JSON.stringify([ref.path, ref.id]))?.shift() ?? ref.path;
-      add(ref.kind, ref.id, {
+      const match: Match = {
         ...location,
         path,
         evidence: 'literal',
         ...compact({ line: document.lines.get(path) })
-      });
+      };
+      add(ref.kind, ref.id, match);
+      if (ref.fallback) add(ref.fallback, ref.id, match);
     }
+    if (!templateSources.has(location.kind)) continue;
     for (const { path, value, line } of document.strings) {
       if (!value.includes('{') || /(^|\.)(description|alias|name_override)$/.test(path)) continue;
       for (const { kind, inspect } of recognizers) {

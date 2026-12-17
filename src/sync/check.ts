@@ -1,7 +1,6 @@
 import { unknownRefs } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigInvalidError } from '../core/errors.ts';
-import { isObject } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { requireSshTarget } from '../ha/ssh.ts';
 import { referenceRules, syncKind } from '../kinds/index.ts';
@@ -107,19 +106,14 @@ export async function checkWorkspace(
             const possible = new Set<string>();
             const refs = ordered
               .flatMap(({ op, plan }) => {
-                const { sourceDocuments: source, sync } = syncKind(op.kind);
+                const { sourceDocuments: source } = syncKind(op.kind);
                 if (source && op.type === 'file' && typeof op.input === 'string') {
                   const { body } = source.inspect(Buffer.from(op.input));
                   for (const ref of source.potentialProviders(body))
                     possible.add(`${ref.kind}:${ref.id}`);
                   return source.references(body, referenceRules).map((ref) => ({ ref, op }));
                 }
-                const desired = plan?.desired;
-                const references =
-                  sync.localReferences && isObject(desired?.form)
-                    ? sync.localReferences(desired.form)
-                    : (desired?.refs ?? []);
-                return references.map((ref) => ({ ref, op }));
+                return (plan?.desired?.refs ?? []).map((ref) => ({ ref, op }));
               })
               .flatMap(({ op, ref }) => {
                 if (!invalid.has(`${ref.kind}:${ref.id}`)) return [{ ...ref, op }];

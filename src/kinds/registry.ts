@@ -12,10 +12,27 @@ import {
 import { compact, text } from '../core/util.ts';
 import { parseResult, readHa } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
+import type { ReadResults } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { FileSync, WriteEnv, WriteMethods } from './kind.ts';
 
 export type NamedRegistry = 'area' | 'floor' | 'label';
+
+/** Null means ambiguous ownership, not an available ID for a new provider. */
+export function registryOwners(rows: ReadResults['entityRegistry'], platform?: string) {
+  const owners = new Map<string, (typeof rows)[number] | null>();
+  for (const row of rows) {
+    if (
+      !row.platform ||
+      !row.unique_id ||
+      (platform ? row.platform !== platform : row.config_entry_id)
+    )
+      continue;
+    const key = `${row.platform}.${row.unique_id}`;
+    owners.set(key, owners.has(key) ? null : row);
+  }
+  return owners;
+}
 type RegistryKind = NamedRegistry | 'entity' | 'device';
 
 type RawRecord = Record<string, unknown>;

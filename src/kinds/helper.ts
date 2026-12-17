@@ -4,10 +4,10 @@ import type { LiveRead } from '../apply/types.ts';
 import { ConflictError, HaError, UsageError, NotFoundError } from '../core/errors.ts';
 import { filterFlag, filterSearch, searchFlag, type ListFlags } from '../core/list.ts';
 import { byId, compact, isObject, text } from '../core/util.ts';
-import { parseResult } from '../ha/http.ts';
-import { entityRegistry, states } from '../ha/schemas.ts';
+import { parseResult, readHa } from '../ha/http.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import { defineKind, type GetEnv, type WriteMethods } from './kind.ts';
+import { registryOwners } from './registry.ts';
 
 const helperDomains = [
   'input_boolean',
@@ -250,15 +250,13 @@ async function listHelpers(
     manifests.filter((m) => m.integration_type === 'helper').map((m) => m.domain)
   );
   const byEntity = new Map(registry.map((r) => [r.entity_id, r]));
-  const byUnique = new Map<string, string>();
+  const byUnique = registryOwners(registry);
   const owned = new Map<string, Set<string>>();
   for (const r of registry) {
     if (r.config_entry_id) {
       const ids = owned.get(r.config_entry_id) ?? new Set<string>();
       ids.add(r.entity_id);
       owned.set(r.config_entry_id, ids);
-    } else if (r.platform && r.unique_id) {
-      byUnique.set(`${r.platform}.${r.unique_id}`, r.entity_id);
     }
   }
   const rows: HelperSummary[] = entries.map((entry) =>
@@ -277,15 +275,15 @@ async function listHelpers(
   for (const { domain, items } of collections) {
     for (const { id: itemId, ...settings } of items) {
       const id = `${domain}.${itemId}`;
-      const entity = byUnique.get(id) ?? id;
-      claimed.add(entity);
+      const entity = byUnique.get(id)?.entity_id;
+      if (entity) claimed.add(entity);
       rows.push(
         compact({
           id,
           domain,
           name: text(settings['name']),
           source: 'storage' as const,
-          entities: [entity],
+          entities: entity ? [entity] : [],
           hash: configHash(settings)
         })
       );
@@ -299,7 +297,7 @@ async function listHelpers(
     const domain = r?.platform ?? sources[entity]?.domain;
     if (!domain) continue;
     const key = r?.platform && r.unique_id ? `${r.platform}.${r.unique_id}` : undefined;
-    const yamlId = key && parseHelperId(key) ? key : undefined;
+    const yamlId = key && byUnique.get(key) && parseHelperId(key) ? key : undefined;
     if (!yamlId && !domains.has(domain)) continue;
     rows.push(
       compact({
@@ -320,7 +318,7 @@ async function listHelpers(
 
 /** A removed helper's registry entry survives as a restored:true placeholder; only a live state is a helper. */
 async function liveEntities(session: HaSession): Promise<ReadonlySet<string>> {
-  const current = parseResult(states, await session.send('get_states'), 'get_states');
+  const current = await readHa(session, 'states');
   return new Set(
     current.filter((state) => state.attributes['restored'] !== true).map((state) => state.entity_id)
   );
@@ -328,13 +326,8 @@ async function liveEntities(session: HaSession): Promise<ReadonlySet<string>> {
 
 /** YAML helpers register the same unique_id, so the registry finds them too. */
 async function helperRegistryEntry(session: HaSession, target: HelperTarget) {
-  const registry = parseResult(
-    entityRegistry,
-    await session.send('config/entity_registry/list'),
-    'config/entity_registry/list'
-  );
-  return registry.find(
-    (entry) => entry.platform === target.domain && entry.unique_id === target.itemId
+  return registryOwners(await readHa(session, 'entityRegistry')).get(
+    `${target.domain}.${target.itemId}`
   );
 }
 
@@ -342,7 +335,7 @@ interface HelperLive {
   readonly itemId: string;
   readonly name?: string | undefined;
   /** The entity the helper owns; also the id a delete removes. */
-  readonly entity: string;
+  readonly entity: string | undefined;
 }
 
 async function readHelper(
@@ -353,6 +346,8 @@ async function readHelper(
   const item = items.find((entry) => entry.id === target.itemId);
   const registered = await helperRegistryEntry(session, target);
   if (item === undefined) {
+    if (registered === null)
+      throw new ConflictError(`Ambiguous helper ownership for ${target.domain}.${target.itemId}`);
     if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
       return {
         absent: false,
@@ -375,7 +370,7 @@ async function readHelper(
     hash: configHash(data),
     raw: {
       itemId: item.id,
-      entity: registered?.entity_id ?? `${target.domain}.${target.itemId}`
+      entity: registered?.entity_id
     }
   };
 }
@@ -428,6 +423,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
     }
     const target = storageTarget(id);
     const registered = await helperRegistryEntry(session, target);
+    if (registered === null) throw new ConflictError(`Ambiguous helper ownership for ${id}`);
     if (registered !== undefined && (await liveEntities(session)).has(registered.entity_id)) {
       throw new ConflictError(
         `${registered.entity_id} already exists and does not belong to a stored helper`,
@@ -506,11 +502,7 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
 export const helper = defineKind({
   name: 'helper',
   async removedTargets(id: string, read: GetEnv['read']) {
-    const { domain, itemId } = storageTarget(id);
-    const entries = (await read('entityRegistry')).filter(
-      (row) => row.platform === domain && row.unique_id === itemId
-    );
-    const entity = entries.length === 1 ? entries[0]?.entity_id : undefined;
+    const entity = registryOwners(await read('entityRegistry')).get(id)?.entity_id;
     return { targets: entity ? [{ kind: 'entity', id: entity }] : [], complete: !!entity };
   },
   search: async (env: GetEnv) => (await listHelpers(env, {})).map(helperSearch),
@@ -523,7 +515,7 @@ export const helper = defineKind({
 
 source describes how to manage the helper:
 
-storage: <domain>.<id> stays stable across entity renames. Only these helpers add hash (SHA-256 of canonical settings) and config on detail. Use --config to export, then hactl apply helper --help. Only storage supports apply helper, delete helper and sync.
+storage: <domain>.<id> stays stable across entity renames. The entities list is empty without a unique registry match. Only these helpers add hash (SHA-256 of canonical settings) and config on detail. Use --config to export, then hactl apply helper --help. Only storage supports apply helper, delete helper and sync.
 
 config_entry: <domain>.<entry-id> represents one entry, even with disabled or no entities. Detail adds configEntry, state and supportsOptions when available. Pass configEntry to hactl get integration <entry-id> or hactl related integration <entry-id>. For native configuration see hactl flow available. If supportsOptions, use hactl flow options <entry-id> with configEntry, not the helper or entity ID.
 
@@ -553,7 +545,11 @@ The inventory needs access to helper collections. A failed required read fails t
       if (!target) return undefined;
       const live = await readHelper(env.session, target);
       if (live.absent) throw new NotFoundError(`helper "${id}" does not exist`);
-      const summary = { id, domain: target.domain, entities: [live.raw.entity] };
+      const summary = {
+        id,
+        domain: target.domain,
+        entities: live.raw.entity ? [live.raw.entity] : []
+      };
       return live.readOnly
         ? compact({ ...summary, source: 'yaml', name: live.raw.name })
         : compact({
@@ -585,9 +581,8 @@ The inventory needs access to helper collections. A failed required read fails t
     async provides(id, read) {
       const target = parseHelperId(id);
       if (!target) return [];
-      const entry = (await read('entityRegistry')).find(
-        (row) => row.platform === target.domain && row.unique_id === target.itemId
-      );
+      const entry = registryOwners(await read('entityRegistry')).get(id);
+      if (entry === null) return [];
       return [{ kind: 'entity', id: entry?.entity_id ?? id }];
     },
     createsEntities: true

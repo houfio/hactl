@@ -83,12 +83,42 @@ test('editor removals resolve registry identities separately from script service
       );
   }
   store.configs.set('scene:unmapped', { entities: {} });
+  store.entities.push({ entity_id: 'script.duplicate', platform: 'script', unique_id: 'notify' });
+  const ambiguous = JSON.parse(
+    (await run(['delete', 'script', 'notify', ...inspect])).stdout
+  ).impact;
+  assert.deepEqual(ambiguous.targets, [{ kind: 'service', id: 'script.notify' }]);
+  assert.equal(ambiguous.coverage.complete, false);
   assert.partialDeepStrictEqual((await run(['delete', 'scene', 'unmapped', ...inspect])).json(), {
     impact: {
       targets: [],
       coverage: { complete: false, skipped: [{ reason: 'unresolved_identity' }] }
     }
   });
+});
+
+test('storage settings stay readable without attributing an unknown or ambiguous entity', async () => {
+  const { run, store } = await setup();
+  const id = 'input_boolean.guest';
+  store.helpers.set(id, {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  const check = async () => {
+    assert.partialDeepStrictEqual((await run(['get', 'helper', id])).json(), {
+      entities: [],
+      config: { name: 'Guest' }
+    });
+    assert.partialDeepStrictEqual((await run(['get', 'helper'])).json(), [{ id, entities: [] }]);
+    const impact = JSON.parse((await run(['delete', 'helper', id, ...inspect])).stdout).impact;
+    assert.deepEqual(impact.targets, []);
+    assert.equal(impact.coverage.complete, false);
+  };
+  await check();
+  for (const entity_id of [id, 'input_boolean.other'])
+    store.entities.push({ entity_id, platform: 'input_boolean', unique_id: 'guest' });
+  await check();
 });
 
 test('a conflicting deletion shows both live and newly selected consumers without scanning update-only plans', async () => {
@@ -196,6 +226,24 @@ test('targeted removal keeps live consumers while a full preview overlays select
   assert.equal(both.length, 2);
   for (const row of both) assert.deepEqual(row.impact.references, []);
   assert.equal(ha.sent.filter((m) => m['type'] === energy).length, 1);
+  store.dashboards.set('meter-view', {
+    itemId: 'main',
+    url_path: 'meter-view',
+    title: 'Meter',
+    mode: 'storage',
+    icon: null,
+    require_admin: false,
+    show_in_sidebar: true,
+    body: { views: [{ cards: [{ type: 'statistic', entity }] }] }
+  });
+  const direct = JSON.parse((await run(['delete', 'helper', helper, ...inspect])).stdout).impact;
+  const projected = JSON.parse((await full()).stdout).at(-1).impact;
+  assert.deepEqual(projected.targets, [{ kind: 'entity', id: entity }]);
+  assert.deepEqual(
+    projected.references,
+    direct.references.filter((r: { kind: string }) => r.kind === 'dashboard')
+  );
+  assert.equal(projected.references.length, 1);
   ha.failures[energy] = { code: 'unauthorized', message: 'denied' };
   const failed = await full();
   assert.equal(failed.stdout, '');
