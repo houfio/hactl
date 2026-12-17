@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.22.0](https://github.com/houfio/hactl/compare/v0.21.0...v0.22.0) (2026-12-17)
+
+
+### ⚠ BREAKING CHANGES
+
+* apply and push reference issues and deferred rows use target: {kind, id} instead of flat kind and reference fields.
+* simplify history and related modes and restrict apply overrides
+
+### Features
+
+* explain recorded decisions and hourly coverage with Temporal windows ([3078862](https://github.com/houfio/hactl/commit/3078862fe5b129aa617b1f15a9f08a5f400e49a1))
+* preview surviving references for selected removals and entity renames ([c22e55c](https://github.com/houfio/hactl/commit/c22e55c3a2f13aba048057c1aeb1779e305e8c77))
+* simplify history and related modes and restrict apply overrides ([aeb1d61](https://github.com/houfio/hactl/commit/aeb1d616499e611e39bf39a8f47c692046f2c250))
+* validate complete workspaces, trace dependencies and push individual items ([82b5d7a](https://github.com/houfio/hactl/commit/82b5d7a98c056135998b97be97bf8dfed778229b))
+
+
+### Bug Fixes
+
+* align diagnostic windows, trace privacy and Energy preflight ([a6eeaea](https://github.com/houfio/hactl/commit/a6eeaea1b38dc9f0a09babb5e02290e160d88031))
+* count only applicable hourly metrics by default ([28585d7](https://github.com/houfio/hactl/commit/28585d789bb03a495c0f74ef852dfec715b1ebfc))
+* defer runtime entity checks until registration instead of predicting IDs ([4b28a96](https://github.com/houfio/hactl/commit/4b28a966b1b175843c8bc7319fc722282f58a2c4))
+* point search help to the standalone workspace selector ([df269fb](https://github.com/houfio/hactl/commit/df269fb9618f3b1ea1d4421cbfe351180a474ab0))
+* predict runtime entities only for new sync providers ([65f1e17](https://github.com/houfio/hactl/commit/65f1e1735f15af4e9852f8b25de631a46305a268))
+* preserve list positions when extracting structured references ([3f29d0c](https://github.com/houfio/hactl/commit/3f29d0c5ea12e5465dbd9362189d6bb6c7e69d9a))
+* resolve dashboard statistic references against Recorder metadata ([54fcfee](https://github.com/houfio/hactl/commit/54fcfee638cc02382282f8d56122b749cbc19803))
+* resolve runtime providers and surface hidden workspace blockers ([72f8363](https://github.com/houfio/hactl/commit/72f83630d10c32c809758c823356fc4f8d87cbed))
+* resolve sync dependencies before ordering and unify reference targets ([db54be7](https://github.com/houfio/hactl/commit/db54be76b50fde6e3876b0006c2efd427a85a563))
+* scan a shared script configuration without guessing its runtime owner ([cbf1ff3](https://github.com/houfio/hactl/commit/cbf1ff3c2cd295d40e21b5fbd4f209fcb7e3c658))
+* unify chart references, template evidence and registry ownership ([43700d5](https://github.com/houfio/hactl/commit/43700d5de6c27ceb092276565d0983f8ebb822ee))
+
+
+### Performance Improvements
+
+* share inspection reads without caching write guards or verification ([5f3b9d5](https://github.com/houfio/hactl/commit/5f3b9d5d87b0ff2bbbfd30549aa476cf345cf86d))
+
 ## [0.21.0](https://github.com/houfio/hactl/compare/v0.20.0...v0.21.0) (2026-12-17)
 
 
