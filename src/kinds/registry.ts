@@ -124,13 +124,7 @@ export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
     const rows: readonly RawRecord[] = await read(`${kind}Registry`);
     return rows.map((row) => {
       const form = fileForm(kind, row);
-      const refs = refsOf(kind, form).map((ref) => {
-        const value = form[ref.path];
-        return Array.isArray(value)
-          ? Object.assign({}, ref, { path: `${ref.path}[${value.indexOf(ref.id)}]` })
-          : ref;
-      });
-      return { id: String(row[idField(kind)]), refs };
+      return { id: String(row[idField(kind)]), refs: refsOf(kind, form) };
     });
   },
   async inventory({ read, session }) {
@@ -285,11 +279,10 @@ function refsOf(kind: RegistryKind, file: Record<string, unknown>): Reference[] 
       refs.push({ path: field.file, kind: 'area', id: value });
     }
     if (field.ha === 'labels' && Array.isArray(value)) {
-      refs.push(
-        ...value
-          .filter((item): item is string => typeof item === 'string')
-          .map((id) => ({ path: field.file, kind: 'label' as const, id }))
-      );
+      value.forEach((id, index) => {
+        if (typeof id === 'string')
+          refs.push({ path: `${field.file}[${index}]`, kind: 'label', id });
+      });
     }
   }
   return refs;

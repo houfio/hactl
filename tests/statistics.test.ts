@@ -47,7 +47,7 @@ test('apply and sync resolve changed dashboard charts once from metadata, not sa
               { type: 'statistic', entity: id },
               {
                 type: 'statistics-graph',
-                entities: [id, { entity: id }, 'sensor.wind', 'sensor.live']
+                entities: [id, { entity: id }, 'sensor.wind', 'sensor.live', id]
               }
             ]
           }
@@ -64,13 +64,16 @@ test('apply and sync resolve changed dashboard charts once from metadata, not sa
   );
   const invalid = doc('meter:missing');
   await writeFile(file, invalid);
-  const issues = ['cards[0].entity', 'cards[1].entities', 'cards[1].entities[1].entity'].map(
-    (path) => ({
-      path: `views[0].${path}`,
-      kind: 'statistic',
-      reference: 'meter:missing'
-    })
-  );
+  const issues = [
+    'cards[0].entity',
+    'cards[1].entities[0]',
+    'cards[1].entities[4]',
+    'cards[1].entities[1].entity'
+  ].map((path) => ({
+    path: `views[0].${path}`,
+    kind: 'statistic',
+    reference: 'meter:missing'
+  }));
   assert.partialDeepStrictEqual((await run([...apply, '--dry-run'], invalid)).json(), {
     operation: 'update',
     issues
@@ -78,6 +81,13 @@ test('apply and sync resolve changed dashboard charts once from metadata, not sa
   assert.partialDeepStrictEqual((await run([...push, '--dry-run'], undefined, { cwd })).json(), [
     { operation: 'update', issues }
   ]);
+  const checked = await run(['check', '--workspace', '--references'], undefined, { cwd });
+  assert.deepEqual(
+    JSON.parse(checked.stdout)
+      .issues.map((issue: { path: string }) => issue.path)
+      .sort(),
+    issues.map((issue) => issue.path).sort()
+  );
   assert.match(
     (await run(apply, invalid)).stderr,
     /^not_found: statistic "meter:missing".*cards\[0\].entity/

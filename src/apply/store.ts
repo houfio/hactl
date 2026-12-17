@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
-import { compact } from '../core/util.ts';
-import { isObject, sha256, strings } from '../core/util.ts';
+import { compact, isObject, sha256 } from '../core/util.ts';
 
 const canonicalize = (value: unknown): unknown =>
   Array.isArray(value)
@@ -63,11 +62,11 @@ export function referencesOf(
       const here = at === '' ? key : `${at}.${key}`;
       const rule = Object.hasOwn(rules, key) ? rules[key] : undefined;
       if (rule !== undefined) {
-        for (const id of strings(item)) {
-          if (!template.test(id) && rule.accepts(id)) {
-            const target = rule.target?.(id, value, parent) ?? { kind: rule.kind };
-            refs.push({ path: here, ...target, id });
-          }
+        const list = Array.isArray(item);
+        for (const [index, id] of (list ? item : [item]).entries()) {
+          if (typeof id !== 'string' || template.test(id) || !rule.accepts(id)) continue;
+          const target = rule.target?.(id, value, parent) ?? { kind: rule.kind };
+          refs.push({ path: list ? `${here}[${index}]` : here, ...target, id });
         }
       }
       walk(item, here, { owner: value, key });

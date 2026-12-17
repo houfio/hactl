@@ -47,6 +47,7 @@ test('deployed chart issues distinguish missing statistics, missing entities and
                     'meter:import',
                     { entity: 'meter:import' },
                     { entity: 'meter:missing' },
+                    'sensor.missing',
                     'sensor.missing'
                   ]
                 },
@@ -63,8 +64,9 @@ test('deployed chart issues distinguish missing statistics, missing entities and
   assert.deepEqual((await check('--references')).json(), {
     valid: true,
     issues: [
-      { ...source, path: graph, target: { kind: 'entity', id: 'sensor.missing' } },
       { ...source, path: `${graph}[2].entity`, target: { kind: 'statistic', id: 'meter:missing' } },
+      { ...source, path: `${graph}[3]`, target: { kind: 'entity', id: 'sensor.missing' } },
+      { ...source, path: `${graph}[4]`, target: { kind: 'entity', id: 'sensor.missing' } },
       {
         ...source,
         path: 'views[0].sections[0].cards[2].entity',
@@ -115,7 +117,7 @@ test('deployed reference validation distinguishes missing from unavailable and n
       {
         kind: 'script',
         id: 'report',
-        path: 'sequence[0].target.entity_id',
+        path: 'sequence[0].target.entity_id[0]',
         target: { kind: 'entity', id: 'light.gone' }
       }
     ]

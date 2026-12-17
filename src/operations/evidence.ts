@@ -186,17 +186,8 @@ export function evidenceIndex(
   let unresolvedTemplates = 0;
   for (const { refs, document, ...location } of documents) {
     for (const omission of document.skipped) skipped.push({ ...location, ...omission });
-    const elements = new Map<string, string[]>();
-    for (const item of document.strings) {
-      const parent = item.path.replace(/\[\d+\]$/, '');
-      if (parent === item.path) continue;
-      const key = JSON.stringify([parent, item.value]);
-      const paths = elements.get(key) ?? [];
-      paths.push(item.path);
-      elements.set(key, paths);
-    }
     for (const ref of refs) {
-      const path = elements.get(JSON.stringify([ref.path, ref.id]))?.shift() ?? ref.path;
+      const { path } = ref;
       const match: Match = {
         ...location,
         path,
