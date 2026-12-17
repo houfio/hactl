@@ -22,6 +22,7 @@ test('history sends compact defaults and prints changes oldest first', async () 
     ]
   };
   const result = await history('sensor.hall_temp');
+  assert.ok(!ha.sent.some((message) => String(message['type']).startsWith('recorder/')));
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), [
     {

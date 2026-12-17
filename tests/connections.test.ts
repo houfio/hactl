@@ -86,6 +86,30 @@ test('no answer within the timeout fails with unreachable', async () => {
   });
 });
 
+test('silent Recorder requests time out rather than reporting a lost connection', async () => {
+  await Promise.all(
+    ['recorder/get_statistics_metadata', 'recorder/statistics_during_period'].map(
+      async (command) => {
+        const ha = new FakeHa();
+        const session = await openHa(
+          (url, events) => {
+            const socket = ha.connect(url, events);
+            return {
+              ...socket,
+              send: (data) => {
+                if (!data.includes(command)) socket.send(data);
+              }
+            };
+          },
+          active(),
+          20
+        );
+        await assert.rejects(session.send(command), TimeoutError);
+      }
+    )
+  );
+});
+
 test('an unanswered homeassistant.restart call times out naming `hactl restart`', async () => {
   const ha = new FakeHa();
   const connect: typeof ha.connect = (url, events) => {

@@ -15,6 +15,8 @@ const message = type({ type: 'string' });
 
 // A reply to one of these may legitimately take a while, so silence is a timeout, not a lost connection.
 const timedCommands = new Set([
+  'recorder/get_statistics_metadata',
+  'recorder/statistics_during_period',
   'render_template',
   'trace/list',
   'trace/get',

@@ -15,6 +15,7 @@ import { label } from './label.ts';
 import { packageKind } from './package.ts';
 import { repair } from './repair.ts';
 import { service } from './service.ts';
+import { statistic } from './statistic.ts';
 
 /** In `get --help` route order. */
 const definitions = [
@@ -30,6 +31,7 @@ const definitions = [
   script,
   scene,
   dashboard,
+  statistic,
   energy,
   component,
   packageKind,
@@ -110,6 +112,9 @@ export const searchKinds = kinds.filter(
   (kind): kind is Kind & Required<Pick<Kind, 'search'>> => kind.search !== undefined
 );
 export const searchKindNames = searchKinds.map((kind) => kind.name);
+export const defaultSearchKinds = searchKinds
+  .filter((kind) => !kind.explicitSearch)
+  .map((kind) => kind.name);
 
 export const relatedKinds = kinds.filter(
   (kind): kind is Kind & { readonly related: NonNullable<Kind['related']> } =>

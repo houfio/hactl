@@ -3,7 +3,7 @@ import { UsageError } from '../core/errors.ts';
 import { matchWords } from '../core/list.ts';
 import { isObject, mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
-import { searchKinds, searchKindNames } from '../kinds/index.ts';
+import { searchKinds, defaultSearchKinds } from '../kinds/index.ts';
 import type { SearchItem } from '../kinds/kind.ts';
 import { documentKinds, scanDocuments } from './documents.ts';
 
@@ -52,7 +52,7 @@ function score({ id, name }: SearchItem, query: string): number {
 export async function search(deps: ResourceEnv, flags: SearchFlags, query: string) {
   const trimmed = query.trim().toLowerCase();
   const matches = matchWords(trimmed);
-  const wanted = new Set<string>(flags.kind ?? (flags.config ? documentKinds : searchKindNames));
+  const wanted = new Set<string>(flags.kind ?? (flags.config ? documentKinds : defaultSearchKinds));
   if (flags.config && [...wanted].some((kind) => !documentKinds.includes(kind)))
     throw new UsageError(`--config supports only ${documentKinds.join(', ')}`);
   const limit = flags.limit ?? defaultLimit;

@@ -81,6 +81,22 @@ an item without removing it from Home Assistant, see `hactl sync forget --help`.
 | Configure the built-in Energy dashboard | `hactl apply energy --help` |
 | Track configuration files in Git        | `hactl sync --help`         |
 
+## Recorder statistics
+
+Use `history` without a period for raw state changes. For longer windows,
+find statistic IDs (including external meters) and request HA's own buckets:
+
+```sh
+hactl get statistic --unit kWh
+hactl search solar --kind statistic
+hactl history sensor.temperature --period day --since 30d --metric min --metric max
+hactl history meter:import --period month --since 365d --metric change
+```
+
+`change` measures consumption during a period, unlike the cumulative `sum`.
+HA aligns calendar periods in its timezone. Check the returned UTC boundaries
+and note that the current period may still be incomplete.
+
 ## YAML packages
 
 With SSH, enable packages once. Review any existing files in `packages/` first.

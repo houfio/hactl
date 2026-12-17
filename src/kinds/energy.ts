@@ -12,7 +12,7 @@ const sections = [
   'device_consumption_water',
   'device_consumption_gas'
 ];
-const guidance = `Built-in Energy dashboard, not a Lovelace dashboard. Managed lists: ${sections.join(', ')}. Use statistic IDs (including external statistics), not display names. Apply and push replace these lists: omitted lists clear and {} clears all four. Other HA sections are preserved. Use an admin token for writes.`;
+const guidance = `Built-in Energy dashboard, not a Lovelace dashboard. Managed lists: ${sections.join(', ')}. Use statistic IDs (including external statistics), not display names. Find IDs with hactl get statistic --search solar and inspect consumption with hactl history <id> --period day --since 30d --metric change. Apply and push replace these lists: omitted lists clear and {} clears all four. Other HA sections are preserved. Use an admin token for writes.`;
 const device = type({
   '+': 'reject',
   stat_consumption: 'string',

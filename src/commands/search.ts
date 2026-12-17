@@ -3,7 +3,7 @@ import { type HactlContext, printJson } from '../cli/context.ts';
 import { positiveInteger } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
 import { UsageError } from '../core/errors.ts';
-import { searchKindNames } from '../kinds/index.ts';
+import { defaultSearchKinds, searchKindNames } from '../kinds/index.ts';
 import { search, defaultLimit } from '../operations/search.ts';
 
 export function registerSearch(parent: Command, ctx: HactlContext) {
@@ -19,7 +19,9 @@ export function registerSearch(parent: Command, ctx: HactlContext) {
           `hactl search "kitchen ceiling" --kind entity`,
           `hactl search sensor --kind entity --kind service --limit 5`
         ],
-        details: `Default kinds: ${searchKindNames.join(', ')}. Every whitespace-separated word in <query> must occur in the result's
+        details: `Default kinds: ${defaultSearchKinds.join(', ')}.
+Use --kind statistic explicitly to search Recorder IDs, names, sources and units (not samples or --config).
+Every whitespace-separated word in <query> must occur in the result's
 ID, name, area ID or name, entity integration, description or aliases (area and floor results),
 matching case-insensitively. For an integration the entry ID, title or domain is
 searched. Also matches editor runtime IDs, helper entity IDs and dashboard titles. Only stored editor items are returned. Editor and helper reads may need admin access. Scores: 4 for an exact ID, 3 for an ID prefix, 2 for an exact name, 1

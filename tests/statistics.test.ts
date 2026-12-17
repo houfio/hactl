@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { setup as baseSetup } from './helpers.ts';
+
+const metadata = 'recorder/get_statistics_metadata';
+const samples = 'recorder/statistics_during_period';
+const meter = {
+  statistic_id: 'meter:import',
+  source: 'meter',
+  name: null,
+  mean_type: 0,
+  has_sum: true,
+  display_unit_of_measurement: 'kWh',
+  statistics_unit_of_measurement: 'Wh',
+  unit_class: 'energy'
+};
+const sensor = {
+  statistic_id: 'sensor.wind',
+  source: 'recorder',
+  name: 'Wind direction',
+  mean_type: 2,
+  has_sum: false
+};
+async function setup() {
+  const env = await baseSetup();
+  env.ha.results[metadata] = [sensor, meter];
+  return env;
+}
+
+test('metadata distinguishes unsupported Recorder, permissions and an invalid row', async () => {
+  const { run, ha } = await setup();
+  const get = () => run(['get', 'statistic']);
+  ha.failures[metadata] = { code: 'unknown_command', message: 'Unknown command' };
+  assert.match((await get()).stderr, /^ha_error:.*\nhint: .*Recorder/);
+  ha.failures[metadata] = { code: 'unauthorized', message: 'Denied' };
+  assert.match((await get()).stderr, /admin token/);
+  delete ha.failures[metadata];
+  ha.results[metadata] = [sensor, { ...meter, mean_type: 99 }];
+  const malformed = await get();
+  assert.match(malformed.stderr, /^ha_error/);
+  assert.equal(malformed.stdout, '');
+});
+
+test('statistic summaries, targeted detail and filters use output units without sample reads', async () => {
+  const { ha, run } = await setup();
+  const get = (...args: string[]) => run(['get', 'statistic', ...args]);
+  const first = { id: 'meter:import', source: 'meter', unit: 'kWh', mean: 'none', sum: true };
+  assert.deepEqual((await get()).json(), [
+    first,
+    { id: 'sensor.wind', source: 'recorder', name: 'Wind direction', mean: 'circular', sum: false }
+  ]);
+  assert.deepEqual((await get('--limit', '1')).json(), [first]);
+  assert.deepEqual(
+    (await get('--source', 'meter', '--unit', 'kWh', '--search', 'IMPORT meter', '--count')).json(),
+    { count: 1 }
+  );
+  assert.deepEqual((await get('--unit', 'Wh')).json(), []);
+  assert.deepEqual((await get('meter:import')).json(), {
+    ...first,
+    storedUnit: 'Wh',
+    unitClass: 'energy'
+  });
+  assert.deepEqual(ha.sent.at(-1)?.['statistic_ids'], ['meter:import']);
+  assert.match((await get('unknown')).stderr, /^not_found/);
+  assert.ok(!ha.sent.some((m) => m['type'] === samples));
+});
+
+test('statistic search is explicit, shares ranking and never reads samples', async () => {
+  const { ha, store, run } = await setup();
+  store.pushState('sensor.wind', '12');
+  const args = ['search', 'sensor.wind', '--kind', 'statistic'];
+  assert.equal((await run([...args, '--config'])).exitCode, 252);
+  assert.deepEqual(ha.urls, []);
+  assert.equal((await run(['search', 'sensor.wind'])).exitCode, 0);
+  assert.ok(!ha.sent.some((m) => m['type'] === metadata));
+  const mixed = [...args, '--kind', 'entity'];
+  const hits = JSON.parse((await run(mixed)).stdout);
+  assert.deepEqual(
+    hits.map((hit: { kind: string }) => hit.kind),
+    ['entity', 'statistic']
+  );
+  assert.equal(JSON.parse((await run(['get', hits[1].kind, hits[1].id])).stdout).id, 'sensor.wind');
+  assert.deepEqual((await run([...mixed, '--limit', '1'])).json(), hits.slice(0, 1));
+  assert.deepEqual((await run(['search', 'meter kWh', '--kind', 'statistic'])).json(), [
+    { kind: 'statistic', id: 'meter:import', score: 1 }
+  ]);
+  ha.failures[metadata] = { code: 'unauthorized', message: 'Denied' };
+  const refused = await run(mixed);
+  assert.equal(refused.exitCode, 1);
+  assert.equal(refused.stdout, '');
+  assert.ok(!ha.sent.some((m) => m['type'] === samples));
+});
+
+test('statistic filters reject individual IDs offline', async () => {
+  const { ha, run } = await setup();
+  await Promise.all(
+    ['--source', '--unit', '--search'].map(async (flag) => {
+      assert.equal((await run(['get', 'statistic', 'meter:import', flag, 'value'])).exitCode, 252);
+    })
+  );
+  assert.deepEqual(ha.urls, []);
+});
+
+test('invalid period options and windows fail before connecting', async () => {
+  const { run, ha } = await setup();
+  await Promise.all(
+    [
+      ['--metric', 'sum'],
+      ['--period', 'quarter'],
+      ['--period', 'day', '--metric', 'total'],
+      ['--period', 'day', '--attributes'],
+      ['--period', 'hour', '--all-changes'],
+      ['--period', 'week', '--since', '1h', '--until', '2h']
+    ].map(async (args) => {
+      const result = await run(['history', 'meter:import', ...args]);
+      assert.equal(result.exitCode, 252, args.join(' '));
+      assert.equal(result.stdout, '');
+    })
+  );
+  assert.deepEqual(ha.urls, []);
+});
+
+test('all native periods accept repeated metrics and send HA names once', async () => {
+  await Promise.all(
+    ['5minute', 'hour', 'day', 'week', 'month', 'year'].map(async (period) => {
+      const { run, ha } = await setup();
+      ha.results[samples] = {};
+      const flags = ['min', 'max', 'mean', 'state', 'sum', 'lastReset', 'change', 'mean'].flatMap(
+        (metric) => ['--metric', metric]
+      );
+      const result = await run(['history', 'sensor.wind', '--period', period, ...flags]);
+      assert.equal(result.exitCode, 0, result.stderr);
+      const sent = ha.sent.at(-1);
+      assert.equal(sent?.['period'], period);
+      assert.deepEqual(sent?.['types'], [
+        'mean',
+        'min',
+        'max',
+        'sum',
+        'state',
+        'change',
+        'last_reset'
+      ]);
+    })
+  );
+});
+
+test('period history validates all IDs first, without consulting live entities', async () => {
+  const { ha, run } = await setup();
+  const args = ['history', 'meter:import', 'light.kitchen', '--period', 'day'];
+  const missing = await run(args);
+  assert.match(missing.stderr, /^not_found: .*light.kitchen/);
+  assert.equal(missing.stdout, '');
+  assert.deepEqual(
+    ha.sent.map((m) => m['type']),
+    ['auth', metadata]
+  );
+  ha.failures[metadata] = { code: 'unknown_command', message: 'Unsupported' };
+  assert.match((await run(args)).stderr, /hint: .*Recorder/);
+});
+
+test('mixed series use one window and preserve request order, HA change, and empty series', async () => {
+  const { run, ha } = await setup();
+  const start = '2026-03-28T23:00:00.000Z';
+  const end = '2026-03-29T22:00:00.000Z';
+  ha.results[samples] = {
+    'meter:import': [{ start: Date.parse(start), end: Date.parse(end), sum: 150, change: 0 }]
+  };
+  const ids = ['meter:import', 'sensor.wind'];
+  const result = await run([
+    'history',
+    ...ids,
+    'meter:import',
+    '--period',
+    'day',
+    '--since',
+    start,
+    '--until',
+    end,
+    '--metric',
+    'change'
+  ]);
+  assert.equal(result.stderr, '');
+  assert.deepEqual(result.json(), [
+    { id: 'meter:import', unit: 'kWh', statistics: [{ start, end, change: 0 }] },
+    { id: 'sensor.wind', statistics: [] }
+  ]);
+  assert.deepEqual(
+    ha.sent.map((m) => m['type']),
+    ['auth', metadata, samples]
+  );
+  assert.deepEqual(ha.sent[1]?.['statistic_ids'], ids);
+  assert.deepEqual(ha.sent[2], {
+    type: samples,
+    id: ha.sent[2]?.['id'],
+    start_time: start,
+    end_time: end,
+    period: 'day',
+    statistic_ids: ids,
+    types: ['change']
+  });
+});
+
+test('default metrics keep numbers, convert milliseconds and limit each series independently', async () => {
+  const { run, ha } = await setup();
+  const rows = [2, 1, 3].map((i) => ({
+    start: i * 3600000,
+    end: (i + 1) * 3600000,
+    min: 0,
+    max: null,
+    mean: i,
+    last_reset: i === 3 ? 0 : null
+  }));
+  ha.results[samples] = {
+    'sensor.wind': rows,
+    'meter:import': [{ ...rows[0], sum: 42, state: 4, change: 1.5 }]
+  };
+  const result = await run([
+    'history',
+    'sensor.wind',
+    'meter:import',
+    '--period',
+    'hour',
+    '--limit',
+    '2'
+  ]);
+  assert.equal(result.stderr, '');
+  const from = '1970-01-01T02:00:00.000Z',
+    to = '1970-01-01T03:00:00.000Z';
+  const first = { start: from, end: to, min: 0, mean: 2 };
+  assert.deepEqual(result.json(), [
+    {
+      id: 'sensor.wind',
+      statistics: [
+        first,
+        {
+          start: to,
+          end: '1970-01-01T04:00:00.000Z',
+          min: 0,
+          mean: 3,
+          lastReset: '1970-01-01T00:00:00.000Z'
+        }
+      ]
+    },
+    { id: 'meter:import', unit: 'kWh', statistics: [{ ...first, sum: 42, state: 4, change: 1.5 }] }
+  ]);
+});

@@ -272,6 +272,7 @@ interface KindInfo {
   readonly reference?: KindReference;
   readonly documents?: Documents;
   search?(env: GetEnv): Promise<readonly SearchItem[]>;
+  readonly explicitSearch?: true;
   readonly related?: KindRelated;
 }
 
