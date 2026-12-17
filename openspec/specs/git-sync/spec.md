@@ -644,10 +644,10 @@ All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or
 - **THEN** the second sync fails with `conflict` under the normal writer exclusion rules
 
 ### Requirement: Contextual pull help
-`hactl sync pull <kind> --help` and `-h` SHALL work offline without an ID for every syncable kind. The page SHALL show a targeted invocation, ID source, prerequisites, workspace path, representation, lock effects, conflict handling, result fields and the consequences of pushing the exported item. General pull help SHALL advertise these pages and list supported kinds.
+`hactl sync pull <kind> --help` SHALL work offline without an ID for every syncable kind. The page SHALL show a targeted invocation, ID source, prerequisites, workspace path, representation, lock effects, conflict handling, result fields and the consequences of pushing the exported item. General pull help SHALL advertise these pages and list supported kinds.
 
 #### Scenario: Export entity metadata
-- **WHEN** running `hactl sync pull entity -h`
+- **WHEN** running `hactl sync pull entity --help`
 - **THEN** the page identifies the entity ID, registry requirement, YAML path, rename tracking and the full-record semantics of push, including omitted fields and the ban on creating or deleting entities
 
 #### Scenario: Mirror a component

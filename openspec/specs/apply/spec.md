@@ -279,14 +279,14 @@ Package files SHALL be bounded UTF-8 YAML with one mapping, no duplicate keys an
 - **THEN** help distinguishes file verification from HA validation and runtime activation, showing `check --strict` and a separate `restart`
 
 ### Requirement: Contextual apply help
-`apply <kind>` and `delete <kind>` with `--help` or `-h` SHALL document only that kind's supported operations, identity, input, prerequisites, effects, preview, results and failures without requiring an ID. Both groups SHALL show supported kinds and distinguish complete replacement, removal and local `sync forget`. Unknown or non-writable kinds SHALL fail `usage_error` (252) before connecting.
+`apply <kind>` and `delete <kind>` with `--help` SHALL document only that kind's supported operations, identity, input, prerequisites, effects, preview, results and failures without requiring an ID. Both groups SHALL show supported kinds and distinguish complete replacement, removal and local `sync forget`. Unknown or non-writable kinds SHALL fail `usage_error` (252) before connecting.
 
 #### Scenario: Edit metadata
 - **WHEN** a user requests `hactl apply entity --help`
 - **THEN** show editable fields, omission and null resets, the orphan-only delete rule and how to export a complete file, edit it and preview before writing, without instructions for unrelated kinds
 
 #### Scenario: Mirror a directory
-- **WHEN** a user requests `hactl apply component -h`
+- **WHEN** a user requests `hactl apply component --help`
 - **THEN** the page shows `--dir` rather than file input, SSH requirements, removal of omitted files and the restart consequence
 
 #### Scenario: Delete-only kind
