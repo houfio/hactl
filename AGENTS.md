@@ -11,6 +11,7 @@
 ## Keep it simple
 
 - Keep the CLI small and coherent. Before adding a command or flag, consider extending, merging, renaming or replacing existing functionality. Prefer one canonical way to perform an operation. Add commands for distinct operations, not just new capabilities. Leave generic tasks to tools like Git and the shell.
+- Organize specs around cohesive capabilities, not individual commands or resource kinds. Extend an existing capability unless the new behaviour has an independent responsibility.
 - Give each observable rule one home in the specs. Reference shared rules, state exceptions explicitly and keep scenarios that clarify distinct outcomes. A refactor alone does not change requirements.
 - Prefer local code. Extract a helper or module when it removes real duplication, protects an invariant or isolates an independent responsibility, not for symmetry or hypothetical reuse.
 - Keep tests that catch a plausible regression or meaningfully isolate its cause. Test outcomes independently of the implementation; share setup without hiding the action or expected result.

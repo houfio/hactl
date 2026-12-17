@@ -162,11 +162,16 @@ HA-classified helper entries SHALL appear once as `<domain>.<entry_id>` with `so
 - **WHEN** `get helper --domain utility_meter --search PEAK --count` matches two entities of one meter
 - **THEN** report a count of one
 
-## ADDED Requirements
-
 ### Requirement: Editable JSON export
 Every kind taking a JSON-compatible `apply --file` document SHALL support `get <kind> [id] --config`. Print only the editable JSON document using the same file form as pull. Do not create files or acquire ownership. Omit the ID for singletons only. Reject missing collection IDs, filters, list flags, diagnostics and unsupported kinds with `usage_error` before connecting. Fail with `not_found` for missing items or `conflict` for read-only items, without emitting a partial document.
 
 #### Scenario: Edit without a workspace
 - **WHEN** an unchanged editable JSON document is exported and piped to its matching `apply --file - --dry-run`
 - **THEN** the operation is `noop` without creating a lock or writing to HA
+
+### Requirement: Inspect original source
+`get package` SHALL list IDs; `get package <id>` SHALL return `{ id, path, size, hash }` with config-relative path and byte count. `--source` requires exactly one ID without filters or list options and SHALL export UTF-8 source without reformatting or appending a newline. Reject incompatible flags with `usage_error`. Fail closed rather than export modified content if token redaction would change the source.
+
+#### Scenario: Exact round trip
+- **WHEN** piping `get package heating --source` to `apply package heating --file - --dry-run` without intervening edits
+- **THEN** report `noop` even for comments, CRLF and a missing final newline

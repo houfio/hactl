@@ -36,6 +36,21 @@ Each ordinary status row SHALL contain `{ kind, id, status }`. Compare file form
 - **WHEN** a new file targets an absent device
 - **THEN** status reports `local_added` but push still cannot create the device
 
+### Requirement: Sync decisions and recovery
+Offline sync help SHALL distinguish observed drift from planned actions, show previews before mutations and explain ownership, force limits and interrupted-operation recovery. Conflict hints SHALL identify the item and safe next step, distinguishing remote changes, divergent edits, takeover and stale plans. Help SHALL NOT imply that previews reserve resources or that forced pushes affect only one file.
+
+#### Scenario: Review a takeover
+- **WHEN** a push would overwrite a different unlocked item
+- **THEN** the diagnostic identifies an untracked live ID, points to status and `sync push --dry-run`, and warns that force covers the entire batch
+
+#### Scenario: Forget safely
+- **WHEN** running `hactl sync forget --help` without configuration
+- **THEN** it shows the preview first, explains offline removal of the path and entry, warns that formatting, comments and ignored component files can be lost, and recommends moving wanted files outside managed folders first
+
+#### Scenario: Compare before pulling
+- **WHEN** reading sync help
+- **THEN** it explains that ordinary status compares files and lock entries while `--unmanaged` explicitly discovers additional HA items, and directs users to `sync pull --dry-run` for local effects including skipped edits
+
 ## ADDED Requirements
 
 ### Requirement: Unmanaged inventory

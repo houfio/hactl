@@ -20,15 +20,16 @@ None.
 
 ### Modified Capabilities
 
-- `cli`: shared addressing, event context and duration conventions; align help and relocate export rules.
-- `resources`: singular reads, canonical identities, filtered lists and editable exports.
+- `cli`: shared addressing, event context and duration conventions.
+- `resources`: singular reads, canonical identities, filtered lists, editable exports and package source reads.
 - `discovery`: search coverage, dependency evidence, identity resolution and runtime health.
 - `diagnostics`: optional deployed reference validation and singular diagnostics reads.
 - `git-sync`: opt-in unmanaged inventory without changing ordinary status.
 - `apply`: share literal reference semantics and normalize integration deletion results.
-- `logbook`, `traces`: use the event context selector.
-- `restart`, `watch`: use the common timeout grammar.
-- `services`, `packages`, `config-flows`, `contexts`: align resource invocations and follow-up instructions.
+- `activity`: use the event context selector for logbook and traces and the common timeout grammar for watch.
+- `services`: align service reads and use the common timeout grammar for restart.
+- `config-flows`: align follow-up instructions with singular reads.
+- `connections`: update the token redaction scenario to use singular resource addressing.
 
 ## Impact
 

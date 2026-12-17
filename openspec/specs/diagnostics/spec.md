@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person or AI agent check the YAML configuration and download integration and device diagnostics as JSON, without changing the instance.
+Troubleshoot Home Assistant by checking deployed configuration, reading device and integration diagnostics, following logs and evaluating templates.
 
 ## Requirements
 
@@ -85,3 +85,64 @@ When HA reports the configuration invalid, `hactl check` SHALL fail with `config
 #### Scenario: With a filter
 - **WHEN** running `hactl get devices d1 --diagnostics --area kitchen`
 - **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Print logs
+`hactl logs [<source>]` SHALL print the last lines of the Core log (no source), the Supervisor log (`supervisor`) or an app's log (its slug) as plain text, oldest first, without color codes, counting a record of several lines as that many lines. `--lines <n>` keeps the last `n`; by default all Core lines HA offers and 100 for other sources. Sources other than Core need Supervisor, else `ha_error`; an unknown slug fails with `not_found`.
+
+#### Scenario: Last lines
+- **WHEN** running `hactl logs --lines 5`
+- **THEN** it prints at most 5 Core log lines, the newest last
+
+#### Scenario: No Supervisor
+- **WHEN** running `hactl logs supervisor` against an instance without Supervisor
+- **THEN** it fails with `ha_error` saying it needs Supervisor, and standard output is empty
+
+### Requirement: Logs of one integration
+`--integration <domain>` SHALL limit the Core log to lines of that integration and the libraries it uses, including lines continuing such a record. An unknown integration SHALL fail with `not_found`, and combining it with a source SHALL fail with `usage_error` before connecting.
+
+#### Scenario: With a source
+- **WHEN** running `hactl logs supervisor --integration demo`
+- **THEN** it fails with `usage_error` and opens no connection
+
+### Requirement: Follow logs
+With `--follow`, `hactl logs` SHALL print the existing lines and then each new line as HA delivers it, with no deadline however quiet the log is. Ctrl+C or a closed standard output SHALL end it with code 0. Any other end of the connection, also a normal close by HA, SHALL fail with `unreachable` without reconnecting; a Core log connection that stops answering SHALL be detected within 60 seconds.
+
+#### Scenario: New line
+- **GIVEN** `hactl logs --follow` is running
+- **WHEN** HA logs a warning
+- **THEN** it is printed without restarting the command
+
+#### Scenario: Restart
+- **GIVEN** `hactl logs --follow` is running
+- **WHEN** HA restarts and closes the connection normally
+- **THEN** it fails with `unreachable`, after the lines already printed
+
+### Requirement: Render and print a template
+`hactl template <template>` SHALL render the template on the active context's HA, reading it from standard input when `<template>` is `-`. A string result SHALL print as plain text with a newline (nothing when empty) and any other result as JSON. It SHALL NOT call a service, use SSH or need an admin token. A missing template or empty standard input SHALL fail with `usage_error` before connecting. Help SHALL say `trigger`-like variables are undefined.
+
+#### Scenario: Expression
+- **GIVEN** `light.kitchen` is on
+- **WHEN** running `hactl template "{{ states('light.kitchen') }}"`
+- **THEN** it prints `on` and exits with code 0
+
+#### Scenario: List
+- **WHEN** the template is `{{ [1, 2] }}`
+- **THEN** it prints the JSON array of `1` and `2`
+
+### Requirement: Template warnings and errors
+Each distinct warning HA reports while rendering SHALL be written once to standard error as `warning: <message>`, without changing the output or exit code. When HA cannot render the template, the command SHALL fail with `ha_error` carrying HA's message.
+
+#### Scenario: Undefined variable
+- **WHEN** running `hactl template "a{{ nope }}b"`
+- **THEN** it prints `ab`, writes `warning: 'nope' is undefined` once to standard error, and exits with code 0
+
+#### Scenario: Syntax error
+- **WHEN** running `hactl template "{{ "`
+- **THEN** it fails with `ha_error` containing HA's message
+
+### Requirement: Slow templates
+`hactl template` SHALL have HA stop rendering after 5 seconds, and SHALL fail with `timeout` when HA reports exceeding that limit as either a command error or a render error event. It SHALL also fail with `timeout` if the command acknowledgement does not arrive within 10 seconds of sending, or the render result does not arrive within 10 seconds of acknowledgement.
+
+#### Scenario: Too slow
+- **WHEN** HA reports that the template exceeded the maximum execution time
+- **THEN** the command fails with `timeout`

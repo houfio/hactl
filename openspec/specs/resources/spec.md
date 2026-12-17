@@ -2,10 +2,7 @@
 
 ## Purpose
 
-Lets a person or script read what a Home Assistant instance contains (its entities,
-devices, areas, floors, labels, services, integrations, repairs, automations, scripts,
-scenes, helpers, dashboards and custom components) as JSON that refers to related
-resources by ID.
+List and inspect Home Assistant resources by ID and export editable documents or original package source without acquiring workspace ownership.
 
 ## Requirements
 
@@ -185,3 +182,32 @@ HA-classified helper entries SHALL appear once as `<domain>.<entry_id>` with `so
 #### Scenario: Search by sensor
 - **WHEN** `get helpers --domain utility_meter --search PEAK --count` matches two entities of one meter
 - **THEN** report a count of one
+
+### Requirement: Native package directory
+Package operations other than initialization SHALL use the active SSH config directory and require `packages: !include_dir_named packages` directly under `homeassistant` with an existing flat directory. Use lowercase HA slug IDs as filenames without extension. Reject `secrets`, unsafe paths, links, nested YAML and ambiguous or unsupported layouts. Never change the include or follow it outside that directory.
+
+#### Scenario: Missing setup
+- **WHEN** applying a package without the layout
+- **THEN** refuse without enabling packages implicitly
+
+#### Scenario: Ambiguous loading
+- **WHEN** another directory below `packages` contains a same-named YAML file
+- **THEN** fail with `config_error` instead of reading or overwriting a shadowed definition
+
+#### Scenario: Unsupported include
+- **WHEN** the user configured `!include_dir_merge_named` instead
+- **THEN** explain the supported layout without changing the main configuration
+
+### Requirement: Inspect original source
+`get packages` SHALL list IDs; `get packages <id>` SHALL return `{ id, path, size, hash }` with config-relative path and byte count. `--source` requires exactly one ID without filters or list options and SHALL export UTF-8 source without reformatting or appending a newline. Reject incompatible flags with `usage_error`. Fail closed rather than export modified content if token redaction would change the source.
+
+#### Scenario: Exact round trip
+- **WHEN** piping `get packages heating --source` to `apply package heating --file - --dry-run` without intervening edits
+- **THEN** report `noop` even for comments, CRLF and a missing final newline
+
+### Requirement: Editable JSON export
+Every kind taking a JSON-compatible `apply --file` document SHALL support `get <plural> <id> --config`. Print only the editable JSON document using the same file form as pull. Do not create files or acquire ownership. Reject missing IDs, filters, list flags, diagnostics and unsupported kinds with `usage_error` before connecting. Fail with `not_found` for missing items or `conflict` for read-only items, without emitting a partial document.
+
+#### Scenario: Edit without a workspace
+- **WHEN** an unchanged editable JSON document is exported and piped to its matching `apply --file - --dry-run`
+- **THEN** the operation is `noop` without creating a lock or writing to HA

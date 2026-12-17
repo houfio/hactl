@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a person, agent or `hactl sync` change Home Assistant's stored configuration through one command, `hactl apply`, with the same preview, optional hash guard and read-back verification for every editable kind.
+Create, replace or delete managed configuration with previews, guards and read-back verification. Initialize YAML packages explicitly and manage source files without claiming their runtime entities.
 
 ## Requirements
 
@@ -259,3 +259,62 @@ Package files SHALL be bounded UTF-8 YAML with one mapping, no duplicate keys an
 #### Scenario: Source-only edit
 - **WHEN** a comment changes above a `!secret` reference
 - **THEN** preview an update without resolving the secret, displaying source contents or staging any files
+
+### Requirement: Explicit package initialization
+`init packages` SHALL use SSH to create the missing directory and add the missing direct include without reformatting configuration.yaml. Back up the original before replacement, refuse drift and unsafe or ambiguous layouts, and verify changes. Report actions and any backup path without configuration contents. Never activate automatically.
+
+#### Scenario: Preview and repeat
+- **WHEN** previewing with `--dry-run` or repeating initialization on a configured installation
+- **THEN** make no changes and create no backup
+
+### Requirement: Guarded package writes
+`apply package <id> --file <path|->` SHALL replace one whole file; `delete package <id>` SHALL remove only that file. Use byte hashes for guards. Refuse concurrent changes detected before replacement, preserve other files and verify bytes or absence before reporting success. Changed files SHALL report `restartRequired: true` conservatively. Never auto-check, reload or restart.
+
+#### Scenario: File changed remotely
+- **WHEN** a guarded replacement encounters a different remote hash
+- **THEN** fail with `conflict` without overwriting the remote edit
+
+#### Scenario: Configuration still pending
+- **WHEN** verification succeeds
+- **THEN** help distinguishes file verification from HA validation and runtime activation, showing `check --strict` and a separate `restart`
+
+### Requirement: Contextual apply help
+`apply <kind>` and `delete <kind>` with `--help` or `-h` SHALL document only that kind's supported operations, identity, input, prerequisites, effects, preview, results and failures without requiring an ID. Both groups SHALL show supported kinds and distinguish complete replacement, removal and local `sync forget`. Unknown or non-writable kinds SHALL fail `usage_error` (252) before connecting.
+
+#### Scenario: Edit metadata
+- **WHEN** a user requests `hactl apply entity --help`
+- **THEN** show editable fields, omission and null resets, the orphan-only delete rule and how to export a complete file, edit it and preview before writing, without instructions for unrelated kinds
+
+#### Scenario: Mirror a directory
+- **WHEN** a user requests `hactl apply component -h`
+- **THEN** the page shows `--dir` rather than file input, SSH requirements, removal of omitted files and the restart consequence
+
+#### Scenario: Delete-only kind
+- **WHEN** a user requests `hactl delete integration --help`
+- **THEN** the example uses `delete integration <entry-id> --dry-run` and the page explains impact and the `requireRestart` result without suggesting a file update
+
+#### Scenario: Unsupported kind
+- **WHEN** a user requests `hactl apply service --help`
+- **THEN** stderr names the unsupported kind and directs the user to `hactl apply --help`, and stdout is empty
+
+### Requirement: Actionable recovery
+An `apply` or `delete` hash conflict SHALL explain how to repeat the preview with the original input mode and without a stale guard. A hint SHALL NOT present an incomplete invocation as a runnable command or repeat stdin contents.
+
+#### Scenario: File input
+- **WHEN** an update using `--file` fails its hash guard
+- **THEN** the hint says to repeat with the same file and `--dry-run` without `--if-hash`, or gives an equivalent valid preview
+
+#### Scenario: Other input modes
+- **WHEN** a guarded directory mirror, deletion or stdin update fails its hash guard
+- **THEN** the hint retains `--dir`, the `delete` verb or `--file -` respectively and tells stdin users to supply the input again
+
+### Requirement: Energy editing guidance
+Offline Energy help SHALL use ID-free examples, distinguish built-in preferences from dashboards, identify the managed lists, explain statistic IDs and admin requirements, and reserve `energy.yaml`. Warn that apply and push clear omitted managed lists and that `{}` clears all four. Show how to export first, preview removals and check the target.
+
+#### Scenario: Add one consumer
+- **WHEN** reading `apply energy --help`
+- **THEN** the user can preserve sources and consumers by editing the full `config` from `get energy` and previewing the guarded write before execution
+
+#### Scenario: Stop managing Energy
+- **WHEN** reading `sync pull energy --help`
+- **THEN** it explains the fixed path, previews and `sync forget energy` without suggesting an ID or dashboard reset

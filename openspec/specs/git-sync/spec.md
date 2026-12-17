@@ -642,3 +642,44 @@ All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or
 - **GIVEN** a writer holds the configured workspace guard
 - **WHEN** another caller in a sibling directory resolves the same workspace
 - **THEN** the second sync fails with `conflict` under the normal writer exclusion rules
+
+### Requirement: Contextual pull help
+`hactl sync pull <kind> --help` and `-h` SHALL work offline without an ID for every syncable kind. The page SHALL show a targeted invocation, ID source, prerequisites, workspace path, representation, lock effects, conflict handling, result fields and the consequences of pushing the exported item. General pull help SHALL advertise these pages and list supported kinds.
+
+#### Scenario: Export entity metadata
+- **WHEN** running `hactl sync pull entity -h`
+- **THEN** the page identifies the entity ID, registry requirement, YAML path, rename tracking and the full-record semantics of push, including omitted fields and the ban on creating or deleting entities
+
+#### Scenario: Mirror a component
+- **WHEN** running `hactl sync pull component --help`
+- **THEN** the page explains SSH, domain lookup and the mirrored directory, not a YAML file, and warns about omitted files
+
+#### Scenario: Unsupported pull kind
+- **WHEN** running `hactl sync pull integration --help` or requests an unknown kind
+- **THEN** stdout is empty, stderr names the rejected kind with `usage_error` and directs the user to `hactl sync pull --help`, and the shell exit status is 252
+
+### Requirement: Recover from a pull conflict
+Pull help and conflict hints SHALL distinguish preserving edits from replacing them. They SHALL NOT imply that a Git commit resets the workspace comparison or that force resolves an occupied rename destination.
+
+#### Scenario: Edited file
+- **WHEN** a targeted pull refuses a local edit
+- **THEN** the hint explains how to save the edit outside the workspace and retry, and warns that `--force` can discard edits
+
+#### Scenario: Occupied rename destination
+- **WHEN** an entity rename is blocked by a destination file or lock entry
+- **THEN** the hint directs the user to inspect and resolve the destination before retrying and does not recommend forcing the pull
+
+### Requirement: Sync decisions and recovery
+Offline sync help SHALL distinguish observed drift from planned actions, show previews before mutations and explain ownership, force limits and interrupted-operation recovery. Conflict hints SHALL identify the item and safe next step, distinguishing remote changes, divergent edits, takeover and stale plans. Help SHALL NOT imply that previews reserve resources or that forced pushes affect only one file.
+
+#### Scenario: Review a takeover
+- **WHEN** a push would overwrite a different unlocked item
+- **THEN** the diagnostic identifies an untracked live ID, points to status and `sync push --dry-run`, and warns that force covers the entire batch
+
+#### Scenario: Forget safely
+- **WHEN** running `hactl sync forget --help` without configuration
+- **THEN** it shows the preview first, explains offline removal of the path and entry, warns that formatting, comments and ignored component files can be lost, and recommends moving wanted files outside managed folders first
+
+#### Scenario: Compare before pulling
+- **WHEN** reading sync help
+- **THEN** it explains that status compares files and lock entries rather than discovering HA, and directs users to `sync pull --dry-run` for local effects including skipped edits
