@@ -36,6 +36,8 @@ export function addRelatedCommand(parent: Command, ctx: HactlContext) {
 {references, coverage}. Each match has kind, id, path, evidence (literal or
 template), optional function, file and line. Deployed scans require admin
 access for stored automations, scripts, scenes and named storage dashboards.
+They include registry area, floor and label assignments and managed Energy
+preferences. Unsupported Energy limits coverage; no preferences means no document.
 Configured SSH also reads supported packages. Failed reads abort the scan.
 --workspace instead reads present managed documents, registry assignments,
 Energy statistic and price references and packages locally

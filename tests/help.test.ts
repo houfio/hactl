@@ -186,6 +186,15 @@ test('help explains the choices between related workflows', async () => {
   const read = async (...path: string[]) =>
     (await offline([...path, '--help'])).replace(/\s+/g, ' ');
   const check = await read('check');
+  for (const page of await Promise.all([
+    read('delete', 'helper'),
+    read('apply', 'entity'),
+    read('sync', 'push')
+  ])) {
+    assert.match(page, /--dry-run --references.*impact.*targets.*coverage.*admin.*SSH.*advisory/);
+  }
+  assert.doesNotMatch(await read('apply', 'script'), /--references/);
+  assert.match(await read('sync', 'push'), /Unselected consumers use their deployed versions/);
   for (const command of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart'])
     assert.ok(check.includes(command), command);
   const ctx = await read('context');

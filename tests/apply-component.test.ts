@@ -100,6 +100,16 @@ describe('apply component', () => {
       store.entries.findIndex((e) => e['entry_id'] === 'e9'),
       1
     );
+    const preview = await run(['delete', 'component', 'my_int', '--dry-run', '--references']);
+    assert.partialDeepStrictEqual(preview.json(), {
+      impact: {
+        targets: [],
+        coverage: {
+          complete: false,
+          skipped: [{ kind: 'component', reason: 'unresolved_identity' }]
+        }
+      }
+    });
     const deleted = await run(['delete', 'component', 'my_int']);
     assert.partialDeepStrictEqual(JSON.parse(deleted.stdout), {
       operation: 'delete',

@@ -505,6 +505,14 @@ const helperWrite: WriteMethods<Fields, HelperLive, Fields, Fields> = {
 
 export const helper = defineKind({
   name: 'helper',
+  async removedTargets(id: string, read: GetEnv['read']) {
+    const { domain, itemId } = storageTarget(id);
+    const entries = (await read('entityRegistry')).filter(
+      (row) => row.platform === domain && row.unique_id === itemId
+    );
+    const entity = entries.length === 1 ? entries[0]?.entity_id : undefined;
+    return { targets: entity ? [{ kind: 'entity', id: entity }] : [], complete: !!entity };
+  },
   search: async (env: GetEnv) => (await listHelpers(env, {})).map(helperSearch),
   brief: 'writes: storage only',
   get: {

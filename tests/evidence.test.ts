@@ -4,6 +4,74 @@ import { templateEvidence } from '../src/kinds/template-evidence.ts';
 import { evidenceReport, workspaceEvidence } from '../src/operations/evidence.ts';
 import { setup, tree } from './helpers.ts';
 
+test('deployed assignments and Energy references match exported paths without reading editor details for registry rows', async () => {
+  const { ha, run } = await setup();
+  ha.results['config/area_registry/list'] = [
+    { area_id: 'study', name: 'Study', floor_id: 'upstairs', labels: ['work'] }
+  ];
+  ha.results['config/device_registry/list'] = [{ id: 'plug', area_id: 'study' }];
+  ha.results['config/entity_registry/list'] = [{ entity_id: 'sensor.price', labels: ['work'] }];
+  ha.results['energy/get_prefs'] = {
+    energy_sources: [
+      { type: 'gas', stat_energy_from: 'external:gas', entity_energy_price: 'sensor.price' }
+    ]
+  };
+  const lookup = async (kind: string, id: string) =>
+    JSON.parse((await run(['related', kind, id, '--references'])).stdout).references;
+  assert.deepEqual(
+    await lookup('label', 'work'),
+    ['area', 'entity'].map((kind, i) => ({
+      kind,
+      id: i ? 'sensor.price' : 'study',
+      path: 'labels[0]',
+      evidence: 'literal'
+    }))
+  );
+  assert.deepEqual(await lookup('area', 'study'), [
+    { kind: 'device', id: 'plug', path: 'area', evidence: 'literal' }
+  ]);
+  assert.deepEqual(await lookup('floor', 'upstairs'), [
+    { kind: 'area', id: 'study', path: 'floor', evidence: 'literal' }
+  ]);
+  assert.deepEqual(await lookup('statistic', 'external:gas'), [
+    {
+      kind: 'energy',
+      id: 'preferences',
+      path: 'energy_sources[0].stat_energy_from',
+      evidence: 'literal'
+    }
+  ]);
+  assert.deepEqual(await lookup('entity', 'sensor.price'), [
+    {
+      kind: 'energy',
+      id: 'preferences',
+      path: 'energy_sources[0].entity_energy_price',
+      evidence: 'literal'
+    }
+  ]);
+  assert.ok(!ha.sent.some((m) => m['type'] === 'config/entity_registry/get'));
+});
+
+test('Energy coverage distinguishes absent preferences, unsupported HA, and failed reads', async () => {
+  const { ha, run } = await setup();
+  const args = ['related', 'statistic', 'external:gas', '--references'];
+  const cmd = 'energy/get_prefs';
+  ha.failures[cmd] = { code: 'not_found', message: 'No prefs' };
+  const absent = JSON.parse((await run(args)).stdout);
+  assert.ok(!absent.coverage.skipped.some((s: { kind: string }) => s.kind === 'energy'));
+  ha.failures[cmd] = { code: 'unknown_command', message: 'unavailable' };
+  assert.partialDeepStrictEqual((await run(args)).json(), {
+    coverage: { complete: false, skipped: [{ kind: 'energy', reason: 'unsupported_integration' }] }
+  });
+  ha.failures[cmd] = { code: 'unauthorized', message: 'denied' };
+  assert.equal((await run(args)).stdout, '');
+  delete ha.failures[cmd];
+  ha.results[cmd] = { energy_sources: 'bad' };
+  const failure = await run(args);
+  assert.equal(failure.stdout, '');
+  assert.match(failure.stderr, /ha_error/);
+});
+
 test('workspace references are local, including incomplete empty results', async () => {
   const { run, ha } = await setup();
   const cwd = await tree({

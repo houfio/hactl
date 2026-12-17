@@ -3,7 +3,7 @@ import type { Reference } from '../apply/store.ts';
 import { ConfigError, UsageError } from '../core/errors.ts';
 import { compact, isObject } from '../core/util.ts';
 import { kinds, referenceRules, syncKind } from '../kinds/index.ts';
-import type { GetEnv } from '../kinds/kind.ts';
+import type { GetEnv, Kind } from '../kinds/kind.ts';
 import { inspectYaml, type EvidenceDocument } from '../local/evidence.ts';
 import { parseYamlMapping } from '../local/input.ts';
 import { withWorkspace } from '../sync/guard.ts';
@@ -103,6 +103,36 @@ function apiDocument(body: unknown): EvidenceDocument {
   return { body, strings, lines: new Map(), skipped: [] };
 }
 
+export function desiredEvidence(
+  kind: Kind,
+  id: string,
+  form: unknown,
+  file?: string
+): Evidence | undefined {
+  const location = compact({ kind: kind.name, id, file });
+  const source = kind.sourceDocuments;
+  if (source && typeof form === 'string') {
+    const document = source.inspect(Buffer.from(form));
+    return { ...location, document, refs: source.references(document.body, referenceRules) };
+  }
+  const api = kind.documents;
+  if (api) {
+    const body = api.bodyKey && isObject(form) ? form[api.bodyKey] : form;
+    if (body === undefined) return;
+    const refs = api.references(body, referenceRules);
+    if (!api.bodyKey) return { ...location, refs, document: apiDocument(body) };
+    const key = api.bodyKey;
+    return {
+      ...location,
+      document: apiDocument({ [key]: body }),
+      refs: refs.map((r) => Object.assign({}, r, { path: `${key}.${r.path}` }))
+    };
+  }
+  if (kind.sync?.localReferences && isObject(form))
+    return { ...location, document: apiDocument(form), refs: kind.sync.localReferences(form) };
+  return;
+}
+
 export async function deployedEvidence(env: GetEnv) {
   const documents: Evidence[] = await scanDocuments(
     env,
@@ -113,7 +143,12 @@ export async function deployedEvidence(env: GetEnv) {
   );
   const skipped: Omitted[] = [];
   /* eslint-disable no-await-in-loop -- Do not launch concurrent SSH reads. */
-  for (const { name: kind, sourceDocuments: source } of kinds) {
+  for (const { name: kind, sourceDocuments: source, sync } of kinds) {
+    if (sync?.deployedReferences) {
+      const items = await sync.deployedReferences(env);
+      if (typeof items === 'string') skipped.push({ kind, reason: items });
+      else for (const item of items) documents.push({ kind, ...item, document: apiDocument(null) });
+    }
     if (!source) continue;
     const items = await source.list(env);
     if (typeof items === 'string') {
@@ -154,30 +189,34 @@ function order(a: Omit<Omitted, 'reason'>, b: Omit<Omitted, 'reason'>) {
     (a.line ?? 0) - (b.line ?? 0)
   );
 }
-export function evidenceReport(
-  target: string,
-  id: string,
-  source: 'workspace' | 'deployed',
+export function evidenceIndex(
+  source: 'workspace' | 'deployed' | 'projected',
   documents: Evidence[],
-  skipped: Omitted[] = []
+  omissions: readonly Omitted[] = []
 ) {
-  const matches = new Map<string, Match>();
-  const add = (row: Match) => matches.set(JSON.stringify(row), row);
+  const skipped = [...omissions];
+  const matches = new Map<string, Map<string, Match>>();
+  function add(kind: string, id: string, row: Match) {
+    const key = `${kind}:${id}`;
+    const group = matches.get(key) ?? new Map<string, Match>();
+    group.set(JSON.stringify(row), row);
+    matches.set(key, group);
+  }
   let unresolvedTemplates = 0;
   for (const { refs, document, ...location } of documents) {
     for (const omission of document.skipped) skipped.push({ ...location, ...omission });
     const elements = new Map<string, string[]>();
     for (const item of document.strings) {
       const parent = item.path.replace(/\[\d+\]$/, '');
-      if (!location.file || item.value !== id || parent === item.path) continue;
-      const paths = elements.get(parent) ?? [];
+      if (!location.file || parent === item.path) continue;
+      const key = JSON.stringify([parent, item.value]);
+      const paths = elements.get(key) ?? [];
       paths.push(item.path);
-      elements.set(parent, paths);
+      elements.set(key, paths);
     }
     for (const ref of refs) {
-      if (ref.kind !== target || ref.id !== id) continue;
-      const path = elements.get(ref.path)?.shift() ?? ref.path;
-      add({
+      const path = elements.get(JSON.stringify([ref.path, ref.id]))?.shift() ?? ref.path;
+      add(ref.kind, ref.id, {
         ...location,
         path,
         evidence: 'literal',
@@ -191,8 +230,13 @@ export function evidenceReport(
         const at = (offset: number) =>
           line === undefined ? {} : { line: line + value.slice(0, offset).split('\n').length - 1 };
         for (const hit of hits) {
-          if (target === kind && hit.id === id)
-            add({ ...location, path, ...at(hit.offset), evidence: 'template', function: hit.form });
+          add(kind, hit.id, {
+            ...location,
+            path,
+            ...at(hit.offset),
+            evidence: 'template',
+            function: hit.form
+          });
         }
         unresolvedTemplates += unresolved.length;
         for (const offset of unresolved)
@@ -201,9 +245,10 @@ export function evidenceReport(
     }
   }
   return {
-    references: [...matches.values()].sort(
-      (a, b) => order(a, b) || a.evidence.localeCompare(b.evidence)
-    ),
+    references: (kind: string, id: string) =>
+      [...(matches.get(`${kind}:${id}`)?.values() ?? [])].sort(
+        (a, b) => order(a, b) || a.evidence.localeCompare(b.evidence)
+      ),
     coverage: {
       source,
       documents: documents.length,
@@ -212,4 +257,15 @@ export function evidenceReport(
       skipped: skipped.sort(order)
     }
   };
+}
+
+export function evidenceReport(
+  target: string,
+  id: string,
+  source: 'workspace' | 'deployed',
+  documents: Evidence[],
+  skipped: Omitted[] = []
+) {
+  const index = evidenceIndex(source, documents, skipped);
+  return { references: index.references(target, id), coverage: index.coverage };
 }

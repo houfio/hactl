@@ -523,6 +523,7 @@ class HaStore {
       }
       return { config_entry: entry };
     }
+    if (type === 'energy/get_prefs') throw { code: 'not_found', message: 'No prefs' };
     throw { code: 'unknown_command', message: 'Unknown command.' };
   }
 

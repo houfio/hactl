@@ -1,6 +1,6 @@
 import type { Command } from '@commander-js/extra-typings';
 import { runWrite } from '../apply/apply.ts';
-import { applyHelp, capabilityTable } from '../cli/capabilities.ts';
+import { applyHelp, capabilityTable, impactHelp } from '../cli/capabilities.ts';
 import { printJson, type HactlContext } from '../cli/context.ts';
 import { checkKindHelp, parseHash } from '../cli/flags.ts';
 import { page } from '../cli/page.ts';
@@ -12,6 +12,7 @@ export function addApplyCommand(parent: Command, ctx: HactlContext) {
     .command('apply')
     .usage('<kind> [id] [options]')
     .option('--dry-run', 'Print the operation, hash, diff, issues and errors without writing')
+    .option('--references', 'With --dry-run, inspect references to the old entity ID on rename')
     .option('--if-hash <sha256>', 'Only write when the live hash still matches', parseHash)
     .option('--file <path|->', 'Item as a YAML 1.2 or JSON mapping, or - for stdin')
     .option('--dir <path>', 'Component source directory to mirror')
@@ -30,6 +31,8 @@ export function addApplyCommand(parent: Command, ctx: HactlContext) {
 Input: use --file (YAML 1.2 or JSON mapping; - reads stdin) or --dir (mirror a component over SSH, removing omitted files). Invalid combinations, duplicate keys, oversized or deeply nested files fail with usage_error before connecting. Custom tags and non-JSON values are rejected except for packages, which preserve source including HA tags over SSH.
 
 Preview: JSON with operation, kind, id, diff and issues. Only validated inputs include "errors". Operations are create, update or noop. The live hash is absent for new items. Diff shows live and local paths or file changes.
+
+Entity renames only: ${impactHelp}
 
 Checks: HA validates automation triggers, conditions and actions and script sequences. The preview lists errors with paths and messages for these kinds. A rejected config blocks writing with config_invalid. Other fields may fail only when written.
 
@@ -57,6 +60,7 @@ Removal: use hactl delete <kind> <id> --dry-run to preview removal from HA. Use 
       const key = option.attributeName();
       if (
         key === 'dryRun' ||
+        (key === 'references' && kind.canRename) ||
         key === 'ifHash' ||
         key === (write.input.type === 'dir' ? 'dir' : 'file') ||
         (key === 'allowUnknownRefs' && write.input.type !== 'source')

@@ -157,6 +157,9 @@ export type WriteMethods<Form = unknown, Raw = unknown, Payload = unknown, Input
 /** The kind's sync side: folder layout, ordering and the lock/provides hooks. */
 interface KindSyncBase {
   localReferences?(body: Record<string, unknown>): readonly Reference[];
+  deployedReferences?(
+    env: GetEnv
+  ): Promise<readonly { id: string; refs: readonly Reference[] }[] | 'unsupported_integration'>;
   readonly deferredCheck?: string;
   inventory(
     env: GetEnv
@@ -274,7 +277,17 @@ type WriteSection =
   | { readonly write: WriteFor<'file' | 'source'>; readonly sync?: FileSync }
   | { readonly write?: undefined; readonly sync?: undefined };
 
+export type Identity = Pick<Reference, 'kind' | 'id'>;
+
 interface KindInfo {
+  readonly canRename?: true;
+  removedTargets?(
+    id: string,
+    read: HaReader,
+    diff: unknown
+  ):
+    | { targets: Identity[]; complete: boolean }
+    | Promise<{ targets: Identity[]; complete: boolean }>;
   readonly singleton?: { readonly id: string; readonly path: string };
   /** Singular: apply kind, sync lock kind, capability-table row. */
   readonly name: string;

@@ -102,6 +102,20 @@ const fieldNames = (kind: RegistryKind) => fieldDefs[kind].map((field) => field.
 /** The sync spec of the registry kinds; `order` is its write rank. */
 export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
   localReferences: (body) => refsOf(kind, body),
+  async deployedReferences({ read }) {
+    if (kind === 'floor' || kind === 'label') return [];
+    const rows: readonly RawRecord[] = await read(`${kind}Registry`);
+    return rows.map((row) => {
+      const form = fileForm(kind, row);
+      const refs = refsOf(kind, form).map((ref) => {
+        const value = form[ref.path];
+        return Array.isArray(value)
+          ? Object.assign({}, ref, { path: `${ref.path}[${value.indexOf(ref.id)}]` })
+          : ref;
+      });
+      return { id: String(row[idField(kind)]), refs };
+    });
+  },
   async inventory({ read, session }) {
     const entries: readonly RawRecord[] = await read(`${kind}Registry`);
     return entries.flatMap((row) => {

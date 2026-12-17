@@ -401,6 +401,15 @@ const editorKind = <N extends ConfigKind>(
       references: (body, rules) => editorReferences(kind, body, rules)
     },
     name: kind,
+    async removedTargets(id: string, read: GetEnv['read']) {
+      const rows = (await read('entityRegistry')).filter(
+        (row) => row.platform === kind && row.unique_id === id
+      );
+      const entity = rows.length === 1 ? rows[0]?.entity_id : undefined;
+      const targets = kind === 'script' ? [{ kind: 'service', id: `script.${id}` }] : [];
+      if (entity) targets.push({ kind: 'entity', id: entity });
+      return { targets, complete: !!entity };
+    },
     brief: 'editor-managed only',
     get: {
       brief: `List ${folder}, or show one's full config`,

@@ -3,7 +3,7 @@ import { configHash, referencesOf } from '../apply/store.ts';
 import type { LiveRead } from '../apply/types.ts';
 import { HaCommandError, HaError, NotFoundError, UsageError } from '../core/errors.ts';
 import { isObject } from '../core/util.ts';
-import { defineKind, type WriteEnv, type WriteMethods } from './kind.ts';
+import { defineKind, type GetEnv, type WriteEnv, type WriteMethods } from './kind.ts';
 
 const singleton = { id: 'preferences', path: 'energy.yaml' };
 const sections = [
@@ -230,6 +230,16 @@ export const energy = defineKind({
   },
   sync: {
     localReferences: energyReferences,
+    async deployedReferences(env: GetEnv) {
+      try {
+        const live = await read(env);
+        return live.absent ? [] : [{ id: singleton.id, refs: energyReferences(live.form) }];
+      } catch (error) {
+        if (error instanceof HaCommandError && error.haCode === 'unknown_command')
+          return 'unsupported_integration' as const;
+        throw error;
+      }
+    },
     folder: '.',
     inventory: async (env: WriteEnv) => ((await read(env)).absent ? [] : [{ id: singleton.id }]),
     order: 10,

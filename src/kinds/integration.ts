@@ -243,6 +243,19 @@ const searchItem = (entry: Integration) => ({
 });
 
 export const integration = defineKind({
+  removedTargets(_id: string, _read: GetEnv['read'], diff: unknown) {
+    const { entities, devices } = type({
+      entities: { removed: 'string[]' },
+      devices: { removed: 'string[]' }
+    }).assert(diff);
+    return {
+      complete: true,
+      targets: [
+        ...entities.removed.map((id) => ({ kind: 'entity', id })),
+        ...devices.removed.map((id) => ({ kind: 'device', id }))
+      ]
+    };
+  },
   name: 'integration' as const,
   get: {
     brief: 'List integration config entries and their states, or show one entry',

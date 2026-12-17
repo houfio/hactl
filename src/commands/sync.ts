@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { pullHelp } from '../cli/capabilities.ts';
+import { pullHelp, impactHelp } from '../cli/capabilities.ts';
 import { type HactlContext, printJson } from '../cli/context.ts';
 import { checkKindHelp } from '../cli/flags.ts';
 import { page, workflow } from '../cli/page.ts';
@@ -141,6 +141,7 @@ Prints JSON { kind, id, path, removeLocal, dryRun } with a workspace-relative pa
           'hactl sync push --dry-run',
           'hactl sync push',
           'hactl sync push automation evening --dry-run',
+          'hactl sync push helper input_boolean.guest --dry-run --references',
           'hactl sync push energy --dry-run'
         ],
         details: `Preview: a JSON array with kind, id, operation, diff, issues and validation "errors" where applicable. Includes unchanged items as noop only when they have issues or errors that could block a write. conflict marks stale items and takeovers even with --force; pending marks an entity to recheck. No HA, workspace or lock writes. An empty array can still mean a lock-only change.
@@ -149,7 +150,11 @@ ${ownership}
 
 Registry files describe the entire record: omitted fields are cleared. Rename entities in HA or with hactl apply entity, not entityId in a file. Sync never creates or deletes devices or entities. Missing locked files fail with config_error. Missing live records fail with not_found or conflict when locked. An earlier create can register a pending entity; if still absent at write time it fails.
 
-Without a target, preflight parses every file. Give one kind and ID (kind only for a singleton) to plan, write and checkpoint just that item. Only selected changes affect reference checks. Unpushed dependencies are not deployed automatically. Unrelated file edits and remote conflicts are ignored, but workspace and lock guards still apply. A missing selected locked file can delete that item. Check unchanged consumers first with hactl check --workspace --references.
+Without a target, preflight parses every file. Give one kind and ID (kind only for a singleton) to plan, write and checkpoint just that item. Only selected changes affect reference checks. Unpushed dependencies are not deployed automatically. Unrelated file edits and remote conflicts are ignored, but workspace and lock guards still apply. A missing selected locked file can delete that item.
+
+${impactHelp}
+
+Only deletion rows receive impact. One scan projects selected changes as if they succeeded. Unselected consumers use their deployed versions, even when fixed locally. In contrast, hactl check --workspace --references checks the whole workspace and can miss the consequences of a targeted deletion.
 
 Preflight validates selected automations and scripts and checks references against planned creates and deletes. Energy statistic IDs require Recorder metadata; price and capacity entities must exist or be provided by the plan. Invalid configs block writes. --allow-unknown-refs bypasses only missing references.
 
@@ -164,11 +169,14 @@ ${sensitive}`,
       })
     )
     .option('--dry-run', 'Print the planned operations without writing')
+    .option('--references', 'With --dry-run, inspect references surviving selected deletions')
     .option('--allow-unknown-refs', 'Write even when a referenced id does not exist')
     .option('--force', 'Accept known conflicts and takeovers across the entire batch')
     .argument('[kind]', kindHelp, parseKind)
     .argument('[id]', 'Exact workspace ID')
     .action(async (kind, id, flags) => {
+      if (flags.references && !flags.dryRun)
+        throw new UsageError('--references requires --dry-run');
       const target = kind ? { kind, id: targetId(syncKind(kind), id) } : undefined;
       if (target) checkTarget(target.kind, target.id);
       printJson(ctx, await syncPush(ctx, flags, target));

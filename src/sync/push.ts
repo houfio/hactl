@@ -13,6 +13,7 @@ import { requireSshTarget } from '../ha/ssh.ts';
 import { syncKind, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
+import { addImpact } from '../operations/impact.ts';
 import { candidates, type Target } from './candidates.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
 import { type SyncLock, lockEntryOf, locate } from './lock.ts';
@@ -24,6 +25,7 @@ export async function syncPush(
   context: ResourceEnv,
   flags: {
     readonly dryRun?: boolean;
+    readonly references?: boolean;
     readonly allowUnknownRefs?: boolean;
     readonly force?: boolean;
   },
@@ -44,7 +46,7 @@ export async function syncPush(
         const env: WriteEnv = { context, active, session };
         const plan = await planPush(env, ops, lock);
         if (flags.dryRun) {
-          const preview = await previewPush(env, plan);
+          const preview = await previewPush(env, plan, flags.references);
           // The plan can outlive a local edit while HA validates its blocks.
           // eslint-disable-next-line no-await-in-loop -- Bound concurrent tree reads.
           for (const op of ops) await checkLocal(op);
@@ -100,20 +102,25 @@ async function recheckLive(env: WriteEnv, step: Step, lock: SyncLock) {
       'Review hactl sync status and preview again. --force cannot bypass a stale plan.'
     );
 }
-async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan) {
-  const previews = [];
+async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan, references = false) {
+  const rows = [];
   for (const step of ordered) {
     if (step.type === 'unlock') continue;
     if (step.type === 'refresh' && !step.plan.issues.length && !step.plan.errors?.length) continue;
     // eslint-disable-next-line no-await-in-loop -- Preserve write order and first error.
     const preview = await previewPlan(env, step.plan);
-    previews.push({
-      ...preview,
-      ...(conflicts.includes(step) ? { conflict: true } : {}),
-      ...(step.type === 'deferred' ? { pending: true } : {})
+    rows.push({
+      plan: step.plan,
+      file: itemPath(step.op.kind, step.op.id),
+      preview: {
+        ...preview,
+        ...(conflicts.includes(step) ? { conflict: true } : {}),
+        ...(step.type === 'deferred' ? { pending: true } : {})
+      }
     });
   }
-  return previews;
+  if (references) await addImpact(env, rows);
+  return rows.map((row) => row.preview);
 }
 async function executePush(
   env: WriteEnv,

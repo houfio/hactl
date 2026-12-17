@@ -18,6 +18,7 @@ import {
 import { canApply, type Writable, type WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { readFileInput } from '../local/input.ts';
+import { addImpact } from '../operations/impact.ts';
 import { liveReferences, unknownRefs, type ReferenceLookup } from './refs.ts';
 import { configHash, formDiff } from './store.ts';
 import type {
@@ -30,6 +31,7 @@ import type {
 } from './types.ts';
 
 export interface WriteFlags {
+  readonly references?: boolean;
   readonly file?: string;
   readonly dir?: string;
   readonly delete?: boolean;
@@ -222,7 +224,9 @@ async function writeItem(
   const plan = await planApply(env, kind, remove, id, input, { live: current });
   const { live, operation } = plan;
   if (flags.dryRun === true) {
-    return previewPlan(env, plan);
+    const preview = await previewPlan(env, plan);
+    if (flags.references) await addImpact(env, [{ plan, preview }]);
+    return preview;
   }
   validatePlans([plan], flags.allowUnknownRefs);
   if (
@@ -299,6 +303,8 @@ export async function runWrite(
   id: string
 ) {
   const kind = writableKind(name);
+  if (flags.references && (!flags.dryRun || (!flags.delete && !kind.canRename)))
+    throw new UsageError('--references requires --dry-run and a deletion or rename-capable kind');
   const path = inputPath(kind, id, flags);
   kind.write.checkId(id);
   const input = path === undefined ? undefined : await readInput(context, kind, path);

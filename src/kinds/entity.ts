@@ -185,6 +185,8 @@ const searchItem = (texts: ReturnType<typeof areaTexts>) => (entry: Entity) => (
 });
 
 export const entity = defineKind({
+  canRename: true,
+  removedTargets: (id: string) => ({ targets: [{ kind: 'entity', id }], complete: true }),
   name: 'entity' as const,
   get: {
     brief: 'List entities with a state, or show one',

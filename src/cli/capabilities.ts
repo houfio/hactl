@@ -81,18 +81,24 @@ export function pullHelp(name: SyncKind) {
   };
 }
 
+export const impactHelp = `--dry-run --references adds impact for removals or ID changes. targets lists old {kind, id} identities. references lists surviving consumers by kind, id and path, with target and literal or template evidence. coverage reports projected documents, complete, unresolvedTemplates and skipped reasons. Unknown identities limit coverage. See hactl related --help for source limits.
+
+This extra deployed scan needs admin access and reads packages over configured SSH. Failed reads abort. No matches do not prove safety. Findings are advisory, separate from issues; no references are rewritten.`;
+
 export function deleteHelp({ name, write, get }: Writable) {
   return page({
     notice: `${write.usesSsh ? 'Requires SSH.' : 'Use an admin token.'} Without --dry-run this removes the item without confirmation.`,
-    examples: [`hactl delete ${name} ${write.exampleId} --dry-run`],
+    examples: [`hactl delete ${name} ${write.exampleId} --dry-run --references`],
     details: `${get.idBrief} from hactl get ${name}. ${write.deleteHelp ?? ''}
 
-Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.`,
+Preview returns operation, kind, id, live hash, diff and issues. Pass the hash to --if-hash to block a changed target with conflict. An unguarded missing item fails with not_found. Success returns operation, kind, id and verified: true after checking absence. No backup is kept.
+
+${impactHelp}`,
     recovery: `On conflict or an uncertain result, check hactl get ${name} before retrying. Preview again before using a new hash.`
   });
 }
 
-export function applyHelp({ name, write, singleton }: Applicable) {
+export function applyHelp({ name, write, singleton, canRename }: Applicable) {
   const { input, canCreate, exampleId } = write;
   const argument = input.type === 'dir' ? `--dir ./${exampleId}` : '--file item.yaml';
   const suffix = singleton ? '' : ` ${exampleId}`;
@@ -112,14 +118,14 @@ Write: operation, kind, id, verified and the resulting hash.`;
   return {
     brief: `Apply ${name}: ${canCreate ? 'create, ' : ''}update`,
     fullDescription: page({
-      examples: [example],
+      examples: [canRename ? `${example} --references` : example],
       notice:
         input.type === 'source'
           ? 'Requires SSH. Replaces the entire source file.'
           : write.usesSsh
             ? 'Requires SSH. A mirror removes omitted files.'
             : 'Use an admin token. Without --dry-run this changes Home Assistant.',
-      details,
+      details: canRename ? `${details}\n\n${impactHelp}` : details,
       recovery: `A stale --if-hash blocks changes with conflict. Inspect the current ${name}, reconcile edits and preview again before using a new hash.`,
       related: `See hactl apply --help for shared checks and failures.${write.canDelete ? ` For removal see hactl delete ${name} --help.` : ''}`
     })

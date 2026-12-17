@@ -71,6 +71,24 @@ automation:
     ['input_boolean.future', 'sensor.pending']
   );
 });
+test('removing a package drops its own consumers without predicting activated entities', async () => {
+  const { run, file } = await fixture();
+  await writeFile(
+    file,
+    `template:\n  - sensor:\n      - name: Synthetic\n        state: "{{ states(dynamic) }}"\n`
+  );
+  const preview = await run(['delete', 'package', 'heating', '--dry-run', '--references']);
+  assert.partialDeepStrictEqual(preview.json(), {
+    impact: {
+      targets: [],
+      coverage: {
+        complete: false,
+        unresolvedTemplates: 0,
+        skipped: [{ kind: 'package', reason: 'unresolved_identity' }]
+      }
+    }
+  });
+});
 test('strict workspace checks report package activation without claiming it ran', async () => {
   const { run, cwd } = await fixture();
   await mkdir(join(cwd, 'packages'));
