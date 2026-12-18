@@ -254,7 +254,7 @@ test('the executable exits 0 on Ctrl+C while following a log', { timeout: 20000 
       `read -r ignored || :\nprintf '%s\\n' '${token}'`
     )
   };
-  const created = await hactl(['context', 'set', 'test', '--url', url, '--install', 'haos'], {
+  const created = await hactl(['context', 'set', 'test', '--url', url], {
     home,
     env
   });

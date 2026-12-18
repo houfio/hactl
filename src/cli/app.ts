@@ -42,14 +42,14 @@ function rootHelp(root: CommandUnknownOpts) {
   const navigation = Object.values(workflow).map((group) =>
     [group, ...(groups.get(group) ?? [])].join('\n')
   );
-  return `hactl <command> [options] - Manage Home Assistant instances
+  return `hactl <command> [options] - Explore Home Assistant and manage configuration
 
-Connect Home Assistant OS (create a long-lived token in your HA profile first)
-  hactl context set home --url https://ha.example.com --install haos
+First connection (create a long-lived token in your HA profile first)
+  hactl context set home --url https://ha.example.com
   hactl context token-set home
-  hactl context use home
-  hactl context verify
-For containers, SSH and profile selection see hactl context --help.
+  hactl overview
+The first profile becomes the global choice. Test with hactl context verify.
+For SSH and profile selection see hactl context --help.
 
 ${navigation.join('\n\n')}
 

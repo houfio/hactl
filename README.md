@@ -1,10 +1,9 @@
 # hactl
 
-A Home Assistant CLI for people and coding agents. Find entities, inspect what
-happened, preview a service call, or manage configuration in Git.
+**Home Assistant from your terminal.**
 
-**Start with `hactl --help`.** Add `--help` to any command for examples,
-permissions, output fields and side effects.
+Find out what turned on a light, trace the automations that use it, and review
+configuration changes in Git without giving up the Home Assistant UI.
 
 ## Install
 
@@ -18,55 +17,61 @@ With Node.js 26+, you can instead install or update with `npm install -g hactl@l
 
 ## Connect
 
-Create a long-lived access token in your Home Assistant profile. Give the
-connection a name, replace the example URL and paste the token when prompted:
+In your Home Assistant profile, open **Security** and create a long-lived
+access token. Replace the URL below and paste the token at the hidden prompt:
 
 ```sh
-hactl context set home --url https://ha.example.com --install haos
+hactl context set home --url https://ha.example.com
 hactl context token-set home
-hactl context use home
-hactl context verify
 hactl overview
 ```
 
-For Home Assistant Container, use `--install docker --container homeassistant`
-with your container name. Tokens go in the OS keychain. Linux needs a running
-Secret Service and `secret-tool`. See `hactl context --help` for multiple instances and SSH.
+The first profile becomes your global choice. Tokens go in the OS keychain.
+Linux needs a running Secret Service and `secret-tool`. See `hactl context --help`
+for multiple instances, SSH and updating older profiles.
 
-## Try it
+## Investigate a light
 
-Find a light, then replace `light.kitchen` with its ID to preview a service
-call without turning it on:
+Find a light, then use its ID to see recent activity and what references it:
 
 ```sh
-hactl get entity --domain light --limit 5
-hactl call light.turn_on --entity light.kitchen --dry-run
+hactl search kitchen --kind entity
+hactl logbook --entity light.kitchen
+hactl related entity light.kitchen --references
 ```
 
-For configuration changes, **export first**. `apply` and `sync push` replace
-managed settings, so omitted fields reset. Review the `--dry-run` preview
-before writing.
+## Review an automation in Git
 
-## Find the right command
+In a Git repository, pull one UI-managed automation using its `id` in place
+of `evening`. This requires an admin token.
+Review the exported files for secrets before committing the original version.
 
-| I want to...                     | Start here              |
-| -------------------------------- | ----------------------- |
-| Understand my installation       | `hactl overview --help` |
-| Find resources and configuration | `hactl search --help`   |
-| List and inspect resources       | `hactl get --help`      |
-| Investigate dependencies         | `hactl related --help`  |
-| Explore history and statistics   | `hactl history --help`  |
-| Validate deployed configuration  | `hactl check --help`    |
-| Preview configuration changes    | `hactl apply --help`    |
-| Manage configuration in Git      | `hactl sync --help`     |
+```sh
+hactl get automation
+hactl sync pull automation evening
+```
 
-## Scripts and agents
+Edit `automations/evening.yaml`, then compare your edit with the original
+and preview what would change on the active instance:
 
-For headless runs, set `HACTL_CONTEXT` to a saved connection and inject
-`HACTL_TOKEN` from your secret store. Check `hactl context list` before writing.
+```sh
+git diff -- automations/evening.yaml
+hactl sync push automation evening --dry-run
+```
 
-Most commands print JSON. Check the exit status and read errors from stderr.
-See `hactl --errors` for the error reference. Only the active token is
-redacted, so review exports before sharing or committing them.
+Check `hactl context list` before removing `--dry-run`. A push replaces
+managed settings, so omitted fields reset. If someone edited the same
+automation in Home Assistant, hactl reports the conflict instead of overwriting it.
+
+## Coding agents
+
+An agent with terminal access can start with the same CLI. Try asking:
+
+> Use `hactl --help` to investigate why the kitchen light came on last night.
+> Show me the evidence without changing anything.
+
+Add `--help` to any command for examples, permissions, output and side effects.
+Most commands print JSON. See `hactl --help` for headless setup and `hactl --errors`
+for recovery steps.
 
 [Run a local Home Assistant for development](scripts/README.md)

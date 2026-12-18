@@ -7,18 +7,18 @@ Define how users select and verify Home Assistant connections, store credentials
 ## Requirements
 
 ### Requirement: Context shape
-A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS base `url` without a query, fragment or credentials, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. The URL scheme is case-insensitive and a path prefix is allowed. It MAY have `ssh`, an SSH target. A context without `ssh` has no SSH access. There are no defaults.
+A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$` and an HTTP or HTTPS base `url` without a query, fragment or credentials. The URL scheme is case-insensitive and a path prefix is allowed. Optional `ssh` SHALL contain a nonempty `target` and `install` (`haos` or `docker`), with a nonempty `container` required only for Docker and forbidden otherwise. A context without `ssh` has no SSH access. There are no defaults.
 
-#### Scenario: haos
-- **GIVEN** a context `{ "name": "home-a", "url": "https://a.example", "install": { "type": "haos" } }`
+#### Scenario: API only
+- **GIVEN** a context `{ "name": "home-a", "url": "https://a.example" }`
 - **THEN** it is valid and has no SSH access
 
 #### Scenario: url without a scheme
-- **WHEN** running `hactl context set home-a --url a.example:8123 --install haos`
+- **WHEN** running `hactl context set home-a --url a.example:8123`
 - **THEN** it fails naming `url`, and nothing is written
 
 #### Scenario: docker without a container
-- **GIVEN** a context in `contexts.json` with `install` `{ "type": "docker" }`
+- **GIVEN** a context in `contexts.json` with `ssh` `{ "target": "host", "install": "docker" }`
 - **WHEN** any command reads it
 - **THEN** it fails with `config_error` naming the file and `container`
 
@@ -28,7 +28,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** it fails with `config_error` naming the file and `components`
 
 #### Scenario: Setting a URL with a password
-- **WHEN** running `hactl context set home-b --url https://u:hunter2@b.example --install haos`
+- **WHEN** running `hactl context set home-b --url https://u:hunter2@b.example`
 - **THEN** it fails with `usage_error` not containing `hunter2`, and nothing is written
 
 #### Scenario: Stored URL with a password
@@ -37,28 +37,34 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, an HTTP or HTTPS 
 - **THEN** it fails with `config_error` naming the file and `url`, without the password
 
 ### Requirement: Create or update a context
-`hactl context set <name>` SHALL create the context (requiring `--url` and `--install`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional and `--no-ssh` removes it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
+`hactl context set <name>` SHALL require `--url` on creation, update only supplied fields, validate before saving and print the entry. Adding `--ssh` requires `--install`; changing to `haos` drops the container. `--no-ssh` removes all SSH settings and conflicts with all SSH options. With no profiles and no global settings file, creation SHALL select the profile globally. Otherwise selection SHALL remain unchanged.
 
-#### Scenario: Create
+#### Scenario: First connection
+- **GIVEN** no profiles or settings
+- **WHEN** running `hactl context set home-a --url https://a.example`
+- **THEN** `home-a` becomes the global choice and its entry reports that selection
+
+#### Scenario: Create another profile
+- **GIVEN** `home-a` is selected globally
 - **WHEN** running `hactl context set home-b --url https://b.example --install docker --container ha --ssh user@server`
-- **THEN** `home-b` is saved with `install` `{ "type": "docker", "container": "ha" }` and `ssh` `user@server`, its entry is printed, and the selected context is unchanged
+- **THEN** `home-b` is saved with `ssh` `{ "target": "user@server", "install": "docker", "container": "ha" }`, its entry is printed, and the selected context is unchanged
 
 #### Scenario: Partial update
-- **GIVEN** `home-b` exists
+- **GIVEN** `home-b` has SSH configured
 - **WHEN** running `hactl context set home-b --ssh user@other`
-- **THEN** only `ssh` changes
+- **THEN** only `ssh.target` changes
 
 #### Scenario: Switch to haos
 - **GIVEN** `home-b` is `docker` with container `ha`
 - **WHEN** running `hactl context set home-b --install haos`
-- **THEN** `home-b` is saved with `install` `{ "type": "haos" }`
+- **THEN** `home-b` keeps its SSH target with `ssh.install` set to `haos` and no container
 
 #### Scenario: Component allowlist
 - **WHEN** running `hactl context set home-b --component my_integration`
 - **THEN** it fails with `usage_error`, as contexts have no component allowlist, and nothing is written
 
 #### Scenario: Invalid input
-- **WHEN** the name is invalid, `--url` or `--install` is missing on create, `--container` is missing for `docker`, or `--container` is given for `haos`
+- **WHEN** the name is invalid, `--url` is missing on create, SSH settings lack a target or installation type, `--container` is missing for `docker`, or `--container` is given for `haos`
 - **THEN** it fails with `usage_error` naming the problem, and nothing is written
 
 #### Scenario: Remove SSH access
@@ -154,7 +160,7 @@ Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKE
 - **THEN** it fails with `unauthorized` and makes no WebSocket or SSH call
 
 ### Requirement: Verify checks
-Verify SHALL request `/api/config`, failing with `install_mismatch` when HA's `hassio` component contradicts the context's install type, then authenticate a WebSocket. With `ssh`, it SHALL then log in (`ssh_failed`), check a `docker` container runs (`container_not_running`) and read `/config/.HA_VERSION` on the host or in the container (`config_dir_missing`). It SHALL print `{ http, websocket }` booleans, adding `ssh` when configured.
+Verify SHALL request `/api/config`, failing with `install_mismatch` when HA's `hassio` component contradicts a configured `ssh.install`, then authenticate a WebSocket. With `ssh`, it SHALL then log in (`ssh_failed`), check a `docker` container runs (`container_not_running`) and read `/config/.HA_VERSION` on the host or in the container (`config_dir_missing`). It SHALL print `{ http, websocket }` booleans, adding `ssh` when configured.
 
 #### Scenario: All checks pass
 - **GIVEN** a working `haos` context with `ssh` is active
@@ -162,7 +168,7 @@ Verify SHALL request `/api/config`, failing with `install_mismatch` when HA's `h
 - **THEN** it prints `{ "http": true, "websocket": true, "ssh": true }`
 
 #### Scenario: docker context on a HAOS host
-- **GIVEN** the active context has `install` `docker` and HA reports the `hassio` component
+- **GIVEN** the active context has `ssh.install` `docker` and HA reports the `hassio` component
 - **WHEN** running `hactl context verify`
 - **THEN** it fails with `install_mismatch`, hinting `hactl context set <name> --install haos`
 
@@ -309,7 +315,7 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 - **THEN** it contains both `context: home-b` and the original `workspace: ./ha`, without creating a workspace or editing any parent file
 
 ### Requirement: Context entries
-A context entry SHALL be `{ name, url, install, ssh, token, active }` with `url` without a trailing slash and absent values left out. `token` SHALL be `env` when `HACTL_TOKEN` applies, else `set`, `missing`, or `unknown` without a keychain, and determining it never fails. `active` SHALL appear only on the active context, holding its `source` (`env`, `project` or `global`) and, for files, the `path`.
+A context entry SHALL be `{ name, url, ssh, token, active }` with `url` without a trailing slash and absent values left out. `token` SHALL be `env` when `HACTL_TOKEN` applies, else `set`, `missing`, or `unknown` without a keychain, and determining it never fails. `active` SHALL appear only on the active context, holding its `source` (`env`, `project` or `global`) and, for files, the `path`.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
@@ -416,12 +422,12 @@ A DNS, connection or TLS failure, a refused redirect (hinting to configure the f
 - **THEN** it fails with `ha_error` naming the request, `HTTP 400` and HA's message
 
 ### Requirement: SSH access
-A command that needs SSH SHALL fail with `ssh_not_configured` before any network call when the context has no `ssh`, hinting `hactl context set <name> --ssh <target>`. SSH SHALL run in batch mode with strict host-key checking and a 10-second connect timeout, never prompting, with remote arguments quoted. A connection or login failure, or a missing `ssh` binary, SHALL fail with `ssh_failed` naming the target; for an unknown or changed host key the hint SHALL say to verify it with `ssh <target>`.
+Commands requiring SSH without a configured target SHALL fail before connecting with `ssh_not_configured` and hint how to configure HAOS or Docker. SSH SHALL use batch mode, strict host-key checking, a 10-second connect timeout and quoted remote arguments, never prompting. A connection or login failure or missing `ssh` binary SHALL fail with `ssh_failed` naming the target. For unknown or changed host keys the hint SHALL say to verify with `ssh <target>`.
 
 #### Scenario: No SSH target
 - **GIVEN** `home-c` has no `ssh`
 - **WHEN** a command that needs SSH runs against `home-c`
-- **THEN** it fails with `ssh_not_configured`, and the hint names `hactl context set home-c --ssh <target>`
+- **THEN** it fails with `ssh_not_configured`, and the hint names `hactl context set home-c --ssh <target> --install haos`
 
 #### Scenario: Unknown host key
 - **GIVEN** the SSH target's host key is not in `known_hosts`

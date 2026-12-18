@@ -6,7 +6,7 @@ import { tokenScrubbedOutput, type HactlContext } from '../src/cli/context.ts';
 import { sha256 } from '../src/core/util.ts';
 import type { ToolResult } from '../src/ha/run.ts';
 import type { Connect } from '../src/ha/socket.ts';
-import type { SshRunner } from '../src/ha/ssh.ts';
+import type { ConfigScope, SshRunner } from '../src/ha/ssh.ts';
 import type { HttpStream } from '../src/ha/stream.ts';
 import { tarBytes } from '../src/ha/tar.ts';
 import type { Keychain } from '../src/local/keychain/index.ts';
@@ -844,8 +844,7 @@ export interface Setup {
 interface SetupOptions {
   /** Full context list; the single-context fields are ignored when given. */
   readonly contexts?: readonly Record<string, unknown>[];
-  readonly ssh?: string | undefined;
-  readonly install?: { type: string; container?: string };
+  readonly ssh?: ConfigScope;
   readonly name?: string;
   readonly url?: string;
   /** Set to also configure a project selection file in the workspace dir. */
@@ -861,8 +860,7 @@ export async function setup(options: SetupOptions = {}): Promise<Setup> {
   const context = {
     name,
     url: options.url ?? 'https://ha.example',
-    install: options.install ?? { type: 'haos' },
-    ...(options.ssh === undefined ? {} : { ssh: options.ssh })
+    ssh: options.ssh
   };
   const contexts = options.contexts ?? [context];
   await writeFile(join(folder, 'contexts.json'), JSON.stringify({ contexts }));

@@ -1,7 +1,7 @@
 {
   "name": "hactl",
   "version": "0.22.0",
-  "description": "Manage Home Assistant instances from the command line",
+  "description": "Home Assistant CLI for people and coding agents. Investigate activity and manage configuration in Git.",
   "license": "MIT",
   "repository": {
     "type": "git",

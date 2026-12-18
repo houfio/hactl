@@ -13,9 +13,7 @@ interface ActiveState {
 interface ContextEntry {
   readonly name: string;
   readonly url: string;
-  readonly install: ContextDefinition['install'];
-  readonly ssh?: string;
-  readonly components?: readonly string[];
+  readonly ssh?: ContextDefinition['ssh'];
   readonly token: TokenState;
   readonly active?: ActiveState;
 }
@@ -44,7 +42,6 @@ export function contextEntry(
   return {
     name: definition.name,
     url: baseUrl(definition),
-    install: definition.install,
     ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
     token: state.token,
     ...(selection?.name === definition.name

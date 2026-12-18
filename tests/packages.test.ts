@@ -4,16 +4,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { sha256 } from '../src/core/util.ts';
 import { runTool } from '../src/ha/run.ts';
+import type { ConfigScope } from '../src/ha/ssh.ts';
 import { setup, tempDir, tree } from './helpers.ts';
 
 const include = 'homeassistant:\n  packages: !include_dir_named packages\n';
 const source = '# Kitchen\r\ninput_boolean:\r\n  guest:\r\n    name: !secret guest_name';
 
-async function fixture(
-  install: { type: string; container?: string } = { type: 'haos' },
-  config?: string
-) {
-  const env = await setup({ ssh: 'lab', install });
+async function fixture(ssh: ConfigScope = { target: 'lab', install: 'haos' }, config?: string) {
+  const env = await setup({ ssh });
   const root = await tree(
     config === undefined
       ? { 'configuration.yaml': include, 'packages/heating.yaml': source }
@@ -258,8 +256,13 @@ test('init refuses conflicting layouts and late edits', async () => {
 
 test('package discovery resolves the config directory over SSH without opening HA', async () => {
   await Promise.all(
-    [{ type: 'haos' }, { type: 'docker', container: 'core' }].map(async (install) => {
-      const { run, ha, calls } = await fixture(install);
+    (
+      [
+        { target: 'lab', install: 'haos' },
+        { target: 'lab', install: 'docker', container: 'core' }
+      ] as const
+    ).map(async (scope) => {
+      const { run, ha, calls } = await fixture(scope);
       const list = await run(['get', 'package']);
       assert.equal(list.stderr, '');
       assert.deepEqual(JSON.parse(list.stdout), [{ id: 'heating' }]);
@@ -272,7 +275,7 @@ test('package discovery resolves the config directory over SSH without opening H
       });
       assert.ok(
         calls.every((c) =>
-          c.startsWith(install.type === 'docker' ? "docker exec -i 'core' sh -c " : 'sh -c ')
+          c.startsWith(scope.install === 'docker' ? "docker exec -i 'core' sh -c " : 'sh -c ')
         )
       );
       assert.deepEqual(ha.urls, []);
@@ -360,7 +363,7 @@ test('package source is byte-exact; previews are metadata only and never stage f
 });
 
 test('package syntax errors and export misuse are offline and do not echo source', async () => {
-  const { run, ha, ssh } = await setup({ ssh: 'lab' });
+  const { run, ha, ssh } = await setup({ ssh: { target: 'lab', install: 'haos' } });
   await Promise.all(
     [
       'bad: [',

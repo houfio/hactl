@@ -24,7 +24,7 @@ async function setup(context?: Partial<ContextDefinition>) {
   await writeFile(
     join(folder, 'contexts.json'),
     JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', install: { type: 'haos' }, ...context }]
+      contexts: [{ name: 'home', url: 'https://ha.example', ...context }]
     })
   );
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));
@@ -52,7 +52,7 @@ test('the active token inside a streamed log line shows as REDACTED', async () =
 });
 
 test('a pulled component file holds REDACTED where the active token appears', async () => {
-  const { home, keychain, ha } = await setup({ install: { type: 'haos' }, ssh: 'lex@host' });
+  const { home, keychain, ha } = await setup({ ssh: { target: 'lex@host', install: 'haos' } });
   const content = `token is ${token}`;
   const digest = createHash('sha256').update(content).digest('hex');
   const ssh = new FakeSsh();

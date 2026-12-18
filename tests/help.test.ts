@@ -302,7 +302,12 @@ test('short root help points to the complete offline error reference', async () 
     for (const command of commands)
       assert.ok(group.includes(`  ${command} `), `${command} belongs in ${label}`);
   }
-  assert.match(stdout.split('\n').slice(0, 24).join('\n'), /hactl context verify/);
+  const intro = stdout.split('\n').slice(0, 24).join('\n');
+  assert.match(
+    intro,
+    /hactl context set home --url \S+\n  hactl context token-set home\n  hactl overview/
+  );
+  assert.match(intro, /hactl context verify/);
   for (const key of [
     '--errors',
     '--version',

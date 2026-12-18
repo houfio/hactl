@@ -13,7 +13,7 @@ import {
   UnreachableError
 } from '../src/core/errors.ts';
 import { getConfig, getJson, haReader } from '../src/ha/http.ts';
-import { createSshRunner, requireSshTarget, runRemote, shellQuote } from '../src/ha/ssh.ts';
+import { createSshRunner, configScope, runRemote, shellQuote } from '../src/ha/ssh.ts';
 import { openHa } from '../src/ha/websocket.ts';
 import type { ActiveContext } from '../src/local/active.ts';
 import type { ContextDefinition } from '../src/local/contexts.ts';
@@ -58,8 +58,7 @@ test('inspection shares pending reads but not filters, failures across inspectio
 });
 const context = (url = 'https://ha.example/'): ContextDefinition => ({
   name: 'home-b',
-  url,
-  install: { type: 'haos' }
+  url
 });
 const active = (url?: string, source: ActiveContext['source'] = 'keychain'): ActiveContext => ({
   context: context(url),
@@ -394,10 +393,9 @@ test('shellQuote survives spaces and single quotes in a remote shell', async () 
 test('a context without ssh fails with ssh_not_configured', () => {
   assert.throws(
     () =>
-      requireSshTarget({
+      configScope({
         name: 'home-c',
-        url: 'https://x',
-        install: { type: 'docker', container: 'h' }
+        url: 'https://x'
       }),
     (error: unknown) => {
       assert.ok(error instanceof SshNotConfiguredError);
@@ -478,14 +476,13 @@ const withoutHassio = {
 };
 
 const contexts = [
-  { name: 'home-a', url: 'https://a.example', install: { type: 'haos' }, ssh: 'root@a.example' },
+  { name: 'home-a', url: 'https://a.example', ssh: { target: 'root@a.example', install: 'haos' } },
   {
     name: 'home-b',
     url: 'https://b.example',
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@server'
+    ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
   },
-  { name: 'home-c', url: 'https://c.example', install: { type: 'haos' } }
+  { name: 'home-c', url: 'https://c.example' }
 ];
 
 async function verifySetup(options: { active?: string; config?: unknown } = {}) {
@@ -528,6 +525,14 @@ test('a missing token fails with token_missing before any request or SSH call', 
   keychain.tokens.delete('home-b');
   assertFails(await run('home-b'), 'token_missing');
   assert.equal(fetch.requests.length, 0);
+  assert.equal(ssh.calls.length, 0);
+});
+
+test('API-only verification works without a Supervisor or SSH', async () => {
+  const { run, ssh } = await verifySetup({ config: withoutHassio });
+  const result = await run('home-c');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), { http: true, websocket: true });
   assert.equal(ssh.calls.length, 0);
 });
 

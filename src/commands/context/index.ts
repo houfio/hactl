@@ -17,13 +17,19 @@ export function addContextCommand(parent: Command, ctx: HactlContext) {
         examples: ['hactl context list', 'hactl context verify'],
         details: `A context is a saved connection. Check selection with hactl context list.
 
-Set up Home Assistant OS
-  hactl context set home --url https://ha.example.com --install haos
+First connection (Home Assistant OS or Container)
+  hactl context set home --url https://ha.example.com
   hactl context token-set home
-  hactl context use home
-  hactl context verify
-For Container use --install docker --container <name>. Optional SSH needs a
-known host key, noninteractive login and /config access in the app or container.
+  hactl overview
+Create a long-lived access token in your HA profile for the hidden prompt.
+The first profile becomes the global choice on a fresh setup. Switch later
+with hactl context use <name>. Test the active profile with hactl context verify.
+
+Optional SSH for packages and custom components
+  hactl context set home --ssh user@host --install haos
+  hactl context set home --ssh user@host --install docker --container ha
+Use a known host key, noninteractive login and /config access in the app or
+container. API-only profiles need neither SSH nor installation details.
 
 Selection (first match wins)
   1. Non-empty HACTL_CONTEXT
@@ -44,8 +50,11 @@ Headless use
   unset. A token without a context fails with usage_error when authentication
   is required. Protect the environment; hactl strips the token from child tools.
 
-JSON profiles include name, url, install (type and Docker container), optional
-ssh and token status. See hactl context list --help for active selection fields.`
+JSON profiles include name, url, optional ssh and token status. See hactl
+context list --help for active selection fields. For older contexts.json files,
+remove top-level install from each profile. If ssh was a string, replace it with
+{"target":"user@host","install":"haos"} or
+{"target":"user@host","install":"docker","container":"ha"} using your values.`
       })
     );
   addContextListCommand(group, ctx);

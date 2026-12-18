@@ -13,7 +13,7 @@ async function layout() {
   const root = join(repo, 'ha');
   const sibling = join(repo, 'tools');
   await Promise.all([mkdir(root), mkdir(sibling), project(repo, 'ha')]);
-  const env = await setup({ ssh: 'test@host', install: { type: 'docker', container: 'ha' } });
+  const env = await setup({ ssh: { target: 'test@host', install: 'docker', container: 'ha' } });
   const sync = (cwd: string, ...args: string[]) => env.run(['sync', ...args], undefined, { cwd });
   return { ...env, repo, root, sibling, sync };
 }

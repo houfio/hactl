@@ -7,33 +7,30 @@ import { FakeKeychain } from './helpers.ts';
 test('the entry drops a trailing slash from the url and leaves out an absent ssh', () => {
   assert.deepEqual(
     contextEntry(
-      { name: 'home-c', url: 'https://c.example//', install: { type: 'haos' } },
+      { name: 'home-c', url: 'https://c.example//' },
       { token: 'missing', selection: undefined }
     ),
     {
       name: 'home-c',
       url: 'https://c.example',
-      install: { type: 'haos' },
       token: 'missing'
     }
   );
 });
 
-test('the entry keeps the install object and ssh as stored', () => {
+test('the entry keeps SSH settings as stored', () => {
   const entry = contextEntry(
     {
       name: 'home-b',
       url: 'https://b.example/',
-      install: { type: 'docker', container: 'ha' },
-      ssh: 'lex@server'
+      ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
     },
     { token: 'set', selection: { name: 'home-b', source: 'project', path: '/p/.hactl.json' } }
   );
   assert.deepEqual(entry, {
     name: 'home-b',
     url: 'https://b.example',
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@server',
+    ssh: { target: 'lex@server', install: 'docker', container: 'ha' },
     token: 'set',
     active: { source: 'project', path: '/p/.hactl.json' }
   });

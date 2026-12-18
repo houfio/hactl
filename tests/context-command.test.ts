@@ -11,14 +11,13 @@ const storedContexts = async (home: string) =>
   ((await readJson(join(folderOf(home), 'contexts.json'))) as { contexts: unknown[] }).contexts;
 const noKeychain = async () => createKeychain('linux', { PATH: await tempDir() });
 
-/** A home whose contexts.json defines `names` as haos contexts at https://<name>.example. */
+/** A home whose contexts.json defines `names` as contexts at https://<name>.example. */
 async function withContexts(...names: string[]) {
   const home = await tempDir();
   await mkdir(folderOf(home), { recursive: true });
   const contexts = names.map((name) => ({
     name,
-    url: `https://${name}.example`,
-    install: { type: 'haos' }
+    url: `https://${name}.example`
   }));
   await writeFile(join(folderOf(home), 'contexts.json'), JSON.stringify({ contexts }));
   return { home, keychain: new FakeKeychain() };
@@ -38,7 +37,7 @@ const dockerB = [
   'lex@server'
 ];
 
-test('context set creates a context, prints its entry and does not switch to it', async () => {
+test('context set selects the first profile globally and reports it', async () => {
   const home = await tempDir();
   const result = await hactl(dockerB, { home });
   assert.equal(result.exitCode, 0, result.stderr);
@@ -46,19 +45,18 @@ test('context set creates a context, prints its entry and does not switch to it'
     {
       name: 'home-b',
       url: 'https://b.example/',
-      install: { type: 'docker', container: 'ha' },
-      ssh: 'lex@server'
+      ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
     }
   ]);
   assert.deepEqual(result.json(), {
     name: 'home-b',
     url: 'https://b.example',
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@server',
+    ssh: { target: 'lex@server', install: 'docker', container: 'ha' },
+    active: { source: 'global', path: join(folderOf(home), 'config.json') },
     token: 'missing'
   });
   assert.match(result.stderr, /^hint: .*hactl context token-set home-b/);
-  await assert.rejects(readFile(join(folderOf(home), 'config.json')), /ENOENT/);
+  assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-b' });
 });
 
 test('context use --project does not write when global settings are invalid', async () => {
@@ -72,25 +70,23 @@ test('context use --project does not write when global settings are invalid', as
 
 test('context set saves a context without ssh', async () => {
   const home = await tempDir();
-  const result = await hactl(
-    [
-      'context',
-      'set',
-      'home-c',
-      '--url',
-      'https://c.example',
-      '--install',
-      'docker',
-      '--container',
-      'ha'
-    ],
-    { home }
-  );
+  const result = await hactl(['context', 'set', 'home-c', '--url', 'https://c.example'], { home });
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(await storedContexts(home), [
-    { name: 'home-c', url: 'https://c.example', install: { type: 'docker', container: 'ha' } }
-  ]);
+  assert.deepEqual(await storedContexts(home), [{ name: 'home-c', url: 'https://c.example' }]);
   assert.equal('ssh' in (result.json() as object), false);
+});
+
+test('first setup respects overrides and does not reselect after deletion', async () => {
+  const home = await tempDir();
+  const created = await hactl(dockerB, { home, env: { HACTL_CONTEXT: 'other' } });
+  assert.equal(created.exitCode, 0, created.stderr);
+  assert.equal('active' in (created.json() as object), false);
+  const path = join(folderOf(home), 'config.json');
+  assert.deepEqual(await readJson(path), { context: 'home-b' });
+  assert.equal((await hactl(['context', 'delete', 'home-b'], { home })).exitCode, 0);
+  const next = await hactl(['context', 'set', 'other', '--url', 'https://other.example'], { home });
+  assert.equal(next.exitCode, 0, next.stderr);
+  assert.deepEqual(await readJson(path), {});
 });
 
 test('context set updates only the given fields', async () => {
@@ -104,8 +100,7 @@ test('context set updates only the given fields', async () => {
     {
       name: 'home-b',
       url: 'https://b.example/',
-      install: { type: 'docker', container: 'ha' },
-      ssh: 'lex@other'
+      ssh: { target: 'lex@other', install: 'docker', container: 'ha' }
     }
   ]);
   assert.equal(
@@ -115,8 +110,7 @@ test('context set updates only the given fields', async () => {
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
     url: 'https://b.example/',
-    install: { type: 'docker', container: 'ha2' },
-    ssh: 'lex@other'
+    ssh: { target: 'lex@other', install: 'docker', container: 'ha2' }
   });
 });
 
@@ -128,8 +122,7 @@ test('context set --install haos drops the container', async () => {
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
     url: 'https://b.example/',
-    install: { type: 'haos' },
-    ssh: 'lex@server'
+    ssh: { target: 'lex@server', install: 'haos' }
   });
 });
 
@@ -140,8 +133,7 @@ test('context set --no-ssh removes ssh and keeps the other fields', async () => 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
-    url: 'https://b.example/',
-    install: { type: 'docker', container: 'ha' }
+    url: 'https://b.example/'
   });
 });
 
@@ -150,7 +142,7 @@ test('context set --no-ssh with --ssh fails with usage_error and writes nothing'
   await hactl(dockerB, { home });
   const before = await readFile(join(folderOf(home), 'contexts.json'), 'utf8');
   const result = await hactl(['context', 'set', 'home-b', '--no-ssh', '--ssh', 'x@y'], { home });
-  assert.match(result.stderr, /^usage_error: --ssh and --no-ssh/);
+  assert.match(result.stderr, /^usage_error: --no-ssh/);
   assert.equal(await readFile(join(folderOf(home), 'contexts.json'), 'utf8'), before);
 });
 
@@ -174,19 +166,40 @@ for (const [label, args, pattern] of [
     ['context', 'set', 'Home_B', '--url', 'https://x', '--install', 'haos'],
     /invalid context name/
   ],
-  ['--install missing on create', ['context', 'set', 'new-one', '--url', 'https://x'], /--install/],
+  [
+    '--install missing for SSH',
+    ['context', 'set', 'new-one', '--url', 'https://x', '--ssh', 'host'],
+    /--install/
+  ],
+  [
+    '--install without SSH',
+    ['context', 'set', 'new-one', '--url', 'https://x', '--install', 'haos'],
+    /--ssh/
+  ],
   ['--url missing on create', ['context', 'set', 'new-one', '--install', 'haos'], /--url/],
   [
     '--container missing for docker',
-    ['context', 'set', 'd', '--url', 'https://x', '--install', 'docker'],
+    ['context', 'set', 'd', '--url', 'https://x', '--ssh', 'host', '--install', 'docker'],
     /docker contexts require --container/
   ],
   [
     '--container on haos',
-    ['context', 'set', 'h', '--url', 'https://x', '--install', 'haos', '--container', 'c'],
+    [
+      'context',
+      'set',
+      'h',
+      '--url',
+      'https://x',
+      '--ssh',
+      'host',
+      '--install',
+      'haos',
+      '--container',
+      'c'
+    ],
     /--container only applies to docker/
   ],
-  ['an invalid url', ['context', 'set', 'h', '--url', 'nope', '--install', 'haos'], /url/]
+  ['an invalid url', ['context', 'set', 'h', '--url', 'nope'], /url/]
 ] as const) {
   test(`context set fails with usage_error for ${label}, writing nothing`, async () => {
     const home = await tempDir();
@@ -209,13 +222,11 @@ test('context list prints every entry and marks only the active one', async () =
     {
       name: 'home-a',
       url: 'https://home-a.example',
-      install: { type: 'haos' },
       token: 'missing'
     },
     {
       name: 'home-b',
       url: 'https://home-b.example',
-      install: { type: 'haos' },
       token: 'set',
       active: { source: 'global', path: join(folderOf(home), 'config.json') }
     }
@@ -335,7 +346,6 @@ test('context delete removes the context, token and selection, printing the entr
   assert.deepEqual(result.json(), {
     name: 'home-a',
     url: 'https://home-a.example',
-    install: { type: 'haos' },
     token: 'set',
     active: { source: 'global', path: join(folderOf(home), 'config.json') }
   });
@@ -359,7 +369,6 @@ test('context delete with an environment token deletes the stored token and prin
   assert.deepEqual(result.json(), {
     name: 'home-b',
     url: 'https://home-b.example',
-    install: { type: 'haos' },
     token: 'env',
     active: { source: 'env' }
   });

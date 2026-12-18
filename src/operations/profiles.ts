@@ -15,6 +15,7 @@ import { configFolder } from '../local/paths.ts';
 import { Secret } from '../local/secret.ts';
 import {
   clearGlobalContext,
+  hasGlobalSettings,
   loadSelection,
   selectionSource,
   setGlobalContext,
@@ -30,24 +31,34 @@ export interface SetFlags {
   readonly noSsh?: boolean;
 }
 
-function buildInstall(
-  flags: SetFlags,
-  existing: ContextDefinition | undefined
-): ContextDefinition['install'] {
-  const kind = flags.install ?? existing?.install.type;
-  if (kind === 'haos') {
+function buildSsh(flags: SetFlags, existing: ContextDefinition['ssh']): ContextDefinition['ssh'] {
+  if (flags.noSsh) {
+    if (flags.ssh !== undefined || flags.install !== undefined || flags.container !== undefined) {
+      throw new UsageError('--no-ssh cannot be combined with --ssh, --install or --container');
+    }
+    return undefined;
+  }
+  const target = flags.ssh ?? existing?.target;
+  const install = flags.install ?? existing?.install;
+  if (target === undefined) {
+    if (install !== undefined || flags.container !== undefined) {
+      throw new UsageError('--install and --container require an SSH target (--ssh)');
+    }
+    return undefined;
+  }
+  if (install === undefined) throw new UsageError('adding --ssh requires --install haos or docker');
+  if (install === 'haos') {
     if (flags.container !== undefined) {
       throw new UsageError('--container only applies to docker contexts');
     }
-    return { type: 'haos' };
+    return { target, install };
   }
   const container =
-    flags.container ??
-    (existing?.install.type === 'docker' ? existing.install.container : undefined);
+    flags.container ?? (existing?.install === 'docker' ? existing.container : undefined);
   if (container === undefined) {
     throw new UsageError('docker contexts require --container');
   }
-  return { type: 'docker', container };
+  return { target, install, container };
 }
 
 export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string) {
@@ -55,31 +66,23 @@ export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string
   const contexts = await loadContexts(folder);
   const existing = findContext(contexts, name);
 
-  if (existing === undefined) {
-    const missing = [
-      flags.url === undefined ? '--url' : undefined,
-      flags.install === undefined ? '--install' : undefined
-    ].filter((flag) => flag !== undefined);
-    if (missing.length > 0) {
-      throw new UsageError(`creating context "${name}" requires ${missing.join(' and ')}`);
-    }
-  }
-  if (flags.noSsh === true && flags.ssh !== undefined) {
-    throw new UsageError('--ssh and --no-ssh cannot be combined');
+  if (!existing && flags.url === undefined) {
+    throw new UsageError(`creating context "${name}" requires --url`);
   }
 
-  const ssh = flags.noSsh === true ? undefined : (flags.ssh ?? existing?.ssh);
+  const ssh = buildSsh(flags, existing?.ssh);
   const definition = contextDefinition({
     name,
     url: flags.url ?? existing?.url,
-    install: buildInstall(flags, existing),
     ...(ssh === undefined ? {} : { ssh })
   });
   if (definition instanceof type.errors) {
     throw new UsageError(`invalid context "${name}": ${definition.summary}`);
   }
 
-  const selection = await loadSelection(deps);
+  // An empty global file records a previously cleared selection.
+  const first = contexts.length === 0 && !(await hasGlobalSettings(folder));
+  const selection = await loadSelection(deps, first ? { name, source: 'global' } : undefined);
   await saveContexts(
     folder,
     existing === undefined
@@ -87,6 +90,7 @@ export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string
       : contexts.map((context) => (context.name === name ? definition : context))
   );
 
+  if (first) await setGlobalContext(folder, name);
   const entry = contextEntry(definition, {
     selection,
     token: await tokenState(deps.keychain, deps.env, name)

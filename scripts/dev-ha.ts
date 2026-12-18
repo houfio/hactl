@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -269,7 +269,7 @@ async function configureLocal(url: URL, password: string): Promise<void> {
   const env = { ...process.env, HACTL_CONTEXT: 'local', HACTL_TOKEN: '' };
   const runContext = (args: string[], input?: string) => {
     const result = spawnSync(process.execPath, [join(root, 'src/cli.ts'), 'context', ...args], {
-      env,
+      env: args[0] === 'list' ? { ...env, HACTL_CONTEXT: '' } : env,
       input,
       encoding: 'utf8'
     });
@@ -284,16 +284,26 @@ async function configureLocal(url: URL, password: string): Promise<void> {
   };
   const profiles = JSON.parse(runContext(['list']).stdout) as {
     name: string;
-    install: { container?: string };
+    url: string;
+    ssh?: { container?: string };
   }[];
   const local = profiles.find((profile) => profile.name === 'local');
-  if (local && local.install.container !== name) {
+  // The fixture's loopback port can change when the container is recreated.
+  const marker = join(root, '.cache', 'dev-ha-url');
+  if (
+    local &&
+    ((local.ssh && local.ssh.container !== name) ||
+      (local.url !== url.origin &&
+        (!existsSync(marker) || local.url !== readFileSync(marker, 'utf8'))))
+  ) {
     throw new Error(
       'The local context belongs to another installation. Reserve the name "local" for this fixture.'
     );
   }
   const pending = await pendingOnboarding(url);
-  runContext(['set', 'local', '--url', url.origin, '--install', 'docker', '--container', name]);
+  runContext(['set', 'local', '--url', url.origin]);
+  mkdirSync(join(root, '.cache'), { recursive: true });
+  writeFileSync(marker, url.origin);
   if (runContext(['verify']).status !== 0) {
     runContext(['token-set', 'local'], await authenticate(url, password, pending));
     if (runContext(['verify']).status !== 0) throw new Error('The new local token was rejected.');

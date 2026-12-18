@@ -25,7 +25,7 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
     return result;
   };
 
-  await run(['context', 'set', 'home-a', '--url', 'https://a.example', '--install', 'haos']);
+  await run(['context', 'set', 'home-a', '--url', 'https://a.example']);
   await run([
     'context',
     'set',
@@ -40,7 +40,6 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
     'lex@server'
   ]);
   await run(['context', 'token-set', 'home-b'], { tokenInput: `${token}\n` });
-  await run(['context', 'use', 'home-a']);
 
   type Entry = { name: string; token: string; active?: unknown };
   const list = async (cwd?: string) =>

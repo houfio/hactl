@@ -4,7 +4,7 @@ import { parseTar } from '../src/ha/tar.ts';
 import { remoteComponent, setup, tree, type FakeSsh } from './helpers.ts';
 
 const componentSetup = () =>
-  setup({ ssh: 'root@host', install: { type: 'docker', container: 'homeassistant' } });
+  setup({ ssh: { target: 'root@host', install: 'docker', container: 'homeassistant' } });
 
 /** A fake remote tree: answers manifests, exports, absorbs staged uploads, applies deletes. */
 function remote(ssh: FakeSsh, files: Record<string, string> | null) {

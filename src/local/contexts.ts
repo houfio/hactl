@@ -35,9 +35,10 @@ const url = type('string').narrow((value, context) => {
   );
 });
 
-const install = type({ '+': 'reject', type: "'haos'" }).or({
+const ssh = type({ '+': 'reject', target: nonEmpty, install: "'haos'" }).or({
   '+': 'reject',
-  type: "'docker'",
+  target: nonEmpty,
+  install: "'docker'",
   container: nonEmpty
 });
 
@@ -46,8 +47,7 @@ export const contextDefinition = type({
   '+': 'reject',
   name: contextNamePattern,
   url,
-  install,
-  'ssh?': nonEmpty
+  'ssh?': ssh
 });
 export type ContextDefinition = typeof contextDefinition.infer;
 

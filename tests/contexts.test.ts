@@ -41,35 +41,45 @@ test('writeJsonFile creates the folder with 0700 and the file with 0600, atomica
   assert.equal((await stat(path)).mode & 0o777, 0o600);
 });
 
-const haos = { type: 'haos' };
-const docker = { type: 'docker', container: 'ha' };
-
 const valid: readonly unknown[] = [
-  { name: 'home-a', url: 'https://ha.local:8123', install: haos },
-  { name: 'a1', url: 'https://ha.local', install: haos, ssh: 'root@x' },
-  { name: 'proxy', url: 'HTTPS://proxy.local/ha/', install: haos },
-  { name: 'home-b', url: 'https://ha.example.ts.net', install: docker, ssh: 'lex@server' },
-  { name: 'home-c', url: 'https://ha.example.ts.net', install: docker }
+  { name: 'home-a', url: 'https://ha.local:8123' },
+  { name: 'a1', url: 'https://ha.local', ssh: { target: 'root@x', install: 'haos' } },
+  { name: 'proxy', url: 'HTTPS://proxy.local/ha/' },
+  {
+    name: 'home-b',
+    url: 'https://ha.example.ts.net',
+    ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
+  },
+  { name: 'home-c', url: 'https://ha.example.ts.net' }
 ];
 
 const invalid: readonly (readonly [string, unknown])[] = [
-  ['name with capitals', { name: 'Home_B', url: 'https://x', install: haos }],
-  ['name starting with a dash', { name: '-a', url: 'https://x', install: haos }],
-  ['bad url', { name: 'a', url: 'nope', install: haos }],
-  ['url without a scheme', { name: 'a', url: 'localhost:8123', install: haos }],
-  ['url that is not http', { name: 'a', url: 'ftp://x', install: haos }],
-  ['base URL with a query', { name: 'a', url: 'https://x/ha?x=y', install: haos }],
-  ['base URL with a fragment', { name: 'a', url: 'https://x/ha#section', install: haos }],
-  ['unknown install type', { name: 'a', url: 'https://x', install: { type: 'k8s' } }],
-  ['docker without a container', { name: 'a', url: 'https://x', install: { type: 'docker' } }],
-  ['container on haos', { name: 'a', url: 'https://x', install: { type: 'haos', container: 'c' } }],
+  ['name with capitals', { name: 'Home_B', url: 'https://x' }],
+  ['name starting with a dash', { name: '-a', url: 'https://x' }],
+  ['bad url', { name: 'a', url: 'nope' }],
+  ['url without a scheme', { name: 'a', url: 'localhost:8123' }],
+  ['url that is not http', { name: 'a', url: 'ftp://x' }],
+  ['base URL with a query', { name: 'a', url: 'https://x/ha?x=y' }],
+  ['base URL with a fragment', { name: 'a', url: 'https://x/ha#section' }],
+  [
+    'unknown install type',
+    { name: 'a', url: 'https://x', ssh: { target: 'host', install: 'k8s' } }
+  ],
+  [
+    'docker without a container',
+    { name: 'a', url: 'https://x', ssh: { target: 'host', install: 'docker' } }
+  ],
+  [
+    'container on haos',
+    { name: 'a', url: 'https://x', ssh: { target: 'host', install: 'haos', container: 'c' } }
+  ],
   ['install as a string', { name: 'a', url: 'https://x', install: 'haos' }],
-  ['top-level configDir', { name: 'a', url: 'https://x', install: haos, configDir: '/c' }],
-  ['top-level container', { name: 'a', url: 'https://x', install: docker, container: 'c' }],
-  ['empty ssh', { name: 'a', url: 'https://x', install: haos, ssh: '' }],
-  ['unknown field', { name: 'a', url: 'https://x', install: haos, extra: 1 }],
-  ['missing url', { name: 'a', install: haos }],
-  ['removed allowlist field', { name: 'a', url: 'https://x', install: haos, components: ['x'] }]
+  ['top-level configDir', { name: 'a', url: 'https://x', configDir: '/c' }],
+  ['top-level container', { name: 'a', url: 'https://x', container: 'c' }],
+  ['empty ssh', { name: 'a', url: 'https://x', ssh: { target: '', install: 'haos' } }],
+  ['unknown field', { name: 'a', url: 'https://x', extra: 1 }],
+  ['missing url', { name: 'a' }],
+  ['removed allowlist field', { name: 'a', url: 'https://x', components: ['x'] }]
 ];
 
 test('the schema accepts valid contexts', () => {
@@ -89,7 +99,9 @@ test('a docker context without a container fails with config_error naming the fi
   const path = join(folder, 'contexts.json');
   await writeFile(
     path,
-    JSON.stringify({ contexts: [{ name: 'a', url: 'https://x', install: { type: 'docker' } }] })
+    JSON.stringify({
+      contexts: [{ name: 'a', url: 'https://x', ssh: { target: 'host', install: 'docker' } }]
+    })
   );
   await assert.rejects(loadContexts(folder), (error: unknown) => {
     assert.ok(error instanceof ConfigError);
@@ -103,7 +115,7 @@ test('an invalid contexts.json fails with config_error naming file and field, an
   const folder = await tempDir();
   const path = join(folder, 'contexts.json');
   const content = JSON.stringify({
-    contexts: [{ name: 'a', url: 'https://x', install: { type: 'haos' }, bogus: true }]
+    contexts: [{ name: 'a', url: 'https://x', bogus: true }]
   });
   await writeFile(path, content);
   await assert.rejects(loadContexts(folder), (error: unknown) => {
@@ -121,7 +133,7 @@ test('an invalid component domain fails with config_error naming file and compon
   await writeFile(
     path,
     JSON.stringify({
-      contexts: [{ name: 'a', url: 'https://x', install: { type: 'haos' }, components: ['../x'] }]
+      contexts: [{ name: 'a', url: 'https://x', components: ['../x'] }]
     })
   );
   await assert.rejects(loadContexts(folder), (error: unknown) => {
@@ -137,7 +149,7 @@ test('a URL with credentials is rejected without repeating them', async () => {
   const env = { XDG_CONFIG_HOME: home };
   await Promise.all(
     ['https://u:hunter2@b.example', 'u:hunter2@b.example'].map(async (url) => {
-      const set = await hactl(['context', 'set', 'home-b', '--url', url, '--install', 'haos'], {
+      const set = await hactl(['context', 'set', 'home-b', '--url', url], {
         home,
         env
       });
@@ -148,7 +160,7 @@ test('a URL with credentials is rejected without repeating them', async () => {
   assert.deepEqual(await loadContexts(join(home, 'hactl')), []);
 
   await writeJsonFile(join(home, 'hactl', 'contexts.json'), {
-    contexts: [{ name: 'home-b', url: 'https://u:hunter2@b.example', install: haos }]
+    contexts: [{ name: 'home-b', url: 'https://u:hunter2@b.example' }]
   });
   const list = await hactl(['context', 'list'], { home, env });
   assert.match(list.stderr, /^config_error: .*contexts\.json.*url/);
@@ -357,7 +369,7 @@ async function activeSetup(context?: string) {
   await writeFile(
     join(folder, 'contexts.json'),
     JSON.stringify({
-      contexts: [{ name: 'home-b', url: 'https://ha.example', install: { type: 'haos' } }]
+      contexts: [{ name: 'home-b', url: 'https://ha.example' }]
     })
   );
   if (context !== undefined) {
@@ -506,8 +518,8 @@ test('a command in a project folder sends the selected context token only to its
     join(folder, 'contexts.json'),
     JSON.stringify({
       contexts: [
-        { name: 'home-a', url: 'https://a.example', install: { type: 'haos' } },
-        { name: 'home-b', url: 'https://b.example', install: { type: 'haos' } }
+        { name: 'home-a', url: 'https://a.example' },
+        { name: 'home-b', url: 'https://b.example' }
       ]
     })
   );

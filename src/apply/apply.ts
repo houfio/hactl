@@ -8,7 +8,7 @@ import {
 } from '../core/errors.ts';
 import { compact } from '../core/util.ts';
 import { freshReader, withHa } from '../ha/http.ts';
-import { requireSshTarget } from '../ha/ssh.ts';
+import { configScope } from '../ha/ssh.ts';
 import {
   applicableKinds,
   referenceRules,
@@ -312,7 +312,7 @@ export async function runWrite(
   const input = path === undefined ? undefined : await readInput(context, kind, path);
   const active = await resolveActiveContext(context);
   if (kind.write.usesSsh === true) {
-    requireSshTarget(active.context);
+    configScope(active.context);
   }
   return withHa(
     context,

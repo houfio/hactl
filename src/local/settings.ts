@@ -106,6 +106,10 @@ export async function loadSelection(
   return project ?? global;
 }
 
+export async function hasGlobalSettings(folder: string): Promise<boolean> {
+  return (await loadSettingsFile(globalSettingsPath(folder), globalSchema)) !== undefined;
+}
+
 /** `undefined` removes the global selection. */
 export async function setGlobalContext(folder: string, name: string | undefined): Promise<void> {
   await writeJsonFile(globalSettingsPath(folder), name === undefined ? {} : { context: name });

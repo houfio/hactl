@@ -107,8 +107,7 @@ const answerManifests = (
 
 async function setup(configs?: Map<string, unknown>) {
   const env = await baseSetup({
-    install: { type: 'docker', container: 'ha' },
-    ssh: 'lex@host'
+    ssh: { target: 'lex@host', install: 'docker', container: 'ha' }
   });
   for (const [key, value] of configs ?? []) {
     env.store.configs.set(key, value as Record<string, unknown>);

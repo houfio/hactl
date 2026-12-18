@@ -3,18 +3,18 @@
 ## MODIFIED Requirements
 
 ### Requirement: Context shape
-A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read-only` or `read-write`, an HTTP or HTTPS base `url` without a query, fragment or credentials, and an `install` object: `{ "type": "haos" }`, or `{ "type": "docker", "container": <name> }` with `container` required. The URL scheme is case-insensitive and a path prefix is allowed. It MAY have `ssh`, an SSH target. A context without `ssh` has no SSH access. There are no defaults.
+A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read-only` or `read-write` and an HTTP or HTTPS base `url` without a query, fragment or credentials. The URL scheme is case-insensitive and a path prefix is allowed. Optional `ssh` SHALL contain a nonempty `target` and `install` (`haos` or `docker`), with a nonempty `container` required only for Docker and forbidden otherwise. A context without `ssh` has no SSH access. There are no defaults.
 
-#### Scenario: haos
-- **GIVEN** a context `{ "name": "home-a", "mode": "read-only", "url": "https://a.example", "install": { "type": "haos" } }`
+#### Scenario: API only
+- **GIVEN** a context `{ "name": "home-a", "mode": "read-only", "url": "https://a.example" }`
 - **THEN** it is valid and has no SSH access
 
 #### Scenario: url without a scheme
-- **WHEN** running `hactl context set home-a --url a.example:8123 --install haos --mode read-only`
+- **WHEN** running `hactl context set home-a --url a.example:8123 --mode read-only`
 - **THEN** it fails naming `url`, and nothing is written
 
 #### Scenario: docker without a container
-- **GIVEN** a context in `contexts.json` with `install` `{ "type": "docker" }`
+- **GIVEN** a context in `contexts.json` with `ssh` `{ "target": "host", "install": "docker" }`
 - **WHEN** any command reads it
 - **THEN** it fails with `config_error` naming the file and `container`
 
@@ -24,7 +24,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 - **THEN** it fails with `config_error` naming the file and `components`
 
 #### Scenario: Setting a URL with a password
-- **WHEN** running `hactl context set home-b --url https://u:hunter2@b.example --install haos --mode read-only`
+- **WHEN** running `hactl context set home-b --url https://u:hunter2@b.example --mode read-only`
 - **THEN** it fails with `usage_error` not containing `hunter2`, and nothing is written
 
 #### Scenario: Stored URL with a password
@@ -39,11 +39,17 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 - **AND** context help explains how to add a valid mode manually to each affected entry
 
 ### Requirement: Create or update a context
-`hactl context set <name>` SHALL create the context (requiring `--url`, `--install` and `--mode`, and `--container` for `docker`) or update only the given fields of an existing one, validating the result before writing, and print its entry. `--ssh` is optional and `--no-ssh` removes it. Changing `--install` to `haos` SHALL drop the container. It SHALL NOT change the selected context.
+`hactl context set <name>` SHALL require `--url` and `--mode` on creation, update only supplied fields, validate before saving and print the entry. Adding `--ssh` requires `--install`; changing to `haos` drops the container. `--no-ssh` removes all SSH settings and conflicts with all SSH options. With no profiles and no global settings file, creation SHALL select the profile globally. Otherwise selection SHALL remain unchanged.
 
-#### Scenario: Create
+#### Scenario: First connection
+- **GIVEN** no profiles or settings
+- **WHEN** running `hactl context set home-a --url https://a.example --mode read-only`
+- **THEN** `home-a` becomes the global choice and its entry reports that selection
+
+#### Scenario: Create another profile
+- **GIVEN** `home-a` is selected globally
 - **WHEN** running `hactl context set home-b --url https://b.example --install docker --container ha --mode read-only --ssh user@server`
-- **THEN** `home-b` is saved with `mode` `read-only`, `install` `{ "type": "docker", "container": "ha" }` and `ssh` `user@server`, its entry is printed, and the selected context is unchanged
+- **THEN** `home-b` is saved with `mode` `read-only`, `ssh` `{ "target": "user@server", "install": "docker", "container": "ha" }`, its entry is printed, and the selected context is unchanged
 
 #### Scenario: Change only the mode
 - **GIVEN** `home-b` is read-only
@@ -51,21 +57,21 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 - **THEN** only its mode changes and the printed entry reports `read-write`
 
 #### Scenario: Partial update
-- **GIVEN** `home-b` exists
+- **GIVEN** `home-b` has SSH configured
 - **WHEN** running `hactl context set home-b --ssh user@other`
-- **THEN** only `ssh` changes
+- **THEN** only `ssh.target` changes
 
 #### Scenario: Switch to haos
 - **GIVEN** `home-b` is `docker` with container `ha`
 - **WHEN** running `hactl context set home-b --install haos`
-- **THEN** `home-b` is saved with `install` `{ "type": "haos" }`
+- **THEN** `home-b` keeps its SSH target with `ssh.install` set to `haos` and no container
 
 #### Scenario: Component allowlist
 - **WHEN** running `hactl context set home-b --component my_integration`
 - **THEN** it fails with `usage_error`, as contexts have no component allowlist, and nothing is written
 
 #### Scenario: Invalid input
-- **WHEN** the name is invalid, `--mode` is invalid, `--url`, `--install` or `--mode` is missing on create, `--container` is missing for `docker`, or `--container` is given for `haos`
+- **WHEN** the name is invalid, `--mode` is invalid, `--url` or `--mode` is missing on create, SSH settings lack a target or installation type, `--container` is missing for `docker`, or `--container` is given for `haos`
 - **THEN** it fails with `usage_error` naming the problem, and nothing is written
 
 #### Scenario: Remove SSH access
@@ -78,7 +84,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 - **THEN** it fails with `usage_error`, and nothing is written
 
 ### Requirement: Context entries
-A context entry SHALL be `{ name, url, install, mode, ssh, token, active }` with `url` without a trailing slash and absent values left out. `token` SHALL be `env` when `HACTL_TOKEN` applies, else `set`, `missing`, or `unknown` without a keychain, and determining it never fails. `active` SHALL appear only on the active context, holding its `source` (`env`, `project` or `global`) and, for files, the `path`.
+A context entry SHALL be `{ name, url, mode, ssh, token, active }` with `url` without a trailing slash and absent values left out. `token` SHALL be `env` when `HACTL_TOKEN` applies, else `set`, `missing`, or `unknown` without a keychain, and determining it never fails. `active` SHALL appear only on the active context, holding its `source` (`env`, `project` or `global`) and, for files, the `path`.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
