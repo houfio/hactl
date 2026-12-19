@@ -52,6 +52,7 @@ export async function login(deps: LoginEnv, name: string, manual: boolean) {
     source: candidate.type
   };
   let current;
+  let unused: Credential | undefined = candidate;
   try {
     await getConfig(deps.fetch, active);
     (await openHa(deps.connect, active)).close();
@@ -67,17 +68,17 @@ export async function login(deps: LoginEnv, name: string, manual: boolean) {
         );
       }
       await saveCredential(deps, name, candidate);
+      // A lock release error after committing must not revoke the new session.
+      unused = snapshot?.credential;
       return updated;
     });
-  } catch (error) {
-    await cleanup(deps, profile, candidate);
-    throw error;
+  } finally {
+    await cleanup(deps, profile, unused);
   }
   if (snapshot?.error)
     deps.process.stderr.write(
       'hint: Replaced an invalid credential. Check for stale sessions in Home Assistant.\n'
     );
-  await cleanup(deps, current, snapshot?.credential);
   return loadEntry(deps, current, selection, candidate.type);
 }
 

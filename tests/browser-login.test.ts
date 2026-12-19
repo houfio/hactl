@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { mkdir, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { browserLogin } from '../src/local/browser.ts';
@@ -117,6 +119,39 @@ test('failed web socket verification revokes only the candidate grant', async ()
   const revoked = env.fetch.requests.at(-1);
   assert.equal(revoked?.url, 'https://ha.example/auth/revoke');
   assert.equal(new URLSearchParams(String(revoked.init?.body)).get('token'), 'unused');
+});
+
+test('a lock cleanup error after login does not revoke the committed session', async () => {
+  const env = await setup();
+  const respond = env.fetch.respond;
+  env.fetch.respond = (req) =>
+    req.url.endsWith('/auth/token')
+      ? jsonResponse({
+          access_token: env.ha.token,
+          refresh_token: 'fresh',
+          token_type: 'Bearer',
+          expires_in: 1800
+        })
+      : respond(req);
+  const store = env.keychain.set;
+  env.keychain.set = async (name, credential) => {
+    await store(name, credential);
+    const lock = join(env.home, '.cache', 'hactl', 'accounts', `${name}.lock`);
+    await rename(lock, `${lock}.old`);
+    await mkdir(lock);
+  };
+  const result = await hactl(['context', 'login', 'home'], {
+    ...env,
+    openBrowser: async (url) => {
+      await fetch(callback(url));
+    }
+  });
+  assert.match(result.stderr, /^keychain_unavailable: cannot release/);
+  assert.equal(
+    env.fetch.requests.some((req) => req.url.endsWith('/auth/revoke')),
+    false
+  );
+  assert.match((await env.run(['context', 'list'])).stdout, /"oauth"/);
 });
 
 test('only a valid loopback response exchanges an S256 grant at the configured origin and prefix', async () => {

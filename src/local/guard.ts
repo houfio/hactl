@@ -3,6 +3,7 @@ import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { ConfigError, ConflictError, KeychainUnavailableError } from '../core/errors.ts';
+import { isNotFound } from './json-file.ts';
 
 // Acquire account before configuration before project. Only account locks span HA requests.
 export function withAccount<T>(home: string, name: string, run: () => Promise<T>) {
@@ -53,9 +54,22 @@ async function withLock<T>(
     if (error instanceof ConflictError) throw error;
     throw new Failure(`cannot lock ${resource}`, `Check permissions on ${dirname(path)}.`);
   }
+  let completed = false;
   try {
-    return await run();
+    const result = await run();
+    completed = true;
+    return result;
   } finally {
-    if ((await readFile(path, 'utf8')) === owner) await unlink(path);
+    await release(path, owner).catch((error: unknown) => {
+      if (completed && !isNotFound(error))
+        throw new Failure(
+          `cannot release ${resource} lock at ${path}`,
+          'Inspect the saved state and lock owner before retrying.'
+        );
+    });
   }
+}
+
+async function release(path: string, owner: string) {
+  if ((await readFile(path, 'utf8')) === owner) await unlink(path);
 }

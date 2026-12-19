@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { withAccount, withConfiguration, withProject } from '../src/local/guard.ts';
@@ -104,6 +104,22 @@ for (const target of ['a', 'b']) {
     );
   });
 }
+
+test('an interrupted lock requires explicit recovery, and cleanup leaves a replacement owner alone', async (t) => {
+  const deps = await withContexts('a');
+  const folder = folderOf(deps.home);
+  const lock = join(folder, '.hactl-config.lock');
+  await withConfiguration(folder, async () => {
+    await writeFile(lock, '123 another-owner');
+  });
+  let time = 0;
+  t.mock.method(Date, 'now', () => (time += 13_000));
+  const select = () => hactl(['context', 'use', 'a'], deps);
+  assert.match((await select()).stderr, /^conflict:.*\nhint: .*stopped/);
+  assert.equal(await readFile(lock, 'utf8'), '123 another-owner');
+  await unlink(lock);
+  assert.equal((await select()).exitCode, 0);
+});
 
 test('busy configuration blocks mutations, not reads or other config directories', async (t) => {
   const deps = await withContexts('a', 'b');

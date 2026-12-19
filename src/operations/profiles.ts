@@ -61,18 +61,7 @@ function buildSsh(flags: SetFlags, existing: ContextDefinition['ssh']): ContextD
   return { target, install, container };
 }
 
-export async function setContext(deps: CredentialEnv, flags: SetFlags, name: string) {
-  const folder = configFolder(deps.env, deps.homedir);
-  const { definition, selection } = await withAccount(deps.homedir, name, () =>
-    withConfiguration(folder, () => saveProfile(deps, folder, flags, name))
-  );
-  return loadEntry(deps, definition, selection);
-}
-
-async function saveProfile(deps: CredentialEnv, folder: string, flags: SetFlags, name: string) {
-  const contexts = await loadContexts(folder);
-  const existing = findContext(contexts, name);
-
+function buildProfile(name: string, flags: SetFlags, existing: ContextDefinition | undefined) {
   if (!existing && (flags.url === undefined || flags.mode === undefined)) {
     throw new UsageError(`creating context "${name}" requires --url and --mode`);
   }
@@ -87,53 +76,71 @@ async function saveProfile(deps: CredentialEnv, folder: string, flags: SetFlags,
   if (definition instanceof type.errors) {
     throw new UsageError(`invalid context "${name}": ${definition.summary}`);
   }
+  return definition;
+}
 
-  // An empty global file records a previously cleared selection.
-  const first = contexts.length === 0 && !(await hasGlobalSettings(folder));
-  const selection = await loadSelection(deps, first ? { name, source: 'global' } : undefined);
-  await saveContexts(
-    folder,
-    existing === undefined
-      ? [...contexts, definition]
-      : contexts.map((context) => (context.name === name ? definition : context))
-  );
+// Profile edits also coordinate with login and renewal; selection alone needs no account lock.
+function updateConfiguration<T>(
+  deps: CredentialEnv,
+  account: string | undefined,
+  update: (folder: string, contexts: readonly ContextDefinition[]) => Promise<T>
+) {
+  const folder = configFolder(deps.env, deps.homedir);
+  const run = () =>
+    withConfiguration(folder, async () => update(folder, await loadContexts(folder)));
+  return account === undefined ? run() : withAccount(deps.homedir, account, run);
+}
 
-  if (first) await setGlobalContext(folder, name);
-  return { definition, selection };
+export async function setContext(deps: CredentialEnv, flags: SetFlags, name: string) {
+  const saved = await updateConfiguration(deps, name, async (folder, contexts) => {
+    const existing = findContext(contexts, name);
+    const definition = buildProfile(name, flags, existing);
+    // An empty global file records a previously cleared selection.
+    const first = contexts.length === 0 && !(await hasGlobalSettings(folder));
+    const selection = await loadSelection(deps, first ? { name, source: 'global' } : undefined);
+    await saveContexts(
+      folder,
+      existing === undefined
+        ? [...contexts, definition]
+        : contexts.map((context) => (context.name === name ? definition : context))
+    );
+    if (first) await setGlobalContext(folder, name);
+    return { definition, selection };
+  });
+  return loadEntry(deps, saved.definition, saved.selection);
 }
 
 type DeleteEnv = CredentialEnv & { process: { stderr: { write: (message: string) => void } } };
-export async function deleteContext(deps: DeleteEnv, name: string) {
-  const folder = configFolder(deps.env, deps.homedir);
-  return withAccount(deps.homedir, name, () =>
-    withConfiguration(folder, () => removeProfile(deps, folder, name))
-  );
-}
 
-async function removeProfile(deps: DeleteEnv, folder: string, name: string) {
-  const contexts = await loadContexts(folder);
-  const definition = requireContext(contexts, name);
-  const selection = await loadSelection(deps);
-  let method: StoredMethod = 'unknown';
+async function forgetCredential(deps: DeleteEnv, name: string): Promise<StoredMethod> {
   try {
     const account = await readAccount(deps, name);
-    method = account?.error ? 'unknown' : (account?.credential.type ?? 'missing');
+    const method = account?.error ? 'unknown' : (account?.credential.type ?? 'missing');
     await deps.keychain.delete(name);
     if (method === 'oauth' || method === 'unknown')
       deps.process.stderr.write(
         'hint: Local deletion did not revoke the browser session. Revoke it in your Home Assistant profile.\n'
       );
+    return method;
   } catch (exc) {
-    if (!(exc instanceof NoKeychainError)) {
-      throw exc;
-    }
+    if (!(exc instanceof NoKeychainError)) throw exc;
+    return 'unknown';
   }
-  await saveContexts(
-    folder,
-    contexts.filter((profile) => profile.name !== name)
-  );
-  await clearGlobalContext(folder, name);
-  return loadEntry(deps, definition, selection, method);
+}
+
+export async function deleteContext(deps: DeleteEnv, name: string) {
+  const removed = await updateConfiguration(deps, name, async (folder, contexts) => {
+    const definition = requireContext(contexts, name);
+    const selection = await loadSelection(deps);
+    const method = await forgetCredential(deps, name);
+    await saveContexts(
+      folder,
+      contexts.filter((profile) => profile.name !== name)
+    );
+    await clearGlobalContext(folder, name);
+    return { definition, selection, method };
+  });
+  return loadEntry(deps, removed.definition, removed.selection, removed.method);
 }
 
 export async function listContexts(deps: CredentialEnv) {
@@ -150,9 +157,8 @@ export async function selectContext(
   flags: { readonly project?: boolean },
   name: string
 ) {
-  const folder = configFolder(deps.env, deps.homedir);
-  const selected = await withConfiguration(folder, async () => {
-    const definition = requireContext(await loadContexts(folder), name);
+  const selected = await updateConfiguration(deps, undefined, async (folder, contexts) => {
+    const definition = requireContext(contexts, name);
     if (flags.project) return { definition, selection: await setProjectContext(deps, name) };
     const selection = await loadSelection(deps, { name, source: 'global' });
     await setGlobalContext(folder, name);
