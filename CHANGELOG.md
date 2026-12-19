@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.23.0](https://github.com/houfio/hactl/compare/v0.22.0...v0.23.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* **context:** report the effective credential source in auth only
+* **auth:** sign in through Home Assistant and replace token-set with login --token
+* **context:** require access mode and refuse writes before authentication
+* **context:** Remove top-level install from each profile in contexts.json. Replace any SSH string with an object containing target, install and, for Docker, container. See hactl context --help.
+
+### Features
+
+* **auth:** sign in through Home Assistant and replace token-set with login --token ([f45bb55](https://github.com/houfio/hactl/commit/f45bb55be090b469c1a921a0532ea470460395c8))
+* **context:** report the effective credential source in auth only ([dc89ab1](https://github.com/houfio/hactl/commit/dc89ab1579ddbfaba8bd63e6b66b90fc402239b4))
+* **context:** require access mode and refuse writes before authentication ([ac9f788](https://github.com/houfio/hactl/commit/ac9f788a1032adf34737b3b755d131c4b9178f84))
+* **context:** simplify first connection and scope installation settings to SSH ([5b9ea83](https://github.com/houfio/hactl/commit/5b9ea832110e30014056e974dd0722581f617e16))
+
+
+### Bug Fixes
+
+* **context:** serialize profile and selection writes across CLI processes ([6d12dee](https://github.com/houfio/hactl/commit/6d12deef1bf30a1df7bc765040bf69631583698b))
+
 ## [0.22.0](https://github.com/houfio/hactl/compare/v0.21.0...v0.22.0) (2026-12-17)
 
 
