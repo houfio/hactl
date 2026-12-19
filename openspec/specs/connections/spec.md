@@ -88,15 +88,15 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 - **THEN** it fails with `usage_error`, and nothing is written
 
 ### Requirement: Store a token
-`hactl context token-set <name>` SHALL read the token from a hidden prompt on a terminal, otherwise from standard input, store it in the OS keychain, and print the context's entry. On macOS, the service is `hactl` and the account is the context name; tokens containing characters other than ASCII letters, digits, `.`, `_` and `-` SHALL fail with `usage_error`. On Linux, the lookup attributes are `service=hactl` and `context=<name>`. Token storage is supported only on macOS and Linux.
+`hactl context login <name> --token` SHALL read a long-lived token from a hidden terminal prompt or stdin and use the verified login procedure. On macOS use service `hactl`, account `<name>`; reject characters outside ASCII letters, digits, `.`, `_` and `-` with `usage_error`. Linux uses `service=hactl` and `context=<name>`. Only macOS and Linux support storage.
 
 #### Scenario: From standard input
-- **WHEN** running `printf %s "$T" | hactl context token-set home-b`
-- **THEN** the token is stored for `home-b`, and the printed entry has `token` `set`
+- **WHEN** running `printf %s "$T" | hactl context login home-b --token`
+- **THEN** the verified token is stored for `home-b`, and the printed entry has `token` `set`
 
 #### Scenario: Token as a flag
-- **WHEN** running `hactl context token-set home-b --token abc`
-- **THEN** it fails with `usage_error` saying the token is read from standard input
+- **WHEN** running `hactl context login home-b --token abc`
+- **THEN** it fails with `usage_error` without echoing the supplied value
 
 #### Scenario: Empty input
 - **WHEN** standard input is empty
@@ -104,15 +104,15 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 
 #### Scenario: No keychain
 - **GIVEN** a machine without `security` or `secret-tool`
-- **WHEN** running `hactl context token-set home-b`
+- **WHEN** running `hactl context login home-b --token`
 - **THEN** it fails with `keychain_unavailable` naming the missing tool, and writes no file
 
 ### Requirement: Tokens are never exposed
-A token SHALL NOT be written to any file by hactl, printed by any command, or passed in any process argument list. A stored token SHALL live only in the OS keychain. When the literal token of the active context appears in anything hactl prints or writes, including values, log lines and error messages that come from the instance, it SHALL be replaced by `REDACTED`. No other value is redacted.
+hactl SHALL persist credentials only in the OS keychain. Tokens, credential envelopes, authorization codes and PKCE verifiers SHALL NOT appear in files, process arguments, diagnostics or output. Replace loaded credential literals with `REDACTED` in output and exports, including HA messages. Other values remain unchanged.
 
 #### Scenario: Not in output
 - **GIVEN** `home-b` has a stored token
-- **WHEN** running `hactl context list`, `hactl context token-set home-b` or `hactl context verify` with `home-b` active
+- **WHEN** running `hactl context list`, `hactl context login home-b --token` or `hactl context verify` with `home-b` active
 - **THEN** the token appears in none of the output
 
 #### Scenario: Environment token not in output
@@ -131,22 +131,22 @@ A token SHALL NOT be written to any file by hactl, printed by any command, or pa
 - **THEN** the webhook ID is printed unchanged
 
 ### Requirement: Commands resolve the active context
-Commands that talk to HA SHALL use the active context and its token: `HACTL_TOKEN` when it applies, otherwise the keychain's. Selection follows "Context selection". No selection fails with `no_context`; an undefined name fails with `context_not_found` naming the file or `HACTL_CONTEXT`; no token fails with `token_missing`, hinting `hactl context token-set <name>` and `HACTL_TOKEN`. These failures SHALL occur before any network or SSH call.
+Except for explicit login and logout, commands contacting HA SHALL check active context mode before resolving credentials or refreshing. Prefer applicable `HACTL_TOKEN` over storage. Before any network or SSH call fail with `no_context` for no selection, `context_not_found` naming the source for an unknown name or `token_missing` hinting `hactl context login <name>` and `HACTL_TOKEN` for permitted operations without credentials.
 
 #### Scenario: No context selected
 - **GIVEN** neither the environment, the nearest project file nor global settings selects a context
-- **WHEN** a command that talks to HA runs
+- **WHEN** an operation using the active context runs
 - **THEN** it fails with `no_context` and makes no network or SSH call
 
 #### Scenario: Unknown context from a project file
 - **GIVEN** `/proj/.hactl.json` selects `nope`
-- **WHEN** a command that talks to HA runs in `/proj`
+- **WHEN** an operation using the active context runs in `/proj`
 - **THEN** it fails with `context_not_found`, naming `/proj/.hactl.json`
 
 #### Scenario: Missing token
 - **GIVEN** `home-b` is active, has no stored token, and `HACTL_TOKEN` does not apply to it
-- **WHEN** a command that talks to HA runs
-- **THEN** it fails with `token_missing`, naming `hactl context token-set home-b` and `HACTL_TOKEN`
+- **WHEN** an operation using the active context runs
+- **THEN** it fails with `token_missing`, naming `hactl context login home-b` and `HACTL_TOKEN`
 
 ### Requirement: Verify a context
 `hactl context verify` SHALL check the active context, and take no context name, by running the HTTP checks, then the WebSocket check, and then the SSH checks in a fixed order. It SHALL stop at the first failing check. Context and token errors SHALL occur before any check.
@@ -184,7 +184,7 @@ Verify SHALL request `/api/config`, failing with `install_mismatch` when HA's `h
 - **THEN** it fails with `install_mismatch`, hinting `hactl context set <name> --install haos`
 
 ### Requirement: Token from the environment
-A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONTEXT`, with one trailing newline removed. For that context, HA authentication and token status lookups SHALL NOT use the keychain. `HACTL_TOKEN` SHALL NOT apply to any other context, nor when the context is selected by a file. An empty `HACTL_TOKEN` SHALL count as unset. Explicit credential changes in `context token-set` and `context delete` SHALL still operate on the keychain and leave the environment unchanged.
+A nonempty `HACTL_TOKEN`, minus one trailing newline, SHALL override authentication and status only for the context named by `HACTL_CONTEXT`, bypassing the keychain. Empty values count as unset. Explicit `context login`, `context logout` and `context delete` SHALL manage the named stored credential, never the environment token. Returned entries still report the effective source.
 
 #### Scenario: Headless use
 - **GIVEN** a machine without `security` or `secret-tool`, a context `home-b`, `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
@@ -208,7 +208,7 @@ A non-empty `HACTL_TOKEN` SHALL be the token of the context named by `HACTL_CONT
 
 #### Scenario: Storing a token is unaffected
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
-- **WHEN** running `printf %s "$T" | hactl context token-set home-b`
+- **WHEN** running `printf %s "$T" | hactl context login home-b --token`
 - **THEN** `$T` is stored in the keychain for `home-b`, and the printed entry has `token` `env`
 
 #### Scenario: Deleting a context with an environment token
@@ -275,7 +275,7 @@ Both settings files SHALL accept an optional nonempty `context` name. Only `.hac
 
 #### Scenario: Invalid settings during a context change
 - **GIVEN** a settings file the command reads is invalid
-- **WHEN** running `context set`, `context token-set` or `context use`
+- **WHEN** running `context set`, `context login`, `context logout` or `context use`
 - **THEN** it fails with `config_error` without changing contexts, tokens or settings
 
 #### Scenario: Workspace without a context
@@ -326,7 +326,7 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 - **THEN** it contains both `context: home-b` and the original `workspace: ./ha`, without creating a workspace or editing any parent file
 
 ### Requirement: Context entries
-A context entry SHALL be `{ name, url, mode, ssh, token, active }` with `url` without a trailing slash and absent values left out. `token` SHALL be `env` when `HACTL_TOKEN` applies, else `set`, `missing`, or `unknown` without a keychain, and determining it never fails. `active` SHALL appear only on the active context, holding its `source` (`env`, `project` or `global`) and, for files, the `path`.
+A context entry SHALL be `{ name, url, mode, ssh, token, auth, active }`, omitting absent values and trailing URL slashes. `token` is `env`, `set`, `missing` or `unknown` on lookup failure. `auth` is `oauth` for browser sessions, `token` for manual or environment tokens, absent if missing or unknown. Status SHALL NOT connect, refresh or fail the command. Only the active entry has `active` with `source` (env, project or global) and `path` for files.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
@@ -336,25 +336,25 @@ A context entry SHALL be `{ name, url, mode, ssh, token, active }` with `url` wi
 #### Scenario: No keychain
 - **GIVEN** a machine without a keychain tool and no `HACTL_TOKEN`
 - **WHEN** running `hactl context list`
-- **THEN** it succeeds and every entry has its saved `mode` and `token` `unknown`
+- **THEN** it succeeds and every entry has `token` `unknown`
 
 ### Requirement: Rejected token
-An HTTP 401 response or a WebSocket `auth_invalid` answer SHALL fail with `unauthorized`, naming the context. The hint SHALL name `hactl context token-set <name>` for a stored token, and say that `HACTL_TOKEN` was rejected for a token from the environment. A refusal of a later request to a token HA otherwise accepts is an admin refusal, not a rejected token.
+An HTTP 401 or WebSocket `auth_invalid` SHALL fail with `unauthorized`, naming the context. Hint `hactl context login <name>` for OAuth, append `--token` for a stored manual token, or name `HACTL_TOKEN` for environment credentials. A later refusal of an otherwise accepted token remains an admin refusal. Never replay the failed operation.
 
 #### Scenario: Revoked token
-- **GIVEN** `home-b`'s token was revoked in HA
+- **GIVEN** `home-b`'s manual token was revoked in HA
 - **WHEN** a command sends a request to `home-b`
-- **THEN** it fails with `unauthorized`, and the hint says to store a new token with `hactl context token-set home-b`
+- **THEN** it fails with `unauthorized`, and the hint says to store a new token with `hactl context login home-b --token`
 
 #### Scenario: Revoked environment token
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` holds a revoked token
 - **WHEN** a command sends a request to `home-b`
-- **THEN** it fails with `unauthorized`, and the hint names `HACTL_TOKEN` and not `hactl context token-set`
+- **THEN** it fails with `unauthorized`, and the hint names `HACTL_TOKEN` and not `hactl context login`
 
 #### Scenario: WebSocket token rejected
-- **GIVEN** `home-b`'s token was revoked in HA
+- **GIVEN** `home-b`'s manual token was revoked in HA
 - **WHEN** a command reads over WebSocket
-- **THEN** it fails with `unauthorized`, and the hint names `hactl context token-set home-b`
+- **THEN** it fails with `unauthorized`, and the hint names `hactl context login home-b --token`
 
 #### Scenario: Environment token rejected over WebSocket
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` holds a revoked token
@@ -402,7 +402,7 @@ A request that can legitimately take a while — a service call, template render
 - **THEN** it fails with `timeout`, not `unreachable`
 
 ### Requirement: Requests use the context's URL and token
-HTTP requests and WebSocket connections SHALL go only to the context's normalized base URL, keeping a path prefix, WebSockets at `/api/websocket` with `ws` or `wss`. HTTP SHALL carry the token as a bearer `Authorization` header and not follow redirects; a WebSocket SHALL send it only in the auth message, then MAY send commands with parameters and subscribe to events. The token SHALL NOT appear in a URL, process argument or output.
+API requests SHALL use only the normalized context URL preserving path prefixes, without following redirects. HTTP sends the bearer access token in `Authorization`. WebSockets use `ws` or `wss` at `/api/websocket`, sending the token only in the auth message before commands and subscriptions. OAuth exchanges follow Browser authorization instead. Tokens SHALL NOT appear in URLs, arguments or output.
 
 #### Scenario: Token sent as a header
 - **GIVEN** `home-b` has a stored token
@@ -492,3 +492,72 @@ After selecting the active profile, hactl SHALL reject commands that can change 
 - **GIVEN** a read-only context
 - **WHEN** invoking `call` without `--dry-run` for a service that only returns data
 - **THEN** it fails with `read_only` without calling the service
+
+### Requirement: Verified login
+`hactl context login <name>` SHALL open the system browser for an existing profile unless `--token` is given. Both methods SHALL verify the candidate over HTTP and WebSocket, ignoring stored and environment credentials for verification. Neither checks SSH nor changes selection. Store only after success and print the updated entry. Failed login SHALL preserve the prior credential. There SHALL be no `context token-set` alias.
+
+#### Scenario: Sign in to an inactive profile
+- **GIVEN** another profile is selected
+- **WHEN** browser login succeeds for `home-b`
+- **THEN** its entry reports `auth` `oauth` and `token` `set` without `active`
+
+#### Scenario: Rejected replacement
+- **GIVEN** a working stored session and an applicable environment token
+- **WHEN** `context login home-b --token` receives a rejected token
+- **THEN** it fails with `unauthorized` and neither existing credential changes
+
+#### Scenario: No browser available
+- **WHEN** hactl cannot launch the browser
+- **THEN** it closes the listener and suggests `hactl context login <name> --token` without starting a prompt
+
+### Requirement: Browser authorization
+Browser login SHALL use authorization code with S256 PKCE, unpredictable state and a one-use loopback callback on a dynamic port. Only HA handles passwords and MFA. Use `/auth/authorize`, `/auth/token` and `/auth/revoke` under the profile base URL, preserving its prefix. Token and revocation requests SHALL use form bodies, no API bearer header and no redirects. Do not trust alternative hosts or ports from discovery.
+
+#### Scenario: Unrelated callback
+- **WHEN** a request has the wrong host, path, method or state
+- **THEN** it cannot complete login or trigger a code exchange
+
+#### Scenario: Cancel or time out
+- **WHEN** the user interrupts login or no valid response arrives within five minutes
+- **THEN** the listener closes, no credential is replaced and timeout reports `timeout`
+
+#### Scenario: Mapped port
+- **GIVEN** HA advertises a different port than the saved URL
+- **WHEN** signing in, refreshing or revoking
+- **THEN** all requests to HA use the configured port
+
+### Requirement: Session renewal
+hactl SHALL reuse the OAuth access token while at least 60 seconds remain and otherwise refresh on demand before API use, using the original client ID and the server's reported lifetime. Preserve the refresh token when none is returned. Never launch a browser implicitly, run background refreshes or let a stale refresh overwrite a replacement or logout.
+
+#### Scenario: Concurrent operations
+- **GIVEN** two processes see an expiring grant
+- **WHEN** the first saves a fresh access token
+- **THEN** the second uses the updated credential instead of writing stale state
+
+#### Scenario: Expired or revoked grant
+- **WHEN** HA rejects the refresh grant with `invalid_grant`
+- **THEN** fail with `unauthorized` and hint `hactl context login <name>` without executing the requested operation
+
+#### Scenario: Transient failure
+- **WHEN** the token endpoint is unreachable
+- **THEN** report `unreachable`, preserve the saved credential and do not send the pending operation
+
+### Requirement: Credential lifecycle
+`hactl context logout <name>` SHALL revoke a saved OAuth grant before removing it, locally forget a manual token or succeed if already signed out. Print the resulting entry without changing profile or selection. `context delete` remains local. A stored OAuth grant SHALL only be used with its original normalized base URL. Replacement or deletion SHALL NOT silently leave an unrevoked OAuth session.
+
+#### Scenario: Logout cannot confirm revocation
+- **WHEN** revocation fails
+- **THEN** retain the stored session for retry and explain how to revoke it in HA
+
+#### Scenario: Manual token logout
+- **GIVEN** a stored manual token and an applicable environment token
+- **WHEN** logging out
+- **THEN** no remote request occurs, the stored token is removed and the entry still reports `token` `env`
+
+#### Scenario: Changed destination
+- **WHEN** a profile's normalized URL no longer matches its OAuth grant
+- **THEN** never send that grant to the new destination and explain how to restore the old URL or sign in again
+
+#### Scenario: Local deletion
+- **WHEN** deleting a profile with a saved session
+- **THEN** remove the local credential and warn that the session must be revoked in HA
