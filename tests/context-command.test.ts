@@ -17,6 +17,7 @@ async function withContexts(...names: string[]) {
   await mkdir(folderOf(home), { recursive: true });
   const contexts = names.map((name) => ({
     name,
+    mode: 'read-only',
     url: `https://${name}.example`
   }));
   await writeFile(join(folderOf(home), 'contexts.json'), JSON.stringify({ contexts }));
@@ -27,6 +28,8 @@ const dockerB = [
   'context',
   'set',
   'home-b',
+  '--mode',
+  'read-only',
   '--url',
   'https://b.example/',
   '--install',
@@ -44,12 +47,14 @@ test('context set selects the first profile globally and reports it', async () =
   assert.deepEqual(await storedContexts(home), [
     {
       name: 'home-b',
+      mode: 'read-only',
       url: 'https://b.example/',
       ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
     }
   ]);
   assert.deepEqual(result.json(), {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://b.example',
     ssh: { target: 'lex@server', install: 'docker', container: 'ha' },
     active: { source: 'global', path: join(folderOf(home), 'config.json') },
@@ -70,9 +75,14 @@ test('context use --project does not write when global settings are invalid', as
 
 test('context set saves a context without ssh', async () => {
   const home = await tempDir();
-  const result = await hactl(['context', 'set', 'home-c', '--url', 'https://c.example'], { home });
+  const result = await hactl(
+    ['context', 'set', 'home-c', '--mode', 'read-only', '--url', 'https://c.example'],
+    { home }
+  );
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(await storedContexts(home), [{ name: 'home-c', url: 'https://c.example' }]);
+  assert.deepEqual(await storedContexts(home), [
+    { name: 'home-c', mode: 'read-only', url: 'https://c.example' }
+  ]);
   assert.equal('ssh' in (result.json() as object), false);
 });
 
@@ -84,10 +94,43 @@ test('first setup respects overrides and does not reselect after deletion', asyn
   const path = join(folderOf(home), 'config.json');
   assert.deepEqual(await readJson(path), { context: 'home-b' });
   assert.equal((await hactl(['context', 'delete', 'home-b'], { home })).exitCode, 0);
-  const next = await hactl(['context', 'set', 'other', '--url', 'https://other.example'], { home });
+  const next = await hactl(
+    ['context', 'set', 'other', '--mode', 'read-only', '--url', 'https://other.example'],
+    { home }
+  );
   assert.equal(next.exitCode, 0, next.stderr);
   assert.deepEqual(await readJson(path), {});
 });
+
+test('a mode-only update keeps the connection and SSH details', async () => {
+  const home = await tempDir();
+  await hactl(dockerB, { home });
+  const result = await hactl(['context', 'set', 'home-b', '--mode', 'read-write'], { home });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal((result.json() as { mode: string }).mode, 'read-write');
+  assert.deepEqual(await storedContexts(home), [
+    {
+      name: 'home-b',
+      url: 'https://b.example/',
+      mode: 'read-write',
+      ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
+    }
+  ]);
+});
+
+for (const mode of [undefined, 'unknown']) {
+  test(`context set cannot rewrite a file with mode ${mode}`, async () => {
+    const { home } = await withContexts('home-a');
+    const path = join(folderOf(home), 'contexts.json');
+    const original = JSON.stringify({
+      contexts: [{ name: 'home-a', url: 'https://a.example', mode }]
+    });
+    await writeFile(path, original);
+    const result = await hactl(['context', 'set', 'home-a', '--mode', 'read-only'], { home });
+    assert.match(result.stderr, /^config_error: .*contexts\.json.*mode/s);
+    assert.equal(await readFile(path, 'utf8'), original);
+  });
+}
 
 test('context set updates only the given fields', async () => {
   const home = await tempDir();
@@ -99,6 +142,7 @@ test('context set updates only the given fields', async () => {
   assert.deepEqual(await storedContexts(home), [
     {
       name: 'home-b',
+      mode: 'read-only',
       url: 'https://b.example/',
       ssh: { target: 'lex@other', install: 'docker', container: 'ha' }
     }
@@ -109,6 +153,7 @@ test('context set updates only the given fields', async () => {
   );
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://b.example/',
     ssh: { target: 'lex@other', install: 'docker', container: 'ha2' }
   });
@@ -121,6 +166,7 @@ test('context set --install haos drops the container', async () => {
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://b.example/',
     ssh: { target: 'lex@server', install: 'haos' }
   });
@@ -133,6 +179,7 @@ test('context set --no-ssh removes ssh and keeps the other fields', async () => 
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual((await storedContexts(home))[0], {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://b.example/'
   });
 });
@@ -163,23 +210,41 @@ test('the removed --component and --no-components flags fail with usage_error', 
 for (const [label, args, pattern] of [
   [
     'an invalid name',
-    ['context', 'set', 'Home_B', '--url', 'https://x', '--install', 'haos'],
+    ['context', 'set', 'Home_B', '--mode', 'read-only', '--url', 'https://x', '--install', 'haos'],
     /invalid context name/
   ],
   [
     '--install missing for SSH',
-    ['context', 'set', 'new-one', '--url', 'https://x', '--ssh', 'host'],
+    ['context', 'set', 'new-one', '--mode', 'read-only', '--url', 'https://x', '--ssh', 'host'],
     /--install/
   ],
   [
     '--install without SSH',
-    ['context', 'set', 'new-one', '--url', 'https://x', '--install', 'haos'],
+    ['context', 'set', 'new-one', '--mode', 'read-only', '--url', 'https://x', '--install', 'haos'],
     /--ssh/
   ],
-  ['--url missing on create', ['context', 'set', 'new-one', '--install', 'haos'], /--url/],
+  ['--url missing on create', ['context', 'set', 'new-one', '--mode', 'read-only'], /--url/],
+  ['--mode missing on create', ['context', 'set', 'new-one', '--url', 'https://x'], /--mode/],
+  [
+    'unknown mode',
+    ['context', 'set', 'new-one', '--url', 'https://x', '--mode', 'unknown'],
+    /--mode/
+  ],
   [
     '--container missing for docker',
-    ['context', 'set', 'd', '--url', 'https://x', '--ssh', 'host', '--install', 'docker'],
+    [
+      'context',
+      'set',
+      'd',
+      '--mode',
+      'read-only',
+      '--url',
+      'https://x',
+      '--ssh',
+      'host',
+      '--install',
+      'docker'
+    ],
     /docker contexts require --container/
   ],
   [
@@ -188,6 +253,8 @@ for (const [label, args, pattern] of [
       'context',
       'set',
       'h',
+      '--mode',
+      'read-only',
       '--url',
       'https://x',
       '--ssh',
@@ -199,7 +266,7 @@ for (const [label, args, pattern] of [
     ],
     /--container only applies to docker/
   ],
-  ['an invalid url', ['context', 'set', 'h', '--url', 'nope'], /url/]
+  ['an invalid url', ['context', 'set', 'h', '--mode', 'read-only', '--url', 'nope'], /url/]
 ] as const) {
   test(`context set fails with usage_error for ${label}, writing nothing`, async () => {
     const home = await tempDir();
@@ -221,11 +288,13 @@ test('context list prints every entry and marks only the active one', async () =
   assert.deepEqual(result.json(), [
     {
       name: 'home-a',
+      mode: 'read-only',
       url: 'https://home-a.example',
       token: 'missing'
     },
     {
       name: 'home-b',
+      mode: 'read-only',
       url: 'https://home-b.example',
       token: 'set',
       active: { source: 'global', path: join(folderOf(home), 'config.json') }
@@ -345,6 +414,7 @@ test('context delete removes the context, token and selection, printing the entr
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
     name: 'home-a',
+    mode: 'read-only',
     url: 'https://home-a.example',
     token: 'set',
     active: { source: 'global', path: join(folderOf(home), 'config.json') }
@@ -368,6 +438,7 @@ test('context delete with an environment token deletes the stored token and prin
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://home-b.example',
     token: 'env',
     active: { source: 'env' }

@@ -38,7 +38,7 @@ export function classify(
 async function unmanagedItems(context: ResourceEnv, { root, stored }: Workspace, name?: SyncKind) {
   const files = await scanWorkspace(root);
   const selected = name ? [name] : syncKinds.filter((k) => !syncKind(k).write.usesSsh);
-  const active = await resolveActiveContext(context);
+  const active = await resolveActiveContext(context, 'read');
   if (name && syncKind(name).write.usesSsh) configScope(active.context);
   return withHa(
     context,
@@ -103,7 +103,7 @@ export async function syncStatus(
         item.path === undefined ? undefined : await localHash({ ...item, path: item.path });
       inputs.push({ kind: item.kind, id: item.id, local });
     }
-    const active = await resolveActiveContext(context);
+    const active = await resolveActiveContext(context, 'read');
     if (selected.some((item) => syncKind(item.kind).write.usesSsh)) configScope(active.context);
     return withHa(
       context,

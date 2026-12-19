@@ -7,7 +7,7 @@ const warning = (error: string) => ({ error, level: 'WARNING' });
 const failure = (error: string) => ({ error, level: 'ERROR' });
 
 async function setup(token?: string) {
-  const env = await baseSetup();
+  const env = await baseSetup({ mode: 'read-only' });
   const ha = env.ha;
   const ssh = env.ssh;
   if (token !== undefined) {

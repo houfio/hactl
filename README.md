@@ -21,7 +21,7 @@ In your Home Assistant profile, open **Security** and create a long-lived
 access token. Replace the URL below and paste the token at the hidden prompt:
 
 ```sh
-hactl context set home --url https://ha.example.com
+hactl context set home --url https://ha.example.com --mode read-only
 hactl context token-set home
 hactl overview
 ```
@@ -59,7 +59,9 @@ git diff -- automations/evening.yaml
 hactl sync push automation evening --dry-run
 ```
 
-Check `hactl context list` before removing `--dry-run`. A push replaces
+Check `hactl context list` before writing. To deploy, explicitly enable writes
+with `hactl context set home --mode read-write` and repeat the push without
+`--dry-run`. A push replaces
 managed settings, so omitted fields reset. If someone edited the same
 automation in Home Assistant, hactl reports the conflict instead of overwriting it.
 

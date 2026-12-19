@@ -310,7 +310,7 @@ export async function runWrite(
   const path = inputPath(kind, id, flags);
   kind.write.checkId(id);
   const input = path === undefined ? undefined : await readInput(context, kind, path);
-  const active = await resolveActiveContext(context);
+  const active = await resolveActiveContext(context, flags.dryRun === true ? 'read' : 'write');
   if (kind.write.usesSsh === true) {
     configScope(active.context);
   }

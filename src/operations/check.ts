@@ -16,7 +16,7 @@ const checkResult = type({
 });
 
 export async function checkConfig(deps: ResourceEnv, strict = false, references = false) {
-  const active = await resolveActiveContext(deps);
+  const active = await resolveActiveContext(deps, 'read');
   const config = await getConfig(deps.fetch, active);
   if (!config.components.includes('config')) {
     throw new HaError('the instance has no `config` integration, so it cannot check its YAML');

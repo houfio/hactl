@@ -83,7 +83,7 @@ export async function runCall(
   if (flags.dryRun === true && flags.response === true) {
     throw new UsageError('--dry-run cannot be combined with --response');
   }
-  const active = await resolveActiveContext(context);
+  const active = await resolveActiveContext(context, flags.dryRun === true ? 'read' : 'write');
   const data = buildServiceData(flags);
   const id = `${service.domain}.${service.service}`;
   return withHa(

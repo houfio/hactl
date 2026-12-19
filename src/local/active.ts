@@ -1,4 +1,10 @@
-import { definedNamesHint, NoContextError, TokenMissingError, UsageError } from '../core/errors.ts';
+import {
+  definedNamesHint,
+  NoContextError,
+  ReadOnlyError,
+  TokenMissingError,
+  UsageError
+} from '../core/errors.ts';
 import { loadContexts, requireContext, type ContextDefinition } from './contexts.ts';
 import type { Keychain } from './keychain/index.ts';
 import { configFolder } from './paths.ts';
@@ -42,7 +48,23 @@ export type SelectionEnv = SettingsEnvironment & {
 };
 
 /** Fails before any network or SSH call when the context or its token is missing. */
-export async function resolveActiveContext(environment: SelectionEnv): Promise<ActiveContext> {
+export async function resolveActiveContext(
+  environment: SelectionEnv,
+  intent: 'read' | 'write'
+): Promise<ActiveContext> {
+  const selection = await loadSelection(environment);
+  const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
+  if (selection === undefined) {
+    throw new NoContextError(
+      'no context is selected',
+      `Select one with \`hactl context use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
+    );
+  }
+  const definition = requireContext(contexts, selection.name, selectionSource(selection));
+  if (intent === 'write' && definition.mode !== 'read-write') {
+    throw new ReadOnlyError(definition.name);
+  }
+
   if (
     (environment.env['HACTL_TOKEN'] ?? '') !== '' &&
     (environment.env['HACTL_CONTEXT'] ?? '') === ''
@@ -52,16 +74,6 @@ export async function resolveActiveContext(environment: SelectionEnv): Promise<A
       'Set HACTL_CONTEXT to the context that should use HACTL_TOKEN, or unset HACTL_TOKEN.'
     );
   }
-  const selection = await loadSelection(environment);
-  if (selection === undefined) {
-    const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
-    throw new NoContextError(
-      'no context is selected',
-      `Select one with \`hactl context use <name>\`. ${definedNamesHint(contexts.map((context) => context.name))}`
-    );
-  }
-  const contexts = await loadContexts(configFolder(environment.env, environment.homedir));
-  const definition = requireContext(contexts, selection.name, selectionSource(selection));
   const resolved = (token: Secret, source: ActiveContext['source']): ActiveContext => {
     environment.scrubToken(token);
     return { context: definition, token, source };

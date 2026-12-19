@@ -83,7 +83,7 @@ export async function watch(
   if (flags.until !== undefined && !filtered) {
     throw new UsageError('--until needs a target filter such as --entity');
   }
-  const active = await resolveActiveContext(context);
+  const active = await resolveActiveContext(context, 'read');
   let ended = false;
   let lines = 0;
   const done = Promise.withResolvers<void>();

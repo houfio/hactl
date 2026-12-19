@@ -23,4 +23,4 @@
 
 - [ ] 4.1 Run `npm run check` and `openspec validate browser-login --strict`. Verify the release bundle includes the OAuth client but no browser automation dependency.
 - [ ] 4.2 Exercise the built CLI with an isolated account against a disposable HA fixture: sign in via browser, verify across processes, refresh, log out and confirm revocation. Repeat with `--token` and verify manual logout does not revoke the token in HA.
-- [ ] 4.3 Confirm ordinary read operations with existing credentials on HAOS and Container. Check that any merged read-only context rules still allow authentication but reject remote resource writes before network access.
+- [ ] 4.3 Confirm ordinary read operations with existing credentials on HAOS and Container. Check that read-only profiles allow authentication but reject remote resource writes before credential lookup or refresh.

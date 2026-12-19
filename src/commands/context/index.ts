@@ -18,12 +18,21 @@ export function addContextCommand(parent: Command, ctx: HactlContext) {
         details: `A context is a saved connection. Check selection with hactl context list.
 
 First connection (Home Assistant OS or Container)
-  hactl context set home --url https://ha.example.com
+  hactl context set home --url https://ha.example.com --mode read-only
   hactl context token-set home
   hactl overview
 Create a long-lived access token in your HA profile for the hidden prompt.
 The first profile becomes the global choice on a fresh setup. Switch later
 with hactl context use <name>. Test the active profile with hactl context verify.
+
+Access mode
+  read-only permits inspection, local changes (including sync pull and forget)
+  and supported --dry-run previews. It blocks live calls, even data-only services,
+  and all flow commands except flow available. Neither --force nor HACTL_TOKEN
+  overrides the mode. This protects against mistakes through this profile, not
+  direct credential use, other profiles or changes to the profile itself.
+  To allow writes, run hactl context set home --mode read-write. HA permissions
+  still apply. Use --mode read-only to restore the guard.
 
 Optional SSH for packages and custom components
   hactl context set home --ssh user@host --install haos
@@ -50,8 +59,10 @@ Headless use
   unset. A token without a context fails with usage_error when authentication
   is required. Protect the environment; hactl strips the token from child tools.
 
-JSON profiles include name, url, optional ssh and token status. See hactl
+JSON profiles include name, url, mode, optional ssh and token status. See hactl
 context list --help for active selection fields. For older contexts.json files,
+manually add "mode":"read-only" or "mode":"read-write" to every profile before
+running context set. There is no default. If upgrading from top-level install,
 remove top-level install from each profile. If ssh was a string, replace it with
 {"target":"user@host","install":"haos"} or
 {"target":"user@host","install":"docker","container":"ha"} using your values.`

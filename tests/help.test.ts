@@ -258,6 +258,7 @@ test('help explains the choices between related workflows', async () => {
   assert.match(get, /component \[domain\].*needs SSH/);
   assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
   assert.match(ctx, /--install docker --container/);
+  assert.match(ctx, /manually add "mode":"read-only".*every profile/);
   const set = await read('context', 'set');
   assert.match(set, /--no-ssh/);
   assert.match(set, /context token-set home.*context use home.*context verify/);
@@ -305,7 +306,7 @@ test('short root help points to the complete offline error reference', async () 
   const intro = stdout.split('\n').slice(0, 24).join('\n');
   assert.match(
     intro,
-    /hactl context set home --url \S+\n  hactl context token-set home\n  hactl overview/
+    /hactl context set home --url \S+ --mode read-only\n  hactl context token-set home\n  hactl overview/
   );
   assert.match(intro, /hactl context verify/);
   for (const key of [

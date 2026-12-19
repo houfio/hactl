@@ -30,9 +30,12 @@ test('--version prints the package.json version and exits 0', async () => {
 });
 
 test('a credential-like context name does not hide the field that failed validation', async () => {
-  const result = await hactl(['context', 'set', 'secret-lab', '--url', 'invalid'], {
-    home: await tempDir()
-  });
+  const result = await hactl(
+    ['context', 'set', 'secret-lab', '--mode', 'read-only', '--url', 'invalid'],
+    {
+      home: await tempDir()
+    }
+  );
   assert.equal(result.exitCode, 252);
   assert.match(result.stderr, /^usage_error: invalid context "secret-lab": url must be /);
 });
@@ -166,7 +169,7 @@ test('an exception no command maps fails as internal_error with the issue-tracke
   await mkdir(folder, { recursive: true });
   await writeFile(
     join(folder, 'contexts.json'),
-    JSON.stringify({ contexts: [{ name: 'x', url: 'https://x' }] })
+    JSON.stringify({ contexts: [{ name: 'x', mode: 'read-only', url: 'https://x' }] })
   );
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'x' }));
   const keychain = {

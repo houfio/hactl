@@ -36,7 +36,7 @@ export async function syncPush(
     const { root, stored } = workspace;
     const { ops, checkLocal } = await candidates(workspace, target);
     const lock = stored ?? {};
-    const active = await resolveActiveContext(context);
+    const active = await resolveActiveContext(context, flags.dryRun === true ? 'read' : 'write');
     if (ops.some((op) => syncKind(op.kind).write.usesSsh === true)) {
       configScope(active.context);
     }

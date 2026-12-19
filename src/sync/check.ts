@@ -55,7 +55,7 @@ export async function checkWorkspace(
     });
     const checked = ops.length + issues.length;
     if (ops.length) {
-      const active = await resolveActiveContext(context);
+      const active = await resolveActiveContext(context, 'read');
       if (ops.some((op) => syncKind(op.kind).write.usesSsh)) configScope(active.context);
       await withHa(
         context,

@@ -301,7 +301,7 @@ async function configureLocal(url: URL, password: string): Promise<void> {
     );
   }
   const pending = await pendingOnboarding(url);
-  runContext(['set', 'local', '--url', url.origin]);
+  runContext(['set', 'local', '--url', url.origin, ...(local ? [] : ['--mode', 'read-write'])]);
   mkdirSync(join(root, '.cache'), { recursive: true });
   writeFileSync(marker, url.origin);
   if (runContext(['verify']).status !== 0) {

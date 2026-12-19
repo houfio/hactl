@@ -42,44 +42,58 @@ test('writeJsonFile creates the folder with 0700 and the file with 0600, atomica
 });
 
 const valid: readonly unknown[] = [
-  { name: 'home-a', url: 'https://ha.local:8123' },
-  { name: 'a1', url: 'https://ha.local', ssh: { target: 'root@x', install: 'haos' } },
-  { name: 'proxy', url: 'HTTPS://proxy.local/ha/' },
+  { name: 'home-a', mode: 'read-only', url: 'https://ha.local:8123' },
+  {
+    name: 'a1',
+    mode: 'read-only',
+    url: 'https://ha.local',
+    ssh: { target: 'root@x', install: 'haos' }
+  },
+  { name: 'proxy', mode: 'read-only', url: 'HTTPS://proxy.local/ha/' },
   {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://ha.example.ts.net',
     ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
   },
-  { name: 'home-c', url: 'https://ha.example.ts.net' }
+  { name: 'home-c', mode: 'read-only', url: 'https://ha.example.ts.net' }
 ];
 
 const invalid: readonly (readonly [string, unknown])[] = [
-  ['name with capitals', { name: 'Home_B', url: 'https://x' }],
-  ['name starting with a dash', { name: '-a', url: 'https://x' }],
-  ['bad url', { name: 'a', url: 'nope' }],
-  ['url without a scheme', { name: 'a', url: 'localhost:8123' }],
-  ['url that is not http', { name: 'a', url: 'ftp://x' }],
-  ['base URL with a query', { name: 'a', url: 'https://x/ha?x=y' }],
-  ['base URL with a fragment', { name: 'a', url: 'https://x/ha#section' }],
+  ['name with capitals', { name: 'Home_B', mode: 'read-only', url: 'https://x' }],
+  ['name starting with a dash', { name: '-a', mode: 'read-only', url: 'https://x' }],
+  ['bad url', { name: 'a', mode: 'read-only', url: 'nope' }],
+  ['url without a scheme', { name: 'a', mode: 'read-only', url: 'localhost:8123' }],
+  ['url that is not http', { name: 'a', mode: 'read-only', url: 'ftp://x' }],
+  ['base URL with a query', { name: 'a', mode: 'read-only', url: 'https://x/ha?x=y' }],
+  ['base URL with a fragment', { name: 'a', mode: 'read-only', url: 'https://x/ha#section' }],
   [
     'unknown install type',
-    { name: 'a', url: 'https://x', ssh: { target: 'host', install: 'k8s' } }
+    { name: 'a', mode: 'read-only', url: 'https://x', ssh: { target: 'host', install: 'k8s' } }
   ],
   [
     'docker without a container',
-    { name: 'a', url: 'https://x', ssh: { target: 'host', install: 'docker' } }
+    { name: 'a', mode: 'read-only', url: 'https://x', ssh: { target: 'host', install: 'docker' } }
   ],
   [
     'container on haos',
-    { name: 'a', url: 'https://x', ssh: { target: 'host', install: 'haos', container: 'c' } }
+    {
+      name: 'a',
+      mode: 'read-only',
+      url: 'https://x',
+      ssh: { target: 'host', install: 'haos', container: 'c' }
+    }
   ],
-  ['install as a string', { name: 'a', url: 'https://x', install: 'haos' }],
-  ['top-level configDir', { name: 'a', url: 'https://x', configDir: '/c' }],
-  ['top-level container', { name: 'a', url: 'https://x', container: 'c' }],
-  ['empty ssh', { name: 'a', url: 'https://x', ssh: { target: '', install: 'haos' } }],
-  ['unknown field', { name: 'a', url: 'https://x', extra: 1 }],
-  ['missing url', { name: 'a' }],
-  ['removed allowlist field', { name: 'a', url: 'https://x', components: ['x'] }]
+  ['install as a string', { name: 'a', mode: 'read-only', url: 'https://x', install: 'haos' }],
+  ['top-level configDir', { name: 'a', mode: 'read-only', url: 'https://x', configDir: '/c' }],
+  ['top-level container', { name: 'a', mode: 'read-only', url: 'https://x', container: 'c' }],
+  [
+    'empty ssh',
+    { name: 'a', mode: 'read-only', url: 'https://x', ssh: { target: '', install: 'haos' } }
+  ],
+  ['unknown field', { name: 'a', mode: 'read-only', url: 'https://x', extra: 1 }],
+  ['missing url', { name: 'a', mode: 'read-only' }],
+  ['removed allowlist field', { name: 'a', mode: 'read-only', url: 'https://x', components: ['x'] }]
 ];
 
 test('the schema accepts valid contexts', () => {
@@ -100,7 +114,14 @@ test('a docker context without a container fails with config_error naming the fi
   await writeFile(
     path,
     JSON.stringify({
-      contexts: [{ name: 'a', url: 'https://x', ssh: { target: 'host', install: 'docker' } }]
+      contexts: [
+        {
+          name: 'a',
+          mode: 'read-only',
+          url: 'https://x',
+          ssh: { target: 'host', install: 'docker' }
+        }
+      ]
     })
   );
   await assert.rejects(loadContexts(folder), (error: unknown) => {
@@ -115,7 +136,7 @@ test('an invalid contexts.json fails with config_error naming file and field, an
   const folder = await tempDir();
   const path = join(folder, 'contexts.json');
   const content = JSON.stringify({
-    contexts: [{ name: 'a', url: 'https://x', bogus: true }]
+    contexts: [{ name: 'a', mode: 'read-only', url: 'https://x', bogus: true }]
   });
   await writeFile(path, content);
   await assert.rejects(loadContexts(folder), (error: unknown) => {
@@ -133,7 +154,7 @@ test('an invalid component domain fails with config_error naming file and compon
   await writeFile(
     path,
     JSON.stringify({
-      contexts: [{ name: 'a', url: 'https://x', components: ['../x'] }]
+      contexts: [{ name: 'a', mode: 'read-only', url: 'https://x', components: ['../x'] }]
     })
   );
   await assert.rejects(loadContexts(folder), (error: unknown) => {
@@ -149,7 +170,7 @@ test('a URL with credentials is rejected without repeating them', async () => {
   const env = { XDG_CONFIG_HOME: home };
   await Promise.all(
     ['https://u:hunter2@b.example', 'u:hunter2@b.example'].map(async (url) => {
-      const set = await hactl(['context', 'set', 'home-b', '--url', url], {
+      const set = await hactl(['context', 'set', 'home-b', '--mode', 'read-only', '--url', url], {
         home,
         env
       });
@@ -160,7 +181,7 @@ test('a URL with credentials is rejected without repeating them', async () => {
   assert.deepEqual(await loadContexts(join(home, 'hactl')), []);
 
   await writeJsonFile(join(home, 'hactl', 'contexts.json'), {
-    contexts: [{ name: 'home-b', url: 'https://u:hunter2@b.example' }]
+    contexts: [{ name: 'home-b', mode: 'read-only', url: 'https://u:hunter2@b.example' }]
   });
   const list = await hactl(['context', 'list'], { home, env });
   assert.match(list.stderr, /^config_error: .*contexts\.json.*url/);
@@ -369,7 +390,7 @@ async function activeSetup(context?: string) {
   await writeFile(
     join(folder, 'contexts.json'),
     JSON.stringify({
-      contexts: [{ name: 'home-b', url: 'https://ha.example' }]
+      contexts: [{ name: 'home-b', mode: 'read-only', url: 'https://ha.example' }]
     })
   );
   if (context !== undefined) {
@@ -382,10 +403,13 @@ async function useHa(
   environment: Omit<Parameters<typeof resolveActiveContext>[0], 'scrubToken'>,
   transport: StubTransport
 ) {
-  const active = await resolveActiveContext({
-    ...environment,
-    scrubToken: () => {}
-  });
+  const active = await resolveActiveContext(
+    {
+      ...environment,
+      scrubToken: () => {}
+    },
+    'read'
+  );
   await transport.send();
   return active;
 }
@@ -518,8 +542,8 @@ test('a command in a project folder sends the selected context token only to its
     join(folder, 'contexts.json'),
     JSON.stringify({
       contexts: [
-        { name: 'home-a', url: 'https://a.example' },
-        { name: 'home-b', url: 'https://b.example' }
+        { name: 'home-a', mode: 'read-only', url: 'https://a.example' },
+        { name: 'home-b', mode: 'read-only', url: 'https://b.example' }
       ]
     })
   );

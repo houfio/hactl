@@ -117,7 +117,7 @@ hactl SHALL persist credentials only in the OS keychain. Tokens, credential enve
 - **THEN** the webhook ID is printed unchanged
 
 ### Requirement: Commands resolve the active context
-Except for explicit login and logout, commands contacting HA SHALL use the active context per Context selection, with applicable `HACTL_TOKEN` before stored credentials. Before any network or SSH call fail with `no_context` for no selection, `context_not_found` naming the source for an unknown name or `token_missing` hinting `hactl context login <name>` and `HACTL_TOKEN` for no credentials.
+Except for explicit login and logout, commands contacting HA SHALL check active context mode before resolving credentials or refreshing. Prefer applicable `HACTL_TOKEN` over storage. Before any network or SSH call fail with `no_context` for no selection, `context_not_found` naming the source for an unknown name or `token_missing` hinting `hactl context login <name>` and `HACTL_TOKEN` for permitted operations without credentials.
 
 #### Scenario: No context selected
 - **GIVEN** neither the environment, the nearest project file nor global settings selects a context
@@ -195,7 +195,7 @@ Both settings files SHALL accept an optional nonempty `context` name. Only `.hac
 - **THEN** fail with `config_error` naming the file and key
 
 ### Requirement: Context entries
-A context entry SHALL be `{ name, url, ssh, token, auth, active }`, omitting absent values and trailing URL slashes. `token` is `env`, `set`, `missing` or `unknown` on lookup failure. `auth` is `oauth` for browser sessions, `token` for manual or environment tokens, absent if missing or unknown. Status SHALL NOT connect, refresh or fail the command. Only the active entry has `active` with `source` (env, project or global) and `path` for files.
+A context entry SHALL be `{ name, url, mode, ssh, token, auth, active }`, omitting absent values and trailing URL slashes. `token` is `env`, `set`, `missing` or `unknown` on lookup failure. `auth` is `oauth` for browser sessions, `token` for manual or environment tokens, absent if missing or unknown. Status SHALL NOT connect, refresh or fail the command. Only the active entry has `active` with `source` (env, project or global) and `path` for files.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`

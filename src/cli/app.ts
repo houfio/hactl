@@ -45,7 +45,7 @@ function rootHelp(root: CommandUnknownOpts) {
   return `hactl <command> [options] - Explore Home Assistant and manage configuration
 
 First connection (create a long-lived token in your HA profile first)
-  hactl context set home --url https://ha.example.com
+  hactl context set home --url https://ha.example.com --mode read-only
   hactl context token-set home
   hactl overview
 The first profile becomes the global choice. Test with hactl context verify.
@@ -53,6 +53,8 @@ For SSH and profile selection see hactl context --help.
 
 ${navigation.join('\n\n')}
 
+Read-only profiles allow reads, local edits and supported --dry-run previews.
+They block all live calls (even data-only services) and stateful flows.
 Check hactl context list before writing. Preview with --dry-run except for
 restart and stateful flows (which may create immediately). Export first:
 apply and sync push replace managed settings; omitted fields reset.

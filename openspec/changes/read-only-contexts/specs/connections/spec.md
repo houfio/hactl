@@ -99,7 +99,12 @@ A context entry SHALL be `{ name, url, mode, ssh, token, active }` with `url` wi
 ## ADDED Requirements
 
 ### Requirement: Context access mode
-After resolving the active context and token, hactl SHALL reject commands that can change HA under `read-only` before contacting HA or invoking SSH. The CLI command effects classification determines access. Reads, local changes and supported dry runs SHALL remain available. No flag or environment variable SHALL override the selected profile's mode. `read-write` SHALL retain normal validation and HA permission checks.
+After selecting the active profile, hactl SHALL reject commands that can change HA under `read-only` before resolving credentials, contacting HA or invoking SSH. The CLI command effects classification determines access. Reads, local changes and supported dry runs SHALL remain available. No flag or environment variable SHALL override the selected profile's mode. `read-write` SHALL retain normal validation and HA permission checks.
+
+#### Scenario: Refuse before authentication
+- **GIVEN** a read-only profile with no usable credentials
+- **WHEN** running `hactl restart`
+- **THEN** it fails with `read_only` without consulting the keychain or attempting authentication
 
 #### Scenario: Forced push with an environment token
 - **GIVEN** `HACTL_CONTEXT` selects a read-only profile and `HACTL_TOKEN` is set

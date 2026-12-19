@@ -4,6 +4,7 @@ import { readJsonFile, writeJsonFile } from './json-file.ts';
 import { contextsPath } from './paths.ts';
 
 const contextNamePattern = /^[a-z0-9][a-z0-9-]*$/;
+export const contextModes = ['read-only', 'read-write'] as const;
 
 const nonEmpty = type('string > 0');
 
@@ -46,6 +47,7 @@ const ssh = type({ '+': 'reject', target: nonEmpty, install: "'haos'" }).or({
 export const contextDefinition = type({
   '+': 'reject',
   name: contextNamePattern,
+  mode: type.enumerated(...contextModes),
   url,
   'ssh?': ssh
 });

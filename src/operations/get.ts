@@ -50,7 +50,7 @@ export function getResource<F extends ListFlags, I extends { readonly id?: strin
       return enriched.map((item) => pick(item, spec.summary));
     };
     if (get.ssh === true) {
-      const active = await resolveActiveContext(context);
+      const active = await resolveActiveContext(context, 'read');
       return run({ context, active }, get);
     }
     return withHa(context, async ({ session, active, read }) =>

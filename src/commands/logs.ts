@@ -54,7 +54,7 @@ hold secrets, so review output before sharing it.`
       if (source !== undefined && flags.integration !== undefined) {
         throw new UsageError('--integration only applies to the Core log, without a source');
       }
-      const active = await resolveActiveContext(ctx);
+      const active = await resolveActiveContext(ctx, 'read');
       let stopListening: (() => void) | undefined;
       const closed =
         flags.follow === true

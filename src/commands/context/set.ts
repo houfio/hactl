@@ -1,7 +1,7 @@
 import { type Command, Option } from '@commander-js/extra-typings';
 import { type HactlContext, printJson } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
-import { parseContextName } from '../../local/contexts.ts';
+import { contextModes, parseContextName } from '../../local/contexts.ts';
 import { setContext, type SetFlags } from '../../operations/profiles.ts';
 
 export function addContextSetCommand(parent: Command, ctx: HactlContext) {
@@ -12,10 +12,12 @@ export function addContextSetCommand(parent: Command, ctx: HactlContext) {
       page({
         notice: `Saves a local profile without connecting. On a fresh setup the first profile becomes the global choice.`,
         examples: [
-          `hactl context set home --url https://ha.example.com`,
+          `hactl context set home --url https://ha.example.com --mode read-only`,
+          `hactl context set home --mode read-write`,
           `hactl context set home --ssh user@host --install docker --container ha`
         ],
-        details: `Creating requires only --url. Later profiles do not change selection. Project and
+        details: `Creating requires --url and --mode. Use read-only for inspection and previews,
+read-write to allow changes. Later profiles do not change selection. Project and
 environment choices still take precedence. Updates preserve omitted fields.
 Adding --ssh requires --install haos for Home Assistant OS or --install docker
 and --container for Home Assistant Container. Switching to haos drops the container.
@@ -30,6 +32,11 @@ Returns the saved profile as JSON (see hactl context list --help). A missing tok
     )
     .argument('<name>', 'Context name', parseContextName)
     .option('--url <url>', 'Home Assistant base URL')
+    .addOption(
+      new Option('--mode <mode>', 'Access to Home Assistant (required on creation)').choices([
+        ...contextModes
+      ])
+    )
     .addOption(
       new Option('--install <install>', 'Installation type for SSH').choices([
         'haos',

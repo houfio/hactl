@@ -5,6 +5,8 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
     'A context, settings or sync file is invalid or unreadable. The message names its path',
   context_not_found: 'The selected or named context is not defined',
   no_context: 'No context is selected',
+  read_only:
+    'The active context blocks changes to Home Assistant. Check hactl context list or preview with --dry-run where supported.',
   token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
   keychain_unavailable:
     'The OS keychain is unsupported, its tool is missing or an operation failed. ' +

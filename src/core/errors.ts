@@ -2,6 +2,7 @@ export type ErrorCode =
   | 'config_error'
   | 'context_not_found'
   | 'no_context'
+  | 'read_only'
   | 'token_missing'
   | 'keychain_unavailable'
   | 'usage_error'
@@ -42,6 +43,17 @@ export class ContextNotFoundError extends HactlError {
 
 export class NoContextError extends HactlError {
   readonly code = 'no_context';
+}
+
+export class ReadOnlyError extends HactlError {
+  readonly code = 'read_only';
+
+  constructor(name: string) {
+    super(
+      `context "${name}" is read-only`,
+      'Check `hactl context list` before choosing a read-write context. Use --dry-run where supported.'
+    );
+  }
 }
 
 export class TokenMissingError extends HactlError {

@@ -8,7 +8,7 @@ npm run dev:up
 ```
 
 This starts Home Assistant 2026.12.2 on a loopback port and completes onboarding.
-It creates or updates the `local` context for this container, reuses a
+It creates a read-write `local` context or updates it without changing its mode, reuses a
 working token, stores a replacement in the OS keychain if missing or rejected,
 and verifies HTTP and WebSocket access. It never prints the token. The first
 profile becomes the global choice on a fresh setup.

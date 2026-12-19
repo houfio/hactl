@@ -13,7 +13,7 @@
 ## Decisions
 
 1. Use a required literal union for `mode`, not an optional boolean. Share its values between validation and CLI choices. Keep the flag optional in argument parsing because updates can omit it; require it in the creation branch. Return the stored value through the shared entry builder.
-2. Require an explicit read or write intent at `resolveActiveContext`, with no default. After normal selection and token resolution, reject write intent unless the profile is `read-write`. Reuse the resolved object rather than selecting again in a separate CLI preflight. Preserve earlier argument, input and workspace validation failures.
+2. Require an explicit read or write intent at `resolveActiveContext`, with no default. After selecting the profile, reject write intent unless it is `read-write`, before resolving credentials or refreshing tokens. Reuse the resolved object rather than selecting again in a separate CLI preflight. Preserve earlier argument, input and workspace validation failures.
 3. Classify by possible effects, not transport. Template rendering can use POST, while fetching a pending flow can advance it. Mark shared write paths (including apply/delete) once, using the same parsed dry-run value as execution. Keep flow discovery separate from stateful requests. Audit implicit resolution in HTTP helpers so a writer cannot enter via a read path.
 4. Reject a live push as a whole, even if it might find no changes. The workspace guard protects local concurrency, not HA access. Refuse before remote planning or lock updates and release any acquired guard normally.
 

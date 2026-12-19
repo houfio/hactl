@@ -24,7 +24,7 @@ async function setup(context?: Partial<ContextDefinition>) {
   await writeFile(
     join(folder, 'contexts.json'),
     JSON.stringify({
-      contexts: [{ name: 'home', url: 'https://ha.example', ...context }]
+      contexts: [{ name: 'home', mode: 'read-only', url: 'https://ha.example', ...context }]
     })
   );
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'home' }));

@@ -50,7 +50,7 @@ test('discovery preserves unfamiliar and overridden handlers without probing flo
 
 test('options eligibility belongs to one entry, independent of creation or reconfiguration', async () => {
   const { deps, fetch } = await fixture();
-  const active = await resolveActiveContext(deps);
+  const active = await resolveActiveContext(deps, 'read');
   assert.equal(await optionsDomain(deps, active, 'entry1'), 'custom');
   await assert.rejects(optionsDomain(deps, active, 'entry2'), { code: 'conflict' });
   await assert.rejects(optionsDomain(deps, active, 'absent'), { code: 'not_found' });

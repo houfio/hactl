@@ -10,10 +10,7 @@ interface ActiveState {
   readonly path?: string;
 }
 
-interface ContextEntry {
-  readonly name: string;
-  readonly url: string;
-  readonly ssh?: ContextDefinition['ssh'];
+interface ContextEntry extends ContextDefinition {
   readonly token: TokenState;
   readonly active?: ActiveState;
 }
@@ -40,9 +37,8 @@ export function contextEntry(
 ): ContextEntry {
   const { selection } = state;
   return {
-    name: definition.name,
+    ...definition,
     url: baseUrl(definition),
-    ...(definition.ssh === undefined ? {} : { ssh: definition.ssh }),
     token: state.token,
     ...(selection?.name === definition.name
       ? {

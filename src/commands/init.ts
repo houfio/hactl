@@ -29,7 +29,7 @@ Use hactl get package to inspect files. Run hactl check --strict before a separa
     )
     .option('--dry-run', 'Preview setup without creating files or directories')
     .action(async ({ dryRun }) => {
-      const active = await resolveActiveContext(ctx);
+      const active = await resolveActiveContext(ctx, dryRun === true ? 'read' : 'write');
       printJson(ctx, await initPackages({ context: ctx, active }, dryRun === true));
     });
 }

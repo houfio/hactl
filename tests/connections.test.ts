@@ -57,6 +57,7 @@ test('inspection shares pending reads but not filters, failures across inspectio
   }
 });
 const context = (url = 'https://ha.example/'): ContextDefinition => ({
+  mode: 'read-only',
   name: 'home-b',
   url
 });
@@ -395,6 +396,7 @@ test('a context without ssh fails with ssh_not_configured', () => {
     () =>
       configScope({
         name: 'home-c',
+        mode: 'read-only',
         url: 'https://x'
       }),
     (error: unknown) => {
@@ -476,13 +478,19 @@ const withoutHassio = {
 };
 
 const contexts = [
-  { name: 'home-a', url: 'https://a.example', ssh: { target: 'root@a.example', install: 'haos' } },
+  {
+    name: 'home-a',
+    mode: 'read-only',
+    url: 'https://a.example',
+    ssh: { target: 'root@a.example', install: 'haos' }
+  },
   {
     name: 'home-b',
+    mode: 'read-only',
     url: 'https://b.example',
     ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
   },
-  { name: 'home-c', url: 'https://c.example' }
+  { name: 'home-c', mode: 'read-only', url: 'https://c.example' }
 ];
 
 async function verifySetup(options: { active?: string; config?: unknown } = {}) {

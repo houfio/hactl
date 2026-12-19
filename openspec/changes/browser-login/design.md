@@ -41,7 +41,7 @@ Separate local credential resolution from obtaining a usable bearer token. Finis
 - A keychain update and HA revocation cannot be atomic. Distinguish local save failure, failed cleanup and remote success followed by local failure in recovery hints.
 - OAuth increases the number of sensitive values. Extend single-token output and export redaction to loaded secrets; never forward raw library exceptions. Preserve normal output for unrelated data.
 - Older HA releases or remote terminals may not support this flow. Offer `login --token` or headless environment credentials, not a silent downgrade from PKCE.
-- The pending read-only change also modifies context entries and command effects. Merge those requirements against the then-current specs before archive; preserve both `mode` and `auth` and keep authentication separate from resource writes.
+- Check access mode before any credential lookup, not merely before refresh. Authentication itself is separate from writing HA resources.
 
 ## Migration Plan
 

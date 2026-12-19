@@ -17,7 +17,7 @@ import { type ActiveContext, resolveActiveContext } from '../local/active.ts';
 import { checkFields, formFields } from './flow-fields.ts';
 
 export async function availableFlows(env: FlowEnv) {
-  const active = await resolveActiveContext(env);
+  const active = await resolveActiveContext(env, 'read');
   const all = await handlers(env, active);
   const [helpers, integrations] = await Promise.allSettled([
     handlers(env, active, 'helper'),
@@ -36,7 +36,7 @@ export async function availableFlows(env: FlowEnv) {
 
 export async function abortFlow(env: FlowEnv, id: string) {
   const ref = parseRef(id);
-  const active = await resolveActiveContext(env);
+  const active = await resolveActiveContext(env, 'write');
   const result = await flowRequest(env, active, { action: 'abort', ref });
   if (result['message'] !== 'Flow aborted') throw uncertain();
   return { id, type: 'aborted' };
@@ -128,7 +128,7 @@ function decode(
 
 export async function startFlow(env: FlowEnv, namespace: Namespace, handler: string) {
   if (!identifier(handler)) throw new UsageError('Expected a domain or entry ID');
-  const active = await resolveActiveContext(env);
+  const active = await resolveActiveContext(env, 'write');
   const target = await targetFor(env, active, namespace, handler);
   const result = await flowRequest(env, active, { action: 'start', namespace, handler });
   const id = result['flow_id'];
@@ -137,7 +137,7 @@ export async function startFlow(env: FlowEnv, namespace: Namespace, handler: str
 }
 
 export async function resumeFlow(env: FlowEnv, ref: FlowRef, input?: Record<string, unknown>) {
-  const active = await resolveActiveContext(env);
+  const active = await resolveActiveContext(env, 'write');
   const result = await flowRequest(env, active, { action: 'show', ref });
   const handler = result['handler'];
   if (!identifier(handler) || result['flow_id'] !== ref.id) throw unsupported(ref);

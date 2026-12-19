@@ -105,7 +105,7 @@ async function restartAndWait(
 
 export async function restart(deps: ConnectionEnv, flags: RestartFlags) {
   const timeout = flags.timeout ?? parseDuration('--timeout', defaultTimeout);
-  const active = await resolveActiveContext(deps);
+  const active = await resolveActiveContext(deps, 'write');
   const result = await restartAndWait(deps.connect, active, timeout);
   return { restarted: true, ...result };
 }

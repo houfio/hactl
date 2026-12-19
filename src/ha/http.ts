@@ -288,13 +288,13 @@ export interface Ha {
 
 export type ConnectionEnv = SelectionEnv & { readonly connect: Connect };
 
-/** Runs `use` with one WebSocket session to the active context, always closing it. */
+/** Only reads may omit the active context. Writers resolve their intent before connecting. */
 export async function withHa<T>(
   context: ConnectionEnv,
   use: (ha: Ha) => Promise<T>,
   active?: ActiveContext
 ): Promise<T> {
-  const resolved = active ?? (await resolveActiveContext(context));
+  const resolved = active ?? (await resolveActiveContext(context, 'read'));
   const session = await openHa(context.connect, resolved);
   try {
     return await use({

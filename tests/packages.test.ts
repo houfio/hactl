@@ -35,6 +35,16 @@ async function fixture(ssh: ConfigScope = { target: 'lab', install: 'haos' }, co
 }
 
 const init = ['init', 'packages'];
+test('read-only allows SSH inspection and package initialization previews', async () => {
+  const { run, root } = await fixture(undefined, 'default_config:\n');
+  const updated = await run(['context', 'set', 'home', '--mode', 'read-only']);
+  assert.equal(updated.exitCode, 0, updated.stderr);
+  const preview = await run([...init, '--dry-run']);
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  assert.deepEqual(preview.json(), { operation: 'init', createDirectory: true, addInclude: true });
+  assert.deepEqual(await readdir(root), ['configuration.yaml']);
+});
+
 test('package consumers distinguish missing IDs from pending package entities', async () => {
   const { run, cwd } = await fixture();
   await mkdir(join(cwd, 'packages'));

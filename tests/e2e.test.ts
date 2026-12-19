@@ -25,11 +25,13 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
     return result;
   };
 
-  await run(['context', 'set', 'home-a', '--url', 'https://a.example']);
+  await run(['context', 'set', 'home-a', '--mode', 'read-only', '--url', 'https://a.example']);
   await run([
     'context',
     'set',
     'home-b',
+    '--mode',
+    'read-only',
     '--url',
     'https://b.example',
     '--install',

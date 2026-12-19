@@ -25,6 +25,7 @@ import {
 type ProfileEnv = Omit<SelectionEnv, 'scrubToken'>;
 export interface SetFlags {
   readonly url?: string;
+  readonly mode?: ContextDefinition['mode'];
   readonly install?: 'haos' | 'docker';
   readonly container?: string;
   readonly ssh?: string;
@@ -66,14 +67,15 @@ export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string
   const contexts = await loadContexts(folder);
   const existing = findContext(contexts, name);
 
-  if (!existing && flags.url === undefined) {
-    throw new UsageError(`creating context "${name}" requires --url`);
+  if (!existing && (flags.url === undefined || flags.mode === undefined)) {
+    throw new UsageError(`creating context "${name}" requires --url and --mode`);
   }
 
   const ssh = buildSsh(flags, existing?.ssh);
   const definition = contextDefinition({
     name,
     url: flags.url ?? existing?.url,
+    mode: flags.mode ?? existing?.mode,
     ...(ssh === undefined ? {} : { ssh })
   });
   if (definition instanceof type.errors) {

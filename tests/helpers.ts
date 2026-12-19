@@ -842,6 +842,7 @@ export interface Setup {
 }
 
 interface SetupOptions {
+  readonly mode?: 'read-only' | 'read-write';
   /** Full context list; the single-context fields are ignored when given. */
   readonly contexts?: readonly Record<string, unknown>[];
   readonly ssh?: ConfigScope;
@@ -860,6 +861,7 @@ export async function setup(options: SetupOptions = {}): Promise<Setup> {
   const context = {
     name,
     url: options.url ?? 'https://ha.example',
+    mode: options.mode ?? 'read-write',
     ssh: options.ssh
   };
   const contexts = options.contexts ?? [context];
