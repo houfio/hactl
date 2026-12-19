@@ -10,7 +10,7 @@ import {
 } from '../local/contexts.ts';
 import { readAccount, type CredentialEnv } from '../local/credential.ts';
 import { loadEntry, type StoredMethod } from '../local/entry.ts';
-import { withAccount } from '../local/keychain/guard.ts';
+import { withAccount, withConfiguration } from '../local/guard.ts';
 import { NoKeychainError } from '../local/keychain/index.ts';
 import { configFolder } from '../local/paths.ts';
 import {
@@ -62,11 +62,14 @@ function buildSsh(flags: SetFlags, existing: ContextDefinition['ssh']): ContextD
 }
 
 export async function setContext(deps: CredentialEnv, flags: SetFlags, name: string) {
-  return withAccount(deps.homedir, name, () => saveProfile(deps, flags, name));
+  const folder = configFolder(deps.env, deps.homedir);
+  const { definition, selection } = await withAccount(deps.homedir, name, () =>
+    withConfiguration(folder, () => saveProfile(deps, folder, flags, name))
+  );
+  return loadEntry(deps, definition, selection);
 }
 
-async function saveProfile(deps: CredentialEnv, flags: SetFlags, name: string) {
-  const folder = configFolder(deps.env, deps.homedir);
+async function saveProfile(deps: CredentialEnv, folder: string, flags: SetFlags, name: string) {
   const contexts = await loadContexts(folder);
   const existing = findContext(contexts, name);
 
@@ -96,16 +99,18 @@ async function saveProfile(deps: CredentialEnv, flags: SetFlags, name: string) {
   );
 
   if (first) await setGlobalContext(folder, name);
-  return loadEntry(deps, definition, selection);
+  return { definition, selection };
 }
 
 type DeleteEnv = CredentialEnv & { process: { stderr: { write: (message: string) => void } } };
 export async function deleteContext(deps: DeleteEnv, name: string) {
-  return withAccount(deps.homedir, name, () => removeProfile(deps, name));
+  const folder = configFolder(deps.env, deps.homedir);
+  return withAccount(deps.homedir, name, () =>
+    withConfiguration(folder, () => removeProfile(deps, folder, name))
+  );
 }
 
-async function removeProfile(deps: DeleteEnv, name: string) {
-  const folder = configFolder(deps.env, deps.homedir);
+async function removeProfile(deps: DeleteEnv, folder: string, name: string) {
   const contexts = await loadContexts(folder);
   const definition = requireContext(contexts, name);
   const selection = await loadSelection(deps);
@@ -146,16 +151,15 @@ export async function selectContext(
   name: string
 ) {
   const folder = configFolder(deps.env, deps.homedir);
-  const definition = requireContext(await loadContexts(folder), name);
-  let selection;
-  if (flags.project === true) {
-    selection = await setProjectContext(deps, name);
-  } else {
-    selection = await loadSelection(deps, { name, source: 'global' });
+  const selected = await withConfiguration(folder, async () => {
+    const definition = requireContext(await loadContexts(folder), name);
+    if (flags.project) return { definition, selection: await setProjectContext(deps, name) };
+    const selection = await loadSelection(deps, { name, source: 'global' });
     await setGlobalContext(folder, name);
-  }
+    return { definition, selection };
+  });
   return {
-    selection,
-    entry: await loadEntry(deps, definition, selection)
+    selection: selected.selection,
+    entry: await loadEntry(deps, selected.definition, selected.selection)
   };
 }

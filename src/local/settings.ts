@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { type } from 'arktype';
 import { ConfigError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
+import { withProject } from './guard.ts';
 import { isNotFound, readJsonFile, writeJsonFile, type Schema } from './json-file.ts';
 import { configFolder, globalSettingsPath } from './paths.ts';
 
@@ -121,12 +122,13 @@ export async function setProjectContext(
   name: string
 ): Promise<Selection | undefined> {
   const path = join(environment.cwd, projectFileName);
-  // An invalid file is reported, not overwritten.
-  const project = await readProject(path);
-  const selection = await loadSelection(environment, { name, source: 'project', path });
-  // Not secret, and often committed, so it gets the same mode as any other project file.
-  await writeJsonFile(path, { ...project, context: name }, 0o666);
-  return selection;
+  return withProject(path, async () => {
+    const project = await readProject(path);
+    const selection = await loadSelection(environment, { name, source: 'project', path });
+    // Not secret, and often committed, so it gets the same mode as any other project file.
+    await writeJsonFile(path, { ...project, context: name }, 0o666);
+    return selection;
+  });
 }
 
 export async function clearGlobalContext(folder: string, name: string): Promise<void> {

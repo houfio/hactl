@@ -18,7 +18,7 @@ import {
   type CredentialEnv,
   type Session
 } from './credential.ts';
-import { withAccount } from './keychain/guard.ts';
+import { withAccount } from './guard.ts';
 import { configFolder } from './paths.ts';
 import { Secret } from './secret.ts';
 import { loadSelection, selectionSource } from './settings.ts';

@@ -325,6 +325,17 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 - **WHEN** running `hactl context use home-b --project` in `/proj`
 - **THEN** it contains both `context: home-b` and the original `workspace: ./ha`, without creating a workspace or editing any parent file
 
+### Requirement: Concurrent context changes
+Concurrent hactl profile and selection writes SHALL have the effect of a serial order, including first-profile selection and clearing a deleted global choice. Project selections SHALL preserve workspace settings even across different configuration directories. Contention SHALL time out with `conflict` and recovery guidance rather than displacing a writer.
+
+#### Scenario: Concurrent first profiles
+- **WHEN** two different profiles are created concurrently on a fresh setup
+- **THEN** both successful creations persist and the first saved profile is selected
+
+#### Scenario: Selection during deletion
+- **WHEN** global selection races with deletion of the selected profile
+- **THEN** the deleted profile is not globally selected afterwards and a successful selection of a different existing profile is retained
+
 ### Requirement: Context entries
 A context entry SHALL be `{ name, url, mode, auth, ssh?, active? }` without trailing URL slashes. `auth` reports the effective source: `env` (override), `oauth` (browser), `token` (manual), `missing` (none) or `unknown` (lookup or decoding failed). Status SHALL NOT connect, refresh, validate credentials or fail the command. Only the active entry has `active` with `source` (env, project or global) and `path` for files.
 

@@ -54,6 +54,9 @@ Storage
   $XDG_CONFIG_HOME/hactl or ~/.config/hactl holds contexts.json (profiles)
   and config.json (global choice). Tokens use macOS Keychain or Linux Secret
   Service with secret-tool (libsecret-tools on Debian and Ubuntu).
+  Concurrent profile and selection changes wait up to 12 seconds per lock.
+  On conflict, retry. Remove a lock only after confirming its owner stopped.
+  Check context list before retrying an interrupted change.
 
 Headless use
   HACTL_TOKEN overrides the keychain for HACTL_CONTEXT only. Empty values are

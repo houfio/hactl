@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { withAccount, withConfiguration, withProject } from '../src/local/guard.ts';
 import { createKeychain } from '../src/local/keychain/index.ts';
 import { FakeKeychain, hactl, setup, tempDir } from './helpers.ts';
 
@@ -39,6 +40,131 @@ const dockerB = [
   '--ssh',
   'lex@server'
 ];
+
+test('concurrent first creations keep both profiles and select only the first saved name', async () => {
+  const home = await tempDir();
+  const results = await Promise.all(
+    ['a', 'b'].map((name) =>
+      hactl(['context', 'set', name, '--url', `https://${name}.example`, '--mode', 'read-only'], {
+        home
+      })
+    )
+  );
+  for (const result of results) assert.equal(result.exitCode, 0, result.stderr);
+  const names = ((await storedContexts(home)) as { name: string }[]).map((profile) => profile.name);
+  assert.deepEqual([...names].sort(), ['a', 'b']);
+  assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: names[0] });
+  assert.equal(results.filter((result) => 'active' in (result.json() as object)).length, 1);
+});
+
+test('concurrent edits, creation and deletion merge against the latest profiles', async () => {
+  const deps = await withContexts('a', 'b', 'c');
+  const results = await Promise.all(
+    [
+      ['context', 'set', 'a', '--mode', 'read-write'],
+      ['context', 'set', 'b', '--url', 'https://updated.example'],
+      ['context', 'delete', 'c'],
+      dockerB
+    ].map((args) => hactl(args, deps))
+  );
+  for (const result of results) assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(await storedContexts(deps.home), [
+    { name: 'a', mode: 'read-write', url: 'https://a.example' },
+    { name: 'b', mode: 'read-only', url: 'https://updated.example' },
+    {
+      name: 'home-b',
+      mode: 'read-only',
+      url: 'https://b.example/',
+      ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
+    }
+  ]);
+});
+
+for (const target of ['a', 'b']) {
+  test(`selection of ${target} during deletion of a revalidates after the delete`, async () => {
+    const deps = await withContexts('a', 'b');
+    await hactl(['context', 'use', 'a'], deps);
+    const started = Promise.withResolvers<void>();
+    const finish = Promise.withResolvers<void>();
+    deps.keychain.delete = async () => {
+      started.resolve();
+      await finish.promise;
+    };
+    const deleting = hactl(['context', 'delete', 'a'], deps);
+    await started.promise;
+    const selecting = hactl(['context', 'use', target], deps);
+    finish.resolve();
+    const [removed, selected] = await Promise.all([deleting, selecting]);
+    assert.equal(removed.exitCode, 0, removed.stderr);
+    if (target === 'a') assert.match(selected.stderr, /^context_not_found:/);
+    else assert.equal(selected.exitCode, 0, selected.stderr);
+    assert.deepEqual(
+      await readJson(join(folderOf(deps.home), 'config.json')),
+      target === 'a' ? {} : { context: 'b' }
+    );
+  });
+}
+
+test('busy configuration blocks mutations, not reads or other config directories', async (t) => {
+  const deps = await withContexts('a', 'b');
+  const folder = folderOf(deps.home);
+  let time = 0;
+  t.mock.method(Date, 'now', () => (time += 13_000));
+  await withConfiguration(folder, async () => {
+    const results = await Promise.all(
+      [
+        ['context', 'use', 'a'],
+        ['context', 'use', 'a', '--project'],
+        ['context', 'delete', 'a'],
+        dockerB
+      ].map((args) => hactl(args, deps))
+    );
+    for (const result of results) {
+      assert.match(result.stderr, /^conflict:.*\nhint: .*\.hactl-config\.lock.*stopped/);
+      assert.equal(result.stdout, '');
+    }
+    assert.equal((await hactl(['context', 'list'], deps)).exitCode, 0);
+    const other = await hactl(dockerB, { ...deps, env: { XDG_CONFIG_HOME: await tempDir() } });
+    assert.equal(other.exitCode, 0, other.stderr);
+  });
+  assert.equal((await hactl(dockerB, deps)).exitCode, 0);
+});
+
+test('project selection coordinates different config roots and preserves the workspace', async (t) => {
+  const one = await withContexts('a');
+  const two = await withContexts('b');
+  const cwd = await tempDir();
+  const path = join(cwd, '.hactl.json');
+  await writeFile(path, JSON.stringify({ workspace: './ha' }));
+  const select = (home: string, name: string) =>
+    hactl(['context', 'use', name, '--project'], { home, cwd });
+  let time = 0;
+  const clock = t.mock.method(Date, 'now', () => (time += 13_000));
+  await withProject(path, async () => {
+    assert.match((await select(two.home, 'b')).stderr, /^conflict:.*project settings/);
+    assert.equal((await hactl(['context', 'use', 'a'], one)).exitCode, 0);
+  });
+  clock.mock.restore();
+  const results = await Promise.all([select(one.home, 'a'), select(two.home, 'b')]);
+  for (const result of results) assert.equal(result.exitCode, 0, result.stderr);
+  const project = (await readJson(path)) as { context: string; workspace: string };
+  assert.ok(['a', 'b'].includes(project.context));
+  assert.equal(project.workspace, './ha');
+});
+
+test('an account lock blocks only its own profile, and failed commands release both locks', async (t) => {
+  const deps = await withContexts('a', 'b');
+  let time = 0;
+  t.mock.method(Date, 'now', () => (time += 13_000));
+  await withAccount(deps.home, 'a', async () => {
+    const blocked = await hactl(['context', 'set', 'a', '--mode', 'read-write'], deps);
+    assert.match(blocked.stderr, /^conflict:.*credential/);
+    assert.equal((await hactl(['context', 'set', 'b', '--mode', 'read-write'], deps)).exitCode, 0);
+  });
+  const invalid = await hactl(['context', 'set', 'a', '--ssh', 'host'], deps);
+  assert.match(invalid.stderr, /^usage_error:/);
+  assert.equal((await hactl(['context', 'set', 'a', '--mode', 'read-write'], deps)).exitCode, 0);
+});
 
 test('context set selects the first profile globally and reports it', async () => {
   const home = await tempDir();

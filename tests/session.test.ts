@@ -70,6 +70,43 @@ test('exactly sixty seconds remaining still uses the cached bearer', async () =>
   );
 });
 
+test('a pending renewal lets unrelated profiles change but protects its own URL', async (t) => {
+  const { run, fetch } = await fixture();
+  const respond = fetch.respond;
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  fetch.respond = async (request) => {
+    if (request.url.endsWith('/auth/token')) {
+      started.resolve();
+      await finish.promise;
+    }
+    return respond(request);
+  };
+  const verifying = run(...verify);
+  await started.promise;
+  let time = 0;
+  const clock = t.mock.method(Date, 'now', () => (time += 13_000));
+  try {
+    const other = await run(
+      'context',
+      'set',
+      'other',
+      '--url',
+      'https://other.example',
+      '--mode',
+      'read-only'
+    );
+    assert.equal(other.exitCode, 0, other.stderr);
+    const blocked = await run('context', 'set', 'home', '--url', 'https://changed.example');
+    assert.match(blocked.stderr, /^conflict:.*credential/);
+  } finally {
+    clock.mock.restore();
+    finish.resolve();
+  }
+  const result = await verifying;
+  assert.equal(result.exitCode, 0, result.stderr);
+});
+
 test('concurrent readers refresh once with the original client and retain a non-rotating grant', async () => {
   const { run, fetch, keychain, ha } = await fixture(59_999);
   ha.token = 'new-access';

@@ -11,7 +11,7 @@ import {
   type Session
 } from '../src/local/credential.ts';
 import { effectiveAuth } from '../src/local/entry.ts';
-import { withAccount } from '../src/local/keychain/guard.ts';
+import { withAccount } from '../src/local/guard.ts';
 import { createKeychain } from '../src/local/keychain/index.ts';
 import { Secret } from '../src/local/secret.ts';
 import { fakeTool, tempDir } from './helpers.ts';

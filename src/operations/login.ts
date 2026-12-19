@@ -12,7 +12,7 @@ import {
 } from '../local/contexts.ts';
 import { readAccount, saveCredential, manualToken, type Credential } from '../local/credential.ts';
 import { loadEntry } from '../local/entry.ts';
-import { withAccount } from '../local/keychain/guard.ts';
+import { withAccount } from '../local/guard.ts';
 import { configFolder } from '../local/paths.ts';
 import { loadSelection } from '../local/settings.ts';
 
