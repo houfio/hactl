@@ -45,7 +45,7 @@ test('full flow: set, login, list, project override, view, use, delete', async (
   ]);
   await run(['context', 'login', 'home-b', '--token'], { tokenInput: `${token}\n` });
 
-  type Entry = { name: string; token: string; active?: unknown };
+  type Entry = { name: string; auth: string; active?: unknown };
   const list = async (cwd?: string) =>
     (await run(['context', 'list'], cwd === undefined ? {} : { cwd })).json() as Entry[];
   assert.deepEqual(
@@ -56,7 +56,7 @@ test('full flow: set, login, list, project override, view, use, delete', async (
   await writeFile(join(proj, '.hactl.json'), JSON.stringify({ context: 'home-b' }));
   const inProject = (await list(proj)).find((c) => c.name === 'home-b');
   assert.deepEqual(inProject?.active, { source: 'project', path: join(proj, '.hactl.json') });
-  assert.equal(inProject?.token, 'set');
+  assert.equal(inProject?.auth, 'token');
 
   const use = await run(['context', 'use', 'home-a'], { cwd: proj });
   assert.match(use.stderr, /stays active here/);

@@ -27,7 +27,7 @@ Context names start with a lowercase letter or digit and can also contain dashes
 credentials, a query or a fragment. --no-ssh removes all SSH settings and cannot be
 combined with --ssh, --install or --container.
 
-Returns the saved profile as JSON (see hactl context list --help). A missing token adds a hint on stderr. Run hactl context login home, then hactl overview. To switch, run hactl context use home. Test with hactl context verify. For headless use see hactl context --help.`
+Returns the saved profile as JSON (see hactl context list --help). When "auth" is "missing", stderr includes a login hint. Run hactl context login home, then hactl overview. To switch, run hactl context use home. Test with hactl context verify. For headless use see hactl context --help.`
       })
     )
     .argument('<name>', 'Context name', parseContextName)
@@ -53,7 +53,7 @@ Returns the saved profile as JSON (see hactl context list --help). A missing tok
     .action(async (name, flags) => {
       const entry = await setContext(ctx, flags as SetFlags, name);
       printJson(ctx, entry);
-      if (entry.token === 'missing') {
+      if (entry.auth === 'missing') {
         ctx.process.stderr.write(`hint: Sign in with \`hactl context login ${name}\`.\n`);
       }
     });

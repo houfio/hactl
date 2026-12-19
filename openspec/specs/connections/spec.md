@@ -92,7 +92,7 @@ A context SHALL have a `name` matching `^[a-z0-9][a-z0-9-]*$`, a `mode` of `read
 
 #### Scenario: From standard input
 - **WHEN** running `printf %s "$T" | hactl context login home-b --token`
-- **THEN** the verified token is stored for `home-b`, and the printed entry has `token` `set`
+- **THEN** the verified token is stored for `home-b`, and the printed entry has `auth` `token`
 
 #### Scenario: Token as a flag
 - **WHEN** running `hactl context login home-b --token abc`
@@ -209,12 +209,12 @@ A nonempty `HACTL_TOKEN`, minus one trailing newline, SHALL override authenticat
 #### Scenario: Storing a token is unaffected
 - **GIVEN** `HACTL_CONTEXT=home-b` and `HACTL_TOKEN` set
 - **WHEN** running `printf %s "$T" | hactl context login home-b --token`
-- **THEN** `$T` is stored in the keychain for `home-b`, and the printed entry has `token` `env`
+- **THEN** `$T` is stored in the keychain for `home-b`, and the printed entry has `auth` `env`
 
 #### Scenario: Deleting a context with an environment token
 - **GIVEN** `HACTL_CONTEXT=home-b`, `HACTL_TOKEN` is set, and `home-b` has a stored token
 - **WHEN** running `hactl context delete home-b`
-- **THEN** the stored token and context are removed, the pre-deletion entry has `token` `env` and `active` with source `env`, and the unchanged environment selection now names an undefined context
+- **THEN** the stored token and context are removed, the pre-deletion entry has `auth` `env` and `active` with source `env`, and the unchanged environment selection now names an undefined context
 
 ### Requirement: Child processes do not inherit the token
 Processes that `hactl` starts, such as `ssh`, `security`, `secret-tool` and a downloaded binary, SHALL NOT receive `HACTL_TOKEN` in their environment.
@@ -305,7 +305,7 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 #### Scenario: Delete the selected context
 - **GIVEN** `home-a` is selected globally and has a token
 - **WHEN** running `hactl context delete home-a`
-- **THEN** the context, its token and the global selection are gone, and the printed entry has `token` `set`
+- **THEN** the context, its token and the global selection are gone, and the printed entry has `auth` `token`
 
 ### Requirement: Select a context
 `hactl context use <name>` SHALL set `context` in global `config.json` or, with `--project`, in the current folder's `.hactl.json`, preserving its `workspace`, and print the entry. When `HACTL_CONTEXT` or, for a global choice, a `.hactl.json` overrides it here, it SHALL still succeed, print the entry without `active` and warn naming the override. An unknown name SHALL fail with `context_not_found` and write nothing. There is no `hactl context <name>` shortcut.
@@ -326,7 +326,7 @@ The config folder SHALL be `$XDG_CONFIG_HOME/hactl`, or `~/.config/hactl` when t
 - **THEN** it contains both `context: home-b` and the original `workspace: ./ha`, without creating a workspace or editing any parent file
 
 ### Requirement: Context entries
-A context entry SHALL be `{ name, url, mode, ssh, token, auth, active }`, omitting absent values and trailing URL slashes. `token` is `env`, `set`, `missing` or `unknown` on lookup failure. `auth` is `oauth` for browser sessions, `token` for manual or environment tokens, absent if missing or unknown. Status SHALL NOT connect, refresh or fail the command. Only the active entry has `active` with `source` (env, project or global) and `path` for files.
+A context entry SHALL be `{ name, url, mode, auth, ssh?, active? }` without trailing URL slashes. `auth` reports the effective source: `env` (override), `oauth` (browser), `token` (manual), `missing` (none) or `unknown` (lookup or decoding failed). Status SHALL NOT connect, refresh, validate credentials or fail the command. Only the active entry has `active` with `source` (env, project or global) and `path` for files.
 
 #### Scenario: Selected by a project file
 - **GIVEN** `/proj/.hactl.json` selects `home-b`
@@ -336,7 +336,7 @@ A context entry SHALL be `{ name, url, mode, ssh, token, auth, active }`, omitti
 #### Scenario: No keychain
 - **GIVEN** a machine without a keychain tool and no `HACTL_TOKEN`
 - **WHEN** running `hactl context list`
-- **THEN** it succeeds and every entry has `token` `unknown`
+- **THEN** it succeeds and every entry has `auth` `unknown`
 
 ### Requirement: Rejected token
 An HTTP 401 or WebSocket `auth_invalid` SHALL fail with `unauthorized`, naming the context. Hint `hactl context login <name>` for OAuth, append `--token` for a stored manual token, or name `HACTL_TOKEN` for environment credentials. A later refusal of an otherwise accepted token remains an admin refusal. Never replay the failed operation.
@@ -499,7 +499,7 @@ After selecting the active profile, hactl SHALL reject commands that can change 
 #### Scenario: Sign in to an inactive profile
 - **GIVEN** another profile is selected
 - **WHEN** browser login succeeds for `home-b`
-- **THEN** its entry reports `auth` `oauth` and `token` `set` without `active`
+- **THEN** its entry reports `auth` `oauth` without `active`
 
 #### Scenario: Rejected replacement
 - **GIVEN** a working stored session and an applicable environment token
@@ -552,7 +552,7 @@ hactl SHALL reuse the OAuth access token while at least 60 seconds remain and ot
 #### Scenario: Manual token logout
 - **GIVEN** a stored manual token and an applicable environment token
 - **WHEN** logging out
-- **THEN** no remote request occurs, the stored token is removed and the entry still reports `token` `env`
+- **THEN** no remote request occurs, the stored token is removed and the entry still reports `auth` `env`
 
 #### Scenario: Changed destination
 - **WHEN** a profile's normalized URL no longer matches its OAuth grant

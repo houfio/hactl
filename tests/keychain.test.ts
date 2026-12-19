@@ -10,7 +10,7 @@ import {
   manualToken,
   type Session
 } from '../src/local/credential.ts';
-import { tokenState } from '../src/local/entry.ts';
+import { effectiveAuth } from '../src/local/entry.ts';
 import { withAccount } from '../src/local/keychain/guard.ts';
 import { createKeychain } from '../src/local/keychain/index.ts';
 import { Secret } from '../src/local/secret.ts';
@@ -108,10 +108,7 @@ for (const [platform, tool, script] of [
     assert.equal((await keychain.get('home'))?.reveal(), token);
     const encoded = encodeCredential(session);
     await keychain.set('home', encoded);
-    assert.deepEqual(await tokenState({ keychain, env: {}, scrubToken: () => {} }, 'home'), {
-      token: 'set',
-      auth: 'oauth'
-    });
+    assert.equal(await effectiveAuth({ keychain, env: {}, scrubToken: () => {} }, 'home'), 'oauth');
     const raw = await keychain.get('home');
     assert.ok(raw);
     const saved = decodeCredential(raw);

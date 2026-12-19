@@ -263,6 +263,10 @@ test('help explains the choices between related workflows', async () => {
   assert.match(set, /--no-ssh/);
   assert.match(set, /context login home.*context use home.*context verify/);
   assert.match(await read('context', 'login'), /HACTL_CONTEXT.*HACTL_TOKEN/);
+  assert.match(
+    await read('context', 'list'),
+    /"auth".*"oauth".*"token".*"env".*"missing".*"unknown".*context verify/
+  );
   assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
   assert.match(await read('search'), /default 20/);

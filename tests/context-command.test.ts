@@ -58,7 +58,7 @@ test('context set selects the first profile globally and reports it', async () =
     url: 'https://b.example',
     ssh: { target: 'lex@server', install: 'docker', container: 'ha' },
     active: { source: 'global', path: join(folderOf(home), 'config.json') },
-    token: 'missing'
+    auth: 'missing'
   });
   assert.match(result.stderr, /^hint: .*hactl context login home-b/);
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-b' });
@@ -290,13 +290,12 @@ test('context list prints every entry and marks only the active one', async () =
       name: 'home-a',
       mode: 'read-only',
       url: 'https://home-a.example',
-      token: 'missing'
+      auth: 'missing'
     },
     {
       name: 'home-b',
       mode: 'read-only',
       url: 'https://home-b.example',
-      token: 'set',
       auth: 'token',
       active: { source: 'global', path: join(folderOf(home), 'config.json') }
     }
@@ -319,11 +318,11 @@ test('context list shows a project selection with its path', async () => {
   ]);
 });
 
-test('context list without a keychain succeeds with token unknown', async () => {
+test('context list without a keychain succeeds with auth unknown', async () => {
   const { home } = await withContexts('home-a');
   const result = await hactl(['context', 'list'], { home, keychain: await noKeychain() });
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal((result.json() as { token: string }[])[0]?.token, 'unknown');
+  assert.equal((result.json() as { auth: string }[])[0]?.auth, 'unknown');
 });
 
 test('context list with an undefined selection fails with context_not_found naming the file', async () => {
@@ -417,7 +416,6 @@ test('context delete removes the context, token and selection, printing the entr
     name: 'home-a',
     mode: 'read-only',
     url: 'https://home-a.example',
-    token: 'set',
     auth: 'token',
     active: { source: 'global', path: join(folderOf(home), 'config.json') }
   });
@@ -442,8 +440,7 @@ test('context delete with an environment token deletes the stored token and prin
     name: 'home-b',
     mode: 'read-only',
     url: 'https://home-b.example',
-    token: 'env',
-    auth: 'token',
+    auth: 'env',
     active: { source: 'env' }
   });
   assert.equal(keychain.tokens.has('home-b'), false);
@@ -469,7 +466,7 @@ test('context login stores the token from standard input and prints the entry', 
   });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(keychain.tokens.get('home-b'), 'abc.def');
-  assert.equal((result.json() as { token: string }).token, 'set');
+  assert.equal((result.json() as { auth: string }).auth, 'token');
   assert.equal(result.stdout.includes('abc.def'), false);
 });
 
@@ -486,7 +483,7 @@ test('context login stores in the keychain while the entry shows the env token',
   });
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(keychain.tokens.get('home-b'), 'abc.def');
-  assert.equal((result.json() as { token: string }).token, 'env');
+  assert.equal((result.json() as { auth: string }).auth, 'env');
   assert.equal(result.stdout.includes('abc.def'), false);
 });
 
@@ -567,7 +564,7 @@ test('context list with an env token shows env for it, and unknown without a key
     env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' }
   });
   assert.equal(result.exitCode, 0, result.stderr);
-  const states = (result.json() as { name: string; token: string }[]).map((e) => [e.name, e.token]);
+  const states = (result.json() as { name: string; auth: string }[]).map((e) => [e.name, e.auth]);
   assert.equal(result.stdout.includes('env-secret'), false);
   assert.deepEqual(states, [
     ['home-a', 'unknown'],

@@ -21,7 +21,7 @@ another context active.
 --project preserves workspace in the current file. A new project file does not
 inherit a parent workspace. See hactl sync --help.
 
-Prints the named context as JSON with its token status. "active" with its source and
+Prints the named context as JSON with its effective "auth". "active" with its source and
 path appears only if that context is active (see \`hactl context list --help\`). Replace
 home with an existing context name.`
       })

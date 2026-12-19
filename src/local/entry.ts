@@ -2,52 +2,38 @@ import { baseUrl, type ContextDefinition } from './contexts.ts';
 import { envToken, readAccount, type Credential, type CredentialEnv } from './credential.ts';
 import type { Selection } from './settings.ts';
 
-type TokenState =
-  | { token: 'set'; auth: Credential['type'] }
-  | { token: 'env'; auth: 'token' }
-  | { token: 'missing' | 'unknown' };
-
-type ContextEntry = ContextDefinition &
-  TokenState & {
-    readonly active?: Omit<Selection, 'name'>;
-  };
-
 type StatusEnv = Pick<CredentialEnv, 'env' | 'keychain' | 'scrubToken'>;
-type StoredMethod = Credential['type'] | 'unknown' | 'missing';
+export type StoredMethod = Credential['type'] | 'unknown' | 'missing';
+type Auth = StoredMethod | 'env';
 
-export async function tokenState(
+export async function effectiveAuth(
   deps: StatusEnv,
   name: string,
   known?: StoredMethod
-): Promise<TokenState> {
+): Promise<Auth> {
   const override = envToken(deps.env, name);
   if (override) {
     deps.scrubToken(override);
-    return { token: 'env', auth: 'token' };
+    return 'env';
   }
-  let method = known;
-  if (!method) {
-    try {
-      const account = await readAccount(deps, name);
-      method = account?.error ? 'unknown' : (account?.credential.type ?? 'missing');
-    } catch {
-      return { token: 'unknown' };
-    }
+  if (known !== undefined) return known;
+  try {
+    const account = await readAccount(deps, name);
+    return account?.error ? 'unknown' : (account?.credential.type ?? 'missing');
+  } catch {
+    return 'unknown';
   }
-  return method === 'unknown' || method === 'missing'
-    ? { token: method }
-    : { token: 'set', auth: method };
 }
 
 export function contextEntry(
   definition: ContextDefinition,
-  state: { readonly token: TokenState; readonly selection: Selection | undefined }
-): ContextEntry {
-  const { selection } = state;
+  auth: Auth,
+  selection: Selection | undefined
+) {
   return {
     ...definition,
     url: baseUrl(definition),
-    ...state.token,
+    auth,
     ...(selection?.name === definition.name
       ? {
           active: {
@@ -65,6 +51,5 @@ export async function loadEntry(
   selection: Selection | undefined,
   known?: StoredMethod
 ) {
-  const token = await tokenState(deps, definition.name, known);
-  return contextEntry(definition, { selection, token });
+  return contextEntry(definition, await effectiveAuth(deps, definition.name, known), selection);
 }

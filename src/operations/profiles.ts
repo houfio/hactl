@@ -8,8 +8,8 @@ import {
   saveContexts,
   type ContextDefinition
 } from '../local/contexts.ts';
-import { readAccount, type CredentialEnv, type Credential } from '../local/credential.ts';
-import { loadEntry } from '../local/entry.ts';
+import { readAccount, type CredentialEnv } from '../local/credential.ts';
+import { loadEntry, type StoredMethod } from '../local/entry.ts';
 import { withAccount } from '../local/keychain/guard.ts';
 import { NoKeychainError } from '../local/keychain/index.ts';
 import { configFolder } from '../local/paths.ts';
@@ -109,7 +109,7 @@ async function removeProfile(deps: DeleteEnv, name: string) {
   const contexts = await loadContexts(folder);
   const definition = requireContext(contexts, name);
   const selection = await loadSelection(deps);
-  let method: Credential['type'] | 'unknown' | 'missing' = 'unknown';
+  let method: StoredMethod = 'unknown';
   try {
     const account = await readAccount(deps, name);
     method = account?.error ? 'unknown' : (account?.credential.type ?? 'missing');

@@ -60,8 +60,8 @@ Headless use
   unset. A token without a context fails with usage_error when authentication
   is required. Protect the environment; hactl strips the token from child tools.
 
-JSON profiles include name, url, mode, optional ssh and token status. See hactl
-context list --help for active selection fields. For older contexts.json files,
+JSON entries include name, url, mode, auth and optional ssh and active fields.
+See hactl context list --help for details. For older contexts.json files,
 manually add "mode":"read-only" or "mode":"read-write" to every profile before
 running context set. There is no default. If upgrading from top-level install,
 remove top-level install from each profile. If ssh was a string, replace it with

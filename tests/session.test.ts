@@ -52,7 +52,9 @@ async function fixture(remaining = 0) {
 
 test('listing, denied writes and failed local checks never renew a session', async () => {
   const { run, fetch } = await fixture();
-  assert.match((await run('context', 'list')).stdout, /"oauth"/);
+  const [entry] = (await run('context', 'list')).json() as { auth: string }[];
+  assert.equal(entry?.auth, 'oauth');
+  assert.ok(!('token' in entry));
   assert.match((await run('restart')).stderr, /^read_only:/);
   assert.match((await run('init', 'packages', '--dry-run')).stderr, /^ssh_not_configured:/);
   assert.deepEqual(fetch.requests, []);
@@ -117,7 +119,7 @@ test('logout waits for confirmation, can be retried and is idempotent', async ()
   assert.doesNotMatch(failed.stderr, /private/);
   assert.ok(keychain.tokens.has('home'));
   fetch.respond = () => new Response('');
-  assert.match((await run(...logout)).stdout, /"missing"/);
+  assert.equal(((await run(...logout)).json() as { auth: string }).auth, 'missing');
   assert.equal((await run(...logout)).exitCode, 0);
   assert.equal(fetch.requests.length, 2);
   assert.equal(keychain.tokens.has('home'), false);
@@ -146,7 +148,7 @@ test('replacing OAuth revokes its grant; manual logout leaves environment access
     ...env,
     env: { HACTL_CONTEXT: 'home', HACTL_TOKEN: 'override' }
   });
-  assert.match(out.stdout, /"env"/);
+  assert.equal((out.json() as { auth: string }).auth, 'env');
   assert.equal(env.fetch.requests.length, 2);
   assert.equal(env.keychain.tokens.has('home'), false);
 });

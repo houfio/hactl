@@ -11,10 +11,17 @@ export function addContextListCommand(parent: Command, ctx: HactlContext) {
       page({
         examples: [`hactl context list`],
         details: `Prints a JSON array in saved order, or [] if no contexts exist. Each entry has "name",
-"url", "mode" ("read-only" or "read-write") and "token" ("set", "missing",
-"unknown" or "env"). "auth" is "oauth" for browser login or "token" for manual
-and environment tokens. Missing or unknown credentials omit "auth". Listing
-does not contact HA or check expiry. Optional "ssh" contains
+"url", "mode" ("read-only" or "read-write") and "auth".
+
+"auth" reports the effective authentication source, not whether it works:
+  "oauth"    Stored browser session
+  "token"    Stored long-lived token
+  "env"      HACTL_TOKEN overrides the stored credential for HACTL_CONTEXT
+  "missing"  No credential available
+  "unknown"  Could not read or interpret the stored credential
+
+Listing never contacts HA or refreshes credentials. Run hactl context verify
+to test the active connection. Optional "ssh" contains
 "target", "install" (haos or docker) and, for docker only, "container".
 The active entry adds "active" with "source" (env, project or global) and "path" if a
 file selected it. A selection naming an undefined context fails with context_not_found.
