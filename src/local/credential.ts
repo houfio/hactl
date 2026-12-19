@@ -1,7 +1,9 @@
 import { type } from 'arktype';
 import { ConfigError, UnauthorizedError, UsageError } from '../core/errors.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
+import type { Keychain } from './keychain/index.ts';
 import { Secret } from './secret.ts';
+import type { SettingsEnvironment } from './settings.ts';
 
 export interface Session {
   readonly type: 'oauth';
@@ -13,6 +15,43 @@ export interface Session {
 }
 
 export type Credential = Session | { readonly type: 'token'; readonly token: Secret };
+
+export type CredentialEnv = SettingsEnvironment & {
+  readonly keychain: Keychain;
+  readonly scrubToken: (token: Secret) => void;
+};
+
+export function envToken(env: SettingsEnvironment['env'], name: string) {
+  const token = env['HACTL_TOKEN'];
+  return env['HACTL_CONTEXT'] === name && token
+    ? new Secret(token.replace(/\r?\n$/, ''))
+    : undefined;
+}
+
+// Keep the raw snapshot even for corrupt records so login can replace them safely.
+export async function readAccount(
+  deps: Pick<CredentialEnv, 'keychain' | 'scrubToken'>,
+  name: string
+) {
+  const raw = await deps.keychain.get(name);
+  if (!raw) return undefined;
+  deps.scrubToken(raw);
+  try {
+    const credential = decodeCredential(raw);
+    if (credential.type === 'oauth') deps.scrubToken(credential.token);
+    return { raw, credential };
+  } catch (error) {
+    if (!(error instanceof ConfigError)) throw error;
+    return { raw, error };
+  }
+}
+
+export async function saveCredential(deps: CredentialEnv, name: string, credential: Credential) {
+  const raw = encodeCredential(credential);
+  deps.scrubToken(raw);
+  await deps.keychain.set(name, raw);
+  return raw;
+}
 
 const prefix = 'hactl.oauth.';
 const version = `${prefix}1.`;

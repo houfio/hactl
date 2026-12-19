@@ -66,7 +66,7 @@ async function checkSsh(ssh: SshRunner, name: string, scope: ConfigScope): Promi
   }
 }
 
-export async function verifyContext(deps: ConnectionEnv & { fetch: typeof fetch; ssh: SshRunner }) {
+export async function verifyContext(deps: ConnectionEnv & { ssh: SshRunner }) {
   const active = await resolveActiveContext(deps, 'read');
   const { context } = active;
 

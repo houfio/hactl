@@ -174,7 +174,6 @@ test('an exception no command maps fails as internal_error with the issue-tracke
   await writeFile(join(folder, 'config.json'), JSON.stringify({ context: 'x' }));
   const keychain = {
     get: () => Promise.reject(new Error('totally unexpected')),
-    has: () => Promise.resolve(false),
     set: () => Promise.resolve(),
     delete: () => Promise.resolve()
   };

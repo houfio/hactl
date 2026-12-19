@@ -51,9 +51,12 @@ test('only the selected context with an environment token bypasses the keychain'
     throw new KeychainUnavailableError('no keychain', 'n/a');
   };
   const env = { HACTL_CONTEXT: 'a', HACTL_TOKEN: 'x.y' };
-  assert.deepEqual(await tokenState(keychain, env, 'a'), { token: 'env', auth: 'token' });
+  const deps = { keychain, env, scrubToken: () => {} };
+  assert.deepEqual(await tokenState(deps, 'a'), { token: 'env', auth: 'token' });
   assert.deepEqual(calls, []);
-  assert.deepEqual(await tokenState(keychain, env, 'b'), { token: 'unknown' });
-  assert.deepEqual(await tokenState(keychain, { HACTL_TOKEN: 'x.y' }, 'a'), { token: 'unknown' });
+  assert.deepEqual(await tokenState(deps, 'b'), { token: 'unknown' });
+  assert.deepEqual(await tokenState({ ...deps, env: { HACTL_TOKEN: 'x.y' } }, 'a'), {
+    token: 'unknown'
+  });
   assert.deepEqual(calls, ['b', 'a']);
 });

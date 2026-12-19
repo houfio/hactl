@@ -4,10 +4,9 @@ import type { Secret } from '../secret.ts';
 import { linuxKeychain } from './linux.ts';
 import { macosKeychain } from './macos.ts';
 
-/** One token per context, stored under service `hactl` with the context name as account. */
+/** Opaque records under service `hactl`, keyed by context name. */
 export interface Keychain {
   readonly get: (context: string) => Promise<Secret | undefined>;
-  readonly has: (context: string) => Promise<boolean>;
   readonly set: (context: string, token: Secret) => Promise<void>;
   readonly delete: (context: string) => Promise<void>;
 }
@@ -53,7 +52,6 @@ export function createKeychain(
 
   return {
     get: async (context) => (await resolve()).get(context),
-    has: async (context) => (await resolve()).has(context),
     set: async (context, token) => (await resolve()).set(context, token),
     delete: async (context) => (await resolve()).delete(context)
   };

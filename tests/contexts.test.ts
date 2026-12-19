@@ -370,7 +370,6 @@ test('an unknown key in .hactl.json fails with config_error naming file and key'
 /** Any call fails, so a successful resolution proves the keychain was never touched. */
 const forbiddenKeychain: Keychain = {
   get: () => Promise.reject(new Error('no keychain call expected')),
-  has: () => Promise.reject(new Error('no keychain call expected')),
   set: () => Promise.reject(new Error('no keychain call expected')),
   delete: () => Promise.reject(new Error('no keychain call expected'))
 };
@@ -400,12 +399,13 @@ async function activeSetup(context?: string) {
 }
 
 async function useHa(
-  environment: Omit<Parameters<typeof resolveActiveContext>[0], 'scrubToken'>,
+  environment: Omit<Parameters<typeof resolveActiveContext>[0], 'scrubToken' | 'fetch'>,
   transport: StubTransport
 ) {
   const active = await resolveActiveContext(
     {
       ...environment,
+      fetch,
       scrubToken: () => {}
     },
     'read'
@@ -531,7 +531,7 @@ test('a context from the environment without HACTL_TOKEN uses the stored token',
     transport
   );
   assert.equal(active.token.reveal(), 'stored');
-  assert.equal(active.source, 'keychain');
+  assert.equal(active.source, 'token');
 });
 
 test('a command in a project folder sends the selected context token only to its url', async () => {

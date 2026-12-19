@@ -61,7 +61,7 @@ const context = (url = 'https://ha.example/'): ContextDefinition => ({
   name: 'home-b',
   url
 });
-const active = (url?: string, source: ActiveContext['source'] = 'keychain'): ActiveContext => ({
+const active = (url?: string, source: ActiveContext['source'] = 'token'): ActiveContext => ({
   context: context(url),
   token,
   source

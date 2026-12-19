@@ -103,18 +103,15 @@ for (const [platform, tool, script] of [
 ] as const) {
   test(`${platform}: token lifecycle through \`${tool}\` keeps the token out of arguments`, async () => {
     const { keychain, store } = await setup(platform, tool, script);
-    assert.equal(await keychain.has('home'), false);
-    if (platform === 'darwin') {
-      const lookup = await readFile(join(store, 'args.log'), 'utf8');
-      assert.equal(lookup.trim(), 'find-generic-password -s hactl -a home');
-    }
     assert.equal(await keychain.get('home'), undefined);
     await keychain.set('home', new Secret(token));
-    assert.equal(await keychain.has('home'), true);
     assert.equal((await keychain.get('home'))?.reveal(), token);
     const encoded = encodeCredential(session);
     await keychain.set('home', encoded);
-    assert.deepEqual(await tokenState(keychain, {}, 'home'), { token: 'set', auth: 'oauth' });
+    assert.deepEqual(await tokenState({ keychain, env: {}, scrubToken: () => {} }, 'home'), {
+      token: 'set',
+      auth: 'oauth'
+    });
     const raw = await keychain.get('home');
     assert.ok(raw);
     const saved = decodeCredential(raw);
@@ -132,10 +129,9 @@ for (const [platform, tool, script] of [
   });
 }
 
-test('has and get surface a failed lookup as keychain_unavailable', async () => {
+test('a failed lookup surfaces as keychain_unavailable', async () => {
   const { keychain } = await setup('darwin', 'security', `echo "keychain is locked" >&2; exit 51`);
-  await assert.rejects(keychain.has('home'), KeychainUnavailableError);
-  await assert.rejects(keychain.get('home'), /locked/);
+  await assert.rejects(keychain.get('home'), KeychainUnavailableError);
 });
 
 test("darwin: tokens with characters outside a JWT's are rejected before reaching `security`", async () => {
@@ -176,7 +172,7 @@ for (const [platform, tool] of [
     );
     await assert.rejects(keychain.set('home', new Secret('fictional-token-value')), {
       code: 'keychain_unavailable',
-      message: /^(?!.*fictional-token-value).*store the token/
+      message: /^(?!.*fictional-token-value).*store the credential/
     });
   });
 }
@@ -186,6 +182,6 @@ test('a keychain tool that exits before accepting token input reports keychain_u
   await assert.rejects(keychain.set('home', new Secret('a'.repeat(4 * 1024 * 1024))), {
     name: 'Error',
     code: 'keychain_unavailable',
-    message: /could not write/
+    message: /failed to store/
   });
 });

@@ -1,7 +1,7 @@
 import { inspect } from 'node:util';
 
 const redacted = '<redacted>';
-export const hidden = 'REDACTED';
+const hidden = 'REDACTED';
 
 /** A token that never shows its value when printed, serialized or inspected. Only `reveal()` returns it. */
 export class Secret {

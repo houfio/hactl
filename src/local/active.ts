@@ -9,31 +9,26 @@ import {
 import { grant } from '../ha/oauth.ts';
 import { configScope } from '../ha/ssh.ts';
 import { baseUrl, loadContexts, requireContext, type ContextDefinition } from './contexts.ts';
-import { checkDestination, decodeCredential, encodeCredential } from './credential.ts';
+import {
+  checkDestination,
+  envToken,
+  readAccount,
+  saveCredential,
+  type Credential,
+  type CredentialEnv,
+  type Session
+} from './credential.ts';
 import { withAccount } from './keychain/guard.ts';
-import type { Keychain } from './keychain/index.ts';
 import { configFolder } from './paths.ts';
 import { Secret } from './secret.ts';
-import { loadSelection, selectionSource, type SettingsEnvironment } from './settings.ts';
+import { loadSelection, selectionSource } from './settings.ts';
 
 export interface ActiveContext {
   readonly context: ContextDefinition;
   readonly token: Secret;
-  readonly source: 'env' | 'keychain' | 'oauth';
+  readonly source: 'env' | Credential['type'];
 }
 
-/** The token HACTL_TOKEN provides, but only for the context HACTL_CONTEXT names; one trailing newline is removed. */
-export function envToken(
-  env: Readonly<Record<string, string | undefined>>,
-  name: string
-): Secret | undefined {
-  const token = env['HACTL_TOKEN'];
-  return env['HACTL_CONTEXT'] === name && token !== undefined && token !== ''
-    ? new Secret(token.replace(/\r?\n$/, ''))
-    : undefined;
-}
-
-/** Points to where an admin-level long-lived access token comes from. */
 export function adminHint(active: ActiveContext): string {
   if (active.source === 'oauth')
     return `Sign in as an administrator with \`hactl context login ${active.context.name}\`.`;
@@ -50,11 +45,9 @@ export function unauthorizedHint(active: ActiveContext): string {
     : `Store a new token with \`hactl context login ${active.context.name} --token\`.`;
 }
 
-export type SelectionEnv = SettingsEnvironment & {
-  readonly fetch?: typeof fetch;
+export type SelectionEnv = CredentialEnv & {
+  readonly fetch: typeof fetch;
   readonly now?: () => Temporal.Instant;
-  readonly keychain: Keychain;
-  readonly scrubToken: (token: Secret) => void;
 };
 
 /** Fails before any network or SSH call when the context or its token is missing. */
@@ -86,28 +79,37 @@ export async function resolveActiveContext(
       'Set HACTL_CONTEXT to the context that should use HACTL_TOKEN, or unset HACTL_TOKEN.'
     );
   }
-  const resolved = (token: Secret, source: ActiveContext['source']): ActiveContext => {
-    environment.scrubToken(token);
-    return { context: definition, token, source };
-  };
   const fromEnv = envToken(environment.env, definition.name);
   if (fromEnv !== undefined) {
-    return resolved(fromEnv, 'env');
+    environment.scrubToken(fromEnv);
+    return { context: definition, token: fromEnv, source: 'env' };
   }
-  const token = await environment.keychain.get(definition.name);
-  if (token === undefined) {
+  const account = await readAccount(environment, definition.name);
+  if (!account) {
     throw new TokenMissingError(
       `no token is stored for context "${definition.name}"`,
       `Run \`hactl context login ${definition.name}\`, or set HACTL_TOKEN with HACTL_CONTEXT.`
     );
   }
-  const stored = decodeCredential(token);
-  if (stored.type === 'token') return resolved(stored.token, 'keychain');
+  if (account.error) throw account.error;
+  const stored = account.credential;
+  const token =
+    stored.type === 'oauth'
+      ? await sessionToken(environment, definition, stored, transport !== 'ssh')
+      : stored.token;
+  return { context: definition, token, source: stored.type };
+}
+
+async function sessionToken(
+  environment: SelectionEnv,
+  definition: ContextDefinition,
+  stored: Session,
+  needsApi: boolean
+) {
   checkDestination(stored, definition);
-  const now = () => environment.now?.().epochMilliseconds ?? Date.now();
-  if (transport === 'ssh' || stored.expiresAt - now() >= 60_000)
-    return resolved(stored.token, 'oauth');
-  environment.scrubToken(stored.token);
+  const fresh = (session: Session) =>
+    session.expiresAt - (environment.now?.().epochMilliseconds ?? Date.now()) >= 60_000;
+  if (!needsApi || fresh(stored)) return stored.token;
   return withAccount(environment.homedir, definition.name, async () => {
     const current = requireContext(
       await loadContexts(configFolder(environment.env, environment.homedir)),
@@ -119,8 +121,7 @@ export async function resolveActiveContext(
         'Check hactl context list and retry.'
       );
     }
-    const raw = await environment.keychain.get(definition.name);
-    const latest = raw && decodeCredential(raw);
+    const latest = (await readAccount(environment, definition.name))?.credential;
     if (
       latest?.type !== 'oauth' ||
       latest.clientId !== stored.clientId ||
@@ -132,18 +133,10 @@ export async function resolveActiveContext(
       );
     }
     checkDestination(latest, current);
-    if (latest.expiresAt - now() >= 60_000)
-      return resolved(new Secret(latest.token.reveal(), [stored.token, latest.token]), 'oauth');
-    const renewed = await grant(current, environment.fetch ?? fetch, latest);
-    const encoded = encodeCredential(renewed);
-    const bearer = new Secret(renewed.token.reveal(), [
-      stored.token,
-      latest.token,
-      renewed.token,
-      encoded
-    ]);
-    environment.scrubToken(bearer);
-    await environment.keychain.set(definition.name, encoded);
-    return resolved(bearer, 'oauth');
+    if (fresh(latest)) return new Secret(latest.token.reveal(), [stored.token, latest.token]);
+    const renewed = await grant(current, environment.fetch, latest);
+    environment.scrubToken(renewed.token);
+    const encoded = await saveCredential(environment, definition.name, renewed);
+    return new Secret(renewed.token.reveal(), [stored.token, latest.token, renewed.token, encoded]);
   });
 }

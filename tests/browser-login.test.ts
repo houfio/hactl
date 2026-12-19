@@ -69,6 +69,9 @@ test('no token-set alias and no secret values on the command line', async () => 
   const env = await setup();
   const removed = await env.run(['context', 'token-set', 'home']);
   assert.equal(removed.exitCode, 251);
+  const misplaced = await env.run(['context', 'login', '--token', 'private.value']);
+  assert.match(misplaced.stderr, /^usage_error:/);
+  assert.doesNotMatch(misplaced.stderr, /private/);
   const invalid = await Promise.all(
     [['--token=private'], ['--token', 'private']].map((flags) =>
       env.run(['context', 'login', 'home', ...flags])

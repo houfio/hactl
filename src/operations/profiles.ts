@@ -1,6 +1,5 @@
 import { type } from 'arktype';
 import { UsageError } from '../core/errors.ts';
-import type { SelectionEnv } from '../local/active.ts';
 import {
   contextDefinition,
   findContext,
@@ -9,8 +8,8 @@ import {
   saveContexts,
   type ContextDefinition
 } from '../local/contexts.ts';
-import { decodeCredential } from '../local/credential.ts';
-import { contextEntry, loadEntry, tokenState } from '../local/entry.ts';
+import { readAccount, type CredentialEnv, type Credential } from '../local/credential.ts';
+import { loadEntry } from '../local/entry.ts';
 import { withAccount } from '../local/keychain/guard.ts';
 import { NoKeychainError } from '../local/keychain/index.ts';
 import { configFolder } from '../local/paths.ts';
@@ -23,7 +22,6 @@ import {
   setProjectContext
 } from '../local/settings.ts';
 
-type ProfileEnv = Omit<SelectionEnv, 'scrubToken'>;
 export interface SetFlags {
   readonly url?: string;
   readonly mode?: ContextDefinition['mode'];
@@ -63,11 +61,11 @@ function buildSsh(flags: SetFlags, existing: ContextDefinition['ssh']): ContextD
   return { target, install, container };
 }
 
-export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string) {
+export async function setContext(deps: CredentialEnv, flags: SetFlags, name: string) {
   return withAccount(deps.homedir, name, () => saveProfile(deps, flags, name));
 }
 
-async function saveProfile(deps: ProfileEnv, flags: SetFlags, name: string) {
+async function saveProfile(deps: CredentialEnv, flags: SetFlags, name: string) {
   const folder = configFolder(deps.env, deps.homedir);
   const contexts = await loadContexts(folder);
   const existing = findContext(contexts, name);
@@ -98,14 +96,10 @@ async function saveProfile(deps: ProfileEnv, flags: SetFlags, name: string) {
   );
 
   if (first) await setGlobalContext(folder, name);
-  const entry = contextEntry(definition, {
-    selection,
-    token: await tokenState(deps.keychain, deps.env, name)
-  });
-  return entry;
+  return loadEntry(deps, definition, selection);
 }
 
-type DeleteEnv = ProfileEnv & { process: { stderr: { write: (message: string) => void } } };
+type DeleteEnv = CredentialEnv & { process: { stderr: { write: (message: string) => void } } };
 export async function deleteContext(deps: DeleteEnv, name: string) {
   return withAccount(deps.homedir, name, () => removeProfile(deps, name));
 }
@@ -113,49 +107,41 @@ export async function deleteContext(deps: DeleteEnv, name: string) {
 async function removeProfile(deps: DeleteEnv, name: string) {
   const folder = configFolder(deps.env, deps.homedir);
   const contexts = await loadContexts(folder);
-  const entry = await loadEntry(deps, requireContext(contexts, name));
-
+  const definition = requireContext(contexts, name);
+  const selection = await loadSelection(deps);
+  let method: Credential['type'] | 'unknown' | 'missing' = 'unknown';
   try {
-    const raw = await deps.keychain.get(name);
-    const browser = raw && decodeCredential(raw).type === 'oauth';
+    const account = await readAccount(deps, name);
+    method = account?.error ? 'unknown' : (account?.credential.type ?? 'missing');
     await deps.keychain.delete(name);
-    if (browser)
+    if (method === 'oauth' || method === 'unknown')
       deps.process.stderr.write(
         'hint: Local deletion did not revoke the browser session. Revoke it in your Home Assistant profile.\n'
       );
   } catch (exc) {
-    // Without a keychain, hactl cannot have stored a token for deps context.
     if (!(exc instanceof NoKeychainError)) {
       throw exc;
     }
   }
   await saveContexts(
     folder,
-    contexts.filter((definition) => definition.name !== name)
+    contexts.filter((profile) => profile.name !== name)
   );
   await clearGlobalContext(folder, name);
-  return entry;
+  return loadEntry(deps, definition, selection, method);
 }
 
-export async function listContexts(deps: ProfileEnv) {
+export async function listContexts(deps: CredentialEnv) {
   const contexts = await loadContexts(configFolder(deps.env, deps.homedir));
   const selection = await loadSelection(deps);
   if (selection !== undefined) {
     requireContext(contexts, selection.name, selectionSource(selection));
   }
-  const entries = await Promise.all(
-    contexts.map(async (definition) =>
-      contextEntry(definition, {
-        token: await tokenState(deps.keychain, deps.env, definition.name),
-        selection
-      })
-    )
-  );
-  return entries;
+  return Promise.all(contexts.map((definition) => loadEntry(deps, definition, selection)));
 }
 
 export async function selectContext(
-  deps: ProfileEnv,
+  deps: CredentialEnv,
   flags: { readonly project?: boolean },
   name: string
 ) {
@@ -170,9 +156,6 @@ export async function selectContext(
   }
   return {
     selection,
-    entry: contextEntry(definition, {
-      token: await tokenState(deps.keychain, deps.env, name),
-      selection
-    })
+    entry: await loadEntry(deps, definition, selection)
   };
 }

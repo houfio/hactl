@@ -1,7 +1,6 @@
 import { HaError, NotFoundError, UsageError } from '../core/errors.ts';
 import { isObject } from '../core/util.ts';
 import {
-  type FlowEnv,
   type FlowRef,
   type Namespace,
   flowRequest,
@@ -13,10 +12,11 @@ import {
   uncertain,
   unsupported
 } from '../ha/flow.ts';
+import type { ConnectionEnv } from '../ha/http.ts';
 import { type ActiveContext, resolveActiveContext } from '../local/active.ts';
 import { checkFields, formFields } from './flow-fields.ts';
 
-export async function availableFlows(env: FlowEnv) {
+export async function availableFlows(env: ConnectionEnv) {
   const active = await resolveActiveContext(env, 'read');
   const all = await handlers(env, active);
   const [helpers, integrations] = await Promise.allSettled([
@@ -34,7 +34,7 @@ export async function availableFlows(env: FlowEnv) {
   }));
 }
 
-export async function abortFlow(env: FlowEnv, id: string) {
+export async function abortFlow(env: ConnectionEnv, id: string) {
   const ref = parseRef(id);
   const active = await resolveActiveContext(env, 'write');
   const result = await flowRequest(env, active, { action: 'abort', ref });
@@ -49,7 +49,7 @@ interface Target {
 }
 
 async function targetFor(
-  env: FlowEnv,
+  env: ConnectionEnv,
   active: ActiveContext,
   namespace: Namespace,
   handler: string
@@ -126,7 +126,7 @@ function decode(
   throw unsupported(ref);
 }
 
-export async function startFlow(env: FlowEnv, namespace: Namespace, handler: string) {
+export async function startFlow(env: ConnectionEnv, namespace: Namespace, handler: string) {
   if (!identifier(handler)) throw new UsageError('Expected a domain or entry ID');
   const active = await resolveActiveContext(env, 'write');
   const target = await targetFor(env, active, namespace, handler);
@@ -136,7 +136,11 @@ export async function startFlow(env: FlowEnv, namespace: Namespace, handler: str
   return decode(result, { namespace, id }, target);
 }
 
-export async function resumeFlow(env: FlowEnv, ref: FlowRef, input?: Record<string, unknown>) {
+export async function resumeFlow(
+  env: ConnectionEnv,
+  ref: FlowRef,
+  input?: Record<string, unknown>
+) {
   const active = await resolveActiveContext(env, 'write');
   const result = await flowRequest(env, active, { action: 'show', ref });
   const handler = result['handler'];

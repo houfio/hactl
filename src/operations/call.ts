@@ -75,11 +75,7 @@ async function callService(
   }
 }
 
-export async function runCall(
-  context: ConnectionEnv & { fetch: typeof fetch },
-  flags: CallFlags,
-  service: ServiceId
-) {
+export async function runCall(context: ConnectionEnv, flags: CallFlags, service: ServiceId) {
   if (flags.dryRun === true && flags.response === true) {
     throw new UsageError('--dry-run cannot be combined with --response');
   }

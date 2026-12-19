@@ -17,11 +17,10 @@ interface Output {
 interface ProcessOutput {
   readonly stdout: Output;
   readonly stderr: Output;
-  /** Replaces the token's value with `REDACTED` in everything written afterwards. */
   readonly scrubToken: (token: Secret) => void;
 }
 
-/** Output streams that scrub the active token once `resolveActiveContext` arms them. */
+/** Keep earlier secrets covered when a command replaces or renews credentials. */
 export function tokenScrubbedOutput(streams: {
   readonly stdout: Output;
   readonly stderr: Output;

@@ -30,7 +30,6 @@ const adminNeeded = () =>
   new AdminRequiredError('Home Assistant refused access to the log: it needs an admin token');
 
 type LogEnv = ConnectionEnv & {
-  fetch: typeof fetch;
   httpStream: HttpStream;
   emit: (lines: readonly string[]) => void;
 };

@@ -9,7 +9,6 @@ import { isObject } from '../core/util.ts';
 import type { ActiveContext } from '../local/active.ts';
 import { type ConnectionEnv, getJson, withHa } from './http.ts';
 
-export type FlowEnv = ConnectionEnv & { readonly fetch: typeof fetch };
 const base = '/api/config/config_entries';
 
 export function identifier(value: unknown): value is string {
@@ -17,7 +16,7 @@ export function identifier(value: unknown): value is string {
 }
 
 export async function handlers(
-  env: FlowEnv,
+  env: ConnectionEnv,
   active: ActiveContext,
   type?: 'helper' | 'integration'
 ) {
@@ -34,7 +33,7 @@ export async function handlers(
   return new Set<string>(data);
 }
 
-export async function optionsDomain(env: FlowEnv, active: ActiveContext, id: string) {
+export async function optionsDomain(env: ConnectionEnv, active: ActiveContext, id: string) {
   const entry = await withHa(
     env,
     async ({ read }) => (await read('configEntries')).find((e) => e.entry_id === id),
@@ -124,7 +123,7 @@ async function refusal(request: Request, response: Response) {
 
 const methods = { start: 'POST', show: 'GET', submit: 'POST', abort: 'DELETE' } as const;
 
-export async function flowRequest(env: FlowEnv, active: ActiveContext, request: Request) {
+export async function flowRequest(env: ConnectionEnv, active: ActiveContext, request: Request) {
   const target = request.action === 'start' ? request : request.ref;
   const route = target.namespace === 'options' ? 'options/flow' : 'flow';
   const path = `${base}/${route}${'id' in target ? `/${target.id}` : ''}`;

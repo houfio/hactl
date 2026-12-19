@@ -161,23 +161,6 @@ export async function run(args: readonly string[], ctx: HactlContext, root = app
     // Reject mixed lookups before Commander can exit early on help or version.
     const end = args.indexOf('--');
     const options = end < 0 ? args : args.slice(0, end);
-    if (
-      args[0] === 'context' &&
-      args[1] === 'login' &&
-      options.some((arg) => arg === '--token' || arg.startsWith('--token='))
-    ) {
-      // Commander includes unexpected positional values in diagnostics.
-      if (
-        options.some((arg) => arg.startsWith('--token=')) ||
-        args.slice(2).filter((arg) => arg !== '--token' && arg !== '--help' && arg !== '--')
-          .length > 1
-      ) {
-        throw new UsageError(
-          '--token takes no value',
-          'Paste at the hidden prompt or pipe to standard input.'
-        );
-      }
-    }
     for (const arg of options) {
       if (arg === '--help-all' || arg === '-H' || arg === '--errors')
         throw new UsageError(`Invalid option ${arg} here`, 'Use hactl --errors on its own.');
@@ -200,6 +183,16 @@ export async function run(args: readonly string[], ctx: HactlContext, root = app
   } catch (e) {
     if (e instanceof CommanderError) {
       if (!e.exitCode) return 0;
+      // Commander includes unexpected positional values in diagnostics.
+      if (
+        path === 'hactl context login' &&
+        args.some((arg) => arg === '--token' || arg.startsWith('--token='))
+      ) {
+        out.stderr.write(
+          'usage_error: --token takes no value; supply one context name.\nhint: Paste at the hidden prompt or pipe to standard input. See hactl context login --help.\n'
+        );
+        return 252;
+      }
       out.stderr.write(
         'usage_error: ' + e.message.replace(/^error: /, '') + `\nhint: See ${path} --help.\n`
       );

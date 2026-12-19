@@ -1,6 +1,7 @@
 import type { Command } from '@commander-js/extra-typings';
 import { type HactlContext, printJson } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
+import { UsageError } from '../../core/errors.ts';
 import { parseContextName } from '../../local/contexts.ts';
 import { login, logout } from '../../operations/login.ts';
 
@@ -22,7 +23,17 @@ Requires macOS Keychain or Linux Secret Service and secret-tool. No SSH or admin
 Returns the updated JSON entry without changing selection. HACTL_CONTEXT with HACTL_TOKEN still overrides the stored credential. Unset HACTL_TOKEN to test the saved login.`
       })
     )
-    .argument('<name>', 'Existing context', parseContextName)
+    .argument('<name>', 'Existing context', (value) => {
+      try {
+        return parseContextName(value);
+      } catch {
+        // A pasted token can be mistaken for the name. Never echo it.
+        throw new UsageError(
+          'expected a valid context name',
+          'Check hactl context list. Supply a manual token through standard input, not an argument.'
+        );
+      }
+    })
     .option('--token', 'Read a long-lived token instead of opening the browser')
     .action(async (name, flags) => printJson(ctx, await login(ctx, name, flags.token === true)));
   parent

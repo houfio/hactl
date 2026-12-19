@@ -7,42 +7,23 @@ import { toolFailed } from './run.ts';
 /** `security` exits with 44 when the item does not exist. */
 const itemNotFound = 44;
 
-/** HA long-lived tokens are JWTs; anything else would need quoting inside `security -i`. */
+/** Both JWTs and encoded sessions must be safe unquoted in `security -i`. */
 const tokenPattern = /^[A-Za-z0-9._-]+$/;
 
 export function macosKeychain(
   path: string,
   env: Readonly<Record<string, string | undefined>>
 ): Keychain {
-  const find = async (context: string, mode: 'read' | 'check') => {
-    const result = await runTool(
-      path,
-      ['find-generic-password', '-s', 'hactl', '-a', context, ...(mode === 'read' ? ['-w'] : [])],
-      env
-    );
-    if (result.code === itemNotFound) {
-      return undefined;
-    }
-    if (result.code !== 0) {
-      throw toolFailed(
-        'security',
-        mode === 'read' ? 'read the token' : 'look up the token',
-        result
-      );
-    }
-    return result;
-  };
-
   return {
     async get(context) {
-      const result = await find(context, 'read');
-      return result === undefined
-        ? undefined
-        : new Secret(result.stdout.toString('utf8').replace(/\r?\n$/, ''));
-    },
-
-    async has(context) {
-      return (await find(context, 'check')) !== undefined;
+      const result = await runTool(
+        path,
+        ['find-generic-password', '-s', 'hactl', '-a', context, '-w'],
+        env
+      );
+      if (result.code === itemNotFound) return undefined;
+      if (result.code !== 0) throw toolFailed('security', 'read', result);
+      return new Secret(result.stdout.toString('utf8').replace(/\r?\n$/, ''));
     },
 
     async set(context, token) {
@@ -57,7 +38,7 @@ export function macosKeychain(
       const command = `add-generic-password -U -s hactl -a ${context} -w ${value}\n`;
       const result = await runTool(path, ['-i'], env, command);
       if (result.code !== 0 || result.stderr.trim() !== '') {
-        throw toolFailed('security', 'store the token', result);
+        throw toolFailed('security', 'store', result);
       }
     },
 
@@ -68,7 +49,7 @@ export function macosKeychain(
         env
       );
       if (result.code !== 0 && result.code !== itemNotFound) {
-        throw toolFailed('security', 'delete the token', result);
+        throw toolFailed('security', 'delete', result);
       }
     }
   };

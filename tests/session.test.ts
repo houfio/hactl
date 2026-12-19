@@ -9,6 +9,25 @@ const now = Temporal.Now.instant();
 const refresh = 'fake-refresh';
 const verify = ['context', 'verify'];
 const logout = ['context', 'logout', 'home'];
+
+test('a damaged record is never used as a bearer and can be replaced or deleted', async () => {
+  const env = await setup();
+  const damaged = 'hactl.oauth.1.invalid';
+  env.keychain.tokens.set('home', damaged);
+  assert.match((await env.run(['context', 'list'])).stdout, /"unknown"/);
+  assert.match((await env.run(verify)).stderr, /^config_error:/);
+  assert.deepEqual(env.fetch.requests, []);
+  const replace = await hactl(['context', 'login', 'home', '--token'], {
+    ...env,
+    tokenInput: env.ha.token
+  });
+  assert.equal(replace.exitCode, 0, replace.stderr);
+  assert.match(replace.stderr, /invalid credential/);
+  env.keychain.tokens.set('home', damaged);
+  const deleted = await env.run(['context', 'delete', 'home']);
+  assert.equal(deleted.exitCode, 0, deleted.stderr);
+  assert.equal(env.keychain.tokens.has('home'), false);
+});
 async function fixture(remaining = 0) {
   const env = await setup({ mode: 'read-only' });
   const raw = encodeCredential({

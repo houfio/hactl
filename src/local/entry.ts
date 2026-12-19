@@ -1,39 +1,42 @@
-import { envToken } from './active.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
-import { decodeCredential } from './credential.ts';
-import type { Keychain } from './keychain/index.ts';
-import { loadSelection, type Selection, type SettingsEnvironment } from './settings.ts';
+import { envToken, readAccount, type Credential, type CredentialEnv } from './credential.ts';
+import type { Selection } from './settings.ts';
 
 type TokenState =
-  | { token: 'set'; auth: 'token' | 'oauth' }
+  | { token: 'set'; auth: Credential['type'] }
   | { token: 'env'; auth: 'token' }
   | { token: 'missing' | 'unknown' };
 
-interface ActiveState {
-  readonly source: 'env' | 'project' | 'global';
-  readonly path?: string;
-}
-
 type ContextEntry = ContextDefinition &
   TokenState & {
-    readonly active?: ActiveState;
+    readonly active?: Omit<Selection, 'name'>;
   };
 
-/** Never fails: a missing or broken keychain shows as `unknown`, and HACTL_TOKEN without HACTL_CONTEXT applies to nothing. */
+type StatusEnv = Pick<CredentialEnv, 'env' | 'keychain' | 'scrubToken'>;
+type StoredMethod = Credential['type'] | 'unknown' | 'missing';
+
 export async function tokenState(
-  keychain: Keychain,
-  env: Readonly<Record<string, string | undefined>>,
-  name: string
+  deps: StatusEnv,
+  name: string,
+  known?: StoredMethod
 ): Promise<TokenState> {
-  try {
-    if (envToken(env, name) !== undefined) {
-      return { token: 'env', auth: 'token' };
-    }
-    const raw = await keychain.get(name);
-    return raw ? { token: 'set', auth: decodeCredential(raw).type } : { token: 'missing' };
-  } catch {
-    return { token: 'unknown' };
+  const override = envToken(deps.env, name);
+  if (override) {
+    deps.scrubToken(override);
+    return { token: 'env', auth: 'token' };
   }
+  let method = known;
+  if (!method) {
+    try {
+      const account = await readAccount(deps, name);
+      method = account?.error ? 'unknown' : (account?.credential.type ?? 'missing');
+    } catch {
+      return { token: 'unknown' };
+    }
+  }
+  return method === 'unknown' || method === 'missing'
+    ? { token: method }
+    : { token: 'set', auth: method };
 }
 
 export function contextEntry(
@@ -56,13 +59,12 @@ export function contextEntry(
   };
 }
 
-/** The entry of one context, with its current token and active state. */
 export async function loadEntry(
-  environment: SettingsEnvironment & { readonly keychain: Keychain },
-  definition: ContextDefinition
-): Promise<ContextEntry> {
-  return contextEntry(definition, {
-    token: await tokenState(environment.keychain, environment.env, definition.name),
-    selection: await loadSelection(environment)
-  });
+  deps: CredentialEnv,
+  definition: ContextDefinition,
+  selection: Selection | undefined,
+  known?: StoredMethod
+) {
+  const token = await tokenState(deps, definition.name, known);
+  return contextEntry(definition, { selection, token });
 }
