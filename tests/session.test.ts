@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodeCredential, encodeCredential } from '../src/local/credential.ts';
+import { Secret } from '../src/local/secret.ts';
+import { hactl, jsonResponse, setup } from './helpers.ts';
+
+const clientId = 'http://127.0.0.1:34343/hactl';
+const now = Temporal.Now.instant();
+const refresh = 'fake-refresh';
+const verify = ['context', 'verify'];
+const logout = ['context', 'logout', 'home'];
+async function fixture(remaining = 0) {
+  const env = await setup({ mode: 'read-only' });
+  const raw = encodeCredential({
+    type: 'oauth',
+    url: 'https://ha.example',
+    clientId,
+    expiresAt: now.epochMilliseconds + remaining,
+    token: new Secret(env.ha.token),
+    refresh: new Secret(refresh)
+  });
+  await env.keychain.set('home', raw);
+  const normal = env.fetch.respond;
+  env.fetch.respond = (req) => {
+    if (req.url.endsWith('/auth/token'))
+      return jsonResponse({ access_token: env.ha.token, expires_in: 1800, token_type: 'Bearer' });
+    if (req.url.endsWith('/auth/revoke')) return new Response('');
+    return normal(req);
+  };
+  const run = (...args: string[]) => hactl(args, { ...env, now });
+  return { ...env, run, raw };
+}
+
+test('listing, denied writes and failed local checks never renew a session', async () => {
+  const { run, fetch } = await fixture();
+  assert.match((await run('context', 'list')).stdout, /"oauth"/);
+  assert.match((await run('restart')).stderr, /^read_only:/);
+  assert.match((await run('init', 'packages', '--dry-run')).stderr, /^ssh_not_configured:/);
+  assert.deepEqual(fetch.requests, []);
+});
+
+test('exactly sixty seconds remaining still uses the cached bearer', async () => {
+  const { run, fetch } = await fixture(60_000);
+  const result = await run(...verify);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(
+    fetch.requests.map((r) => r.url),
+    ['https://ha.example/api/config']
+  );
+});
+
+test('concurrent readers refresh once with the original client and retain a non-rotating grant', async () => {
+  const { run, fetch, keychain, ha } = await fixture(59_999);
+  ha.token = 'new-access';
+  const results = await Promise.all([run(...verify), run(...verify)]);
+  for (const result of results) assert.equal(result.exitCode, 0, result.stderr);
+  const requests = fetch.requests.filter((r) => r.url.endsWith('/auth/token'));
+  assert.equal(requests.length, 1);
+  const form = new URLSearchParams(String(requests[0]?.init?.body));
+  assert.equal(form.get('refresh_token'), refresh);
+  assert.equal(form.get('client_id'), clientId);
+  const raw = await keychain.get('home');
+  assert.ok(raw);
+  const next = decodeCredential(raw);
+  assert.equal(next.type, 'oauth');
+  assert.equal(next.refresh.reveal(), refresh);
+  assert.equal(next.token.reveal(), ha.token);
+});
+
+test('refresh failures never run the pending command or disclose provider responses', async () => {
+  const { run, fetch, keychain, raw, ha } = await fixture();
+  fetch.respond = () => {
+    throw new Error('private');
+  };
+  assert.match((await run(...verify)).stderr, /^unreachable:/);
+  fetch.respond = () => jsonResponse({ error: 'invalid_grant', error_description: 'private' }, 400);
+  const failure = await run(...verify);
+  assert.match(failure.stderr, /^unauthorized:.*home.*\nhint: .*context login home/);
+  assert.doesNotMatch(failure.stderr, /private|fake-refresh/);
+  assert.equal(keychain.tokens.get('home'), raw.reveal());
+  assert.equal(fetch.requests.length, 2);
+  assert.deepEqual(ha.urls, []);
+});
+
+test('changed URL never receives the old grant, even for revocation', async () => {
+  const { run, fetch } = await fixture();
+  await run('context', 'set', 'home', '--url', 'https://another.example');
+  assert.match((await run(...verify)).stderr, /^unauthorized:.*another URL/);
+  assert.match((await run(...logout)).stderr, /^unauthorized:.*another URL/);
+  assert.deepEqual(fetch.requests, []);
+});
+
+test('logout waits for confirmation, can be retried and is idempotent', async () => {
+  const { run, fetch, keychain } = await fixture();
+  fetch.respond = () => jsonResponse({ message: 'private' }, 500);
+  const failed = await run(...logout);
+  assert.match(failed.stderr, /^ha_error:.*\nhint: .*revoke/);
+  assert.doesNotMatch(failed.stderr, /private/);
+  assert.ok(keychain.tokens.has('home'));
+  fetch.respond = () => new Response('');
+  assert.match((await run(...logout)).stdout, /"missing"/);
+  assert.equal((await run(...logout)).exitCode, 0);
+  assert.equal(fetch.requests.length, 2);
+  assert.equal(keychain.tokens.has('home'), false);
+});
+
+test('local deletion warns about OAuth even when the environment overrides the login', async () => {
+  const env = await fixture();
+  const result = await hactl(['context', 'delete', 'home'], {
+    ...env,
+    env: { HACTL_CONTEXT: 'home', HACTL_TOKEN: 'override' }
+  });
+  assert.match(result.stderr, /did not revoke/);
+  assert.deepEqual(env.fetch.requests, []);
+  assert.equal(env.keychain.tokens.has('home'), false);
+});
+
+test('replacing OAuth revokes its grant; manual logout leaves environment access intact', async () => {
+  const env = await fixture();
+  const result = await hactl(['context', 'login', 'home', '--token'], {
+    ...env,
+    tokenInput: env.ha.token
+  });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(env.fetch.requests.at(-1)?.url, 'https://ha.example/auth/revoke');
+  const out = await hactl(logout, {
+    ...env,
+    env: { HACTL_CONTEXT: 'home', HACTL_TOKEN: 'override' }
+  });
+  assert.match(out.stdout, /"env"/);
+  assert.equal(env.fetch.requests.length, 2);
+  assert.equal(env.keychain.tokens.has('home'), false);
+});
+
+test('logout wins over a stale refresh snapshot', async () => {
+  const { run, keychain, fetch } = await fixture();
+  const read = keychain.get;
+  let first = true;
+  keychain.get = async (name) => {
+    const raw = await read(name);
+    if (first) {
+      first = false;
+      assert.equal((await run(...logout)).exitCode, 0);
+    }
+    return raw;
+  };
+  assert.match((await run(...verify)).stderr, /^conflict:/);
+  assert.equal(keychain.tokens.has('home'), false);
+  assert.deepEqual(
+    fetch.requests.map((r) => r.url),
+    ['https://ha.example/auth/revoke']
+  );
+});
+
+test('an OAuth refusal never replays a write or retries authentication', async () => {
+  const env = await fixture(100_000);
+  await env.run('context', 'set', 'home', '--mode', 'read-write');
+  env.ha.results['get_services'] = { light: { turn_on: {} } };
+  env.fetch.respond = () => jsonResponse({}, 401);
+  const result = await env.run('call', 'light.turn_on');
+  assert.match(result.stderr, /^unauthorized:.*\nhint: .*login home`/);
+  assert.deepEqual(
+    env.fetch.requests.map((r) => r.url),
+    ['https://ha.example/api/services/light/turn_on', 'https://ha.example/api/config']
+  );
+});

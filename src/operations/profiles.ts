@@ -9,10 +9,11 @@ import {
   saveContexts,
   type ContextDefinition
 } from '../local/contexts.ts';
+import { decodeCredential } from '../local/credential.ts';
 import { contextEntry, loadEntry, tokenState } from '../local/entry.ts';
+import { withAccount } from '../local/keychain/guard.ts';
 import { NoKeychainError } from '../local/keychain/index.ts';
 import { configFolder } from '../local/paths.ts';
-import { Secret } from '../local/secret.ts';
 import {
   clearGlobalContext,
   hasGlobalSettings,
@@ -63,6 +64,10 @@ function buildSsh(flags: SetFlags, existing: ContextDefinition['ssh']): ContextD
 }
 
 export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string) {
+  return withAccount(deps.homedir, name, () => saveProfile(deps, flags, name));
+}
+
+async function saveProfile(deps: ProfileEnv, flags: SetFlags, name: string) {
   const folder = configFolder(deps.env, deps.homedir);
   const contexts = await loadContexts(folder);
   const existing = findContext(contexts, name);
@@ -100,34 +105,24 @@ export async function setContext(deps: ProfileEnv, flags: SetFlags, name: string
   return entry;
 }
 
-export async function storeToken(
-  deps: ProfileEnv & { readToken: () => Promise<string> },
-  name: string
-) {
-  const definition = requireContext(await loadContexts(configFolder(deps.env, deps.homedir)), name);
-
-  const token = (await deps.readToken()).replace(/\r?\n$/, '');
-  if (token === '') {
-    throw new UsageError(
-      'no token was given',
-      'Paste it at the prompt or pipe it to standard input.'
-    );
-  }
-  const selection = await loadSelection(deps);
-  await deps.keychain.set(name, new Secret(token));
-  return contextEntry(definition, {
-    selection,
-    token: await tokenState(deps.keychain, deps.env, name)
-  });
+type DeleteEnv = ProfileEnv & { process: { stderr: { write: (message: string) => void } } };
+export async function deleteContext(deps: DeleteEnv, name: string) {
+  return withAccount(deps.homedir, name, () => removeProfile(deps, name));
 }
 
-export async function deleteContext(deps: ProfileEnv, name: string) {
+async function removeProfile(deps: DeleteEnv, name: string) {
   const folder = configFolder(deps.env, deps.homedir);
   const contexts = await loadContexts(folder);
   const entry = await loadEntry(deps, requireContext(contexts, name));
 
   try {
+    const raw = await deps.keychain.get(name);
+    const browser = raw && decodeCredential(raw).type === 'oauth';
     await deps.keychain.delete(name);
+    if (browser)
+      deps.process.stderr.write(
+        'hint: Local deletion did not revoke the browser session. Revoke it in your Home Assistant profile.\n'
+      );
   } catch (exc) {
     // Without a keychain, hactl cannot have stored a token for deps context.
     if (!(exc instanceof NoKeychainError)) {

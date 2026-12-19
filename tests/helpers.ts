@@ -42,6 +42,7 @@ interface RunOptions {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly keychain?: Keychain;
   readonly tokenInput?: string;
+  readonly openBrowser?: (url: string) => Promise<void>;
   readonly fetch?: FakeFetch;
   readonly ssh?: FakeSsh;
   readonly ha?: FakeHa;
@@ -915,6 +916,11 @@ export async function hactl(args: readonly string[], options: RunOptions): Promi
     homedir: options.home,
     keychain: options.keychain ?? new FakeKeychain(),
     readToken: async () => options.tokenInput ?? '',
+    openBrowser:
+      options.openBrowser ??
+      (async () => {
+        throw new Error('no browser expected');
+      }),
     readStdin: async () => options.stdin ?? '',
     fetch: (options.fetch ?? new FakeFetch()).fetch,
     ssh: (options.ssh ?? new FakeSsh()).run,

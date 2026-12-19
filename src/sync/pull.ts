@@ -5,7 +5,6 @@ import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigError, ConflictError, HactlError, NotFoundError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import { freshReader, withHa } from '../ha/http.ts';
-import { configScope } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
@@ -172,8 +171,11 @@ export async function syncPull(
     const targets = wanted
       ? [wanted]
       : syncKinds.flatMap((kind) => Object.keys(lock[kind] ?? {}).map((id) => ({ kind, id })));
-    const active = await resolveActiveContext(context, 'read');
-    if (targets.some((t) => syncKind(t.kind).write.usesSsh)) configScope(active.context);
+    const active = await resolveActiveContext(
+      context,
+      'read',
+      targets.some((t) => syncKind(t.kind).write.usesSsh) ? 'both' : 'api'
+    );
     const preview: Preview[] = [];
     const pulled: Target[] = [],
       removed: Target[] = [],

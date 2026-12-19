@@ -12,7 +12,8 @@ export function addContextDeleteCommand(parent: Command, ctx: HactlContext) {
       page({
         notice: `Deletes the local profile and its keychain token without confirmation.`,
         examples: [`hactl context delete lab`],
-        details: `Clears the global selection if it names this context.
+        details: `Use context logout first to revoke a browser session. Deletion never contacts HA.
+Clears the global selection if it names this context.
 Project .hactl.json files and HACTL_CONTEXT are unchanged and can still point to the
 deleted context. An undefined name fails with context_not_found.
 

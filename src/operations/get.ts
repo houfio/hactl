@@ -22,12 +22,17 @@ export function getResource<F extends ListFlags, I extends { readonly id?: strin
         throw new UsageError('--config requires one ID and cannot be combined with other options');
       }
       file.checkId(id);
-      return withHa(context, async (ha) => {
-        const live = await file.read({ context, ...ha }, id);
-        if (live.absent) throw new NotFoundError(`${name} "${id}" not found`);
-        if (live.readOnly) throw new ConflictError(`${name} "${id}" is ${live.readOnly}`);
-        return live.form;
-      });
+      const active = await resolveActiveContext(context, 'read', file.usesSsh ? 'both' : 'api');
+      return withHa(
+        context,
+        async (ha) => {
+          const live = await file.read({ context, ...ha }, id);
+          if (live.absent) throw new NotFoundError(`${name} "${id}" not found`);
+          if (live.readOnly) throw new ConflictError(`${name} "${id}" is ${live.readOnly}`);
+          return live.form;
+        },
+        active
+      );
     }
     checkListFlags(flags, id);
     get.check?.(flags, id);
@@ -50,7 +55,7 @@ export function getResource<F extends ListFlags, I extends { readonly id?: strin
       return enriched.map((item) => pick(item, spec.summary));
     };
     if (get.ssh === true) {
-      const active = await resolveActiveContext(context, 'read');
+      const active = await resolveActiveContext(context, 'read', 'ssh');
       return run({ context, active }, get);
     }
     return withHa(context, async ({ session, active, read }) =>

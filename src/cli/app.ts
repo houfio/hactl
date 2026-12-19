@@ -44,12 +44,13 @@ function rootHelp(root: CommandUnknownOpts) {
   );
   return `hactl <command> [options] - Explore Home Assistant and manage configuration
 
-First connection (create a long-lived token in your HA profile first)
+First connection (sign in through your browser)
   hactl context set home --url https://ha.example.com --mode read-only
-  hactl context token-set home
+  hactl context login home
   hactl overview
 The first profile becomes the global choice. Test with hactl context verify.
-For SSH and profile selection see hactl context --help.
+For manual login use hactl context login home --token. See hactl context --help.
+Login and logout manage HA sessions; context delete removes only local data.
 
 ${navigation.join('\n\n')}
 
@@ -64,7 +65,7 @@ Switches take no value. Repeat only options marked repeatable.
 
 Output and errors
   JSON except logs and template strings (text), watch (NDJSON) and
-  get package --source (YAML). Only the active token is redacted.
+  get package --source (YAML). Loaded credentials are redacted.
   Failures leave stdout empty except lines already streamed by watch or logs
   --follow. Stderr starts with a code and message, then an optional hint.
   Exit: 0 success, 251 unknown command, 252 invalid input, 1 other failure.
@@ -160,6 +161,23 @@ export async function run(args: readonly string[], ctx: HactlContext, root = app
     // Reject mixed lookups before Commander can exit early on help or version.
     const end = args.indexOf('--');
     const options = end < 0 ? args : args.slice(0, end);
+    if (
+      args[0] === 'context' &&
+      args[1] === 'login' &&
+      options.some((arg) => arg === '--token' || arg.startsWith('--token='))
+    ) {
+      // Commander includes unexpected positional values in diagnostics.
+      if (
+        options.some((arg) => arg.startsWith('--token=')) ||
+        args.slice(2).filter((arg) => arg !== '--token' && arg !== '--help' && arg !== '--')
+          .length > 1
+      ) {
+        throw new UsageError(
+          '--token takes no value',
+          'Paste at the hidden prompt or pipe to standard input.'
+        );
+      }
+    }
     for (const arg of options) {
       if (arg === '--help-all' || arg === '-H' || arg === '--errors')
         throw new UsageError(`Invalid option ${arg} here`, 'Use hactl --errors on its own.');

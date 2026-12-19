@@ -3,7 +3,6 @@ import type { ResourceEnv } from '../apply/types.ts';
 import { ConflictError, NotFoundError } from '../core/errors.ts';
 import { mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
-import { configScope } from '../ha/ssh.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
@@ -38,8 +37,11 @@ export function classify(
 async function unmanagedItems(context: ResourceEnv, { root, stored }: Workspace, name?: SyncKind) {
   const files = await scanWorkspace(root);
   const selected = name ? [name] : syncKinds.filter((k) => !syncKind(k).write.usesSsh);
-  const active = await resolveActiveContext(context, 'read');
-  if (name && syncKind(name).write.usesSsh) configScope(active.context);
+  const active = await resolveActiveContext(
+    context,
+    'read',
+    name && syncKind(name).write.usesSsh ? 'both' : 'api'
+  );
   return withHa(
     context,
     async (ha) => {
@@ -103,8 +105,11 @@ export async function syncStatus(
         item.path === undefined ? undefined : await localHash({ ...item, path: item.path });
       inputs.push({ kind: item.kind, id: item.id, local });
     }
-    const active = await resolveActiveContext(context, 'read');
-    if (selected.some((item) => syncKind(item.kind).write.usesSsh)) configScope(active.context);
+    const active = await resolveActiveContext(
+      context,
+      'read',
+      selected.some((item) => syncKind(item.kind).write.usesSsh) ? 'both' : 'api'
+    );
     return withHa(
       context,
       async ({ session, read }) => {

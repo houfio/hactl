@@ -305,7 +305,7 @@ async function configureLocal(url: URL, password: string): Promise<void> {
   mkdirSync(join(root, '.cache'), { recursive: true });
   writeFileSync(marker, url.origin);
   if (runContext(['verify']).status !== 0) {
-    runContext(['token-set', 'local'], await authenticate(url, password, pending));
+    runContext(['login', 'local', '--token'], await authenticate(url, password, pending));
     if (runContext(['verify']).status !== 0) throw new Error('The new local token was rejected.');
     console.log('Updated the local token in the OS keychain.');
   }

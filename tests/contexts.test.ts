@@ -447,13 +447,13 @@ test('an undefined selection from a project file fails with context_not_found na
   assert.equal(transport.calls, 0);
 });
 
-test('a missing token fails with token_missing naming context token-set and HACTL_TOKEN, before any call', async () => {
+test('a missing token fails with token_missing naming context login and HACTL_TOKEN, before any call', async () => {
   const { home, keychain, transport } = await activeSetup('home-b');
   await assert.rejects(
     useHa({ env: {}, cwd: home, homedir: home, keychain }, transport),
     (error: unknown) => {
       assert.ok(error instanceof TokenMissingError);
-      assert.match(error.hint ?? '', /hactl context token-set home-b/);
+      assert.match(error.hint ?? '', /hactl context login home-b/);
       assert.match(error.hint ?? '', /HACTL_TOKEN/);
       return true;
     }

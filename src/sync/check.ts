@@ -2,7 +2,6 @@ import { referenceLocation } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigInvalidError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
-import { configScope } from '../ha/ssh.ts';
 import { syncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { candidates, type Target } from './candidates.ts';
@@ -55,8 +54,11 @@ export async function checkWorkspace(
     });
     const checked = ops.length + issues.length;
     if (ops.length) {
-      const active = await resolveActiveContext(context, 'read');
-      if (ops.some((op) => syncKind(op.kind).write.usesSsh)) configScope(active.context);
+      const active = await resolveActiveContext(
+        context,
+        'read',
+        ops.some((op) => syncKind(op.kind).write.usesSsh) ? 'both' : 'api'
+      );
       await withHa(
         context,
         async ({ session, read }) => {

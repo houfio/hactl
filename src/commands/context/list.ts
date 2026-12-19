@@ -12,7 +12,9 @@ export function addContextListCommand(parent: Command, ctx: HactlContext) {
         examples: [`hactl context list`],
         details: `Prints a JSON array in saved order, or [] if no contexts exist. Each entry has "name",
 "url", "mode" ("read-only" or "read-write") and "token" ("set", "missing",
-"unknown" or "env"). Optional "ssh" contains
+"unknown" or "env"). "auth" is "oauth" for browser login or "token" for manual
+and environment tokens. Missing or unknown credentials omit "auth". Listing
+does not contact HA or check expiry. Optional "ssh" contains
 "target", "install" (haos or docker) and, for docker only, "container".
 The active entry adds "active" with "source" (env, project or global) and "path" if a
 file selected it. A selection naming an undefined context fails with context_not_found.

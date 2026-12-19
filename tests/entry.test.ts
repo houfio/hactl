@@ -8,7 +8,7 @@ test('the entry drops a trailing slash from the url and leaves out an absent ssh
   assert.deepEqual(
     contextEntry(
       { name: 'home-c', mode: 'read-only', url: 'https://c.example//' },
-      { token: 'missing', selection: undefined }
+      { token: { token: 'missing' }, selection: undefined }
     ),
     {
       name: 'home-c',
@@ -27,7 +27,10 @@ test('the entry keeps SSH settings as stored', () => {
       url: 'https://b.example/',
       ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
     },
-    { token: 'set', selection: { name: 'home-b', source: 'project', path: '/p/.hactl.json' } }
+    {
+      token: { token: 'set', auth: 'token' },
+      selection: { name: 'home-b', source: 'project', path: '/p/.hactl.json' }
+    }
   );
   assert.deepEqual(entry, {
     name: 'home-b',
@@ -35,6 +38,7 @@ test('the entry keeps SSH settings as stored', () => {
     url: 'https://b.example',
     ssh: { target: 'lex@server', install: 'docker', container: 'ha' },
     token: 'set',
+    auth: 'token',
     active: { source: 'project', path: '/p/.hactl.json' }
   });
 });
@@ -42,14 +46,14 @@ test('the entry keeps SSH settings as stored', () => {
 test('only the selected context with an environment token bypasses the keychain', async () => {
   const keychain = new FakeKeychain();
   const calls: string[] = [];
-  keychain.has = async (name) => {
+  keychain.get = async (name) => {
     calls.push(name);
     throw new KeychainUnavailableError('no keychain', 'n/a');
   };
   const env = { HACTL_CONTEXT: 'a', HACTL_TOKEN: 'x.y' };
-  assert.equal(await tokenState(keychain, env, 'a'), 'env');
+  assert.deepEqual(await tokenState(keychain, env, 'a'), { token: 'env', auth: 'token' });
   assert.deepEqual(calls, []);
-  assert.equal(await tokenState(keychain, env, 'b'), 'unknown');
-  assert.equal(await tokenState(keychain, { HACTL_TOKEN: 'x.y' }, 'a'), 'unknown');
+  assert.deepEqual(await tokenState(keychain, env, 'b'), { token: 'unknown' });
+  assert.deepEqual(await tokenState(keychain, { HACTL_TOKEN: 'x.y' }, 'a'), { token: 'unknown' });
   assert.deepEqual(calls, ['b', 'a']);
 });

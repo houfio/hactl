@@ -7,14 +7,14 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   no_context: 'No context is selected',
   read_only:
     'The active context blocks changes to Home Assistant. Check hactl context list or preview with --dry-run where supported.',
-  token_missing: 'The active context has no keychain token or applicable HACTL_TOKEN',
+  token_missing: 'No saved login or applicable HACTL_TOKEN. Use hactl context login <name>.',
   keychain_unavailable:
     'The OS keychain is unsupported, its tool is missing or an operation failed. ' +
     'HACTL_CONTEXT and HACTL_TOKEN bypass it for authentication only',
   unreachable: 'A connection or HTTP request failed, closed early or got no timely reply',
   timeout: 'An operation took too long or got no answer, including `hactl watch --until`',
   unauthorized:
-    'Home Assistant rejected the token. Check the active profile with hactl context verify.',
+    'Authentication failed. Repeat context login for an expired session, use login --token for a manual token, or replace a rejected HACTL_TOKEN.',
   config_invalid:
     'Home Assistant reported invalid configuration. Review validation errors before retrying.',
   ha_error:

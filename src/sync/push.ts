@@ -10,7 +10,6 @@ import {
   UnreachableError
 } from '../core/errors.ts';
 import { freshReader, withHa } from '../ha/http.ts';
-import { configScope } from '../ha/ssh.ts';
 import { syncKind, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
@@ -36,10 +35,11 @@ export async function syncPush(
     const { root, stored } = workspace;
     const { ops, checkLocal } = await candidates(workspace, target);
     const lock = stored ?? {};
-    const active = await resolveActiveContext(context, flags.dryRun === true ? 'read' : 'write');
-    if (ops.some((op) => syncKind(op.kind).write.usesSsh === true)) {
-      configScope(active.context);
-    }
+    const active = await resolveActiveContext(
+      context,
+      flags.dryRun === true ? 'read' : 'write',
+      ops.some((op) => syncKind(op.kind).write.usesSsh === true) ? 'both' : 'api'
+    );
 
     return withHa(
       context,

@@ -3,11 +3,66 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { KeychainUnavailableError, UsageError } from '../src/core/errors.ts';
+import {
+  checkDestination,
+  decodeCredential,
+  encodeCredential,
+  manualToken,
+  type Session
+} from '../src/local/credential.ts';
+import { tokenState } from '../src/local/entry.ts';
+import { withAccount } from '../src/local/keychain/guard.ts';
 import { createKeychain } from '../src/local/keychain/index.ts';
 import { Secret } from '../src/local/secret.ts';
 import { fakeTool, tempDir } from './helpers.ts';
 
 const token = 'eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ4In0.c2lnbmF0dXJl';
+
+test('credential writers wait for an interrupted owner and then see the replacement', async () => {
+  const home = await tempDir();
+  const started = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  let saved = 'old';
+  const replace = withAccount(home, 'example', async () => {
+    started.resolve();
+    await release.promise;
+    saved = 'replacement';
+    throw new Error('interrupted');
+  });
+  await started.promise;
+  const remove = withAccount(home, 'example', async () => {
+    assert.equal(saved, 'replacement');
+    saved = '';
+  });
+  await withAccount(home, 'other', async () => {
+    assert.equal(saved, 'old');
+  });
+  release.resolve();
+  await assert.rejects(replace, /interrupted/);
+  await remove;
+  assert.equal(saved, '');
+});
+const session: Session = {
+  type: 'oauth',
+  url: 'https://ha.example/ha',
+  clientId: 'http://127.0.0.1:54321/hactl',
+  token: new Secret(token),
+  refresh: new Secret('opaque+/='),
+  expiresAt: 1800000000000
+};
+
+test('reserved records fail closed and grants are bound to the normalized URL', () => {
+  assert.equal(decodeCredential(new Secret(token)).type, 'token');
+  assert.throws(() => manualToken(encodeCredential(session).reveal()), UsageError);
+  for (const raw of ['hactl.oauth.2.invalid', 'hactl.oauth.1.e30', 'hactl.oauth.1.invalid']) {
+    assert.throws(() => decodeCredential(new Secret(raw)), { code: 'config_error' });
+  }
+  const profile = { name: 'home', mode: 'read-only' as const, url: session.url + '/' };
+  checkDestination(session, profile);
+  assert.throws(() => checkDestination(session, { ...profile, url: 'https://ha.example' }), {
+    code: 'unauthorized'
+  });
+});
 
 /** Fake `security`: stores items as files in $STORE, logs every argument list to $STORE/args.log. */
 const fakeSecurity = `
@@ -57,11 +112,22 @@ for (const [platform, tool, script] of [
     await keychain.set('home', new Secret(token));
     assert.equal(await keychain.has('home'), true);
     assert.equal((await keychain.get('home'))?.reveal(), token);
+    const encoded = encodeCredential(session);
+    await keychain.set('home', encoded);
+    assert.deepEqual(await tokenState(keychain, {}, 'home'), { token: 'set', auth: 'oauth' });
+    const raw = await keychain.get('home');
+    assert.ok(raw);
+    const saved = decodeCredential(raw);
+    assert.equal(saved.type, 'oauth');
+    assert.equal(saved.token.reveal(), token);
+    assert.equal(saved.refresh.reveal(), session.refresh.reveal());
+    assert.equal(saved.expiresAt, session.expiresAt);
     await keychain.delete('home');
     assert.equal(await keychain.get('home'), undefined);
     await keychain.delete('home');
     const log = await readFile(join(store, 'args.log'), 'utf8');
     assert.equal(log.includes(token), false);
+    assert.equal(log.includes(encoded.reveal()), false);
     assert.match(log, /hactl/);
   });
 }
@@ -102,7 +168,7 @@ for (const [platform, tool] of [
   ['darwin', 'security'],
   ['linux', 'secret-tool']
 ] as const) {
-  test(`${tool} failures surface the tool's stderr`, async () => {
+  test(`${tool} failures never surface echoed secrets`, async () => {
     const { keychain } = await setup(
       platform,
       tool,
@@ -110,7 +176,7 @@ for (const [platform, tool] of [
     );
     await assert.rejects(keychain.set('home', new Secret('fictional-token-value')), {
       code: 'keychain_unavailable',
-      message: /cannot store value fictional-token-value/
+      message: /^(?!.*fictional-token-value).*store the token/
     });
   });
 }

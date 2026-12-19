@@ -36,8 +36,8 @@ export type InvalidCapabilities = [
   >
 ];
 
-async function environment() {
-  const { home, keychain, ha, fetch, ssh, store } = await setup();
+async function environment(options: Parameters<typeof setup>[0] = {}) {
+  const { home, keychain, ha, fetch, ssh, store } = await setup(options);
   return {
     store,
     ha,
@@ -196,7 +196,7 @@ test('the kind registry rejects collisions', () => {
 });
 
 test('SSH get falls back to list and enriches only the selected slice', async () => {
-  const { context, ha } = await environment();
+  const { context, ha } = await environment({ ssh: { target: 'host', install: 'haos' } });
   const items = [{ id: 'a' }, { id: 'b' }];
   const enriched: string[] = [];
   const read = getResource('sample', {

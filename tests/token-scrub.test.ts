@@ -3,8 +3,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { tokenScrubbedOutput } from '../src/cli/context.ts';
 import { tarBytes } from '../src/ha/tar.ts';
 import type { ContextDefinition } from '../src/local/contexts.ts';
+import { decodeCredential, encodeCredential } from '../src/local/credential.ts';
+import { Secret, scrubText, scrubBytes } from '../src/local/secret.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -16,6 +19,29 @@ import {
 } from './helpers.ts';
 
 const token = 'lit.eral-token';
+
+test('output and exports scrub the entire session, not just the bearer', () => {
+  const raw = encodeCredential({
+    type: 'oauth',
+    url: 'https://example.org',
+    clientId: 'http://127.0.0.1:1234/hactl',
+    token: new Secret(token),
+    refresh: new Secret('refresh-secret'),
+    expiresAt: 1000
+  });
+  const current = decodeCredential(raw).token;
+  const text = `${token} refresh-secret ${raw.reveal()} public`;
+  const expected = 'REDACTED REDACTED REDACTED public';
+  assert.equal(scrubText(text, current), expected);
+  assert.equal(scrubBytes(Buffer.from(text), current).toString(), expected);
+  let out = '';
+  const stream = { write: (s: string) => (out += s) };
+  const proc = tokenScrubbedOutput({ stdout: stream, stderr: stream });
+  proc.scrubToken(new Secret('callback-code'));
+  proc.scrubToken(current);
+  proc.stderr.write(`callback-code ${text}`);
+  assert.equal(out, `REDACTED ${expected}`);
+});
 
 async function setup(context?: Partial<ContextDefinition>) {
   const home = await tempDir();

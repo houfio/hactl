@@ -17,16 +17,16 @@ With Node.js 26+, you can instead install or update with `npm install -g hactl@l
 
 ## Connect
 
-In your Home Assistant profile, open **Security** and create a long-lived
-access token. Replace the URL below and paste the token at the hidden prompt:
+Replace the URL below and sign in through Home Assistant in your browser:
 
 ```sh
 hactl context set home --url https://ha.example.com --mode read-only
-hactl context token-set home
+hactl context login home
 hactl overview
 ```
 
-The first profile becomes your global choice. Tokens go in the OS keychain.
+For manual login, use `hactl context login home --token` with a long-lived token.
+The first profile becomes your global choice. Credentials go in the OS keychain.
 Linux needs a running Secret Service and `secret-tool`. See `hactl context --help`
 for multiple instances, SSH and updating older profiles.
 

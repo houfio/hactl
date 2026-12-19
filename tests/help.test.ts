@@ -261,8 +261,8 @@ test('help explains the choices between related workflows', async () => {
   assert.match(ctx, /manually add "mode":"read-only".*every profile/);
   const set = await read('context', 'set');
   assert.match(set, /--no-ssh/);
-  assert.match(set, /context token-set home.*context use home.*context verify/);
-  assert.match(await read('context', 'token-set'), /HACTL_CONTEXT.*HACTL_TOKEN/);
+  assert.match(set, /context login home.*context use home.*context verify/);
+  assert.match(await read('context', 'login'), /HACTL_CONTEXT.*HACTL_TOKEN/);
   assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
   assert.match(await read('search'), /default 20/);
@@ -306,7 +306,7 @@ test('short root help points to the complete offline error reference', async () 
   const intro = stdout.split('\n').slice(0, 24).join('\n');
   assert.match(
     intro,
-    /hactl context set home --url \S+ --mode read-only\n  hactl context token-set home\n  hactl overview/
+    /hactl context set home --url \S+ --mode read-only\n  hactl context login home\n  hactl overview/
   );
   assert.match(intro, /hactl context verify/);
   for (const key of [

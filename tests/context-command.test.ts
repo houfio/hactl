@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createKeychain } from '../src/local/keychain/index.ts';
-import { FakeKeychain, hactl, tempDir } from './helpers.ts';
+import { FakeKeychain, hactl, setup, tempDir } from './helpers.ts';
 
 const folderOf = (home: string) => join(home, '.config', 'hactl');
 const readJson = async (path: string): Promise<unknown> => JSON.parse(await readFile(path, 'utf8'));
@@ -60,7 +60,7 @@ test('context set selects the first profile globally and reports it', async () =
     active: { source: 'global', path: join(folderOf(home), 'config.json') },
     token: 'missing'
   });
-  assert.match(result.stderr, /^hint: .*hactl context token-set home-b/);
+  assert.match(result.stderr, /^hint: .*hactl context login home-b/);
   assert.deepEqual(await readJson(join(folderOf(home), 'config.json')), { context: 'home-b' });
 });
 
@@ -297,6 +297,7 @@ test('context list prints every entry and marks only the active one', async () =
       mode: 'read-only',
       url: 'https://home-b.example',
       token: 'set',
+      auth: 'token',
       active: { source: 'global', path: join(folderOf(home), 'config.json') }
     }
   ]);
@@ -417,6 +418,7 @@ test('context delete removes the context, token and selection, printing the entr
     mode: 'read-only',
     url: 'https://home-a.example',
     token: 'set',
+    auth: 'token',
     active: { source: 'global', path: join(folderOf(home), 'config.json') }
   });
   assert.equal(keychain.tokens.has('home-a'), false);
@@ -441,6 +443,7 @@ test('context delete with an environment token deletes the stored token and prin
     mode: 'read-only',
     url: 'https://home-b.example',
     token: 'env',
+    auth: 'token',
     active: { source: 'env' }
   });
   assert.equal(keychain.tokens.has('home-b'), false);
@@ -454,10 +457,13 @@ test('context delete of an unknown context fails with context_not_found listing 
   assert.match(result.stderr, /home-a, home-b/);
 });
 
-test('context token-set stores the token from standard input and prints the entry', async () => {
-  const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['context', 'token-set', 'home-b'], {
+test('context login stores the token from standard input and prints the entry', async () => {
+  const { home, keychain, ha, fetch } = await setup({ name: 'home-b' });
+  ha.token = 'abc.def';
+  const result = await hactl(['context', 'login', 'home-b', '--token'], {
     home,
+    ha,
+    fetch,
     keychain,
     tokenInput: 'abc.def\n'
   });
@@ -467,10 +473,13 @@ test('context token-set stores the token from standard input and prints the entr
   assert.equal(result.stdout.includes('abc.def'), false);
 });
 
-test('context token-set stores in the keychain while the entry shows the env token', async () => {
-  const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['context', 'token-set', 'home-b'], {
+test('context login stores in the keychain while the entry shows the env token', async () => {
+  const { home, keychain, ha, fetch } = await setup({ name: 'home-b' });
+  ha.token = 'abc.def';
+  const result = await hactl(['context', 'login', 'home-b', '--token'], {
     home,
+    ha,
+    fetch,
     keychain,
     env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-secret' },
     tokenInput: 'abc.def\n'
@@ -481,32 +490,35 @@ test('context token-set stores in the keychain while the entry shows the env tok
   assert.equal(result.stdout.includes('abc.def'), false);
 });
 
-test('context token-set rejects --token with a targeted usage_error', async () => {
+test('context login rejects --token with a targeted usage_error', async () => {
   const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['context', 'token-set', 'home-b', '--token', 'abc'], {
+  const result = await hactl(['context', 'login', 'home-b', '--token=abc'], {
     home,
     keychain
   });
-  assert.match(result.stderr, /^usage_error: the token cannot be passed as a flag/);
+  assert.match(result.stderr, /^usage_error: --token takes no value/);
   assert.match(result.stderr, /standard input/);
   assert.equal(keychain.tokens.has('home-b'), false);
 });
 
-test('context token-set with empty input fails with usage_error and stores nothing', async () => {
-  const { home, keychain } = await withContexts('home-b');
-  const result = await hactl(['context', 'token-set', 'home-b'], {
+test('context login with empty input fails with usage_error and preserves the token', async () => {
+  const { home, keychain, ha, fetch } = await setup({ name: 'home-b' });
+  ha.token = 'abc.def';
+  const result = await hactl(['context', 'login', 'home-b', '--token'], {
     home,
+    ha,
+    fetch,
     keychain,
     tokenInput: '\n'
   });
   assert.match(result.stderr, /^usage_error: /);
-  assert.equal(keychain.tokens.has('home-b'), false);
+  assert.equal(keychain.tokens.get('home-b'), 'abc.def.ghi');
 });
 
-test('context token-set without a keychain fails with keychain_unavailable and writes no file', async () => {
+test('context login without a keychain fails with keychain_unavailable and writes no file', async () => {
   const { home } = await withContexts('home-b');
   const before = await readFile(join(folderOf(home), 'contexts.json'), 'utf8');
-  const result = await hactl(['context', 'token-set', 'home-b'], {
+  const result = await hactl(['context', 'login', 'home-b', '--token'], {
     home,
     keychain: await noKeychain(),
     tokenInput: 'abc.def'
@@ -522,7 +534,7 @@ test('invalid project settings prevent context, keychain and global selection mu
   await writeFile(settings, '{"context":"home-a"}');
   await writeFile(join(cwd, '.hactl.json'), '{"unknown":true}');
   const results = await Promise.all(
-    [dockerB, ['context', 'token-set', 'home-a'], ['context', 'use', 'home-a']].map((args) =>
+    [dockerB, ['context', 'login', 'home-a', '--token'], ['context', 'use', 'home-a']].map((args) =>
       hactl(args, { home, cwd, keychain, tokenInput: 'new-token' })
     )
   );

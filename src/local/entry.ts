@@ -1,19 +1,23 @@
 import { envToken } from './active.ts';
 import { baseUrl, type ContextDefinition } from './contexts.ts';
+import { decodeCredential } from './credential.ts';
 import type { Keychain } from './keychain/index.ts';
 import { loadSelection, type Selection, type SettingsEnvironment } from './settings.ts';
 
-type TokenState = 'set' | 'missing' | 'unknown' | 'env';
+type TokenState =
+  | { token: 'set'; auth: 'token' | 'oauth' }
+  | { token: 'env'; auth: 'token' }
+  | { token: 'missing' | 'unknown' };
 
 interface ActiveState {
   readonly source: 'env' | 'project' | 'global';
   readonly path?: string;
 }
 
-interface ContextEntry extends ContextDefinition {
-  readonly token: TokenState;
-  readonly active?: ActiveState;
-}
+type ContextEntry = ContextDefinition &
+  TokenState & {
+    readonly active?: ActiveState;
+  };
 
 /** Never fails: a missing or broken keychain shows as `unknown`, and HACTL_TOKEN without HACTL_CONTEXT applies to nothing. */
 export async function tokenState(
@@ -23,11 +27,12 @@ export async function tokenState(
 ): Promise<TokenState> {
   try {
     if (envToken(env, name) !== undefined) {
-      return 'env';
+      return { token: 'env', auth: 'token' };
     }
-    return (await keychain.has(name)) ? 'set' : 'missing';
+    const raw = await keychain.get(name);
+    return raw ? { token: 'set', auth: decodeCredential(raw).type } : { token: 'missing' };
   } catch {
-    return 'unknown';
+    return { token: 'unknown' };
   }
 }
 
@@ -39,7 +44,7 @@ export function contextEntry(
   return {
     ...definition,
     url: baseUrl(definition),
-    token: state.token,
+    ...state.token,
     ...(selection?.name === definition.name
       ? {
           active: {

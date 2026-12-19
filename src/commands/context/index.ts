@@ -3,8 +3,8 @@ import type { HactlContext } from '../../cli/context.ts';
 import { page } from '../../cli/page.ts';
 import { addContextDeleteCommand } from './delete.ts';
 import { addContextListCommand } from './list.ts';
+import { addLoginCommands } from './login.ts';
 import { addContextSetCommand } from './set.ts';
-import { addContextTokenSetCommand } from './token-set.ts';
 import { addContextUseCommand } from './use.ts';
 import { addContextVerifyCommand } from './verify.ts';
 
@@ -19,9 +19,10 @@ export function addContextCommand(parent: Command, ctx: HactlContext) {
 
 First connection (Home Assistant OS or Container)
   hactl context set home --url https://ha.example.com --mode read-only
-  hactl context token-set home
+  hactl context login home
   hactl overview
-Create a long-lived access token in your HA profile for the hidden prompt.
+For a manual token use hactl context login home --token. Login and logout can
+create or revoke HA sessions even in read-only mode. Deletion is local only.
 The first profile becomes the global choice on a fresh setup. Switch later
 with hactl context use <name>. Test the active profile with hactl context verify.
 
@@ -72,6 +73,6 @@ remove top-level install from each profile. If ssh was a string, replace it with
   addContextUseCommand(group, ctx);
   addContextSetCommand(group, ctx);
   addContextDeleteCommand(group, ctx);
-  addContextTokenSetCommand(group, ctx);
+  addLoginCommands(group, ctx);
   addContextVerifyCommand(group, ctx);
 }

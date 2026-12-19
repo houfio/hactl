@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { FakeKeychain, hactl, tempDir } from './helpers.ts';
+import { FakeKeychain, hactl, tempDir, setup } from './helpers.ts';
 
 const token = 'eyJhbGciOiJIUzI1NiJ9.e2e-token.c2lnbmF0dXJl';
 
@@ -13,14 +13,16 @@ async function filesUnder(folder: string): Promise<string[]> {
     .map((entry) => join(entry.parentPath, entry.name));
 }
 
-test('full flow: set, token-set, list, project override, view, use, delete', async () => {
+test('full flow: set, login, list, project override, view, use, delete', async () => {
   const home = await tempDir();
   const xdg = await tempDir();
   const proj = await tempDir();
   const keychain = new FakeKeychain();
+  const { ha, fetch } = await setup();
+  ha.token = token;
   const env = { XDG_CONFIG_HOME: xdg };
   const run = async (args: string[], options: { cwd?: string; tokenInput?: string } = {}) => {
-    const result = await hactl(args, { home, env, keychain, ...options });
+    const result = await hactl(args, { home, env, keychain, ha, fetch, ...options });
     assert.equal(result.exitCode, 0, `${args.join(' ')}: ${result.stderr}`);
     return result;
   };
@@ -41,7 +43,7 @@ test('full flow: set, token-set, list, project override, view, use, delete', asy
     '--ssh',
     'lex@server'
   ]);
-  await run(['context', 'token-set', 'home-b'], { tokenInput: `${token}\n` });
+  await run(['context', 'login', 'home-b', '--token'], { tokenInput: `${token}\n` });
 
   type Entry = { name: string; token: string; active?: unknown };
   const list = async (cwd?: string) =>

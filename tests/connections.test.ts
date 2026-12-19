@@ -155,12 +155,12 @@ test('an unanswered homeassistant.restart call times out naming `hactl restart`'
   );
 });
 
-test('a rejected token fails with unauthorized and a token-set hint', async () => {
+test('a rejected token fails with unauthorized and a login hint', async () => {
   const ha = new FakeHa();
   ha.token = 'other';
   await assert.rejects(openHa(ha.connect, active()), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
-    assert.match(error.hint ?? '', /hactl context token-set home-b/);
+    assert.match(error.hint ?? '', /hactl context login home-b --token/);
     return true;
   });
 });
@@ -171,7 +171,7 @@ test('a rejected environment token fails with unauthorized and an HACTL_TOKEN hi
   await assert.rejects(openHa(ha.connect, active(undefined, 'env')), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
     assert.match(error.hint ?? '', /HACTL_TOKEN/);
-    assert.equal((error.hint ?? '').includes('token-set'), false);
+    assert.equal((error.hint ?? '').includes('login'), false);
     return true;
   });
 });
@@ -333,12 +333,12 @@ test('the redirect hint names context set --url', async () => {
   });
 });
 
-test('the 401 hint names context token-set', async () => {
+test('the 401 hint names context login', async () => {
   const fake = new FakeFetch();
   fake.respond = () => new Response('', { status: 401 });
   await assert.rejects(getConfig(fake.fetch, active()), (error: unknown) => {
     assert.ok(error instanceof UnauthorizedError);
-    assert.match(error.hint ?? '', /^Store a new token with `hactl context token-set home-b`/);
+    assert.match(error.hint ?? '', /^Store a new token with `hactl context login home-b --token`/);
     return true;
   });
 });

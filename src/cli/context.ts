@@ -5,8 +5,9 @@ import { jsonText } from '../core/util.ts';
 import { connectWebSocket, type Connect } from '../ha/socket.ts';
 import { createSshRunner, type SshRunner } from '../ha/ssh.ts';
 import { openHttpStream, type HttpStream } from '../ha/stream.ts';
+import { launchBrowser } from '../local/browser.ts';
 import { createKeychain, type Keychain } from '../local/keychain/index.ts';
-import { hidden, type Secret } from '../local/secret.ts';
+import { scrubText, Secret } from '../local/secret.ts';
 import { readTokenInput } from '../local/token-input.ts';
 
 interface Output {
@@ -25,15 +26,15 @@ export function tokenScrubbedOutput(streams: {
   readonly stdout: Output;
   readonly stderr: Output;
 }): ProcessOutput {
-  let literal = '';
+  let secrets = new Secret('');
   const wrap = (output: Output): Output => ({
-    write: (line) => output.write(literal === '' ? line : line.replaceAll(literal, hidden))
+    write: (line) => output.write(scrubText(line, secrets))
   });
   return {
     stdout: wrap(streams.stdout),
     stderr: wrap(streams.stderr),
     scrubToken: (token) => {
-      literal = token.reveal();
+      secrets = new Secret('', [secrets, token]);
     }
   };
 }
@@ -47,6 +48,7 @@ export interface HactlContext {
   readonly homedir: string;
   readonly keychain: Keychain;
   readonly readToken: () => Promise<string>;
+  readonly openBrowser: (url: string) => Promise<void>;
   /** All of standard input. */
   readonly readStdin: (exact?: boolean) => Promise<string>;
   readonly fetch: typeof fetch;
@@ -74,6 +76,7 @@ export function buildProcessContext(): HactlContext {
     homedir: homedir(),
     keychain: createKeychain(process.platform, process.env),
     readToken: () => readTokenInput(process.stdin, process.stderr),
+    openBrowser: launchBrowser,
     readStdin: async (exact) =>
       exact
         ? new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
