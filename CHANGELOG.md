@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.25.0](https://github.com/houfio/hactl/compare/v0.24.0...v0.25.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sync:** sync status --unmanaged omits untouched entities and devices unless --all is given.
+
+### Features
+
+* **sync:** list only customised entities and devices as unmanaged ([c0dbb81](https://github.com/houfio/hactl/commit/c0dbb8176344932660d2c50ac0cac4e05a8b4216))
+
+
+### Performance Improvements
+
+* **sync:** read items in bulk or in parallel instead of one by one ([47c5235](https://github.com/houfio/hactl/commit/47c5235a73201151eb6747fefe58042e2f0e8e41))
+
 ## [0.24.0](https://github.com/houfio/hactl/compare/v0.23.0...v0.24.0) (2026-12-24)
 
 
