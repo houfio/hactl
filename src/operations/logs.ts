@@ -127,7 +127,8 @@ async function openLog(
   active: ActiveContext,
   path: string
 ): Promise<HttpResponse> {
-  const { context: target, token } = active;
+  const { context: target } = active;
+  const token = await active.bearer();
   const url = `${baseUrl(target)}${path}`;
   let response: HttpResponse;
   try {

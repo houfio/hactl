@@ -1,32 +1,19 @@
 import {
-  ConflictError,
   definedNamesHint,
   NoContextError,
   ReadOnlyError,
   TokenMissingError,
   UsageError
 } from '../core/errors.ts';
-import { grant } from '../ha/oauth.ts';
 import { configScope } from '../ha/ssh.ts';
-import { baseUrl, loadContexts, requireContext, type ContextDefinition } from './contexts.ts';
-import {
-  checkDestination,
-  envToken,
-  readAccount,
-  saveCredential,
-  type Credential,
-  type CredentialEnv,
-  type Session
-} from './credential.ts';
-import { withAccount } from './guard.ts';
+import { loadContexts, requireContext, type ContextDefinition } from './contexts.ts';
+import { envToken, readAccount } from './credential.ts';
 import { configFolder } from './paths.ts';
-import { Secret } from './secret.ts';
+import { browserSession, fixedLogin, type Login, type SessionEnv } from './session.ts';
 import { loadSelection, selectionSource } from './settings.ts';
 
-export interface ActiveContext {
+export interface ActiveContext extends Login {
   readonly context: ContextDefinition;
-  readonly token: Secret;
-  readonly source: 'env' | Credential['type'];
 }
 
 export function adminHint(active: ActiveContext): string {
@@ -45,14 +32,9 @@ export function unauthorizedHint(active: ActiveContext): string {
     : `Store a new token with \`hactl context login ${active.context.name} --token\`.`;
 }
 
-export type SelectionEnv = CredentialEnv & {
-  readonly fetch: typeof fetch;
-  readonly now?: () => Temporal.Instant;
-};
-
 /** Fails before any network or SSH call when the context or its token is missing. */
 export async function resolveActiveContext(
-  environment: SelectionEnv,
+  environment: SessionEnv,
   intent: 'read' | 'write',
   transport: 'api' | 'ssh' | 'both' = 'api'
 ): Promise<ActiveContext> {
@@ -82,7 +64,7 @@ export async function resolveActiveContext(
   const fromEnv = envToken(environment.env, definition.name);
   if (fromEnv !== undefined) {
     environment.scrubToken(fromEnv);
-    return { context: definition, token: fromEnv, source: 'env' };
+    return { context: definition, ...fixedLogin(fromEnv, 'env') };
   }
   const account = await readAccount(environment, definition.name);
   if (!account) {
@@ -93,68 +75,11 @@ export async function resolveActiveContext(
   }
   if (account.error) throw account.error;
   const stored = account.credential;
-  const token =
+  const login =
     stored.type === 'oauth'
-      ? await sessionToken(environment, definition, stored, transport !== 'ssh')
-      : stored.token;
-  return { context: definition, token, source: stored.type };
-}
-
-/** Renews an expiring login for the same context, even if another one was selected since. */
-export async function renewActiveContext(
-  environment: SelectionEnv,
-  active: ActiveContext
-): Promise<ActiveContext> {
-  const { context, source } = active;
-  if (source !== 'oauth') return active;
-  const account = await readAccount(environment, context.name);
-  if (account?.credential?.type !== 'oauth') {
-    throw new ConflictError(
-      `login changed for "${context.name}"`,
-      'Check hactl context list and retry.'
-    );
-  }
-  const token = await sessionToken(environment, context, account.credential, true);
-  return { ...active, token };
-}
-
-async function sessionToken(
-  environment: SelectionEnv,
-  definition: ContextDefinition,
-  stored: Session,
-  needsApi: boolean
-) {
-  checkDestination(stored, definition);
-  const fresh = (session: Session) =>
-    session.expiresAt - (environment.now?.().epochMilliseconds ?? Date.now()) >= 60_000;
-  if (!needsApi || fresh(stored)) return stored.token;
-  return withAccount(environment.homedir, definition.name, async () => {
-    const current = requireContext(
-      await loadContexts(configFolder(environment.env, environment.homedir)),
-      definition.name
-    );
-    if (current.mode !== definition.mode || baseUrl(current) !== baseUrl(definition)) {
-      throw new ConflictError(
-        `context "${definition.name}" changed before refresh`,
-        'Check hactl context list and retry.'
-      );
-    }
-    const latest = (await readAccount(environment, definition.name))?.credential;
-    if (
-      latest?.type !== 'oauth' ||
-      latest.clientId !== stored.clientId ||
-      latest.refresh.reveal() !== stored.refresh.reveal()
-    ) {
-      throw new ConflictError(
-        `login changed for "${definition.name}"`,
-        'Check hactl context list and retry.'
-      );
-    }
-    checkDestination(latest, current);
-    if (fresh(latest)) return new Secret(latest.token.reveal(), [stored.token, latest.token]);
-    const renewed = await grant(current, environment.fetch, latest);
-    environment.scrubToken(renewed.token);
-    const encoded = await saveCredential(environment, definition.name, renewed);
-    return new Secret(renewed.token.reveal(), [stored.token, latest.token, renewed.token, encoded]);
-  });
+      ? browserSession(environment, definition, stored)
+      : fixedLogin(stored.token, stored.type);
+  // A login that cannot be renewed must fail before the command starts.
+  if (transport !== 'ssh') await login.bearer();
+  return { context: definition, ...login };
 }

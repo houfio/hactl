@@ -13,11 +13,11 @@ import {
   adminHint,
   resolveActiveContext,
   unauthorizedHint,
-  type ActiveContext,
-  type SelectionEnv
+  type ActiveContext
 } from '../local/active.ts';
 import { baseUrl, type ContextDefinition } from '../local/contexts.ts';
 import type { Schema } from '../local/json-file.ts';
+import type { SessionEnv } from '../local/session.ts';
 import {
   areaRegistry,
   configEntries,
@@ -95,11 +95,12 @@ export async function getJson(
   path: string,
   request: JsonRequest = {}
 ): Promise<unknown> {
-  const { context, token } = active;
+  const { context } = active;
   const { method = 'GET', body, timeoutMs: ms = timeoutMs, onTimeout = 'unreachable' } = request;
   const url = `${baseUrl(context)}${path}`;
   const failed = (exc: unknown) =>
     request.onMissingReply?.() ?? transportError(exc, active, method, path, url, ms, onTimeout);
+  const token = await active.bearer();
   let response: Response;
   try {
     response = await fetchFn(url, {
@@ -286,7 +287,7 @@ export interface Ha {
   readonly read: HaReader;
 }
 
-export type ConnectionEnv = SelectionEnv & { readonly connect: Connect };
+export type ConnectionEnv = SessionEnv & { readonly connect: Connect };
 
 /** Only reads may omit the active context. Writers resolve their intent before connecting. */
 export async function withHa<T>(

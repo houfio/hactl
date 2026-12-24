@@ -538,12 +538,26 @@ Browser login SHALL use authorization code with S256 PKCE, unpredictable state a
 - **THEN** all requests to HA use the configured port
 
 ### Requirement: Session renewal
-hactl SHALL reuse the OAuth access token while at least 60 seconds remain and otherwise refresh on demand before API use, using the original client ID and the server's reported lifetime. Preserve the refresh token when none is returned. Never launch a browser implicitly, run background refreshes or let a stale refresh overwrite a replacement or logout.
+hactl SHALL reuse the OAuth access token while at least 60 seconds remain and otherwise refresh on demand before API use, also between the requests and reconnects of a running command, using the original client ID and the server's reported lifetime. Preserve the refresh token when none is returned. Never launch a browser implicitly, run background refreshes or let a stale refresh overwrite a replacement or logout.
 
 #### Scenario: Concurrent operations
 - **GIVEN** two processes see an expiring grant
 - **WHEN** the first saves a fresh access token
 - **THEN** the second uses the updated credential instead of writing stale state
+
+#### Scenario: Login expires during a long sync
+- **GIVEN** a sync push or pull that outlasts the access token
+- **WHEN** it sends the next request
+- **THEN** that request carries a renewed token and exported files contain neither token
+
+#### Scenario: Renewal fails during a push
+- **GIVEN** a push whose login is revoked after the first of two scripts was written
+- **WHEN** the access token expires before the second
+- **THEN** it fails with `unauthorized` without sending the second, keeps the first locked and does not report the second as written
+
+#### Scenario: Renewal fails before read-back
+- **WHEN** HA accepts a write but the login can no longer be renewed to verify it
+- **THEN** the error says the item was accepted but not verified and sync leaves its lock entry unchanged
 
 #### Scenario: Expired or revoked grant
 - **WHEN** HA rejects the refresh grant with `invalid_grant`

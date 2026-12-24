@@ -18,7 +18,7 @@ export function addLoginCommands(parent: Command, ctx: HactlContext) {
 
 Without a local browser or compatible OAuth server, create a long-lived token in your HA profile under Security. --token takes no value. Paste at the hidden prompt or pipe to standard input (one trailing newline is removed). Never pass a secret in an argument.
 
-Requires macOS Keychain or Linux Secret Service and secret-tool. No SSH or admin access required. Failed verification keeps the old login. Successful replacement attempts to revoke the previous browser grant. Browser sessions refresh automatically during use; sign in again if expired or revoked.
+Requires macOS Keychain or Linux Secret Service and secret-tool. No SSH or admin access required. Failed verification keeps the old login. Successful replacement attempts to revoke the previous browser grant. Browser sessions refresh automatically during use, also within a long command; sign in again if expired or revoked.
 
 Returns the updated JSON entry without changing selection. HACTL_CONTEXT with HACTL_TOKEN still overrides the stored credential. Unset HACTL_TOKEN to test the saved login.`
       })

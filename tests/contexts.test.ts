@@ -419,7 +419,7 @@ test('returns the resolved context and its token', async () => {
   keychain.tokens.set('home-b', 'abc.def');
   const active = await useHa({ env: {}, cwd: home, homedir: home, keychain }, transport);
   assert.equal(active.context.name, 'home-b');
-  assert.equal(active.token.reveal(), 'abc.def');
+  assert.equal((await active.bearer()).reveal(), 'abc.def');
   assert.equal(transport.calls, 1);
 });
 
@@ -503,7 +503,7 @@ test('HACTL_TOKEN is the token of the context HACTL_CONTEXT names, without a key
   );
   assert.equal(active.context.name, 'home-b');
   assert.equal(active.source, 'env');
-  assert.equal(active.token.reveal(), 'env-token');
+  assert.equal((await active.bearer()).reveal(), 'env-token');
   assert.equal(transport.calls, 1);
 });
 
@@ -519,7 +519,7 @@ test('the environment token wins over a stored one', async () => {
     },
     transport
   );
-  assert.equal(active.token.reveal(), 'env-token');
+  assert.equal((await active.bearer()).reveal(), 'env-token');
   assert.equal(active.source, 'env');
 });
 
@@ -530,7 +530,7 @@ test('a context from the environment without HACTL_TOKEN uses the stored token',
     { env: { HACTL_CONTEXT: 'home-b' }, cwd: home, homedir: home, keychain },
     transport
   );
-  assert.equal(active.token.reveal(), 'stored');
+  assert.equal((await active.bearer()).reveal(), 'stored');
   assert.equal(active.source, 'token');
 });
 

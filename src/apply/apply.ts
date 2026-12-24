@@ -2,6 +2,7 @@ import { resolve } from 'node:path';
 import {
   ConflictError,
   ConfigInvalidError,
+  HactlError,
   HaError,
   NotFoundError,
   UsageError
@@ -45,6 +46,17 @@ const dirKinds = applicableKinds
   .filter((kind) => kind.write.input.type === 'dir')
   .map((kind) => kind.name);
 
+/** A failed read-back, e.g. of an expired login, must not look like a write that never happened. */
+async function readBack(env: WriteEnv, kind: Writable, id: string) {
+  try {
+    return await kind.write.read(env, id);
+  } catch (error) {
+    if (error instanceof HactlError)
+      error.message += `; ${kind.name} "${id}" was accepted by Home Assistant but not verified`;
+    throw error;
+  }
+}
+
 /** Compares the read-back (or a fresh live read) to the desired form; deletes must read absent. */
 async function verifyWrite(
   env: WriteEnv,
@@ -53,7 +65,7 @@ async function verifyWrite(
   desired: Desired | undefined,
   result: WriteResult
 ): Promise<PresentLive | undefined> {
-  const back = result.back ?? (await kind.write.read(env, id));
+  const back = result.back ?? (await readBack(env, kind, id));
   if (desired === undefined) {
     if (!back.absent) {
       throw new HaError(`${kind.name} "${id}" still exists after its delete was accepted`);

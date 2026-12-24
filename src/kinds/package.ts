@@ -464,7 +464,7 @@ export const packageKind = defineKind({
       if (!item) throw new NotFoundError(`package "${id}" does not exist`);
       if (!flags.source) return item.metadata;
       const source = sourceText(item.data);
-      if (scrubText(source, env.active.token) !== source)
+      if (scrubText(source, env.active.secrets) !== source)
         throw new HaError('Cannot export package source without redacting the active token');
       return source;
     }

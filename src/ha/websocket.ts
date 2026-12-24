@@ -79,12 +79,13 @@ export async function openHaUnlessClosed(
 }
 
 /** Opens an authenticated session with the context's HA WebSocket API. */
-export function openHa(
+export async function openHa(
   connect: Connect,
   active: ActiveContext,
   timeoutMs = 10_000
 ): Promise<HaSession> {
-  const { context, token } = active;
+  const { context } = active;
+  const token = await active.bearer();
   const url = webSocketUrl(context);
   const pending = new Map<
     number,

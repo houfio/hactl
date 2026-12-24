@@ -2,7 +2,6 @@ import { ConflictError, KeychainUnavailableError } from '../core/errors.ts';
 import { getConfig, type ConnectionEnv } from '../ha/http.ts';
 import { revoke } from '../ha/oauth.ts';
 import { openHa } from '../ha/websocket.ts';
-import type { ActiveContext } from '../local/active.ts';
 import { browserLogin, type BrowserEnv } from '../local/browser.ts';
 import {
   baseUrl,
@@ -14,6 +13,7 @@ import { readAccount, saveCredential, manualToken, type Credential } from '../lo
 import { loadEntry } from '../local/entry.ts';
 import { withAccount } from '../local/guard.ts';
 import { configFolder } from '../local/paths.ts';
+import { fixedLogin } from '../local/session.ts';
 import { loadSelection } from '../local/settings.ts';
 
 type LoginEnv = ConnectionEnv &
@@ -46,11 +46,7 @@ export async function login(deps: LoginEnv, name: string, manual: boolean) {
     ? manualToken((await deps.readToken()).replace(/\r?\n$/, ''))
     : await browserLogin(profile, deps);
   deps.scrubToken(candidate.token);
-  const active: ActiveContext = {
-    context: profile,
-    token: candidate.token,
-    source: candidate.type
-  };
+  const active = { context: profile, ...fixedLogin(candidate.token, candidate.type) };
   let current;
   let unused: Credential | undefined = candidate;
   try {

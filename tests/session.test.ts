@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { resolveActiveContext } from '../src/local/active.ts';
 import { decodeCredential, encodeCredential } from '../src/local/credential.ts';
 import { Secret } from '../src/local/secret.ts';
-import { hactl, jsonResponse, setup } from './helpers.ts';
+import { hactl, jsonResponse, saveAsHa, setup } from './helpers.ts';
 
 const clientId = 'http://127.0.0.1:34343/hactl';
 const now = Temporal.Now.instant();
@@ -235,6 +238,121 @@ test('restart renews a session that expires while HA is down, without a rejected
     env.ha.sent.filter((m) => m['type'] === 'auth').map((m) => m['access_token']),
     [old, 'new-access']
   );
+});
+
+/** HA enforces the bearer; the login expires once a script was read, written or read back. */
+async function expiringSync(moment: 'read' | 'write' | 'verify') {
+  const env = await fixture(100_000);
+  await env.run('context', 'set', 'home', '--mode', 'read-write');
+  await mkdir(join(env.home, 'scripts'));
+  const old = env.ha.token;
+  const options = { ...env, now };
+  const respond = env.fetch.respond;
+  env.fetch.respond = async (request) => {
+    if (!request.url.includes('/api/')) return respond(request);
+    const bearer = new Headers(request.init?.headers).get('authorization');
+    if (bearer !== `Bearer ${env.ha.token}`) return jsonResponse({}, 401);
+    const response = await respond(request);
+    const write = request.init?.method === 'POST';
+    const written = env.fetch.requests.some((r) => r.init?.method === 'POST');
+    if (moment === 'write' ? write : !write && written === (moment === 'verify')) {
+      env.ha.token = 'new-access';
+      options.now = now.add({ seconds: 100 });
+    }
+    return response;
+  };
+  const sent = (path: string) => env.fetch.requests.filter((r) => r.url.endsWith(path));
+  const lockPath = join(env.home, 'hactl-lock.json');
+  return { ...env, old, sent, lockPath, sync: (name: string) => hactl(['sync', name], options) };
+}
+
+async function writeScripts(home: string) {
+  for (const id of ['a', 'b'])
+    // eslint-disable-next-line no-await-in-loop -- Two small files.
+    await writeFile(join(home, 'scripts', `${id}.yaml`), `alias: ${id}\nsequence: []\n`);
+}
+
+test('sync push renews a session that expires between items', async () => {
+  const { home, store, sent, sync } = await expiringSync('verify');
+  await writeScripts(home);
+  const result = await sync('push');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(store.configs.has('script:a') && store.configs.has('script:b'));
+  assert.equal(sent('/auth/token').length, 1);
+});
+
+for (const [moment, failedAt, locked] of [
+  ['write', 'a', undefined],
+  ['verify', 'b', ['a']]
+] as const)
+  test(`a login revoked after the first ${moment} stops the push and reports what happened`, async () => {
+    const { home, store, fetch, lockPath, sync } = await expiringSync(moment);
+    await writeScripts(home);
+    await writeFile(lockPath, JSON.stringify({ version: 1, items: {} }));
+    const respond = fetch.respond;
+    fetch.respond = (request) =>
+      request.url.endsWith('/auth/token')
+        ? jsonResponse({ error: 'invalid_grant' }, 400)
+        : respond(request);
+    const { stderr } = await sync('push');
+    assert.ok(stderr.startsWith(`unauthorized: sync push failed at script "${failedAt}"`), stderr);
+    assert.equal(/accepted by Home Assistant but not verified/.test(stderr), moment === 'write');
+    assert.ok(store.configs.has('script:a'));
+    assert.ok(!store.configs.has('script:b'));
+    const { items } = JSON.parse(await readFile(lockPath, 'utf8')) as {
+      items: { script?: object };
+    };
+    assert.deepEqual(items.script && Object.keys(items.script), locked);
+  });
+
+test('sync pull renews between items and redacts the old and the new token', async () => {
+  const { home, store, old, sent, lockPath, sync } = await expiringSync('read');
+  const hash = '0'.repeat(64);
+  await writeFile(
+    lockPath,
+    JSON.stringify({ version: 1, items: { script: { a: { hash }, b: { hash } } } })
+  );
+  for (const id of ['a', 'b'])
+    store.configs.set(
+      `script:${id}`,
+      saveAsHa('script', id, { alias: `${old} new-access`, sequence: [] })
+    );
+  const result = await sync('pull');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(sent('/auth/token').length, 1);
+  const pulled = await readFile(join(home, 'scripts', 'b.yaml'), 'utf8');
+  assert.match(pulled, /alias: REDACTED REDACTED/);
+});
+
+test('parallel requests share one renewal, also when it rotates the refresh token', async () => {
+  const env = await fixture(100_000);
+  let time = now;
+  const active = await resolveActiveContext(
+    {
+      env: {},
+      cwd: env.home,
+      homedir: env.home,
+      keychain: env.keychain,
+      scrubToken: () => {},
+      fetch: env.fetch.fetch,
+      now: () => time
+    },
+    'read'
+  );
+  env.fetch.respond = () =>
+    jsonResponse({
+      access_token: 'new-access',
+      refresh_token: 'rotated',
+      expires_in: 1800,
+      token_type: 'Bearer'
+    });
+  time = now.add({ seconds: 100 });
+  const tokens = await Promise.all([active.bearer(), active.bearer(), active.bearer()]);
+  assert.deepEqual(
+    tokens.map((token) => token.reveal()),
+    ['new-access', 'new-access', 'new-access']
+  );
+  assert.equal(env.fetch.requests.length, 1);
 });
 
 test('an OAuth refusal never replays a write or retries authentication', async () => {

@@ -36,14 +36,17 @@ export class Secret {
   }
 }
 
-/** Replaces exact occurrences of the token's value with `REDACTED`. */
-export function scrubText(text: string, token: Secret): string {
-  return token.scrub(text, (line, literal) => line.replaceAll(literal, hidden));
+/** Can redact secrets from output, but not reveal them. */
+export type Redactor = Pick<Secret, 'scrub'>;
+
+/** Replaces exact occurrences of the secrets' values with `REDACTED`. */
+export function scrubText(text: string, secrets: Redactor): string {
+  return secrets.scrub(text, (line, literal) => line.replaceAll(literal, hidden));
 }
 
 /** Byte-level {@link scrubText}, for files that may not hold UTF-8 text. */
-export function scrubBytes(bytes: Buffer, token: Secret): Buffer {
-  return token.scrub(bytes, replaceBytes);
+export function scrubBytes(bytes: Buffer, secrets: Redactor): Buffer {
+  return secrets.scrub(bytes, replaceBytes);
 }
 
 function replaceBytes(bytes: Buffer, value: string): Buffer {

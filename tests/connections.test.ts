@@ -15,9 +15,9 @@ import {
 import { getConfig, getJson, haReader } from '../src/ha/http.ts';
 import { createSshRunner, configScope, runRemote, shellQuote } from '../src/ha/ssh.ts';
 import { openHa } from '../src/ha/websocket.ts';
-import type { ActiveContext } from '../src/local/active.ts';
 import type { ContextDefinition } from '../src/local/contexts.ts';
 import { Secret } from '../src/local/secret.ts';
+import { fixedLogin, type Login } from '../src/local/session.ts';
 import {
   FakeFetch,
   FakeHa,
@@ -61,10 +61,9 @@ const context = (url = 'https://ha.example/'): ContextDefinition => ({
   name: 'home-b',
   url
 });
-const active = (url?: string, source: ActiveContext['source'] = 'token'): ActiveContext => ({
+const active = (url?: string, source: Login['source'] = 'token') => ({
   context: context(url),
-  token,
-  source
+  ...fixedLogin(token, source)
 });
 
 test('connects to /api/websocket on ws or wss, keeping a base path', async () => {

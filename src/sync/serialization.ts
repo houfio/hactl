@@ -2,7 +2,7 @@ import { Document, Scalar, parse, visit } from 'yaml';
 import type { PresentLive } from '../apply/types.ts';
 import { HaError } from '../core/errors.ts';
 import type { Syncable } from '../kinds/index.ts';
-import { scrubText, type Secret } from '../local/secret.ts';
+import { scrubText, type Redactor } from '../local/secret.ts';
 
 const headerMark = '# hactl:';
 
@@ -18,22 +18,22 @@ export function headerText(kind: Syncable, live: PresentLive): string | undefine
   return text === '' ? undefined : text;
 }
 
-export function pulledText(kind: Syncable, live: PresentLive, token: Secret): string {
+export function pulledText(kind: Syncable, live: PresentLive, secrets: Redactor): string {
   if (kind.write.input.type === 'source') {
-    if (typeof live.form !== 'string' || scrubText(live.form, token) !== live.form)
+    if (typeof live.form !== 'string' || scrubText(live.form, secrets) !== live.form)
       throw new HaError(`Cannot export ${kind.name} source unchanged`);
     return live.form;
   }
   const header = headerText(kind, live);
   const body = serializeForm(live.form);
-  return scrubText(header === undefined ? body : `${headerMark} ${header}\n${body}`, token);
+  return scrubText(header === undefined ? body : `${headerMark} ${header}\n${body}`, secrets);
 }
 
 /** Rewrites only the first line, so a matching file keeps every other byte. */
 export function refreshHeader(
   text: string,
   header: string | undefined,
-  token: Secret
+  secrets: Redactor
 ): string | undefined {
   const start = text.charCodeAt(0) === 0xfeff ? 1 : 0;
   const nl = text.indexOf('\n', start);
@@ -42,7 +42,7 @@ export function refreshHeader(
   const first = text.slice(start, crlf ? end - 1 : end);
   const eol = nl === -1 ? '' : crlf ? '\r\n' : '\n';
   const rest = nl === -1 ? '' : text.slice(nl + 1);
-  const line = header === undefined ? undefined : scrubText(`${headerMark} ${header}`, token);
+  const line = header === undefined ? undefined : scrubText(`${headerMark} ${header}`, secrets);
   let next: string;
   if (first.startsWith(headerMark)) {
     next =

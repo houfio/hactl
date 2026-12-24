@@ -115,7 +115,7 @@ async function pullItem(
     if (edited && !force) return skip('local_edits');
     if (!dryRun) {
       try {
-        await install(root, dest, pulledText(kind, live, env.active.token), check);
+        await install(root, dest, pulledText(kind, live, env.active.secrets), check);
         await check();
         if (stat) await rm(file);
       } catch (error) {
@@ -135,7 +135,7 @@ async function pullItem(
       const updated = refreshHeader(
         await readFile(file, 'utf8'),
         headerText(kind, live),
-        env.active.token
+        env.active.secrets
       );
       if (updated !== undefined) {
         action = 'header';
@@ -149,7 +149,7 @@ async function pullItem(
     action = stat ? 'replace' : 'create';
     if (!dryRun) {
       if (kind.sync.pull) await kind.sync.pull(env, file, id, entry.hash, check);
-      else await install(root, file, pulledText(kind, live, env.active.token), check, stat?.mode);
+      else await install(root, file, pulledText(kind, live, env.active.secrets), check, stat?.mode);
     }
   }
   if (action === 'lock' && !dryRun) await check();

@@ -8,13 +8,9 @@ import {
 } from '../core/errors.ts';
 import { parseDuration, startDurationTimer } from '../core/window.ts';
 import { readHa, type ConnectionEnv } from '../ha/http.ts';
+import type { Connect } from '../ha/socket.ts';
 import { openHa, openHaUnlessClosed } from '../ha/websocket.ts';
-import {
-  adminHint,
-  renewActiveContext,
-  resolveActiveContext,
-  type ActiveContext
-} from '../local/active.ts';
+import { resolveActiveContext, type ActiveContext, adminHint } from '../local/active.ts';
 
 export const defaultTimeout = '5m';
 const pollMs = 2_000;
@@ -24,10 +20,9 @@ export interface RestartFlags {
 }
 
 /** Opens a probe, or gives null while HA is not back; a failure waiting cannot fix is thrown. */
-async function openProbe(deps: ConnectionEnv, active: ActiveContext, deadline: Promise<void>) {
+async function openProbe(connect: Connect, active: ActiveContext, deadline: Promise<void>) {
   try {
-    const renewed = await Promise.race([renewActiveContext(deps, active), deadline]);
-    return renewed && (await openHaUnlessClosed(deps.connect, renewed, deadline));
+    return await openHaUnlessClosed(connect, active, deadline);
   } catch (error) {
     if (
       error instanceof UnreachableError ||
@@ -43,11 +38,11 @@ async function openProbe(deps: ConnectionEnv, active: ActiveContext, deadline: P
 
 /** RUNNING counts only after HA itself closed the call's connection; a local timeout is not that. */
 async function restartAndWait(
-  deps: ConnectionEnv,
+  connect: Connect,
   active: ActiveContext,
   timeout: bigint
 ): Promise<{ seconds: number; version: string }> {
-  const session = await openHa(deps.connect, active);
+  const session = await openHa(connect, active);
   const sent = performance.now();
   const deadline = Promise.withResolvers<void>();
   const cancel = startDurationTimer(timeout, deadline.resolve);
@@ -95,7 +90,7 @@ async function restartAndWait(
     let last = 'unreachable';
     /* eslint-disable no-await-in-loop -- Polling is sequential: connect, ask, wait, retry. */
     for (;;) {
-      const probe = await openProbe(deps, active, deadline.promise);
+      const probe = await openProbe(connect, active, deadline.promise);
       if (probe === undefined) throw timedOut(last);
       if (probe) {
         try {
@@ -130,6 +125,6 @@ async function restartAndWait(
 export async function restart(deps: ConnectionEnv, flags: RestartFlags) {
   const timeout = flags.timeout ?? parseDuration('--timeout', defaultTimeout);
   const active = await resolveActiveContext(deps, 'write');
-  const result = await restartAndWait(deps, active, timeout);
+  const result = await restartAndWait(deps.connect, active, timeout);
   return { restarted: true, ...result };
 }

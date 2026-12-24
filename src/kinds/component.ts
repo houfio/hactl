@@ -546,7 +546,7 @@ async function pullComponent(
   }
   const files = entries.map((entry) => ({
     path: entry.path,
-    bytes: scrubBytes(entry.bytes, active.token)
+    bytes: scrubBytes(entry.bytes, active.secrets)
   }));
   await writeComponentTree(
     dir,
