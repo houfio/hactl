@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.24.0](https://github.com/houfio/hactl/compare/v0.23.0...v0.24.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **sync:** a targeted sync pull returns the same lists as a full pull, and sync forget returns an array.
+
+### Features
+
+* **sync:** pull and forget several items at once ([a739726](https://github.com/houfio/hactl/commit/a739726978d2b97a73c3a25b833393b2f5ffecc0))
+
+
+### Bug Fixes
+
+* **auth:** renew browser logins during long commands through one shared login ([7c1c93e](https://github.com/houfio/hactl/commit/7c1c93e3d229af5959e0262d4be43b20d4de5740))
+* **restart:** renew an expiring login while waiting and stop on a rejected token ([51e83f2](https://github.com/houfio/hactl/commit/51e83f29baa1c1f0ccd94773effea65aaf2c73ef))
+
 ## [0.23.0](https://github.com/houfio/hactl/compare/v0.22.0...v0.23.0) (2026-12-19)
 
 
