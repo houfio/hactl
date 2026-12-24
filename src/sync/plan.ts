@@ -12,9 +12,8 @@ import {
 import type { HaReader } from '../ha/http.ts';
 import { referenceRules, syncKind, syncWriteOrder } from '../kinds/index.ts';
 import type { Identity, WriteEnv } from '../kinds/kind.ts';
-import type { Target } from './candidates.ts';
 import { type SyncLock, lockHashOf, locate } from './lock.ts';
-import { itemPath } from './workspace.ts';
+import { itemPath, type Target } from './workspace.ts';
 
 export type Candidate = Target & ({ type: 'file'; input: unknown } | { type: 'missing' });
 export type Step =

@@ -28,9 +28,12 @@ export const itemPath = (name: SyncKind, id: string): string => {
     : `${kind.sync.folder}/${id}.yaml`;
 };
 
-export interface WorkspaceItem {
+export interface Target {
   readonly kind: SyncKind;
   readonly id: string;
+}
+
+export interface WorkspaceItem extends Target {
   readonly path: string;
 }
 

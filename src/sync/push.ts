@@ -14,11 +14,11 @@ import { syncKind, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { addImpact } from '../operations/impact.ts';
-import { candidates, type Target } from './candidates.ts';
+import { candidates } from './candidates.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
 import { type SyncLock, lockEntryOf, locate } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
-import { itemPath, localHash } from './workspace.ts';
+import { itemPath, localHash, type Target } from './workspace.ts';
 
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(

@@ -22,7 +22,7 @@ test('one lock and guard across callers, including offline forget', async () => 
   const { repo, root, sibling, sync, keychain, ha } = await layout();
   const pulled = await sync(repo, 'pull', 'area', 'kitchen');
   assert.equal(pulled.exitCode, 0, pulled.stderr);
-  assert.equal(JSON.parse(pulled.stdout).path, 'areas/kitchen.yaml');
+  assert.deepEqual(JSON.parse(pulled.stdout).pulled, [{ kind: 'area', id: 'kitchen' }]);
   assert.deepEqual((await sync(sibling, 'status', '--all')).json(), [
     { kind: 'area', id: 'kitchen', status: 'clean' }
   ]);
@@ -34,7 +34,7 @@ test('one lock and guard across callers, including offline forget', async () => 
   const calls = ha.urls.length;
   const result = await sync(sibling, 'forget', 'area', 'kitchen');
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(JSON.parse(result.stdout).path, 'areas/kitchen.yaml');
+  assert.equal(JSON.parse(result.stdout)[0].path, 'areas/kitchen.yaml');
   assert.equal(ha.urls.length, calls);
   assert.deepEqual(await readdir(join(root, 'areas')), []);
   assert.deepEqual(JSON.parse(await readFile(join(root, 'hactl-lock.json'), 'utf8')), {
@@ -156,7 +156,7 @@ test('concurrent first pulls cannot overwrite existing checkpoints', async () =>
   assert.ok(successes.length > 0);
   for (const result of results) if (result.exitCode) assert.match(result.stderr, /^conflict:/);
   const root = join(repo, 'new', 'ha');
-  const ids = successes.map((r) => JSON.parse(r.stdout).id).sort();
+  const ids = successes.map((r) => JSON.parse(r.stdout).pulled[0].id).sort();
   const lock = JSON.parse(await readFile(join(root, 'hactl-lock.json'), 'utf8'));
   assert.deepEqual(Object.keys(lock.items.area).sort(), ids);
   assert.deepEqual(

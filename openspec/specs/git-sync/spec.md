@@ -97,8 +97,20 @@ Registry files SHALL use the complete managed document rules of `apply`, includi
 - **WHEN** running `hactl sync pull script <id> --force`
 - **THEN** the file holds HA's version and the lock records its hash
 
+### Requirement: Pull several items
+`hactl sync pull <kind> <id>...` SHALL pull each unique ID of one kind in the given order over one connection. With several IDs it SHALL check all of them before writing; if any is missing or refused, it SHALL name every such item and write nothing. A mix of failures SHALL report `conflict` if any item conflicts, otherwise `not_found`.
+
+#### Scenario: One refused item
+- **GIVEN** two of three requested entities can be pulled and the third has local edits
+- **WHEN** pulling all three without `--force`, with or without `--dry-run`
+- **THEN** it fails with `conflict` naming the edited item, and no file or lock entry changes
+
+#### Scenario: Repeat after a lost connection
+- **WHEN** the connection fails while writing the second of three items and the user repeats the command
+- **THEN** the first item was kept and locked, and the repeat completes the others
+
 ### Requirement: Pull everything managed
-Bare `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched. Print `{ pulled, removed, renamed, skipped }` as lists of `{ kind, id }` (`renamed` adds `from`).
+Bare `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched. Bare and targeted pulls SHALL print `{ pulled, removed, renamed, skipped }` as lists of `{ kind, id }` (`renamed` adds `from`).
 
 Without `--force`, skip locally edited items and keep their files and lock entries even if deleted in HA. Otherwise remove both for deleted items. Check [renames](#requirement-pull-follows-entity-renames-made-in-ha) before treating an ID as deleted.
 
@@ -141,7 +153,7 @@ When a locked entity's registry ID carries another entity ID, pull SHALL move it
 #### Scenario: Targeted pull of the old ID
 - **GIVEN** the rename from "Renamed in the UI"
 - **WHEN** running `hactl sync pull entity light.lamp`
-- **THEN** the file and lock entry move to `light.reading_lamp` and the result's `id` is `light.reading_lamp`
+- **THEN** the file and lock entry move to `light.reading_lamp` and `renamed` includes `from: light.lamp`
 
 #### Scenario: Renamed in the UI with local edits
 - **GIVEN** locked `entities/light.lamp.yaml` was edited locally, and the entity was renamed in the HA UI
@@ -524,12 +536,16 @@ Bare and targeted `sync pull --dry-run` SHALL return an ordered JSON array of `{
 - **WHEN** a local edit prevents replacement
 - **THEN** a bare preview reports `skip` with `local_edits`, a targeted preview fails `conflict`, and a forced preview shows the actual replacement if otherwise safe
 
-### Requirement: Forget one item
-`sync forget <kind> <id>` SHALL remove only that lock entry and its local file or component tree, never contacting HA, SSH, Git or the keychain. Require a valid workspace lock and tracked ID. Print `{ kind, id, path, removeLocal, dryRun }` with booleans indicating path removal and preview. `--dry-run` SHALL perform the same checks without writing. Keep the version 1 lock even when empty.
+### Requirement: Forget items
+`sync forget <kind> <id>...` SHALL remove only those lock entries and their local files or component trees, never contacting HA, SSH, Git or the keychain. Require a valid workspace lock and tracked IDs. Check every ID before the first removal and name all refused items. Print an array of `{ kind, id, path, removeLocal, dryRun }` with booleans indicating path removal and preview. `--dry-run` SHALL perform the same checks without writing. Keep the version 1 lock even when empty.
 
 #### Scenario: No longer managing an item
 - **WHEN** forgetting a matching script
 - **THEN** `removeLocal` is true and the next push neither recreates nor deletes the script
+
+#### Scenario: Several items
+- **WHEN** forgetting three scripts of which one has local edits
+- **THEN** it fails with `conflict` naming that script, and all three stay tracked
 
 #### Scenario: Cancel a pending deletion
 - **WHEN** forgetting a locked ID whose path is already absent
@@ -609,7 +625,7 @@ All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or
 #### Scenario: One project, multiple working directories
 - **GIVEN** `/repo/.hactl.json` contains `{"workspace":"ha"}` and no nearer project file exists
 - **WHEN** running pull, push, status or forget from `/repo`, `/repo/tools` or `/repo/ha`
-- **THEN** each uses `/repo/ha` including its lock, writer guard, component trees, packages and `energy.yaml`; pull and forget report paths like `scripts/evening.yaml` relative to that workspace
+- **THEN** each uses `/repo/ha` including its lock, writer guard, component trees, packages and `energy.yaml`; forget reports paths like `scripts/evening.yaml` relative to that workspace
 
 #### Scenario: Explicit dot versus omission
 - **GIVEN** `/repo/.hactl.json` specifies `workspace` as `.` and the caller is `/repo/tools`

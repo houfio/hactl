@@ -226,11 +226,7 @@ test('Energy sync owns only the root snapshot and never resets on file removal',
   assert.deepEqual(await readdir(cwd), ['other.yaml']);
   const pulled = await run(pull);
   assert.equal(pulled.exitCode, 0, pulled.stderr);
-  assert.deepEqual(JSON.parse(pulled.stdout), {
-    kind: 'energy',
-    id: 'preferences',
-    path: 'energy.yaml'
-  });
+  assert.deepEqual(JSON.parse(pulled.stdout).pulled, [{ kind: 'energy', id: 'preferences' }]);
   const { hash } = JSON.parse((await run(['get', 'energy'])).stdout);
   assert.deepEqual(JSON.parse(await readFile(lock, 'utf8')), {
     version: 1,

@@ -5,6 +5,7 @@ import { mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
+import { checkAll } from './batch.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { lockHashOf, locate, notAWorkspace, workspaceItems } from './lock.ts';
 import {
@@ -155,42 +156,55 @@ export async function syncStatus(
 export async function forget(
   cwd: string,
   kind: SyncKind,
-  id: string,
+  ids: readonly string[],
   flags: { force?: boolean; dryRun?: boolean }
 ) {
-  checkTarget(kind, id);
+  for (const id of ids) checkTarget(kind, id);
   const dryRun = flags.dryRun === true;
   return withWorkspace(cwd, { readOnly: dryRun }, async (workspace) => {
     const { root, stored: lock } = workspace;
     if (!lock) throw notAWorkspace();
-    const entries = lock[kind];
-    const entry = entries?.[id];
-    if (!entries || !entry) throw new NotFoundError(`${kind} "${id}" is not tracked`);
-    const { label: path, file, stat, check } = await watchItem(root, kind, id);
-    if (stat) {
-      const hash = await localHash({ kind, id, path: file });
-      if (hash !== entry.hash && !flags.force)
-        throw new ConflictError(
-          `"${path}" has local edits`,
-          'Move the item outside managed folders and retry, or use --force to discard edits.'
-        );
-    }
+    const entries = lock[kind] ?? {};
+    const items = await checkAll(ids, async (id) => {
+      const entry = entries[id];
+      if (!entry) throw new NotFoundError(`${kind} "${id}" is not tracked`);
+      const item = await watchItem(root, kind, id);
+      if (item.stat) {
+        const hash = await localHash({ kind, id, path: item.file });
+        if (hash !== entry.hash && !flags.force)
+          throw new ConflictError(
+            `"${item.label}" has local edits`,
+            'Move the item outside managed folders and retry, or use --force to discard edits.'
+          );
+      }
+      return { id, ...item };
+    });
     if (!dryRun) {
-      await check();
-      delete entries[id];
-      // An interrupted forget must never turn into a pending HA deletion.
-      await workspace.save(lock);
-      try {
-        await workspace.check();
+      for (const { id, label, file, stat, check } of items) {
+        /* eslint-disable no-await-in-loop -- Finish each item before starting the next. */
         await check();
-        if (stat) await removeLocal(root, file);
-      } catch (error) {
-        throw new ConflictError(
-          `Unlocked "${path}" but cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
-          'Inspect and move remaining files outside managed folders before pushing.'
-        );
+        delete entries[id];
+        // An interrupted forget must never turn into a pending HA deletion.
+        await workspace.save(lock);
+        try {
+          await workspace.check();
+          await check();
+          if (stat) await removeLocal(root, file);
+        } catch (error) {
+          throw new ConflictError(
+            `Unlocked "${label}" but cleanup failed: ${error instanceof Error ? error.message : String(error)}`,
+            'Inspect and move remaining files outside managed folders before pushing.'
+          );
+        }
+        /* eslint-enable no-await-in-loop */
       }
     }
-    return { kind, id, path, removeLocal: !!stat, dryRun };
+    return items.map(({ id, label, stat }) => ({
+      kind,
+      id,
+      path: label,
+      removeLocal: !!stat,
+      dryRun
+    }));
   });
 }

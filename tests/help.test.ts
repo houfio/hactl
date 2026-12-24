@@ -383,6 +383,8 @@ test('sync help explains workspace risks and shows previews before writes', asyn
     assert.match(page, /missing locked file can delete/);
     assert.match(page, /hactl sync push --dry-run.*hactl sync push(?: |$)/);
   }
+  assert.match(pull, /xargs hactl sync pull entity/);
+  assert.match(push, /several changed items need no separate pushes/);
   assert.match(pull, /changes only this machine/);
   for (const fact of [
     'git diff',

@@ -1,11 +1,8 @@
 import { type ConfigError, ConflictError, NotFoundError } from '../core/errors.ts';
-import type { SyncKind } from '../kinds/index.ts';
 import { watchItem, type Workspace } from './guard.ts';
 import { workspaceItems } from './lock.ts';
 import type { Candidate } from './plan.ts';
-import { checkTarget, readSyncInput, InvalidInput } from './workspace.ts';
-
-export type Target = { kind: SyncKind; id: string };
+import { checkTarget, readSyncInput, InvalidInput, type Target } from './workspace.ts';
 
 export async function candidates(
   workspace: Workspace,

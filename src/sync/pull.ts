@@ -5,15 +5,15 @@ import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigError, ConflictError, HactlError, NotFoundError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import { freshReader, withHa } from '../ha/http.ts';
-import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
+import { syncKind, syncKinds } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
+import { checkAll } from './batch.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { notAWorkspace, type SyncLock, lockEntryOf, locate } from './lock.ts';
 import { headerText, pulledText, refreshHeader } from './serialization.ts';
-import { checkTarget, itemPath, inspectPath, localHash } from './workspace.ts';
+import { checkTarget, itemPath, inspectPath, localHash, type Target } from './workspace.ts';
 
-type Target = { kind: SyncKind; id: string };
 type Preview = Target &
   (
     | { action: 'create' | 'replace' | 'remove' | 'header' | 'lock' | 'noop' }
@@ -41,16 +41,21 @@ async function install(
   }
 }
 
-async function pullItem(
-  env: GetEnv,
-  workspace: Workspace,
-  lock: SyncLock,
-  target: Target,
-  force: boolean,
-  dryRun: boolean,
-  targeted: boolean,
-  removed: Set<string>
-): Promise<Preview> {
+/** One pass over the targets. Planning changes only its own `lock` and `removed`. */
+interface Pass {
+  readonly env: GetEnv;
+  readonly workspace: Workspace;
+  readonly lock: SyncLock;
+  /** Paths whose item left them, which a later rename can take. */
+  readonly removed: Set<string>;
+  readonly dryRun: boolean;
+  readonly force: boolean;
+  /** The user named the items, so one that cannot be pulled is refused instead of skipped. */
+  readonly targeted: boolean;
+}
+
+async function pullItem(pass: Pass, target: Target): Promise<Preview> {
+  const { env, workspace, lock, removed, dryRun, force, targeted } = pass;
   const { kind: name, id } = target;
   const { root } = workspace;
   const kind = syncKind(name);
@@ -157,79 +162,101 @@ async function pullItem(
   return { ...target, action };
 }
 
+async function writeItem(pass: Pass, target: Target) {
+  let result: Preview | undefined;
+  try {
+    result = await pullItem(pass, target);
+    if (result.action !== 'noop' && result.action !== 'skip') await pass.workspace.save(pass.lock);
+    return result;
+  } catch (error) {
+    // Both already say which file or item they are about.
+    if (error instanceof ConflictError || error instanceof NotFoundError) throw error;
+    const path = itemPath(target.kind, target.id);
+    if (error instanceof HactlError && !result) {
+      error.message += ` (pulling ${path})`;
+      throw error;
+    }
+    const destination =
+      result?.action === 'rename' ? ` to ${itemPath(target.kind, result.newId)}` : '';
+    throw new ConfigError(
+      `sync pull failed at ${path}${destination}: ${errorMessage(error)}`,
+      'Inspect the workspace and lock with hactl sync status before retrying.'
+    );
+  }
+}
+
+function summarize(results: readonly Preview[], { workspace, removed: paths }: Pass) {
+  const pulled: Target[] = [],
+    removed: Target[] = [],
+    skipped: Target[] = [],
+    renamed: (Target & { from: string })[] = [];
+  for (const { kind, id, ...result } of results) {
+    if (result.action === 'skip') skipped.push({ kind, id });
+    else if (result.action === 'rename') renamed.push({ kind, id: result.newId, from: id });
+    else if (paths.has(join(workspace.root, itemPath(kind, id)))) removed.push({ kind, id });
+    else pulled.push({ kind, id });
+  }
+  return { pulled, removed, renamed, skipped };
+}
+
+const copyLock = (lock: SyncLock): SyncLock =>
+  Object.fromEntries(
+    Object.entries(lock).map(([kind, ids]) => [kind, Object.assign(Object.create(null), ids)])
+  );
+
+/** Pulls the wanted items, or refreshes every tracked one. */
 export async function syncPull(
   context: ResourceEnv,
-  wanted: Target | undefined,
+  wanted: readonly Target[] | undefined,
   force: boolean,
   dryRun = false
 ) {
-  if (wanted) checkTarget(wanted.kind, wanted.id);
-  const options = { readOnly: dryRun, targetedPull: wanted !== undefined };
-  return withWorkspace(context.cwd, options, async (workspace) => {
-    if (!wanted && !workspace.stored) throw notAWorkspace();
-    const lock = workspace.stored ?? {};
-    const targets = wanted
-      ? [wanted]
-      : syncKinds.flatMap((kind) => Object.keys(lock[kind] ?? {}).map((id) => ({ kind, id })));
-    const active = await resolveActiveContext(
-      context,
-      'read',
-      targets.some((t) => syncKind(t.kind).write.usesSsh) ? 'both' : 'api'
-    );
-    const preview: Preview[] = [];
-    const pulled: Target[] = [],
-      removed: Target[] = [],
-      skipped: Target[] = [],
-      renamed: (Target & { from: string })[] = [];
-    const removedPaths = new Set<string>();
-    await withHa(
-      context,
-      async ({ session, read }) => {
-        const env = { context, active, session, read: dryRun ? read : freshReader(session) };
-        /* eslint-disable no-await-in-loop -- Project each change before deciding the next. */
-        for (const target of targets) {
-          let result: Preview | undefined;
-          try {
-            result = await pullItem(
-              env,
-              workspace,
-              lock,
-              target,
-              force,
-              dryRun,
-              !!wanted,
-              removedPaths
-            );
-            if (dryRun) preview.push(result);
-            else if (result.action !== 'noop' && result.action !== 'skip')
-              await workspace.save(lock);
-          } catch (error) {
-            const path = itemPath(target.kind, target.id);
-            const destination =
-              result?.action === 'rename' ? ` to ${itemPath(target.kind, result.newId)}` : '';
-            if (error instanceof ConflictError || (error instanceof HactlError && !result)) {
-              if (!wanted) error.message += ` (pulling ${path})`;
-              throw error;
-            }
-            throw new ConfigError(
-              `sync pull failed at ${path}${destination}: ${errorMessage(error)}`,
-              'Inspect the workspace and lock with hactl sync status before retrying.'
-            );
+  for (const { kind, id } of wanted ?? []) checkTarget(kind, id);
+  const targeted = wanted !== undefined;
+  return withWorkspace(
+    context.cwd,
+    { readOnly: dryRun, targetedPull: targeted },
+    async (workspace) => {
+      if (!targeted && !workspace.stored) throw notAWorkspace();
+      const lock = workspace.stored ?? {};
+      const targets =
+        wanted ??
+        syncKinds.flatMap((kind) => Object.keys(lock[kind] ?? {}).map((id) => ({ kind, id })));
+      const active = await resolveActiveContext(
+        context,
+        'read',
+        targets.some((t) => syncKind(t.kind).write.usesSsh) ? 'both' : 'api'
+      );
+      return withHa(
+        context,
+        async ({ session, read }) => {
+          const base = { workspace, force, targeted };
+          // One item is refused before its own write; a refresh skips what it cannot pull.
+          if (dryRun || (targeted && targets.length > 1)) {
+            const plan: Pass = {
+              ...base,
+              env: { context, active, session, read },
+              lock: copyLock(lock),
+              removed: new Set(),
+              dryRun: true
+            };
+            const planned = await checkAll(targets, (target) => pullItem(plan, target));
+            if (dryRun) return planned;
           }
-          if (result.action === 'skip') skipped.push(target);
-          else if (result.action === 'rename')
-            renamed.push({ kind: target.kind, id: result.newId, from: target.id });
-          else if (removedPaths.has(join(workspace.root, itemPath(target.kind, target.id))))
-            removed.push(target);
-          else pulled.push(target);
-        }
-        /* eslint-enable no-await-in-loop */
-      },
-      active
-    );
-    if (dryRun) return preview;
-    if (!wanted) return { pulled, removed, renamed, skipped };
-    const id = renamed[0]?.id ?? wanted.id;
-    return { kind: wanted.kind, id, path: itemPath(wanted.kind, id) };
-  });
+          const pass: Pass = {
+            ...base,
+            env: { context, active, session, read: freshReader(session) },
+            lock,
+            removed: new Set(),
+            dryRun: false
+          };
+          const results: Preview[] = [];
+          // eslint-disable-next-line no-await-in-loop -- Checkpoint each item before the next.
+          for (const target of targets) results.push(await writeItem(pass, target));
+          return summarize(results, pass);
+        },
+        active
+      );
+    }
+  );
 }

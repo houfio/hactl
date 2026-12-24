@@ -4,10 +4,10 @@ import { ConfigInvalidError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
-import { candidates, type Target } from './candidates.ts';
+import { candidates } from './candidates.ts';
 import { withWorkspace } from './guard.ts';
 import { resolveReferences, planPush } from './plan.ts';
-import { itemPath } from './workspace.ts';
+import { itemPath, type Target } from './workspace.ts';
 
 function location({ kind, id }: Target, path = '$') {
   return { kind, id, file: itemPath(kind, id), path };

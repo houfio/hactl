@@ -291,13 +291,15 @@ test('forget refuses malformed input and symlinks, then cancels a missing-file d
   await symlink(lockPath(cwd), path);
   assert.match((await run(args)).stderr, /^config_error/);
   await rm(path);
-  assert.deepEqual((await run(args)).json(), {
-    kind: 'script',
-    id: 'sample',
-    path: 'scripts/sample.yaml',
-    removeLocal: false,
-    dryRun: false
-  });
+  assert.deepEqual((await run(args)).json(), [
+    {
+      kind: 'script',
+      id: 'sample',
+      path: 'scripts/sample.yaml',
+      removeLocal: false,
+      dryRun: false
+    }
+  ]);
   assert.deepEqual(await readLock(cwd), {});
 });
 
@@ -345,13 +347,15 @@ test('forget previews offline, protects edits and prevents the next push from de
   const args = ['sync', 'forget', 'script', 'wake_up'];
   await writeFile(file, 'alias: Changed\nsequence: []\n');
   assert.match((await run(args)).stderr, /^conflict/);
-  assert.deepEqual((await run([...args, '--dry-run', '--force'])).json(), {
-    kind: 'script',
-    id: 'wake_up',
-    path: 'scripts/wake_up.yaml',
-    dryRun: true,
-    removeLocal: true
-  });
+  assert.deepEqual((await run([...args, '--dry-run', '--force'])).json(), [
+    {
+      kind: 'script',
+      id: 'wake_up',
+      path: 'scripts/wake_up.yaml',
+      dryRun: true,
+      removeLocal: true
+    }
+  ]);
   assert.ok((await readLock(cwd))['script']);
   assert.equal((await run([...args, '--force'])).exitCode, 0);
   assert.deepEqual(await readdir(join(cwd, 'scripts')), []);
@@ -360,6 +364,109 @@ test('forget previews offline, protects edits and prevents the next push from de
   assert.match((await run(args)).stderr, /^not_found/);
   assert.equal((await run(['sync', 'push'])).exitCode, 0);
   assert.ok(store.configs.has('script:wake_up'));
+});
+
+const scripts = (...ids: string[]) =>
+  new Map(ids.map((id) => [`script:${id}`, saveAsHa('script', id, scriptConfig)]));
+
+test('pulling several items uses one connection and each unique ID once', async () => {
+  const { run, cwd, ha } = await setup(scripts('a', 'b', 'c'));
+  const pull = ['sync', 'pull', 'script', 'b', 'a', 'b'];
+  assert.deepEqual((await run([...pull, '--dry-run'])).json(), [
+    { kind: 'script', id: 'b', action: 'create' },
+    { kind: 'script', id: 'a', action: 'create' }
+  ]);
+  assert.deepEqual(await readdir(cwd), []);
+  const connections = ha.urls.length;
+  assert.deepEqual((await run(pull)).json(), {
+    pulled: [
+      { kind: 'script', id: 'b' },
+      { kind: 'script', id: 'a' }
+    ],
+    removed: [],
+    renamed: [],
+    skipped: []
+  });
+  assert.equal(ha.urls.length, connections + 1);
+  assert.deepEqual((await readdir(join(cwd, 'scripts'))).sort(), ['a.yaml', 'b.yaml']);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a', 'b']);
+});
+
+test('a refused item stops a pull of several before anything is written, naming all', async () => {
+  const { run, cwd, store } = await setup(scripts('a', 'b'));
+  await run(['sync', 'pull', 'script', 'b']);
+  const edited = join(cwd, 'scripts', 'b.yaml');
+  await writeFile(edited, 'alias: Mine\nsequence: []\n');
+  const lock = await readFile(lockPath(cwd));
+  for (const flags of [[], ['--dry-run']]) {
+    // eslint-disable-next-line no-await-in-loop -- Execution first, then its preview.
+    const result = await run(['sync', 'pull', 'script', 'a', 'b', 'gone', 'lost', ...flags]);
+    assert.equal(result.stdout, '');
+    assert.match(
+      result.stderr,
+      /^conflict: 3 of 4 items refused, nothing was changed: .*b\.yaml" has local edits; .*"gone" does not exist; .*"lost" does not exist/
+    );
+  }
+  assert.deepEqual(await readdir(join(cwd, 'scripts')), ['b.yaml']);
+  assert.deepEqual(await readFile(lockPath(cwd)), lock);
+  store.configs.delete('script:a');
+  assert.match(
+    (await run(['sync', 'pull', 'script', 'a', 'gone'])).stderr,
+    /^not_found: 2 of 2 items refused/
+  );
+});
+
+test('an interrupted pull of several keeps finished items and can be repeated', async () => {
+  const { run, cwd, fetch } = await setup(scripts('a', 'b'));
+  const respond = fetch.respond;
+  let reads = 0;
+  // Both are checked first; the connection fails when `b` is read to be written.
+  fetch.respond = (request) => {
+    if (request.url.endsWith('/script/config/b') && ++reads === 2) throw new TypeError('down');
+    return respond(request);
+  };
+  const pull = ['sync', 'pull', 'script', 'a', 'b'];
+  assert.match((await run(pull)).stderr, /^unreachable:.*\(pulling scripts\/b\.yaml\)/);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a']);
+  assert.equal((await run(pull)).exitCode, 0);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a', 'b']);
+});
+
+test('pulling both IDs of a renamed entity is checked as a whole', async () => {
+  const { run, cwd } = await renamedLamp();
+  const taken = await run(['sync', 'pull', 'entity', 'light.reading_lamp', 'light.lamp']);
+  assert.match(taken.stderr, /^conflict:.*is taken/);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'entity'), ['light.lamp']);
+  const moved = await run(['sync', 'pull', 'entity', 'light.lamp', 'light.reading_lamp']);
+  assert.equal(moved.exitCode, 0, moved.stderr);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'entity'), ['light.reading_lamp']);
+});
+
+test('forgetting several items checks all of them before removing any', async () => {
+  const { run, cwd, ha } = await setup(scripts('a', 'b', 'c'));
+  await run(['sync', 'pull', 'script', 'a', 'b', 'c']);
+  const connections = ha.urls.length;
+  const file = join(cwd, 'scripts', 'b.yaml');
+  const original = await readFile(file);
+  await writeFile(file, 'alias: Mine\nsequence: []\n');
+  const forget = ['sync', 'forget', 'script'];
+  assert.match(
+    (await run([...forget, 'a', 'b', 'nope'])).stderr,
+    /^conflict: 2 of 3 items refused, nothing was changed: .*b\.yaml" has local edits; .*"nope" is not tracked/
+  );
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a', 'b', 'c']);
+  await writeFile(file, original);
+  const rows = (await run([...forget, 'a', 'b'])).json() as { id: string; removeLocal: boolean }[];
+  assert.deepEqual(
+    rows.map(({ id, removeLocal }) => [id, removeLocal]),
+    [
+      ['a', true],
+      ['b', true]
+    ]
+  );
+  assert.deepEqual(await readdir(join(cwd, 'scripts')), ['c.yaml']);
+  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['c']);
+  assert.equal(ha.urls.length, connections);
 });
 
 // --- workspace layout ---
@@ -1684,9 +1791,10 @@ test('sync pull entity writes the file and locks it with its registry id', async
   const result = await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
-    kind: 'entity',
-    id: 'sensor.hall_temp',
-    path: 'entities/sensor.hall_temp.yaml'
+    pulled: [{ kind: 'entity', id: 'sensor.hall_temp' }],
+    removed: [],
+    renamed: [],
+    skipped: []
   });
   const file = parse(
     await readFile(join(cwd, 'entities', 'sensor.hall_temp.yaml'), 'utf8')
@@ -2191,14 +2299,15 @@ test('pull moves the file and lock entry of an entity renamed in HA', async () =
   assert.equal(lock['entity']?.['light.reading_lamp']?.['id'], 'e9');
 });
 
-test('a targeted pull of a renamed entity reports the new id and path', async () => {
+test('a targeted pull of a renamed entity reports the old and new id', async () => {
   const { run, cwd } = await renamedLamp();
   const result = await run(['sync', 'pull', 'entity', 'light.lamp']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), {
-    kind: 'entity',
-    id: 'light.reading_lamp',
-    path: 'entities/light.reading_lamp.yaml'
+    pulled: [],
+    removed: [],
+    renamed: [{ kind: 'entity', id: 'light.reading_lamp', from: 'light.lamp' }],
+    skipped: []
   });
   await assert.rejects(readFile(join(cwd, 'entities', 'light.lamp.yaml'), 'utf8'), {
     code: 'ENOENT'

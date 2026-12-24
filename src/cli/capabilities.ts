@@ -54,9 +54,9 @@ export function pullHelp(name: SyncKind) {
   const details = [
     singleton
       ? `No ID. Inspect with hactl get ${name}. Unconfigured: not_found.`
-      : `ID: ${get.idBrief}. List with hactl get ${name}. An unavailable item fails with not_found.`,
+      : `ID: ${get.idBrief}. List with hactl get ${name}. Several IDs are pulled together or not at all. An unavailable item fails with not_found.`,
     `Path: ${itemPath(name, id)} in the sync workspace (see hactl sync --help). ${sync.representation}`,
-    'Returns JSON { kind, id, path } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
+    'Returns JSON { pulled, removed, renamed, skipped } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
     sync.tracking &&
       'Requires a registry entry. Pull follows renames by registry ID. Resolve an occupied destination first, even with --force. Rename in HA, not via entityId in the file.',
     sync.keep
@@ -68,7 +68,7 @@ export function pullHelp(name: SyncKind) {
     .filter(Boolean)
     .join('\n\n');
   return {
-    brief: `Export one ${name} to the workspace`,
+    brief: singleton ? `Export ${name} to the workspace` : `Export ${name} items to the workspace`,
     fullDescription: page({
       showGlobalOptions: true,
       examples: [`${command} --dry-run`, command],

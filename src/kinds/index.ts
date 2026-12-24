@@ -54,6 +54,11 @@ export function targetId(kind: Kind, id: string | undefined): string {
   if (id === undefined) throw new UsageError(`${kind.name} requires an ID`);
   return id;
 }
+/** Unique IDs in the given order, or the one ID of a singleton. */
+export function targetIds(kind: Kind, ids: readonly string[]): string[] {
+  const [first, ...rest] = ids;
+  return [...new Set([targetId(kind, first), ...rest])];
+}
 export const writableKinds = kinds.filter(
   (kind): kind is Writable & { name: WritableKind } => kind.write !== undefined
 );
