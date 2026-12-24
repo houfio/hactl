@@ -100,6 +100,24 @@ export async function resolveActiveContext(
   return { context: definition, token, source: stored.type };
 }
 
+/** Renews an expiring login for the same context, even if another one was selected since. */
+export async function renewActiveContext(
+  environment: SelectionEnv,
+  active: ActiveContext
+): Promise<ActiveContext> {
+  const { context, source } = active;
+  if (source !== 'oauth') return active;
+  const account = await readAccount(environment, context.name);
+  if (account?.credential?.type !== 'oauth') {
+    throw new ConflictError(
+      `login changed for "${context.name}"`,
+      'Check hactl context list and retry.'
+    );
+  }
+  const token = await sessionToken(environment, context, account.credential, true);
+  return { ...active, token };
+}
+
 async function sessionToken(
   environment: SelectionEnv,
   definition: ContextDefinition,

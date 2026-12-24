@@ -210,6 +210,33 @@ test('logout wins over a stale refresh snapshot', async () => {
   );
 });
 
+test('restart renews a session that expires while HA is down, without a rejected login', async () => {
+  const env = await fixture(100_000);
+  await env.run('context', 'set', 'home', '--mode', 'read-write');
+  env.ha.results['get_config'] = { version: '2026.12.0', state: 'RUNNING' };
+  const old = env.ha.token;
+  const options = { ...env, now };
+  env.ha.onCommand = (command) => {
+    if (command !== 'call_service') return;
+    env.ha.token = 'new-access';
+    options.now = now.add({ seconds: 100 });
+    env.ha.drop();
+  };
+  const respond = env.fetch.respond;
+  let renewals = 0;
+  env.fetch.respond = (request) => {
+    if (request.url.endsWith('/auth/token') && ++renewals === 1) throw new TypeError('down');
+    return respond(request);
+  };
+  const result = await hactl(['restart'], options);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(renewals, 2);
+  assert.deepEqual(
+    env.ha.sent.filter((m) => m['type'] === 'auth').map((m) => m['access_token']),
+    [old, 'new-access']
+  );
+});
+
 test('an OAuth refusal never replays a write or retries authentication', async () => {
   const env = await fixture(100_000);
   await env.run('context', 'set', 'home', '--mode', 'read-write');

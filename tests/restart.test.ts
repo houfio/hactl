@@ -88,6 +88,22 @@ test('the timeout names the last observed state', async () => {
   assert.equal(starting.stdout, '');
 });
 
+test('a token rejected after the restart stops the wait at once', async () => {
+  const { restart, ha } = await setup();
+  ha.onCommand = (command) => {
+    if (command !== 'call_service') return;
+    ha.token = 'replaced';
+    ha.drop();
+  };
+  const result = await restart('--timeout', '3s');
+  assert.match(
+    result.stderr,
+    /^unauthorized: the restart call was sent, but .*rejected.*\nhint: .*login home --token/
+  );
+  assert.equal(result.stdout, '');
+  assert.equal(ha.urls.length, 2);
+});
+
 test('invalid flags fail usage_error before connecting', async () => {
   const { restart, ha } = await setup();
   for (const args of [

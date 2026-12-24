@@ -16,7 +16,7 @@ export function addRestartCommand(parent: Command, ctx: HactlContext) {
 
 Output: { restarted: true, seconds, version }. Seconds measures the time from the call to the first RUNNING response.
 
-A refused restart fails with ha_error. --timeout starts when the restart call is sent (default ${defaultTimeout}).`,
+A refused restart fails with ha_error. An expiring browser login is renewed while waiting. A token rejected after the call fails with unauthorized without further attempts; HA may still be starting. --timeout starts when the restart call is sent (default ${defaultTimeout}).`,
         recovery: 'On timeout check the last reported state and hactl logs before trying again.'
       })
     )
