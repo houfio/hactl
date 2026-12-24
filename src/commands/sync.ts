@@ -92,18 +92,22 @@ Returns JSON [{ kind, id, status }] in lock kind and ID order. Changes and confl
 
 local_added, local_modified, local_deleted, remote_modified and remote_deleted name the changed side. conflict means divergent changes. converged and converged_deleted mean both sides agree but the lock is stale. remote_renamed adds newId, local and occupied. Unlocked files matching HA are untracked_match; differing ones are takeover.
 
---unmanaged lists live pull candidates with status "unmanaged" outside both files and lock, even in an empty existing directory. No ownership changes. Excludes YAML-only editor entries and renamed tracked entities. By default checks API-backed kinds only. Select package or component explicitly for SSH. Accepts a kind but not an ID or --all. Preview adoption with hactl sync pull <kind> <id>... --dry-run (omit IDs for Energy).
+--unmanaged lists live pull candidates with status "unmanaged" outside both files and lock, even in an empty existing directory. No ownership changes. Excludes YAML-only editor entries and renamed tracked entities. By default checks API-backed kinds only. Select package or component explicitly for SSH. Accepts a kind but not an ID.
+
+Entities and devices are listed only if a user set something that sync can manage; fields names it, for example ["area","disabled"]. Integrations can suggest a device's area, and HA does not record who chose it. Add --all for the untouched ones too, with empty fields. Other kinds have no fields and are always listed.
+
+Preview adoption with hactl sync pull <kind> <id>... --dry-run (omit IDs for Energy).
 
 Status does not validate writes. Preview with hactl sync pull --dry-run or hactl sync push --dry-run. A remote-only change can block push.`
       })
     )
     .argument('[kind]', kindHelp, parseKind)
     .argument('[id]', 'Item ID')
-    .option('--all', 'Include clean items')
+    .option('--all', 'Include clean items, or untouched entities and devices with --unmanaged')
     .option('--unmanaged', 'Find live pull candidates outside the workspace and lock')
     .action(async (kind, id, flags) => {
-      if (flags.unmanaged && (flags.all || id !== undefined))
-        throw new UsageError('--unmanaged cannot be combined with --all or an ID');
+      if (flags.unmanaged && id !== undefined)
+        throw new UsageError('--unmanaged cannot be combined with an ID');
       if (kind && syncKind(kind).singleton) targetId(syncKind(kind), id);
       printJson(ctx, await syncStatus(ctx, kind, id, flags.all, flags.unmanaged));
     });

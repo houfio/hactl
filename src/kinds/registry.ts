@@ -12,7 +12,7 @@ import {
 import { compact, text } from '../core/util.ts';
 import { parseResult, type HaReader } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
-import type { ReadResults } from '../ha/schemas.ts';
+import { entityEntries, type ReadResults } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { FileSync, WriteEnv, WriteMethods } from './kind.ts';
 
@@ -128,22 +128,27 @@ export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
     });
   },
   async inventory({ read, session }) {
-    const entries: readonly RawRecord[] = await read(`${kind}Registry`);
-    return entries.flatMap((row) => {
-      const id = row[idField(kind)];
-      if (typeof id !== 'string') return [];
-      if (kind !== 'entity') return [{ id }];
-      // The list omits aliases; pull needs the extended entry and its permissions.
-      return typeof row['id'] === 'string'
-        ? [
-            {
-              id,
-              stableId: row['id'],
-              verify: async () => (await getEntityRecord(session, id)) !== undefined
-            }
-          ]
-        : [];
-    });
+    const rows: readonly RawRecord[] = await read(`${kind}Registry`);
+    if (kind !== 'entity') {
+      return rows.flatMap((row) => {
+        const id = row[idField(kind)];
+        if (typeof id !== 'string') return [];
+        return [creatable(kind) ? { id } : { id, fields: setFields(kind, row) }];
+      });
+    }
+    // The list omits aliases.
+    const command = 'config/entity_registry/get_entries';
+    const ids = rows.map((row) => row['entity_id']);
+    const entries: Record<string, RawRecord | null> = parseResult(
+      entityEntries,
+      await session.send(command, { entity_ids: ids }),
+      command
+    );
+    return Object.entries(entries).flatMap(([id, row]) =>
+      typeof row?.['id'] === 'string'
+        ? [{ id, stableId: row['id'], fields: setFields(kind, row) }]
+        : []
+    );
   },
   folder: kind === 'entity' ? 'entities' : `${kind}s`,
   representation: `Registry metadata as YAML (${fieldNames(kind)}). Push replaces the record: omitted fields are cleared.`,
@@ -186,6 +191,12 @@ const fileForm = (kind: RegistryKind, record: RawRecord): Record<string, unknown
       })
     )
   ) as Record<string, unknown>;
+
+/** The file fields that hold a value. HA cannot tell a device area a user chose from a suggested one. */
+const setFields = (kind: RegistryKind, record: RawRecord) =>
+  Object.entries(fileForm(kind, record))
+    .filter(([, value]) => !Array.isArray(value) || value.length > 0)
+    .map(([field]) => field);
 
 const entityExtended = type({
   entity_id: 'string',

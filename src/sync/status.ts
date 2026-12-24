@@ -35,7 +35,12 @@ export function classify(
   return 'conflict';
 }
 
-async function unmanagedItems(context: ResourceEnv, { root, stored }: Workspace, name?: SyncKind) {
+async function unmanagedItems(
+  context: ResourceEnv,
+  { root, stored }: Workspace,
+  name: SyncKind | undefined,
+  all: boolean
+) {
   const files = await scanWorkspace(root);
   const selected = name ? [name] : syncKinds.filter((k) => !syncKind(k).write.usesSsh);
   const active = await resolveActiveContext(
@@ -58,15 +63,20 @@ async function unmanagedItems(context: ResourceEnv, { root, stored }: Workspace,
         // eslint-disable-next-line no-await-in-loop -- Limit reads across inventories as well as within each one.
         const candidates = await target.sync.inventory({ ...ha, context });
         const pending = candidates.filter(
-          ({ id, stableId }) =>
-            validId(target, id) && !known.has(id) && (!stableId || !tracked.has(stableId))
+          ({ id, stableId, fields }) =>
+            (all || fields?.length !== 0) &&
+            validId(target, id) &&
+            !known.has(id) &&
+            (!stableId || !tracked.has(stableId))
         );
         // eslint-disable-next-line no-await-in-loop -- Do not open every inventory at once.
-        const checked = await mapWithLimit(pending, 8, async ({ id, verify }) =>
-          verify && !(await verify()) ? undefined : id
+        const checked = await mapWithLimit(pending, 8, async (item) =>
+          item.verify && !(await item.verify()) ? undefined : item
         );
-        for (const id of [...new Set(checked)].sort()) {
-          if (id !== undefined) rows.push({ kind, id, status: 'unmanaged' });
+        const found = new Map(checked.flatMap((item) => (item ? [[item.id, item.fields]] : [])));
+        for (const id of [...found.keys()].sort()) {
+          const fields = found.get(id);
+          rows.push({ kind, id, status: 'unmanaged', ...(fields && { fields }) });
         }
       }
       return rows;
@@ -84,7 +94,7 @@ export async function syncStatus(
 ) {
   if (name && id !== undefined) checkTarget(name, id);
   return withWorkspace(context.cwd, { readOnly: true }, async (workspace) => {
-    if (unmanaged) return unmanagedItems(context, workspace, name);
+    if (unmanaged) return unmanagedItems(context, workspace, name, all);
     const { root, stored } = workspace;
     const items = await workspaceItems(root, stored);
     const selected = items.filter(

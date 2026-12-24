@@ -709,7 +709,7 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 - **THEN** it explains that ordinary status compares files and lock entries while `--unmanaged` explicitly discovers additional HA items, and directs users to `sync pull --dry-run` for local effects including skipped edits
 
 ### Requirement: Unmanaged inventory
-`sync status [kind] --unmanaged` SHALL list live pull candidates absent from both workspace paths and lock entries, as `{kind,id,status:"unmanaged"}` in status order. Exclude renamed locked entities by registry identity. Use the existing safe workspace directory even if empty. Do not write or invoke Git. Reject an ID or `--all` with `usage_error` offline. Failed reads produce no partial list.
+`sync status [kind] --unmanaged` SHALL list live pull candidates absent from both workspace paths and lock entries, as `{kind,id,status:"unmanaged"}` in status order. Exclude renamed locked entities by registry identity. Use the existing safe workspace directory even if empty. Do not write or invoke Git. Reject an ID with `usage_error` offline. Failed reads produce no partial list.
 
 #### Scenario: Inventory before adoption
 - **WHEN** running `sync status automation --unmanaged` in an empty directory
@@ -718,6 +718,14 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 #### Scenario: Do not rediscover renames or takeovers
 - **WHEN** one live item has an unlocked file and another is a renamed locked entity
 - **THEN** neither appears as unmanaged; ordinary status retains its existing classifications
+
+### Requirement: Customised registry items
+Unmanaged entity and device rows SHALL add `fields`: the managed fields holding a value a user can set, in file order. HA-owned hiding and disabling SHALL NOT count. Without `--all`, omit rows with no such field; with it, list them with empty `fields`. Rows of other kinds SHALL have no `fields` and always be listed. Help SHALL say that a device area can come from an integration.
+
+#### Scenario: Find what a user changed
+- **GIVEN** one entity disabled by a user, one disabled by its integration and one with only aliases
+- **WHEN** running `hactl sync status entity --unmanaged`
+- **THEN** list the first with `fields: ["disabled"]` and the third with `fields: ["aliases"]`, and omit the second unless `--all` is given
 
 ### Requirement: Inventory coverage
 Unfiltered unmanaged status SHALL enumerate API-backed sync kinds only. Explicit kind selection SHALL restrict reads to that kind and use its normal prerequisites, including SSH for package or component. Only list items with a readable pull representation; absent singleton preferences are not candidates. Help SHALL explain coverage and targeted pull previews.

@@ -2252,16 +2252,51 @@ test('unmanaged status needs explicit SSH selection and readable entity records'
   const { ha, run } = await baseSetup();
   const args = ['sync', 'status', '--unmanaged'];
   assert.match((await run([...args, 'package'])).stderr, /^ssh_not_configured/);
-  ha.failures['config/entity_registry/get'] = { code: 'unauthorized', message: 'denied' };
+  ha.failures['config/entity_registry/get_entries'] = { code: 'unauthorized', message: 'denied' };
   const result = await run([...args, 'entity']);
   assert.equal(result.exitCode, 1);
   assert.equal(result.stdout, '');
 });
 
+test('unmanaged status names what a user set on entities and devices, and --all adds the rest', async () => {
+  const { run, store, ha } = await setup();
+  const entity = (id: string) => store.entities.find((e) => e['entity_id'] === id)!;
+  Object.assign(entity('switch.hidden_plug'), { disabled_by: 'user', hidden_by: 'integration' });
+  // A null alias stands for the entity's own name, not for one a user added.
+  entity('light.kitchen')['aliases'] = [null];
+  entity('automation.hall_light')['aliases'] = [null, 'Hall'];
+  const list = async (...args: string[]) =>
+    (await run(['sync', 'status', ...args, '--unmanaged'])).json() as { id: string }[];
+  const entities = [
+    { kind: 'entity', id: 'automation.hall_light', status: 'unmanaged', fields: ['aliases'] },
+    { kind: 'entity', id: 'light.kitchen', status: 'unmanaged', fields: ['labels'] },
+    { kind: 'entity', id: 'sensor.hall_temp', status: 'unmanaged', fields: ['name', 'area'] },
+    { kind: 'entity', id: 'switch.hidden_plug', status: 'unmanaged', fields: ['disabled'] }
+  ];
+  assert.deepEqual(await list('entity'), entities);
+  // Aliases of all entities come in one request.
+  assert.equal(ha.sent.filter((m) => String(m['type']).includes('registry/get')).length, 1);
+  assert.deepEqual(await list('device'), [
+    { kind: 'device', id: 'dev-kitchen', status: 'unmanaged', fields: ['area'] },
+    { kind: 'device', id: 'dev-plug', status: 'unmanaged', fields: ['name'] }
+  ]);
+  const everything = await list('entity', '--all');
+  assert.deepEqual(
+    everything.filter(({ id }) => !entities.some((row) => row.id === id)),
+    ['script.notify_all', 'sensor.unused'].map((id) => ({
+      kind: 'entity',
+      id,
+      status: 'unmanaged',
+      fields: []
+    }))
+  );
+  assert.ok((await list('area')).every((row) => !('fields' in row)));
+});
+
 test('unmanaged inventory excludes a tracked rename and leaves its lock intact', async () => {
   const { cwd, run } = await renamedLamp();
   const before = await readFile(lockPath(cwd));
-  const result = await run(['sync', 'status', 'entity', '--unmanaged']);
+  const result = await run(['sync', 'status', 'entity', '--unmanaged', '--all']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.doesNotMatch(result.stdout, /reading_lamp/);
   assert.deepEqual(await readFile(lockPath(cwd)), before);
@@ -2270,7 +2305,6 @@ test('unmanaged inventory excludes a tracked rename and leaves its lock intact',
 test('unmanaged status rejects invalid scope and missing workspace offline', async () => {
   const { run, cwd, ha } = await setup();
   const args = ['sync', 'status', '--unmanaged'];
-  assert.equal((await run([...args, '--all'])).exitCode, 252);
   assert.equal((await run([...args, 'entity', 'light.lamp'])).exitCode, 252);
   await writeFile(join(cwd, '.hactl.json'), '{"workspace":"absent"}');
   assert.match((await run(args)).stderr, /^config_error/);

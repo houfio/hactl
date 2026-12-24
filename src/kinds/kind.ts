@@ -154,6 +154,15 @@ export type WriteMethods<Form = unknown, Raw = unknown, Payload = unknown, Input
   'order' | 'note' | 'exampleId' | 'help' | 'input' | 'usesSsh'
 >;
 
+/** A live item that pull could start managing. */
+interface InventoryItem {
+  readonly id: string;
+  readonly stableId?: string;
+  /** Managed fields a user has set, for kinds whose items exist without anyone configuring them. */
+  readonly fields?: readonly string[];
+  verify?(): Promise<boolean>;
+}
+
 /** The kind's sync side: folder layout, ordering and the lock/provides hooks. */
 interface KindSyncBase {
   localReferences?(body: Record<string, unknown>): readonly Reference[];
@@ -161,9 +170,7 @@ interface KindSyncBase {
     env: GetEnv
   ): Promise<readonly { id: string; refs: readonly Reference[] }[] | 'unsupported_integration'>;
   readonly deferredCheck?: string;
-  inventory(
-    env: GetEnv
-  ): Promise<readonly { id: string; stableId?: string; verify?(): Promise<boolean> }[]>;
+  inventory(env: GetEnv): Promise<readonly InventoryItem[]>;
   readonly representation: string;
   /** Folder under the workspace root that holds this kind's items. */
   readonly folder: string;
