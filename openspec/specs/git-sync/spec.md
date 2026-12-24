@@ -105,9 +105,9 @@ Registry files SHALL use the complete managed document rules of `apply`, includi
 - **WHEN** pulling all three without `--force`, with or without `--dry-run`
 - **THEN** it fails with `conflict` naming the edited item, and no file or lock entry changes
 
-#### Scenario: Repeat after a lost connection
-- **WHEN** the connection fails while writing the second of three items and the user repeats the command
-- **THEN** the first item was kept and locked, and the repeat completes the others
+#### Scenario: Failed read
+- **WHEN** reading one of three items fails
+- **THEN** the pull fails without writing any of them, and repeating the command can complete all three
 
 ### Requirement: Pull everything managed
 Bare `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched. Bare and targeted pulls SHALL print `{ pulled, removed, renamed, skipped }` as lists of `{ kind, id }` (`renamed` adds `from`).
@@ -799,6 +799,17 @@ During one ordinary `sync status`, `check --workspace` or `sync push` preflight,
 #### Scenario: Scope isolation
 - **WHEN** inspecting one selected item without impact analysis
 - **THEN** do not enumerate unrelated inventories, read package configuration or open SSH unless needed for that item
+
+### Requirement: Grouped item reads
+`sync pull`, `sync status` and push preflight SHALL read several entities in one request and other items at most eight at a time, except over SSH, where items are read one by one. Results, their order and the reported first failure SHALL be the same as when reading one by one. A pull SHALL read each item once and SHALL NOT overwrite a file edited after the command started, even with `--force`.
+
+#### Scenario: Many entities
+- **WHEN** pulling, checking the status of or previewing a push of 200 entities
+- **THEN** their records come from one request
+
+#### Scenario: Two failing items
+- **WHEN** two items cannot be read and the later one fails first
+- **THEN** the command names the earlier one
 
 ### Requirement: Inspection freshness boundaries
 Inspection results SHALL NOT cross command invocations or substitute for [stale-plan checks](#requirement-stale-plans), post-create resolution or write verification. No persistent state may be required to share inspection reads.

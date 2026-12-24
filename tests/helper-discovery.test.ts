@@ -28,10 +28,10 @@ async function inventory() {
     'sensor.hall_temp': { domain: 'mqtt' }
   };
   store.entities.push(
-    { entity_id: 'sensor.peak', config_entry_id: '01Meter', platform: 'utility_meter' },
-    { entity_id: 'select.tariff', config_entry_id: '01Meter', platform: 'utility_meter' },
-    { entity_id: 'sensor.off_peak', config_entry_id: '01Meter', disabled_by: 'user' },
-    { entity_id: 'sensor.other', config_entry_id: 'nonhelper', platform: 'template' }
+    { id: 'r1', entity_id: 'sensor.peak', config_entry_id: '01Meter', platform: 'utility_meter' },
+    { id: 'r2', entity_id: 'select.tariff', config_entry_id: '01Meter', platform: 'utility_meter' },
+    { id: 'r3', entity_id: 'sensor.off_peak', config_entry_id: '01Meter', disabled_by: 'user' },
+    { id: 'r4', entity_id: 'sensor.other', config_entry_id: 'nonhelper', platform: 'template' }
   );
   for (const id of ['sensor.peak', 'sensor.cost', 'sensor.other']) store.pushState(id, '4');
   store.pushState('sensor.stale', 'unavailable', { restored: true });

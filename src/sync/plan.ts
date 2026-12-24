@@ -12,6 +12,7 @@ import {
 import type { HaReader } from '../ha/http.ts';
 import { referenceRules, syncKind, syncWriteOrder } from '../kinds/index.ts';
 import type { Identity, WriteEnv } from '../kinds/kind.ts';
+import { ahead, itemReader, type ItemReader } from './ahead.ts';
 import { type SyncLock, lockHashOf, locate } from './lock.ts';
 import { itemPath, type Target } from './workspace.ts';
 
@@ -100,8 +101,8 @@ export async function resolveReferences(
   });
 }
 
-async function current(env: WriteEnv, op: Candidate, lock: SyncLock) {
-  const at = await locate(env, syncKind(op.kind), op.id, lock[op.kind]?.[op.id]?.id);
+async function current(env: WriteEnv, op: Candidate, lock: SyncLock, read: ItemReader) {
+  const at = await locate(env, syncKind(op.kind), op.id, lock[op.kind]?.[op.id]?.id, read);
   if (at.id !== op.id)
     throw new ConflictError(
       `${op.kind} "${op.id}" was renamed to "${at.id}" in Home Assistant`,
@@ -129,6 +130,7 @@ export async function planPush(
       throw error;
     report(op, error);
   }
+  const readItem = itemReader(env, ops);
   // Remove ops resolve first: `keep` kinds fail, and the reference sets below
   // subtract only what still-live items provide.
   const liveOf = new Map<Candidate, LiveRead>();
@@ -140,7 +142,7 @@ export async function planPush(
     }
     try {
       const target = syncKind(op.kind);
-      const at = await current(env, op, lock);
+      const at = await current(env, op, lock, readItem);
       if (at.live.absent) {
         gone.add(op);
         continue;
@@ -158,43 +160,48 @@ export async function planPush(
   }
   /* eslint-enable no-await-in-loop */
 
-  /* eslint-disable no-await-in-loop -- Preflight reads run in scan order. */
-  const deferred: { op: Extract<Candidate, { type: 'file' }>; live: LiveRead }[] = [];
+  type FileOp = Extract<Candidate, { type: 'file' }>;
+  async function planOp(
+    op: Candidate
+  ): Promise<Step | { type: 'pending'; op: FileOp; live: LiveRead } | undefined> {
+    const target = syncKind(op.kind);
+    if (op.type === 'missing') {
+      if (gone.has(op)) return { type: 'unlock', op, plan: undefined };
+      const live = liveOf.get(op);
+      return (
+        live && {
+          type: 'delete',
+          op,
+          plan: await planApply(env, target, true, op.id, undefined, { live })
+        }
+      );
+    }
+    const { live } = await current(env, op, lock, readItem);
+    if (live.absent && !target.write.canCreate) {
+      if (lock[op.kind]?.[op.id] !== undefined) {
+        throw new ConflictError(
+          `${op.kind} "${op.id}" no longer exists in Home Assistant`,
+          'Restore it there, or run `hactl sync pull` to drop its file and lock entry.'
+        );
+      }
+      if (target.sync.awaitsEntities === true) return { type: 'pending', op, live };
+    }
+    const plan = await planApply(env, target, false, op.id, op.input, {
+      deferReferences: true,
+      live
+    });
+    return { type: plan.operation === 'noop' ? 'refresh' : 'write', op, plan };
+  }
+
+  /* eslint-disable no-await-in-loop -- Take plans in scan order, so the first failure is always the same. */
+  const deferred: { op: FileOp; live: LiveRead }[] = [];
   const planned: Step[] = [];
+  const planAhead = ahead(ops, planOp);
   for (const op of ops) {
     try {
-      const target = syncKind(op.kind);
-      const locked = lock[op.kind]?.[op.id];
-      if (op.type === 'missing') {
-        if (gone.has(op)) {
-          planned.push({ type: 'unlock', op, plan: undefined });
-        } else if (liveOf.has(op)) {
-          planned.push({
-            type: 'delete',
-            op,
-            plan: await planApply(env, target, true, op.id, undefined, { live: liveOf.get(op) })
-          });
-        }
-        continue;
-      }
-      const at = await current(env, op, lock);
-      if (at.live.absent && !target.write.canCreate) {
-        if (locked !== undefined) {
-          throw new ConflictError(
-            `${op.kind} "${op.id}" no longer exists in Home Assistant`,
-            'Restore it there, or run `hactl sync pull` to drop its file and lock entry.'
-          );
-        }
-        if (target.sync.awaitsEntities === true) {
-          deferred.push({ op, live: at.live });
-          continue;
-        }
-      }
-      const plan = await planApply(env, target, false, op.id, op.input, {
-        deferReferences: true,
-        live: at.live
-      });
-      planned.push({ type: plan.operation === 'noop' ? 'refresh' : 'write', op, plan });
+      const step = await planAhead(op);
+      if (step?.type === 'pending') deferred.push(step);
+      else if (step) planned.push(step);
     } catch (error) {
       reject(op, error);
     }

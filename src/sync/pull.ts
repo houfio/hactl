@@ -3,11 +3,12 @@ import { link, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigError, ConflictError, HactlError, NotFoundError } from '../core/errors.ts';
-import { errorMessage } from '../core/util.ts';
-import { freshReader, withHa } from '../ha/http.ts';
+import { errorMessage, mapWithLimit } from '../core/util.ts';
+import { withHa } from '../ha/http.ts';
 import { syncKind, syncKinds } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
+import { itemReader, type ItemReader } from './ahead.ts';
 import { checkAll } from './batch.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { notAWorkspace, type SyncLock, lockEntryOf, locate } from './lock.ts';
@@ -44,6 +45,9 @@ async function install(
 /** One pass over the targets. Planning changes only its own `lock` and `removed`. */
 interface Pass {
   readonly env: GetEnv;
+  readonly readItem: ItemReader;
+  /** Local items by path as they were before HA was read, so later edits are never overwritten. */
+  readonly files: Map<string, Awaited<ReturnType<typeof watchItem>>>;
   readonly workspace: Workspace;
   readonly lock: SyncLock;
   /** Paths whose item left them, which a later rename can take. */
@@ -55,17 +59,17 @@ interface Pass {
 }
 
 async function pullItem(pass: Pass, target: Target): Promise<Preview> {
-  const { env, workspace, lock, removed, dryRun, force, targeted } = pass;
+  const { env, readItem, files, workspace, lock, removed, dryRun, force, targeted } = pass;
   const { kind: name, id } = target;
   const { root } = workspace;
   const kind = syncKind(name);
   const locked = lock[name]?.[id];
-  const { label, file, stat, check: unchanged } = await watchItem(root, name, id);
+  const { label, file, stat, check: unchanged } = files.get(itemPath(name, id))!;
   const check = async () => {
     await workspace.check();
     await unchanged();
   };
-  const at = await locate(env, kind, id, locked?.id);
+  const at = await locate(env, kind, id, locked?.id, readItem);
   const live = at.live;
   if (live.absent && targeted)
     throw new NotFoundError(`${name} "${id}" does not exist`, kind.sync.notFoundHint);
@@ -123,6 +127,8 @@ async function pullItem(pass: Pass, target: Target): Promise<Preview> {
         await install(root, dest, pulledText(kind, live, env.active.secrets), check);
         await check();
         if (stat) await rm(file);
+        // The new ID can be a target of its own.
+        files.set(itemPath(name, at.id), await watchItem(root, name, at.id));
       } catch (error) {
         throw new ConflictError(
           `Cannot move "${label}" to "${itemPath(name, at.id)}": ${errorMessage(error)}`,
@@ -230,12 +236,18 @@ export async function syncPull(
       return withHa(
         context,
         async ({ session, read }) => {
-          const base = { workspace, force, targeted };
+          const env = { context, active, session, read };
+          const watched = await mapWithLimit(targets, 8, ({ kind, id }) =>
+            watchItem(workspace.root, kind, id)
+          );
+          const files = new Map(watched.map((item) => [item.label, item]));
+          // Pull changes nothing in HA, so both passes can share one snapshot.
+          const readItem = itemReader(env, targets);
+          const base = { env, readItem, files, workspace, force, targeted };
           // One item is refused before its own write; a refresh skips what it cannot pull.
           if (dryRun || (targeted && targets.length > 1)) {
             const plan: Pass = {
               ...base,
-              env: { context, active, session, read },
               lock: copyLock(lock),
               removed: new Set(),
               dryRun: true
@@ -245,7 +257,6 @@ export async function syncPull(
           }
           const pass: Pass = {
             ...base,
-            env: { context, active, session, read: freshReader(session) },
             lock,
             removed: new Set(),
             dryRun: false

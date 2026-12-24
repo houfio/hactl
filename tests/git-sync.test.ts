@@ -416,20 +416,69 @@ test('a refused item stops a pull of several before anything is written, naming 
   );
 });
 
-test('an interrupted pull of several keeps finished items and can be repeated', async () => {
+test('a pull of several reads each item once and writes nothing if a read fails', async () => {
   const { run, cwd, fetch } = await setup(scripts('a', 'b'));
   const respond = fetch.respond;
-  let reads = 0;
-  // Both are checked first; the connection fails when `b` is read to be written.
   fetch.respond = (request) => {
-    if (request.url.endsWith('/script/config/b') && ++reads === 2) throw new TypeError('down');
+    if (request.url.endsWith('/script/config/b')) throw new TypeError('down');
     return respond(request);
   };
   const pull = ['sync', 'pull', 'script', 'a', 'b'];
-  assert.match((await run(pull)).stderr, /^unreachable:.*\(pulling scripts\/b\.yaml\)/);
-  assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a']);
+  assert.match((await run(pull)).stderr, /^unreachable:/);
+  assert.deepEqual(await readdir(cwd), []);
+  fetch.respond = respond;
+  const before = fetch.requests.length;
   assert.equal((await run(pull)).exitCode, 0);
+  assert.equal(fetch.requests.length, before + 2);
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a', 'b']);
+});
+
+test('status, pull and push preview read entities and registries in one request each', async () => {
+  const { run, ha } = await setup();
+  const ids = ['light.kitchen', 'sensor.hall_temp', 'switch.hidden_plug'];
+  const sent = async (...args: string[]) => {
+    const before = ha.sent.length;
+    const result = await run(['sync', ...args]);
+    assert.equal(result.exitCode, 0, result.stderr);
+    return ha.sent
+      .slice(before)
+      .map((message) => String(message['type']))
+      .filter((type) => /_registry\/(get|list)/.test(type) && !/area|label/.test(type));
+  };
+  const bulk = ['config/entity_registry/get_entries'];
+  assert.deepEqual(await sent('pull', 'entity', ...ids), bulk);
+  assert.deepEqual(await sent('pull'), bulk);
+  assert.deepEqual(await sent('status'), bulk);
+  assert.deepEqual(await sent('push', '--dry-run'), bulk);
+  assert.deepEqual(await sent('pull', 'device', 'dev-kitchen', 'dev-plug'), [
+    'config/device_registry/list'
+  ]);
+});
+
+test('parallel reads stay bounded and report the first failure in order', async () => {
+  const ids = Array.from({ length: 20 }, (_, index) => `s${String(index).padStart(2, '0')}`);
+  const { run, cwd, fetch } = await setup(scripts(...ids));
+  await writeLock(cwd, { script: Object.fromEntries(ids.map((id) => [id, someHash])) });
+  const respond = fetch.respond;
+  let active = 0;
+  let peak = 0;
+  fetch.respond = async (request) => {
+    peak = Math.max(peak, ++active);
+    // The later failure arrives first.
+    await new Promise((resolve) => setTimeout(resolve, request.url.endsWith('/s03') ? 15 : 1));
+    active -= 1;
+    return /\/s0[35]$/.test(request.url)
+      ? jsonResponse({ message: request.url.slice(-3) }, 500)
+      : respond(request);
+  };
+  const { stderr } = await run(['sync', 'pull']);
+  assert.match(stderr, /^ha_error:.*s03.*\(pulling scripts\/s03\.yaml\)/);
+  assert.equal(peak, 8);
+  const lock = await readLock(cwd);
+  assert.deepEqual(
+    ids.filter((id) => lock['script']?.[id]?.hash !== someHash),
+    ['s00', 's01', 's02']
+  );
 });
 
 test('pulling both IDs of a renamed entity is checked as a whole', async () => {

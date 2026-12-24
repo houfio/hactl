@@ -67,19 +67,27 @@ export const flag = (value: string | null | undefined): true | undefined =>
   value === undefined || value === null ? undefined : true;
 
 /** `task` on each item, at most `limit` in flight. */
-export async function mapWithLimit<T, R>(
+export const mapWithLimit = <T, R>(
   items: readonly T[],
   limit: number,
   task: (item: T) => Promise<R>
-): Promise<R[]> {
-  const results: R[] = new Array<R>(items.length);
+): Promise<R[]> => Promise.all(startWithLimit(items, limit, task));
+
+/** Starts at most `limit` tasks at once and gives each item's own promise, in item order. */
+export function startWithLimit<T, R>(
+  items: readonly T[],
+  limit: number,
+  task: (item: T) => Promise<R>
+): Promise<R>[] {
+  const slots = items.map(() => Promise.withResolvers<R>());
   let next = 0;
   const worker = async () => {
     for (let index = next++; index < items.length; index = next++) {
+      const { resolve, reject } = slots[index]!;
       // eslint-disable-next-line no-await-in-loop -- Sequential within a worker; the cap comes from worker count.
-      results[index] = await task(items[index]!);
+      await task(items[index]!).then(resolve, reject);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
-  return results;
+  for (let index = 0; index < Math.min(limit, items.length); index++) void worker();
+  return slots.map(({ promise }) => promise);
 }

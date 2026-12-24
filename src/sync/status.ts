@@ -5,6 +5,7 @@ import { mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
+import { itemReader } from './ahead.ts';
 import { checkAll } from './batch.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { lockHashOf, locate, notAWorkspace, workspaceItems } from './lock.ts';
@@ -124,12 +125,14 @@ export async function syncStatus(
     return withHa(
       context,
       async ({ session, read }) => {
+        const env = { context, active, session, read };
+        const readItem = itemReader(env, inputs);
         const rows = [];
         /* eslint-disable no-await-in-loop -- Fail deterministically and bound HA requests. */
         for (const { kind, id: key, local } of inputs) {
           const target = syncKind(kind);
           const locked = stored?.[kind]?.[key];
-          const at = await locate({ context, active, session, read }, target, key, locked?.id);
+          const at = await locate(env, target, key, locked?.id, readItem);
           if (at.id !== key) {
             checkTarget(kind, at.id);
             const occupied =

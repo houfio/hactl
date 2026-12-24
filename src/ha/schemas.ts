@@ -128,10 +128,6 @@ const repairIssue = type({
 
 export const repairIssues = type({ issues: repairIssue.array() });
 
-export const entityEntries = type({
-  '[string]': type({ 'aliases?': '(string | null)[]' }).or('null')
-});
-
 export const relatedResult = type({ '[string]': 'string[]' });
 
 export const diagnosticsList = type({

@@ -2,17 +2,11 @@ import { isDeepStrictEqual } from 'node:util';
 import { type } from 'arktype';
 import { configHash, formDiff, type Reference } from '../apply/store.ts';
 import type { Desired, LiveRead, PresentLive } from '../apply/types.ts';
-import {
-  ConflictError,
-  ConfigError,
-  HaCommandError,
-  NotFoundError,
-  UsageError
-} from '../core/errors.ts';
+import { ConflictError, ConfigError, NotFoundError, UsageError } from '../core/errors.ts';
 import { compact, text } from '../core/util.ts';
 import { parseResult, type HaReader } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
-import { entityEntries, type ReadResults } from '../ha/schemas.ts';
+import type { ReadResults } from '../ha/schemas.ts';
 import type { HaSession } from '../ha/websocket.ts';
 import type { FileSync, WriteEnv, WriteMethods } from './kind.ts';
 
@@ -136,17 +130,19 @@ export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
         return [creatable(kind) ? { id } : { id, fields: setFields(kind, row) }];
       });
     }
-    // The list omits aliases.
-    const command = 'config/entity_registry/get_entries';
-    const ids = rows.map((row) => row['entity_id']);
-    const entries: Record<string, RawRecord | null> = parseResult(
-      entityEntries,
-      await session.send(command, { entity_ids: ids }),
-      command
+    const records = await entityRecords(
+      session,
+      rows.map((row) => String(row['entity_id']))
     );
-    return Object.entries(entries).flatMap(([id, row]) =>
-      typeof row?.['id'] === 'string'
-        ? [{ id, stableId: row['id'], fields: setFields(kind, row) }]
+    return records.flatMap((row) =>
+      row
+        ? [
+            {
+              id: String(row['entity_id']),
+              stableId: String(row['id']),
+              fields: setFields(kind, row)
+            }
+          ]
         : []
     );
   },
@@ -210,17 +206,17 @@ const entityExtended = type({
   'disabled_by?': 'string | null',
   'config_entry_id?': 'string | null'
 });
+const entityRecordsById = type({ '[string]': entityExtended.or('null') });
 
-async function getEntityRecord(session: HaSession, id: string): Promise<RawRecord | undefined> {
-  const command = 'config/entity_registry/get';
-  try {
-    return parseResult(entityExtended, await session.send(command, { entity_id: id }), command);
-  } catch (error) {
-    if (error instanceof HaCommandError && error.haCode === 'not_found') {
-      return undefined;
-    }
-    throw error;
-  }
+/** Unlike the registry list, these entries hold aliases. Unknown IDs give undefined. */
+export async function entityRecords(
+  session: HaSession,
+  ids: readonly string[]
+): Promise<(RawRecord | undefined)[]> {
+  const command = 'config/entity_registry/get_entries';
+  const answer = await session.send(command, { entity_ids: ids });
+  const entries = parseResult(entityRecordsById, answer, command);
+  return ids.map((id) => entries[id] ?? undefined);
 }
 
 interface RegistryWrite {
@@ -400,6 +396,15 @@ export function registryEditHelp(kind: RegistryKind) {
   return `Editable fields: ${fieldNames(kind)}. Omitted fields are cleared, just like null for optional fields. ${note}${creatable(kind) ? '' : ' Only user overrides are editable. Omitting disabled may re-enable the item. HA-owned restrictions remain.'}`;
 }
 
+function liveRecord(
+  kind: RegistryKind,
+  record: RawRecord | undefined
+): LiveRead<Record<string, unknown>, RawRecord> {
+  if (record === undefined) return { absent: true };
+  const form = fileForm(kind, record);
+  return { absent: false, form, hash: configHash(form), raw: record };
+}
+
 export const registryWrite = (
   kind: RegistryKind
 ): WriteMethods<Record<string, unknown>, RawRecord, RegistryWrite, Record<string, unknown>> => ({
@@ -418,16 +423,18 @@ export const registryWrite = (
   },
 
   async read({ session, read }, id) {
-    const record =
+    const [record] =
       kind === 'entity'
-        ? await getEntityRecord(session, id)
-        : (await listOf(read, kind)).find((item) => item[idField(kind)] === id);
-    if (record === undefined) {
-      return { absent: true };
-    }
-    const form = fileForm(kind, record);
-    return { absent: false, form, hash: configHash(form), raw: record };
+        ? await entityRecords(session, [id])
+        : (await listOf(read, kind)).filter((item) => item[idField(kind)] === id);
+    return liveRecord(kind, record);
   },
+
+  ...(kind === 'entity' && {
+    async readMany({ session }, ids) {
+      return (await entityRecords(session, ids)).map((record) => liveRecord(kind, record));
+    }
+  }),
 
   async prepare(id, input, live) {
     return prepareRegistry(kind, id, input, live);

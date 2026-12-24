@@ -251,7 +251,9 @@ async function expiringSync(moment: 'read' | 'write' | 'verify') {
   env.fetch.respond = async (request) => {
     if (!request.url.includes('/api/')) return respond(request);
     const bearer = new Headers(request.init?.headers).get('authorization');
-    if (bearer !== `Bearer ${env.ha.token}`) return jsonResponse({}, 401);
+    // Reads run in parallel, so some still carry the token that was valid when they started.
+    const accepted = moment === 'read' ? [old, env.ha.token] : [env.ha.token];
+    if (!accepted.some((token) => bearer === `Bearer ${token}`)) return jsonResponse({}, 401);
     const response = await respond(request);
     const write = request.init?.method === 'POST';
     const written = env.fetch.requests.some((r) => r.init?.method === 'POST');
@@ -307,12 +309,17 @@ for (const [moment, failedAt, locked] of [
 
 test('sync pull renews between items and redacts the old and the new token', async () => {
   const { home, store, old, sent, lockPath, sync } = await expiringSync('read');
+  // More than are read at once, so the last ones start after the login expired.
+  const ids = [...'abcdefghijkl'];
   const hash = '0'.repeat(64);
   await writeFile(
     lockPath,
-    JSON.stringify({ version: 1, items: { script: { a: { hash }, b: { hash } } } })
+    JSON.stringify({
+      version: 1,
+      items: { script: Object.fromEntries(ids.map((id) => [id, { hash }])) }
+    })
   );
-  for (const id of ['a', 'b'])
+  for (const id of ids)
     store.configs.set(
       `script:${id}`,
       saveAsHa('script', id, { alias: `${old} new-access`, sequence: [] })
@@ -320,7 +327,7 @@ test('sync pull renews between items and redacts the old and the new token', asy
   const result = await sync('pull');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(sent('/auth/token').length, 1);
-  const pulled = await readFile(join(home, 'scripts', 'b.yaml'), 'utf8');
+  const pulled = await readFile(join(home, 'scripts', 'l.yaml'), 'utf8');
   assert.match(pulled, /alias: REDACTED REDACTED/);
 });
 

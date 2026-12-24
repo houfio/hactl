@@ -1,16 +1,16 @@
 import type { ReferenceRule } from '../apply/store.ts';
 import { filterSearch, searchFlag, filterFlag, type ListFlags } from '../core/list.ts';
-import { byId, compact, flag } from '../core/util.ts';
-import { parseResult } from '../ha/http.ts';
-import {
-  entityEntries,
-  type deviceRegistry,
-  type entityRegistry,
-  type states
-} from '../ha/schemas.ts';
+import { byId, compact, flag, strings } from '../core/util.ts';
+import type { deviceRegistry, entityRegistry, states } from '../ha/schemas.ts';
 import { areaTexts } from './area.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
-import { checkRegistryFilter, registryEditHelp, registrySync, registryWrite } from './registry.ts';
+import {
+  checkRegistryFilter,
+  entityRecords,
+  registryEditHelp,
+  registrySync,
+  registryWrite
+} from './registry.ts';
 import { templateEvidence } from './template-evidence.ts';
 
 interface Entity {
@@ -134,21 +134,8 @@ async function listEntities(
   ]);
   let aliases: ReadonlyMap<string, readonly string[]> | undefined;
   if (id !== undefined) {
-    const command = 'config/entity_registry/get_entries';
-    const details = parseResult(
-      entityEntries,
-      await env.session.send(command, { entity_ids: [id] }),
-      command
-    );
-    const entry = details[id];
-    aliases = new Map([
-      [
-        id,
-        entry === null || entry === undefined
-          ? []
-          : (entry.aliases ?? []).filter((alias): alias is string => alias !== null)
-      ]
-    ]);
+    const [entry] = await entityRecords(env.session, [id]);
+    aliases = new Map([[id, strings(entry?.['aliases'])]]);
   }
   checkRegistryFilter('device', flags.device, deviceRegistry);
   checkRegistryFilter('area', flags.area, areas);

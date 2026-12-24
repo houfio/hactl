@@ -6,6 +6,7 @@ import { ConfigError } from '../core/errors.ts';
 import { isSyncKind, syncKind, syncKinds, type Syncable, type SyncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { isNotFound } from '../local/json-file.ts';
+import type { ItemReader } from './ahead.ts';
 import { scanWorkspace, validId } from './workspace.ts';
 
 const lockName = 'hactl-lock.json';
@@ -135,9 +136,10 @@ export async function locate(
   env: WriteEnv,
   kind: Syncable,
   id: string,
-  stableId: string | undefined
+  stableId: string | undefined,
+  read: ItemReader = (target, item) => target.write.read(env, item)
 ): Promise<{ id: string; live: LiveRead }> {
-  const live = await kind.write.read(env, id);
+  const live = await read(kind, id);
   const tracking = kind.sync.tracking;
   if (
     tracking === undefined ||
@@ -148,7 +150,7 @@ export async function locate(
   }
   const moved = await tracking.currentId(env, stableId);
   if (moved !== undefined && moved !== id) {
-    return { id: moved, live: await kind.write.read(env, moved) };
+    return { id: moved, live: await read(kind, moved) };
   }
   return { id, live };
 }
