@@ -63,7 +63,7 @@ At any step hactl SHALL distinguish creation from options completion by verified
 - **THEN** return `updated` with the original entry ID for inspection via `get integration`
 
 ### Requirement: Failure and cancellation
-`flow abort <ref>` SHALL cancel the named pending interaction and return `{ id, type: "aborted" }`. Malformed references or input fail `usage_error` offline; expired references fail `not_found`. Rejected fields from HTTP 400 or a form with errors SHALL fail `config_invalid` with empty stdout, useful field errors and the resumable reference on stderr. Never retry a mutation automatically. Starting, showing and submitting SHALL wait up to 2 minutes for HA to answer each step, because HA cancels a step when the connection closes. Flow help SHALL say so.
+`flow abort <ref>` SHALL cancel the named pending interaction and return `{ id, type: "aborted" }`. Malformed references or input fail `usage_error` offline; expired references fail `not_found`. Rejected fields from HTTP 400 or a form with errors SHALL fail `config_invalid` with empty stdout, useful field errors and the resumable reference on stderr. Never retry a mutation automatically.
 
 #### Scenario: Correct input
 - **WHEN** HA returns a form requiring an upper or lower bound
@@ -72,6 +72,9 @@ At any step hactl SHALL distinguish creation from options completion by verified
 #### Scenario: Lost completion
 - **WHEN** a submitted create might have succeeded but its reply was lost
 - **THEN** report `ha_error` with uncertainty and direct the caller to inspect `get integration` or `get helper` before starting again
+
+### Requirement: Time for approval on a device
+Starting, showing and submitting SHALL wait up to 2 minutes for HA to answer each step, because HA cancels a step when the connection closes. Flow help SHALL say so.
 
 #### Scenario: Approval on a device
 - **WHEN** a submitted step waits for someone to accept a prompt on the device

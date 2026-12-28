@@ -475,7 +475,7 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **THEN** the result has `restartRequired: true` and HA is not restarted
 
 ### Requirement: Sync help
-`hactl sync --help` SHALL explain lock hashes, push and pull conflicts or skips, recovery with `sync pull`, `git diff` or `--force`, and recommend `sync push --dry-run` and a committed project `.hactl.json` for context and optional workspace selection. Sync and context help SHALL explain both project settings without relying on external documentation. Sync help SHALL say that device files only apply to the instance they came from, that device IDs can change when an integration is added again, and what push and pull then do.
+`hactl sync --help` SHALL explain lock hashes, push and pull conflicts or skips, recovery with `sync pull`, `git diff` or `--force`, and recommend `sync push --dry-run` and a committed project `.hactl.json` for context and optional workspace selection. Sync and context help SHALL explain both project settings without relying on external documentation.
 
 #### Scenario: Help explains conflicts
 - **WHEN** running `hactl sync --help`
@@ -485,13 +485,15 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **WHEN** reading sync, context and project selection help offline
 - **THEN** users can find a `{"workspace":"ha"}` example, nearest-file precedence, safe relative paths, omission versus `.`, first pull and preview, workspace-relative results, lock location and how to change context without replacing the workspace
 
-### Requirement: Status scope
-Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout. When the context has no SSH target, items of kinds that need SSH SHALL be listed as `{ kind, id, status: "unchecked", reason: "ssh_not_configured" }` in their usual place, without `--all`, while other kinds are compared. Selecting such a kind explicitly SHALL fail `ssh_not_configured`.
+### Requirement: Device file help
+Sync help SHALL say that device files only apply to the instance they came from, that device IDs can change when an integration is added again, and what push and pull then do.
 
-#### Scenario: Workspace with packages but no SSH
-- **GIVEN** a workspace with a package and a changed script, and a context without SSH
-- **WHEN** running `sync status`
-- **THEN** it reports the script's status and lists the package as `unchecked`, while `sync status package` fails `ssh_not_configured`
+#### Scenario: Device added again
+- **WHEN** running `hactl sync --help`
+- **THEN** it says that push fails with `conflict` while a locked device is gone, and that a plain pull removes its unedited file
+
+### Requirement: Status scope
+Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout.
 
 #### Scenario: First push
 - **GIVEN** a valid workspace file but no lock
@@ -506,6 +508,14 @@ Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare
 #### Scenario: Failed remote read
 - **WHEN** HA rejects the request for the last selected item
 - **THEN** the command propagates the error, not a deletion or a partial list
+
+### Requirement: Status without SSH
+When the context has no SSH target, `sync status` SHALL list items of kinds that need SSH as `{ kind, id, status: "unchecked", reason: "ssh_not_configured" }` in their usual place, without `--all`, while other kinds are compared. Selecting such a kind explicitly SHALL fail `ssh_not_configured`.
+
+#### Scenario: Workspace with packages but no SSH
+- **GIVEN** a workspace with a package and a changed script, and a context without SSH
+- **WHEN** running `sync status`
+- **THEN** it reports the script's status and lists the package as `unchecked`, while `sync status package` fails `ssh_not_configured`
 
 ### Requirement: Status classification
 Each ordinary status row SHALL contain `{ kind, id, status }`. Compare file forms to v1: exact package bytes, component manifests, otherwise canonical JSON. Report observed state, not permission to perform an operation. Unlocked files SHALL report `local_added` if absent remotely, `untracked_match` if identical, or `takeover` if different. Locked items follow the cases below, with tracked renames taking precedence.

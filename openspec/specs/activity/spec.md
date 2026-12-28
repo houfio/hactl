@@ -39,7 +39,7 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Read entity state history
-`hactl history <entity-id>...` SHALL read HA's recorded history without SSH or an admin token, rejecting unknown ids with `not_found` before querying it. It SHALL print a JSON array of `{ id, changes: [{ time, state, attributes? }] }` (ISO 8601 UTC `time`, oldest first), with only significant changes and no attributes by default. `--all-changes` adds attribute-only changes, `--attributes` adds each change's attributes, and `--limit <n>` keeps the newest `n` per entity. A change recorded without a state SHALL be printed with `state: null`.
+`hactl history <entity-id>...` SHALL read HA's recorded history without SSH or an admin token, rejecting unknown ids with `not_found` before querying it. It SHALL print a JSON array of `{ id, changes: [{ time, state, attributes? }] }` (ISO 8601 UTC `time`, oldest first), with only significant changes and no attributes by default. `--all-changes` adds attribute-only changes, `--attributes` adds each change's attributes, and `--limit <n>` keeps the newest `n` per entity.
 
 #### Scenario: Compact default history
 - **GIVEN** `sensor.kitchen_temp` has 20 recorded changes in the last hour
@@ -53,6 +53,9 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 #### Scenario: Include attributes
 - **WHEN** running `hactl history sensor.kitchen_temp --attributes --limit 5`
 - **THEN** it prints at most 5 state entries including attributes
+
+### Requirement: Changes without a state
+`hactl history` SHALL print a change that HA recorded without a state with `state: null`.
 
 #### Scenario: Change without a state
 - **GIVEN** one of an entity's recorded changes has no state
