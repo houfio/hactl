@@ -28,4 +28,4 @@ None.
 
 ## Impact
 
-Changes the registry kinds, pull and `get --config`. The lock format does not change. Items that their integration disabled or hid, and areas with one of the sensors, show as changed in Home Assistant until the next pull. Push refuses them with `conflict` until then. Other items stay clean and their files are not rewritten.
+Builds on `simplify-sync-model`, which has to be done first. Changes the registry kinds, pull and `get --config`. The lock format does not change. Items that their integration disabled or hid, and areas with one of the sensors, show as changed in Home Assistant until the next pull, and push skips them until then. Other items stay clean and their files are not rewritten.

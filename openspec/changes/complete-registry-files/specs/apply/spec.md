@@ -44,7 +44,7 @@ An item that is off only because its device or config entry is disabled SHALL co
 - **THEN** report `noop` and send nothing to HA
 
 ### Requirement: Restart after enabling
-When HA says that enabling an item needs a restart, the apply result SHALL have `restartRequired: true`. Help SHALL say that HA otherwise reloads the integration about 30 seconds later, that the entity has no state before that, and that the reload briefly affects the integration's other entities.
+When HA says that enabling an item needs a restart, the apply result and the push row SHALL have `restartRequired: true`. Help SHALL say that HA otherwise reloads the integration about 30 seconds later, that the entity has no state before that, and that the reload briefly affects the integration's other entities.
 
 #### Scenario: Integration that cannot reload
 - **WHEN** enabling an entity whose integration cannot be reloaded

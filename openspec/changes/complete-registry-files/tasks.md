@@ -15,7 +15,7 @@
 ## 3. Write complete documents
 
 - [ ] 3.1 Add the export hook and use it for `get --config` and pull. Test every registry kind, the field order, applying an export unchanged, creating from a document with unset fields, and that other kinds export as before.
-- [ ] 3.2 Keep existing workspaces valid. Test that a short file and its lock stay `clean` and untouched, that a complete file gives the same lock hash, and that items with a setting that was not managed before report `remote_modified`, are refused by push and updated by pull.
+- [ ] 3.2 Keep existing workspaces valid. Test that a short file and its lock report no change and stay untouched, that a complete file gives the same lock hash, and that items with a setting that was not managed before report a change in HA, are skipped by push and updated by pull.
 - [ ] 3.3 Explain complete files and flag values in pull help. Verify with the help tests.
 
 ## 4. Integration checks
