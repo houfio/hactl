@@ -43,7 +43,7 @@ Expected failures SHALL use stable codes: `usage_error`, `config_error`, `contex
 - **AND** the hint directs the user to check `hactl context list` before choosing a writable context
 
 ### Requirement: Command effects
-`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `flow available` and `sync status` SHALL only read HA. Except for authentication, `context`, `upgrade`, `sync pull` and `sync forget` change only local state. `call`, `restart`, `apply`, `delete`, `init packages`, other `flow` commands and `sync push` can change HA. Dry runs SHALL only read. Root help SHALL classify effects and note `call` includes data-only services.
+`get`, `overview`, `search`, `related`, `logs`, `history`, `logbook`, `traces`, `watch`, `template`, `check`, `flow available` and `sync status` SHALL only read HA. Except for authentication, `context`, `download`, `upgrade`, `sync pull` and `sync forget` change only local state. `call`, `restart`, `apply`, `delete`, `init packages`, other `flow` commands and `sync push` can change HA. Dry runs SHALL only read. Root help SHALL classify effects and note `call` includes data-only services.
 
 #### Scenario: Dry-run never writes
 - **WHEN** a mutating command is run with `--dry-run`
@@ -56,6 +56,10 @@ Expected failures SHALL use stable codes: `usage_error`, `config_error`, `contex
 #### Scenario: Understand the scope of protection
 - **WHEN** running `hactl context --help`
 - **THEN** it explains that read-only mode blocks instance changes through hactl but does not restrict credentials, local profile edits or other contexts
+
+#### Scenario: Download through a read-only context
+- **WHEN** running `hactl download` with a `read-only` context
+- **THEN** it saves the file, as only this machine changes
 
 ### Requirement: Input validation
 Malformed arguments, flags and flag combinations SHALL fail with `usage_error` before opening any connection or SSH session. The count flags (`--limit`, `--lines` and `watch --count`) SHALL accept only decimal digits forming an integer from 1 through `Number.MAX_SAFE_INTEGER`. A flag SHALL be accepted at most once unless documented as repeatable. Boolean switches SHALL take no value and only explicitly supported negative forms such as `context set --no-ssh` SHALL be accepted.
