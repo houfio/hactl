@@ -197,7 +197,10 @@ Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
 "entityCategory" are the registry values, not state attributes. "area" is
 the entity's own area or
 its device's. "areaFrom" says which. When known, "configEntry" on detail is the
-entry ID for hactl get integration <entry-id> or hactl related integration <entry-id>.`,
+entry ID for hactl get integration <entry-id> or hactl related integration <entry-id>.
+
+To see what a camera, image or other entity with a picture shows, use
+hactl download <entity-id> --output <file>.`,
     examples: [
       `hactl get entity --domain light --area kitchen`,
       `hactl get entity --state unavailable`,

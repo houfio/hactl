@@ -5,6 +5,7 @@ import { addCallCommand } from '../commands/call.ts';
 import { addCheckCommand } from '../commands/check.ts';
 import { addContextCommand } from '../commands/context/index.ts';
 import { addDeleteCommand } from '../commands/delete.ts';
+import { addDownloadCommand } from '../commands/download.ts';
 import { addFlowCommand } from '../commands/flow.ts';
 import { addGetCommand } from '../commands/get.ts';
 import { addHistoryCommand } from '../commands/history.ts';
@@ -107,6 +108,7 @@ export function app(ctx: HactlContext) {
     .configureHelp({ helpWidth: 80 });
   root.commandsGroup(workflow.local);
   addContextCommand(root, ctx);
+  addDownloadCommand(root, ctx);
   addUpgradeCommand(root, ctx);
   root.commandsGroup(workflow.explore);
   addOverviewCommand(root, ctx);

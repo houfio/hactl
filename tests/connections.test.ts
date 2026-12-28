@@ -134,6 +134,29 @@ test('silent Recorder requests time out rather than reporting a lost connection'
   );
 });
 
+test('media commands get a minute to answer, other commands keep ten seconds', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fail = async (command: string, ms: number): Promise<unknown> => {
+    const ha = new FakeHa();
+    const session = await openHa((url, events) => {
+      const socket = ha.connect(url, events);
+      return { ...socket, send: (data) => void (data.includes(command) || socket.send(data)) };
+    }, active());
+    let error: unknown;
+    const sent = session.send(command).catch((reason: unknown) => (error = reason));
+    t.mock.timers.tick(ms - 1);
+    await Promise.resolve();
+    assert.equal(error, undefined, command);
+    t.mock.timers.tick(1);
+    await sent;
+    return error;
+  };
+  for (const command of ['media_source/browse_media', 'media_source/resolve_media'])
+    // eslint-disable-next-line no-await-in-loop -- The commands share one mocked clock.
+    assert.ok((await fail(command, 60_000)) instanceof TimeoutError);
+  assert.ok((await fail('get_states', 10_000)) instanceof UnreachableError);
+});
+
 test('an unanswered homeassistant.restart call times out naming `hactl restart`', async () => {
   const ha = new FakeHa();
   const connect: typeof ha.connect = (url, events) => {

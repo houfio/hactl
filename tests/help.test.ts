@@ -270,6 +270,19 @@ test('help explains the choices between related workflows', async () => {
   assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
   assert.match(await read('get', 'integration'), /reload_config_entry.*entry_id/);
   assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
+  assert.match(
+    await read('get', 'media'),
+    /expandable.*playable.*hactl download <id>.*can be wrong.*only offer a stream/
+  );
+  assert.match(await read('get', 'entity'), /hactl download <entity-id>/);
+  const saving = await read('download');
+  assert.match(saving, /private spaces/);
+  assert.match(
+    saving,
+    /placeholder without an error.*does not judge.*recording from hactl get media/
+  );
+  assert.match(saving, /camera\.snapshot.*media-source:\/\/media_source\/local\/door\.jpg/);
+  assert.match(saving, /never replaced.*incomplete until.*without your HA token/);
   assert.match(await read('search'), /default 20/);
   assert.match(await read('search'), /--workspace instead of --references/);
   assert.match(await read('apply', 'entity'), /Omitted fields are cleared.*get entity .*--config/);
@@ -303,7 +316,7 @@ test('short root help points to the complete offline error reference', async () 
     ['Explore (read only)', ['overview', 'search', 'sync status']],
     ['Troubleshoot (read only)', ['watch']],
     ['Change Home Assistant', ['call', 'restart', 'apply', 'delete', 'sync push']],
-    ['Manage locally', ['context', 'sync pull', 'sync forget']]
+    ['Manage locally', ['context', 'download', 'sync pull', 'sync forget']]
   ] as const) {
     const group = groups.find((block) => block.startsWith(label)) ?? '';
     for (const command of commands)

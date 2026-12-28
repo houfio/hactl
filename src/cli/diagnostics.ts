@@ -27,7 +27,8 @@ export const errorMeanings: Readonly<Record<ErrorCode | 'internal_error', string
   not_found: 'A named thing, such as an entity, service or stored run, does not exist',
   not_a_binary: '`hactl upgrade` was run from npm or source, not from a release binary',
   upgrade_not_writable: '`hactl upgrade` cannot stage or replace the binary',
-  download_failed: 'The binary could not be downloaded or failed its digest or version check',
+  download_failed:
+    'A file could not be downloaded or did not pass its checks, such as a stream, a web page or a binary with a wrong digest',
   conflict:
     'A guard refused an operation, such as a stale --if-hash, an existing YAML definition, an unreloadable entry or a sync conflict. `sync push` checks conflicts before writing, but a conflict raised during the writes can still follow earlier operations',
   internal_error: 'An unexpected error occurred. The hint links to the issue tracker'

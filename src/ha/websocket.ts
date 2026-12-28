@@ -13,8 +13,13 @@ import type { Connect, Socket } from './socket.ts';
 
 const message = type({ type: 'string' });
 
+// Integrations can ask a recorder or cloud service before they answer these.
+const slowCommands = new Set(['media_source/browse_media', 'media_source/resolve_media']);
+const slowTimeoutMs = 60_000;
+
 // A reply to one of these may legitimately take a while, so silence is a timeout, not a lost connection.
 const timedCommands = new Set([
+  ...slowCommands,
   'recorder/get_statistics_metadata',
   'recorder/statistics_during_period',
   'render_template',
@@ -116,11 +121,11 @@ export async function openHa(
       pending.forEach((request) => request.reject(error));
       pending.clear();
     };
-    const timeout = (onTimeout: () => void) => {
+    const timeout = (onTimeout: () => void, ms = timeoutMs) => {
       const timer = setTimeout(() => {
         timers.delete(timer);
         onTimeout();
-      }, timeoutMs);
+      }, ms);
       timers.add(timer);
       return timer;
     };
@@ -146,8 +151,9 @@ export async function openHa(
           return;
         }
         const id = nextId++;
+        const limitMs = slowCommands.has(command) ? slowTimeoutMs : timeoutMs;
         const timer = timeout(() => {
-          const reason = `no answer to ${command} within ${timeoutMs / 1000} seconds`;
+          const reason = `no answer to ${command} within ${limitMs / 1000} seconds`;
           // HA answers a call only when the service is done, so silence is not a lost connection.
           if (command === 'call_service') {
             const restarting =
@@ -167,7 +173,7 @@ export async function openHa(
                 : unreachable(reason)
             );
           }
-        });
+        }, limitMs);
         pending.set(id, {
           command,
           resolve: (result) => {

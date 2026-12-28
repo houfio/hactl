@@ -128,6 +128,20 @@ const repairIssue = type({
 
 export const repairIssues = type({ issues: repairIssue.array() });
 
+const mediaItem = type({
+  media_content_id: 'string',
+  'title?': nullableText,
+  'media_class?': nullableText,
+  'can_play?': 'boolean',
+  'can_expand?': 'boolean',
+  'thumbnail?': nullableText
+});
+export const mediaFolder = mediaItem.and({
+  'children?': mediaItem.array().or('null'),
+  'not_shown?': 'number'
+});
+export const resolvedMedia = type({ url: 'string', mime_type: 'string' });
+
 export const relatedResult = type({ '[string]': 'string[]' });
 
 export const diagnosticsList = type({

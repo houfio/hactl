@@ -12,6 +12,7 @@ import { helper } from './helper.ts';
 import { integration } from './integration.ts';
 import { canApply, type Applicable, type Kind, type KindSync, type Writable } from './kind.ts';
 import { label } from './label.ts';
+import { media } from './media.ts';
 import { packageKind } from './package.ts';
 import { repair } from './repair.ts';
 import { service } from './service.ts';
@@ -33,6 +34,7 @@ const definitions = [
   dashboard,
   statistic,
   energy,
+  media,
   component,
   packageKind,
   helper

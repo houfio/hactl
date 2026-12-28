@@ -123,22 +123,10 @@ export async function getJson(
       return result;
     }
   }
-  if (response.status === 401) {
-    // A 401 on a later request while /api/config accepts the token is an admin refusal.
-    if (path !== '/api/config' && (await tokenAccepted(fetchFn, active))) {
-      throw new AdminRequiredError(`${method} ${path} needs an admin token`, adminHint(active));
-    }
-    throw new UnauthorizedError(
-      `the token for context "${context.name}" was rejected (HTTP 401)`,
-      unauthorizedHint(active)
-    );
-  }
   if (!response.ok) {
-    throw request.onError !== undefined
+    throw response.status !== 401 && request.onError !== undefined
       ? await request.onError(response)
-      : new HaError(
-          `${method} ${path} returned HTTP ${response.status}${await refusalMessage(response)}`
-        );
+      : await refusedError(fetchFn, active, response, `${method} ${path}`);
   }
   let text: string;
   try {
@@ -151,6 +139,26 @@ export async function getJson(
   } catch {
     throw request.onMissingReply?.() ?? notHa(context, path);
   }
+}
+
+/** The error for a response HA refused; `request` names what was asked. */
+export async function refusedError(
+  fetchFn: typeof fetch,
+  active: ActiveContext,
+  response: Response,
+  request: string
+): Promise<Error> {
+  if (response.status !== 401)
+    return new HaError(
+      `${request} returned HTTP ${response.status}${await refusalMessage(response)}`
+    );
+  // A 401 on a later request while /api/config accepts the token is an admin refusal.
+  if (request !== 'GET /api/config' && (await tokenAccepted(fetchFn, active)))
+    return new AdminRequiredError(`${request} needs an admin token`, adminHint(active));
+  return new UnauthorizedError(
+    `the token for context "${active.context.name}" was rejected (HTTP 401)`,
+    unauthorizedHint(active)
+  );
 }
 
 /** HA explains refusals in a JSON `message`; a body without one, or unreadable, adds nothing. */

@@ -17,8 +17,8 @@ export function addGetCommand(parent: Command, ctx: HactlContext) {
         examples: ['hactl get entity --limit 5', 'hactl get automation --help'],
         index: capabilityTable,
         details: `Singletons take no ID and return one object. For collections:
-Without an ID: JSON summaries sorted by id, or by entity for automations,
-scripts and scenes. Use --limit for a shorter list or --count for a total.
+Without an ID: JSON summaries sorted by id, by entity for automations, scripts
+and scenes, or in HA's order for media. Use --limit for a shorter list or --count for a total.
 Where available, --search matches all words across fields, ignoring case.
 It combines with filters before counting or limiting. For ranked hits across
 collections, use hactl search.
