@@ -475,7 +475,7 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **THEN** the result has `restartRequired: true` and HA is not restarted
 
 ### Requirement: Sync help
-`hactl sync --help` SHALL explain lock hashes, push and pull conflicts or skips, recovery with `sync pull`, `git diff` or `--force`, and recommend `sync push --dry-run` and a committed project `.hactl.json` for context and optional workspace selection. Sync and context help SHALL explain both project settings without relying on external documentation.
+`hactl sync --help` SHALL explain lock hashes, push and pull conflicts or skips, recovery with `sync pull`, `git diff` or `--force`, and recommend `sync push --dry-run` and a committed project `.hactl.json` for context and optional workspace selection. Sync and context help SHALL explain both project settings without relying on external documentation. Sync help SHALL say that device files only apply to the instance they came from, that device IDs can change when an integration is added again, and what push and pull then do.
 
 #### Scenario: Help explains conflicts
 - **WHEN** running `hactl sync --help`

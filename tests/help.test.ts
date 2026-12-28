@@ -274,6 +274,7 @@ test('help explains the choices between related workflows', async () => {
   assert.match(await read('apply', 'entity'), /Omitted fields are cleared.*get entity .*--config/);
   assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
   assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);
+  assert.match(await read('sync'), /device ID.*one HA instance.*sync pull.*removes its file/);
   const device = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
   assert.match(device.stderr, /requires --file/);
   assert.doesNotMatch(device.stderr, /--delete/);

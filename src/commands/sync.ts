@@ -46,6 +46,8 @@ Start with hactl sync pull <kind> <id>... (preview with --dry-run). Only a targe
 Forget reports workspace-relative paths. For scripts/evening.yaml in workspace ha, use --file ha/scripts/evening.yaml from the project root. Explicit --file and --dir paths stay relative to the caller.`;
 const lock = `hactl-lock.json (version 1) maps kind and ID under items to the last pulled or pushed hash (sha256 of file form). Entities also record the internal registry id to follow renames. Start with hactl sync pull <kind> <id>. Without a lock, untargeted pull and push without files fail with config_error.`;
 
+const devices = `Device files are named after the device ID, which belongs to one HA instance. They do not apply to another instance, and an integration that is removed and added again can give its devices new IDs. While a locked device is gone, push fails with conflict. A plain hactl sync pull then removes its file unless you edited it, so copy settings you want to keep first.`;
+
 export function addSyncCommand(parent: Command, ctx: HactlContext) {
   const group = parent
     .command('sync')
@@ -69,6 +71,8 @@ ${workspace}
 ${ownership}
 
 ${lock}
+
+${devices}
 
 Pull skips local edits, or reports conflict for a targeted pull. Push refuses conflicting remote edits. Move edited items outside the workspace, run hactl sync pull and review git diff. --force can overwrite changes; it cannot push through an entity rename.
 
