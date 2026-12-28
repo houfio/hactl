@@ -15,7 +15,7 @@
 ## 3. Download command
 
 - [ ] 3.1 Add `hactl download` with `--output` and `--timeout` for cameras, image entities, other entity pictures and media items. Test each source, a missing entity, an entity without a picture, a resolved file that gives 404 and a `read-only` context.
-- [ ] 3.2 Add `--thumbnail` and `--folder`. Test a preview on the item, a preview only in the listing, no preview, invalid combinations offline and that the item is never resolved.
+- [ ] 3.2 Add `--thumbnail`. Test a preview on the item, an item without one, an item HA cannot browse, an entity ID offline and that the item is never resolved.
 - [ ] 3.3 Write the command help, list `download` in the root help as a local change, widen the `download_failed` description and point `get entity` help to it. Verify with the help and `--errors` tests, including the placeholder and privacy warnings.
 
 ## 4. Integration checks

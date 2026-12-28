@@ -37,17 +37,17 @@ For a camera, download SHALL save the still HA returns now, and for an image ent
 - **THEN** it fails with `not_found` naming the missing picture, not a missing entity
 
 ### Requirement: Thumbnails
-`--thumbnail` SHALL save the preview HA gives for a media item instead of the item. `--folder <id>` SHALL look the preview up in that folder's listing, for integrations that only give it there, and requires `--thumbnail`. Both SHALL fail with `usage_error` before connecting for an entity ID. An item without a preview SHALL fail with `not_found`, with a hint naming `--folder` when it was not used.
+`--thumbnail` SHALL save the preview HA gives for a media item instead of the item. It SHALL NOT request the item itself. With an entity ID it SHALL fail with `usage_error` before connecting. When HA gives no preview for the item, including when it cannot be browsed, the command SHALL fail with `not_found` saying that no preview is available.
 
 #### Scenario: Preview of a recording
 - **GIVEN** a recording has a preview
 - **WHEN** downloading it with `--thumbnail`
 - **THEN** it saves the preview and reports its own `contentType`, not that of the recording
 
-#### Scenario: Preview only in the listing
-- **GIVEN** an integration offers recordings only as a stream and previews only in the folder listing
-- **WHEN** downloading a recording with `--thumbnail --folder` and the ID of that folder
-- **THEN** it saves the preview without starting the stream
+#### Scenario: No preview for the item
+- **GIVEN** HA only shows a recording's preview in its folder, not for the recording itself
+- **WHEN** downloading the recording with `--thumbnail`
+- **THEN** it fails with `not_found` without starting the recording's stream
 
 ### Requirement: Never replace or half-write files
 Download SHALL require `--output`, relative to the caller's directory. An existing path SHALL fail with `conflict` and a missing parent folder with `usage_error`, both before connecting. It SHALL never overwrite a file that appears later. A failed or interrupted download SHALL leave no file. Files SHALL be readable by the current user only.

@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Browse media
-`hactl get media` SHALL list the instance's media sources, and `hactl get media <id>` SHALL print one folder as an object with its `children`. Both SHALL keep HA's order. Items SHALL have `id` and `title`, `type` as HA labels it, and `playable`, `expandable` and `thumbnail` only when true. A folder SHALL add `notShown` when HA hides items. No SSH or admin token is required.
+`hactl get media` SHALL list the instance's media sources, and `hactl get media <id>` SHALL print one folder as an object with its `children`. Both SHALL keep HA's order. Items SHALL have `id` and `title`, `type` as HA labels it, and `playable` and `expandable` only when true. A folder SHALL add `notShown` when HA hides items. No SSH or admin token is required.
 
 #### Scenario: Find a recording
 - **GIVEN** an integration offers a folder with recordings
