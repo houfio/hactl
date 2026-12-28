@@ -39,7 +39,7 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 - **THEN** it fails with `usage_error` and opens no connection
 
 ### Requirement: Read entity state history
-`hactl history <entity-id>...` SHALL read HA's recorded history without SSH or an admin token, rejecting unknown ids with `not_found` before querying it. It SHALL print a JSON array of `{ id, changes: [{ time, state, attributes? }] }` (ISO 8601 UTC `time`, oldest first), with only significant changes and no attributes by default. `--all-changes` adds attribute-only changes, `--attributes` adds each change's attributes, and `--limit <n>` keeps the newest `n` per entity.
+`hactl history <entity-id>...` SHALL read HA's recorded history without SSH or an admin token, rejecting unknown ids with `not_found` before querying it. It SHALL print a JSON array of `{ id, changes: [{ time, state, attributes? }] }` (ISO 8601 UTC `time`, oldest first), with only significant changes and no attributes by default. `--all-changes` adds attribute-only changes, `--attributes` adds each change's attributes, and `--limit <n>` keeps the newest `n` per entity. A change recorded without a state SHALL be printed with `state: null`.
 
 #### Scenario: Compact default history
 - **GIVEN** `sensor.kitchen_temp` has 20 recorded changes in the last hour
@@ -53,6 +53,11 @@ Inspect recorded state changes, logbook events and execution traces, correlate a
 #### Scenario: Include attributes
 - **WHEN** running `hactl history sensor.kitchen_temp --attributes --limit 5`
 - **THEN** it prints at most 5 state entries including attributes
+
+#### Scenario: Change without a state
+- **GIVEN** one of an entity's recorded changes has no state
+- **WHEN** running `hactl history` for that entity
+- **THEN** it prints that change with `state: null` between the others and exits with code 0
 
 ### Requirement: Print logbook entries
 `hactl logbook` SHALL print the logbook entries of the time window as a JSON array, oldest first, each with an ISO 8601 UTC `time` and the fields HA gives (`name`, `message`, `entity`, `state`, `context` and others), plus `cause` when HA names what caused it, with services as `<domain>.<service>`. `--limit <n>` SHALL keep the newest `n`. It SHALL NOT need an admin token or change the instance; help SHALL point to `hactl history` for sensors with a unit.

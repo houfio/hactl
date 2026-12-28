@@ -53,6 +53,29 @@ test('calendar windows share HA civil dates across recorder commands and reject 
   assert.ok(ha.sent.every((m) => m['type'] === 'get_config' || m['type'] === 'auth'));
 });
 
+test('a change recorded without a state is printed as null, not dropped or refused', async () => {
+  const { history, ha } = await setup();
+  ha.results['history/history_during_period'] = {
+    'sensor.hall_temp': [
+      { s: '21.0', lu: 1_767_260_000 },
+      { s: null, lu: 1_767_260_500 },
+      { s: '21.9', lu: 1_767_261_000 }
+    ]
+  };
+  const result = await history('sensor.hall_temp');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(result.json(), [
+    {
+      id: 'sensor.hall_temp',
+      changes: [
+        { time: '2026-01-01T09:33:20.000Z', state: '21.0' },
+        { time: '2026-01-01T09:41:40.000Z', state: null },
+        { time: '2026-01-01T09:50:00.000Z', state: '21.9' }
+      ]
+    }
+  ]);
+});
+
 test('history sends compact defaults and prints changes oldest first', async () => {
   const { history, ha } = await setup();
   ha.results['history/history_during_period'] = {

@@ -26,7 +26,8 @@ export function addHistoryCommand(parent: Command, ctx: HactlContext) {
         ],
         details: `Without --period or --summary, prints a JSON array with one object per entity Home Assistant returns: an entity
 "id" and a "changes" array, oldest first. Each change has "time" (ISO 8601 UTC)
-and "state", plus "attributes" when requested and returned. An entity can be
+and "state", plus "attributes" when requested and returned. "state" is null if
+Home Assistant recorded the change without one. An entity can be
 absent even if its ID exists. No entities gives []. This covers continuous
 sensors (ones with a unit of measurement) that \`hactl logbook\` omits.
 

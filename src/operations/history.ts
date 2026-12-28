@@ -10,7 +10,7 @@ import { readRecorder, resolveWindow, type RecorderFlags } from './recorder.ts';
 
 // history/history_during_period always answers with the compressed state keys.
 const historyChange = type({
-  s: 'string',
+  s: 'string | null',
   lu: 'number',
   'a?': 'unknown',
   'lc?': 'number'
@@ -235,13 +235,11 @@ export async function history(deps: HistoryEnv, flags: HistoryFlags, entityIds: 
   return Object.entries(result).map(([id, states]) => ({
     id,
     changes: states
-      .map((change) =>
-        compact({
-          time: iso(change.lu),
-          state: change.s,
-          attributes: flags.attributes === true ? change.a : undefined
-        })
-      )
+      .map((change) => ({
+        time: iso(change.lu),
+        state: change.s,
+        ...compact({ attributes: flags.attributes === true ? change.a : undefined })
+      }))
       .slice(flags.limit === undefined ? 0 : -flags.limit)
   }));
 }
