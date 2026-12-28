@@ -75,7 +75,7 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 - **THEN** it prints `night` with `name` and `color`
 
 ### Requirement: Integrations
-`hactl get integration` SHALL list config entries as `{ id, domain, title, state, reason, disabled }`, sorted by entry ID, and accept `--domain` and `--status`, which match exact values and combine. One entry SHALL add `source`, `supportsOptions`, `supportsUnload` and `supportsReconfigure`.
+`hactl get integration` SHALL list config entries as `{ id, domain, title, state, reason, disabled }`, sorted by entry ID, and accept `--domain` and `--status`, which match exact values and combine. One entry SHALL add `source`, `supportsOptions`, `supportsUnload` and `supportsReconfigure`. Help SHALL show how to reload an entry with `hactl call`.
 
 #### Scenario: Filter failed integrations
 - **GIVEN** a config entry for `mqtt` has state `setup_error` and `hue` has state `loaded`

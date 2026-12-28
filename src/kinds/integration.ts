@@ -267,6 +267,9 @@ Pass the entry ID, not the domain, to hactl related integration <id>.
 Use hactl flow options <entry-id> to begin. See hactl flow available for
 creation handlers. Availability does not guarantee every step is supported.
 
+To reload an entry, use hactl call homeassistant.reload_config_entry
+--data '{"entry_id":"<entry-id>"}'.
+
 --domain and --status match exact values and combine. No matches give []. --limit
 caps the sorted list. --count prints {"count": n}. Neither works with an ID, and they
 cannot be combined.

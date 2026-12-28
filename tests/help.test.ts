@@ -268,6 +268,7 @@ test('help explains the choices between related workflows', async () => {
     /"auth".*"oauth".*"token".*"env".*"missing".*"unknown".*context verify/
   );
   assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
+  assert.match(await read('get', 'integration'), /reload_config_entry.*entry_id/);
   assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
   assert.match(await read('search'), /default 20/);
   assert.match(await read('search'), /--workspace instead of --references/);
