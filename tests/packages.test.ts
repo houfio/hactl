@@ -443,19 +443,24 @@ test('package sync tracks exact source in v1, detects drift and forgets offline'
   });
   await writeFile(local, source + '\r\n# local');
   assert.deepEqual((await run(['sync', 'status'])).json(), [
-    { kind: 'package', id: 'heating', status: 'local_modified' }
+    { kind: 'package', id: 'heating', local: 'modified' }
   ]);
   await writeFile(file, source + '\n');
   assert.match((await run(push)).stderr, /^conflict:/);
   assert.equal(await readFile(lock, 'utf8'), base);
   assert.equal(await readFile(file, 'utf8'), source + '\n');
   await writeFile(file, source);
-  assert.deepEqual((await run(push)).json(), {
-    operations: [{ kind: 'package', id: 'heating', operation: 'update' }],
-    restartRequired: true
-  });
+  assert.deepEqual((await run(push)).json(), [
+    {
+      kind: 'package',
+      id: 'heating',
+      operation: 'update',
+      local: 'modified',
+      restartRequired: true
+    }
+  ]);
   assert.equal(await readFile(file, 'utf8'), source + '\r\n# local');
-  assert.deepEqual((await run(push)).json(), { operations: [], restartRequired: false });
+  assert.deepEqual((await run(push)).json(), []);
   const count = calls.length;
   assert.equal((await run(['sync', 'forget', 'package', 'heating'])).stderr, '');
   assert.equal(calls.length, count);
@@ -479,21 +484,21 @@ test('package deployment is preflighted, ordered after storage writes and delete
   assert.doesNotMatch(preview.stdout, /guest_name|devices.yaml/);
   assert.equal(store.helpers.size, 0);
   assert.deepEqual(await readdir(folder), ['heating.yaml']);
-  assert.deepEqual((await run(push)).json(), {
-    operations: [
-      { kind: 'helper', id: 'input_boolean.guest', operation: 'create' },
-      { kind: 'package', id: 'new_file', operation: 'create' }
-    ],
-    restartRequired: true
-  });
+  assert.deepEqual((await run(push)).json(), [
+    { kind: 'helper', id: 'input_boolean.guest', operation: 'create', local: 'added' },
+    { kind: 'package', id: 'new_file', operation: 'create', local: 'added', restartRequired: true }
+  ]);
   await unlink(local);
   await unlink(helper);
-  assert.deepEqual((await run(push)).json(), {
-    operations: [
-      { kind: 'package', id: 'new_file', operation: 'delete' },
-      { kind: 'helper', id: 'input_boolean.guest', operation: 'delete' }
-    ],
-    restartRequired: true
-  });
+  assert.deepEqual((await run(push)).json(), [
+    {
+      kind: 'package',
+      id: 'new_file',
+      operation: 'delete',
+      local: 'deleted',
+      restartRequired: true
+    },
+    { kind: 'helper', id: 'input_boolean.guest', operation: 'delete', local: 'deleted' }
+  ]);
   assert.deepEqual(await readdir(folder), ['heating.yaml']);
 });

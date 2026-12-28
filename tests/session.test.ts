@@ -265,7 +265,13 @@ async function expiringSync(moment: 'read' | 'write' | 'verify') {
   };
   const sent = (path: string) => env.fetch.requests.filter((r) => r.url.endsWith(path));
   const lockPath = join(env.home, 'hactl-lock.json');
-  return { ...env, old, sent, lockPath, sync: (name: string) => hactl(['sync', name], options) };
+  return {
+    ...env,
+    old,
+    sent,
+    lockPath,
+    sync: (...args: string[]) => hactl(['sync', ...args], options)
+  };
 }
 
 async function writeScripts(home: string) {
@@ -324,7 +330,7 @@ test('sync pull renews between items and redacts the old and the new token', asy
       `script:${id}`,
       saveAsHa('script', id, { alias: `${old} new-access`, sequence: [] })
     );
-  const result = await sync('pull');
+  const result = await sync('pull', '--force');
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(sent('/auth/token').length, 1);
   const pulled = await readFile(join(home, 'scripts', 'l.yaml'), 'utf8');

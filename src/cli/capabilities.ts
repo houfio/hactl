@@ -54,9 +54,9 @@ export function pullHelp(name: SyncKind) {
   const details = [
     singleton
       ? `No ID. Inspect with hactl get ${name}. Unconfigured: not_found.`
-      : `ID: ${get.idBrief}. List with hactl get ${name}. Several IDs are pulled together or not at all. An unavailable item fails with not_found.`,
+      : `ID: ${get.idBrief}. List with hactl get ${name}. Several IDs are pulled together or not at all. An unavailable item fails with not_found. Without IDs, refreshes the ones already tracked.`,
     `Path: ${itemPath(name, id)} in the sync workspace (see hactl sync --help). ${sync.representation}`,
-    'Returns JSON { pulled, removed, renamed, skipped } and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
+    'Prints a JSON array of { kind, id, operation, local, remote } for what changed and records the exported hash in hactl-lock.json. Review files for credentials before sharing them.',
     sync.tracking &&
       'Requires a registry entry. Pull follows renames by registry ID. Resolve an occupied destination first, even with --force. Rename in HA, not via entityId in the file.',
     sync.keep
@@ -73,7 +73,7 @@ export function pullHelp(name: SyncKind) {
       showGlobalOptions: true,
       examples: [`${command} --dry-run`, command],
       notice: `Local changes only. ${write.usesSsh ? 'Requires SSH.' : 'Use an admin token for stored configuration.'}`,
-      details: `Preview returns an array of local actions. See hactl sync pull --help.\n\n${details}`,
+      details: `--dry-run prints the same rows without writing. See hactl sync pull --help.\n\n${details}`,
       recovery:
         'Local edits cause conflict. Move the edited item outside the workspace and retry. Use --force only to discard those edits.',
       related: 'Review with git diff and hactl sync push --dry-run before pushing.'

@@ -136,28 +136,27 @@ test('sync previews the execution order without touching live or workspace state
   const original = 'aliases: [night]\n';
   await writeFile(file, original);
   const preview = await syncPush(context, { dryRun: true });
-  assert.ok(Array.isArray(preview));
   assert.partialDeepStrictEqual(preview, [{ kind: 'helper' }, { kind: 'entity', pending: true }]);
   assert.equal(await readLock(root), undefined);
   assert.equal(await readFile(file, 'utf8'), original);
   assert.equal(store.helpers.size, 0);
   const result = await syncPush(context, {});
-  assert.ok(!Array.isArray(result));
   assert.deepEqual(
-    result.operations,
-    preview.map(({ kind, id: item, operation }) => ({ kind, id: item, operation }))
+    result,
+    preview.map(({ kind, id: item, operation, local }) => ({ kind, id: item, operation, local }))
   );
   const locked = await readLock(root);
   assert.ok(locked?.entity?.[id]?.id);
-  await syncPull(context, undefined, false);
+  await syncPull(context, undefined, [], false);
   assert.deepEqual(await readLock(root), locked);
-  assert.deepEqual(await syncPush(context, {}), { operations: [], restartRequired: false });
+  assert.deepEqual(await syncPush(context, {}), []);
 });
 
 test('push planning resolves new references and puts missing items in reverse order', async () => {
   const { context, store } = await environment();
   store.configs.set('script:old', { alias: 'Old', sequence: [] });
   store.configs.set('automation:old', { id: 'old', alias: 'Old', triggers: [], actions: [] });
+  const hash = async () => 'local';
   const plan = await withHa(context, async (ha) =>
     planPush(
       { context, ...ha },
@@ -169,12 +168,13 @@ test('push planning resolves new references and puts missing items in reverse or
           type: 'file',
           kind: 'automation',
           id: 'new',
+          hash,
           input: {
             alias: 'New',
             actions: [{ action: 'input_boolean.turn_on', entity_id: 'input_boolean.guest' }]
           }
         },
-        { type: 'file', kind: 'helper', id: 'input_boolean.guest', input: { name: 'Guest' } }
+        { type: 'file', kind: 'helper', id: 'input_boolean.guest', input: { name: 'Guest' }, hash }
       ],
       {}
     )

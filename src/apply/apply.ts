@@ -98,8 +98,11 @@ export interface ApplyPlan {
   readonly errors: readonly ConfigProblem[] | undefined;
 }
 
+/** What decides whether an item may be written. */
+export type Checked = Pick<ApplyPlan, 'kind' | 'id' | 'issues' | 'errors'>;
+
 /** The `config_invalid` an invalid plan refuses with; `sync push` reuses it for the same error. */
-function invalidConfigError(plan: ApplyPlan): ConfigInvalidError {
+function invalidConfigError(plan: Checked): ConfigInvalidError {
   const problems = plan.errors ?? [];
   const first = problems[0]!;
   const more = problems.length > 1 ? ` (and ${problems.length - 1} more)` : '';
@@ -110,7 +113,7 @@ function invalidConfigError(plan: ApplyPlan): ConfigInvalidError {
 }
 
 // Check the entire batch for invalid configs before rejecting a missing reference.
-export function validatePlans(plans: readonly ApplyPlan[], allowUnknownRefs = false): void {
+export function validatePlans(plans: readonly Checked[], allowUnknownRefs = false): void {
   const invalid = plans.find((plan) => plan.errors?.length);
   if (invalid) throw invalidConfigError(invalid);
   if (allowUnknownRefs) return;

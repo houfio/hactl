@@ -125,6 +125,13 @@ export function lockHashOf(kind: Syncable, live: PresentLive): string {
   return kind.sync.lockHash?.(live) ?? configHash(live.form);
 }
 
+/** The hash to compare a live read with, or undefined when the item is gone. */
+export function liveHashOf(kind: Syncable, live: LiveRead): string | undefined {
+  if (live.absent) return;
+  // An item that moved to YAML no longer is what was synced, even with equal content.
+  return live.readOnly === undefined ? lockHashOf(kind, live) : 'read-only';
+}
+
 /** The lock entry a present live read verifies into: the hash plus the tracked registry id. */
 export function lockEntryOf(kind: Syncable, live: PresentLive): LockEntry {
   const stableId = kind.sync.tracking?.stableId(live);
@@ -155,11 +162,13 @@ export async function locate(
   return { id, live };
 }
 
-export async function workspaceItems(root: string, stored: SyncLock | undefined) {
-  const items = await scanWorkspace(root);
+/** Files and locked items of the workspace, or of one kind. */
+export async function workspaceItems(root: string, stored: SyncLock | undefined, only?: SyncKind) {
+  const kinds = only ? [only] : syncKinds;
+  const items = await scanWorkspace(root, kinds);
   if (!stored && !items.length) throw notAWorkspace();
   const present = new Set(items.map(({ kind, id }) => `${kind}:${id}`));
-  const missing = syncKinds.flatMap((kind) =>
+  const missing = kinds.flatMap((kind) =>
     Object.keys(stored?.[kind] ?? {})
       .filter((id) => !present.has(`${kind}:${id}`))
       .map((id) => ({ kind, id, path: undefined }))

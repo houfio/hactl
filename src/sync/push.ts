@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { commitPlan, validatePlans, planApply, previewPlan } from '../apply/apply.ts';
 import { liveReferences, referenceLocation, unknownRefs } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
@@ -15,10 +14,11 @@ import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { addImpact } from '../operations/impact.ts';
 import { candidates } from './candidates.ts';
+import type { Changes } from './changes.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
-import { type SyncLock, lockEntryOf, locate } from './lock.ts';
+import { type SyncLock, type LockEntry, lockEntryOf, locate } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
-import { itemPath, localHash, type Target } from './workspace.ts';
+import { itemPath } from './workspace.ts';
 
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(
@@ -29,11 +29,13 @@ export async function syncPush(
     readonly allowUnknownRefs?: boolean;
     readonly force?: boolean;
   },
-  target?: Target
+  kind?: SyncKind,
+  ids: readonly string[] = []
 ) {
   return withWorkspace(context.cwd, { readOnly: flags.dryRun === true }, async (workspace) => {
-    const { root, stored } = workspace;
-    const { ops, checkLocal } = await candidates(workspace, target);
+    const { stored } = workspace;
+    const { ops, checkLocal } = await candidates(workspace, kind, ids);
+    if (!ops.length) return [];
     const lock = stored ?? {};
     const active = await resolveActiveContext(
       context,
@@ -45,9 +47,9 @@ export async function syncPush(
       context,
       async ({ session, read }) => {
         const env: WriteEnv = { context, active, session, read };
-        const plan = await planPush(env, ops, lock);
+        const plan = await planPush(env, ops, lock, { force: flags.force });
         if (flags.dryRun) {
-          const preview = await previewPush(env, plan, flags.references);
+          const preview = await previewPush(env, plan, lock, flags);
           // The plan can outlive a local edit while HA validates its blocks.
           // eslint-disable-next-line no-await-in-loop -- Bound concurrent tree reads.
           for (const op of ops) await checkLocal(op);
@@ -55,22 +57,14 @@ export async function syncPush(
         }
         const { conflicts, checks, ordered } = plan;
         if (conflicts.length > 0 && flags.force !== true) {
-          const reasons = await Promise.all(
-            conflicts.map(async ({ op, plan: item }) => {
-              const { kind, id } = op;
-              const base = lock[kind]?.[id];
-              const label = `${kind} "${id}"`;
-              if (!base) return `${label} (untracked live ID: takeover)`;
-              if (item?.live.absent) return `${label} (deleted in Home Assistant)`;
-              const unchanged =
-                op.type === 'file' &&
-                (await localHash({ kind, id, path: join(root, itemPath(kind, id)) })) === base.hash;
-              return `${label} (${unchanged ? 'remote edit' : 'divergent changes'})`;
-            })
+          const reasons = conflicts.map(({ op, changes: { local, remote } }) =>
+            remote === 'added'
+              ? `${op.kind} "${op.id}" (exists in Home Assistant but is not tracked)`
+              : `${op.kind} "${op.id}" (${local} here, ${remote} in Home Assistant)`
           );
           throw new ConflictError(
             `push blocked: ${reasons.join(', ')}`,
-            'Back up local work. Inspect `hactl sync status` and `hactl sync push --dry-run`. Reconcile with `hactl sync pull` and `git diff`. --force accepts conflicts across the entire batch.'
+            'Compare with `hactl sync push --dry-run`. Back up your edits, then take the version in HA with `hactl sync pull <kind> <id> --force`, or send yours with `hactl sync push --force`, which covers the entire batch.'
           );
         }
 
@@ -110,39 +104,65 @@ async function recheckLive(env: WriteEnv, step: Step, lock: SyncLock) {
       'Review hactl sync status and preview again. --force cannot bypass a stale plan.'
     );
 }
-async function previewPush(env: WriteEnv, { ordered, conflicts }: PushPlan, references = false) {
+/** The entry an unchanged item should have, or undefined when it already does. */
+function staleEntry({ op, plan }: Step, lock: SyncLock): LockEntry | undefined {
+  if (!plan || plan.live.absent) return;
+  const old = lock[op.kind]?.[op.id];
+  const next = lockEntryOf(syncKind(op.kind), plan.live);
+  return old?.hash === next.hash && old.id === next.id ? undefined : next;
+}
+
+async function previewPush(
+  env: WriteEnv,
+  { ordered, conflicts }: PushPlan,
+  lock: SyncLock,
+  { references = false, force = false }
+) {
   const rows = [];
+  const planned = [];
   for (const step of ordered) {
-    if (step.type === 'unlock') continue;
+    const { op, changes, plan } = step;
+    const { kind, id } = op;
+    if (step.type === 'skip') {
+      const issues = step.issues.map(referenceLocation);
+      rows.push({ kind, id, operation: 'skip', ...changes, ...(issues.length && { issues }) });
+      continue;
+    }
+    if (!plan) {
+      rows.push({ kind, id, operation: 'lock', ...changes });
+      continue;
+    }
+    const waiting = step.type === 'deferred' ? undefined : step.waiting;
+    const stale = step.type === 'refresh' && staleEntry(step, lock) !== undefined;
     if (
       step.type === 'refresh' &&
-      !step.waiting &&
-      !step.plan.issues.length &&
-      !step.plan.errors?.length
+      !stale &&
+      !waiting &&
+      !plan.issues.length &&
+      !plan.errors?.length
     )
       continue;
     // eslint-disable-next-line no-await-in-loop -- Preserve write order and first error.
-    const preview = await previewPlan(env, step.plan);
-    rows.push({
-      plan: step.plan,
-      file: itemPath(step.op.kind, step.op.id),
-      preview: {
-        ...preview,
-        ...(step.type !== 'deferred' && step.waiting
-          ? {
-              deferred: step.waiting.map((ref) => ({
-                ...referenceLocation(ref),
-                reason: 'entity_registration'
-              }))
-            }
-          : {}),
-        ...(conflicts.includes(step) ? { conflict: true } : {}),
-        ...(step.type === 'deferred' ? { pending: true } : {})
-      }
-    });
+    const { operation, kind: _kind, id: _id, ...details } = await previewPlan(env, plan);
+    const preview = {
+      kind,
+      id,
+      operation: stale ? 'lock' : operation,
+      ...details,
+      ...changes,
+      ...(waiting && {
+        deferred: waiting.map((ref) =>
+          Object.assign(referenceLocation(ref), { reason: 'entity_registration' })
+        )
+      }),
+      ...(!force && conflicts.includes(step) && { conflict: true }),
+      ...(step.type === 'deferred' && { pending: true })
+    };
+    rows.push(preview);
+    planned.push({ plan, file: itemPath(kind, id), preview });
   }
-  if (references) await addImpact(env, rows);
-  return rows.map((row) => row.preview);
+  if (references) await addImpact(env, planned);
+  return rows;
 }
 async function executePush(
   env: WriteEnv,
@@ -152,26 +172,29 @@ async function executePush(
   checkLocal: (op: Candidate) => Promise<void>,
   allowUnknownRefs = false
 ) {
-  const operations: { kind: SyncKind; id: string; operation: string }[] = [];
-  let restartRequired = false;
+  const rows: ({ kind: SyncKind; id: string; operation: string } & Changes)[] = [];
+  let written = 0;
   /* eslint-disable no-await-in-loop -- Writes run one at a time in dependency order, stopping at the first failure. */
   for (const step of ordered) {
-    const { op } = step;
+    const { op, changes } = step;
+    const row = (operation: string) => ({ kind: op.kind, id: op.id, operation, ...changes });
+    if (step.type === 'skip') {
+      rows.push(row('skip'));
+      continue;
+    }
     let writing = false;
     try {
       if (step.type !== 'unlock' && step.type !== 'deferred' && step.waiting) {
         const issues = await unknownRefs(step.waiting, liveReferences(env.session, env.read));
         validatePlans([{ ...step.plan, issues }], allowUnknownRefs);
       }
-      if (step.type === 'refresh' && !step.plan.live.absent) {
-        const old = lock[op.kind]?.[op.id];
-        const next = lockEntryOf(syncKind(op.kind), step.plan.live);
-        if (old?.hash === next.hash && old.id === next.id) continue;
-      }
+      const stale = step.type === 'refresh' ? staleEntry(step, lock) : undefined;
+      if (step.type === 'refresh' && !stale) continue;
       if (step.type !== 'deferred') await recheckLive(env, step, lock);
       await checkLocal(op);
       if (step.type === 'unlock') {
         delete lock[op.kind]?.[op.id];
+        rows.push(row('lock'));
       } else if (step.type !== 'refresh') {
         // A pending op is re-planned now that earlier creates ran; still-absent
         // fails here like any other write.
@@ -187,29 +210,30 @@ async function executePush(
           if (ready.live.absent === false) {
             (lock[op.kind] ??= {})[op.id] = lockEntryOf(syncKind(op.kind), ready.live);
           }
+          rows.push(row('lock'));
         } else {
           writing = true;
           const { id: writtenId, back, extras } = await commitPlan(env, ready);
           writing = false;
-          if (extras['restartRequired'] === true) {
-            restartRequired = true;
-          }
           if (ready.operation === 'create' && writtenId !== op.id) {
             throw new HaError(
               `${op.kind} "${op.id}" was created as "${writtenId}": Home Assistant assigns its own ids`,
               `Rename "${itemPath(op.kind, op.id)}" to "${itemPath(op.kind, writtenId)}" and update references to "${op.id}", then push again.`
             );
           }
-          operations.push({ kind: op.kind, id: writtenId, operation: ready.operation });
+          written++;
+          const restart = extras['restartRequired'] === true && { restartRequired: true };
+          rows.push({ ...row(ready.operation), ...restart });
           if (ready.operation === 'delete') {
             delete lock[op.kind]?.[op.id];
           } else if (back !== undefined) {
             (lock[op.kind] ??= {})[writtenId] = lockEntryOf(syncKind(op.kind), back);
           }
         }
-      } else if (step.plan.live.absent === false) {
-        // A noop still records the live hash: takeovers and same edits on both sides.
-        (lock[op.kind] ??= {})[op.id] = lockEntryOf(syncKind(op.kind), step.plan.live);
+      } else if (stale) {
+        // Nothing to write, but the lock has to learn about equal content on both sides.
+        (lock[op.kind] ??= {})[op.id] = stale;
+        rows.push(row('lock'));
       }
       await checkLocal(op);
       await workspace.save(lock);
@@ -224,11 +248,11 @@ async function executePush(
           error.message +=
             '; write outcome uncertain. Inspect Home Assistant, hactl sync status and hactl sync push --dry-run before retrying.';
         }
-        error.message = `sync push failed at ${op.kind} "${op.id}" after ${operations.length} completed operation(s): ${error.message}`;
+        error.message = `sync push failed at ${op.kind} "${op.id}" after ${written} completed operation(s): ${error.message}`;
       }
       throw error;
     }
   }
   /* eslint-enable no-await-in-loop */
-  return { operations, restartRequired };
+  return rows;
 }

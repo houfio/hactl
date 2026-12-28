@@ -288,7 +288,7 @@ test('help explains the choices between related workflows', async () => {
   assert.match(await read('apply', 'entity'), /Omitted fields are cleared.*get entity .*--config/);
   assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
   assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);
-  assert.match(await read('sync'), /device ID.*one HA instance.*sync pull.*removes its file/);
+  assert.match(await read('sync'), /device ID.*one HA instance.*sync pull removes the file/);
   const device = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
   assert.match(device.stderr, /requires --file/);
   assert.doesNotMatch(device.stderr, /--delete/);
@@ -382,7 +382,7 @@ test('sync help explains workspace risks and shows previews before writes', asyn
   for (const fact of [
     '{"workspace":"ha"}',
     'nearest file',
-    'workspace-relative',
+    'relative to the workspace',
     'omitting workspace',
     'automations/<id>.yaml',
     'custom_components/<domain>',
@@ -393,14 +393,19 @@ test('sync help explains workspace risks and shows previews before writes', asyn
   ])
     assert.ok(overview.includes(fact), fact);
   for (const page of [pull, push]) assert.match(page, /hactl sync --help/);
+  assert.match(overview, /unchanged changed fetches it skips it/);
+  assert.match(overview, /changed changed leaves your file refuses: conflict/);
+  assert.match(overview, /deleted file counts as a change: push deletes the item/);
+  assert.match(overview, /without a lock entry is adopted if it matches/);
+  assert.match(push, /changed only in HA are skipped.*Use --force where the files must win/);
+  assert.match(push, /Missing files can cause deletions/);
+  for (const page of [pull, push]) assert.match(page, /same: true means both ended up equal/);
   for (const page of [overview, push]) {
-    assert.match(page, /unlocked file can take ownership/);
-    assert.match(page, /missing locked file can delete/);
     assert.match(page, /hactl sync push --dry-run.*hactl sync push(?: |$)/);
   }
   assert.match(pull, /xargs hactl sync pull entity/);
   assert.match(await read('status'), /only if a user set something.*Integrations can suggest/);
-  assert.match(push, /several changed items need no separate pushes/);
+  assert.match(push, /planned, checked and written as one batch/);
   assert.match(pull, /changes only this machine/);
   for (const fact of [
     'git diff',

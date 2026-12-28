@@ -1,10 +1,11 @@
-import type { ApplyPlan, previewPlan } from '../apply/apply.ts';
+import type { ApplyPlan } from '../apply/apply.ts';
 import type { Identity, WriteEnv } from '../kinds/kind.ts';
 import { deployedEvidence, desiredEvidence, evidenceIndex } from './evidence.ts';
 
 interface Preview {
   plan: ApplyPlan;
-  preview: Awaited<ReturnType<typeof previewPlan>>;
+  /** The printed row, which gets the impact. */
+  preview: { readonly kind: string; readonly id: string; readonly diff?: unknown };
   file?: string;
 }
 

@@ -9,8 +9,8 @@ import { parse } from 'yaml';
 import { configHash } from '../src/apply/store.ts';
 import { parseTar } from '../src/ha/tar.ts';
 import { candidates } from '../src/sync/candidates.ts';
+import { changesOf } from '../src/sync/changes.ts';
 import { withWorkspace } from '../src/sync/guard.ts';
-import { classify } from '../src/sync/status.ts';
 import type { FakeSsh } from './helpers.ts';
 import { jsonResponse, remoteComponent, saveAsHa, setup as baseSetup, tempDir } from './helpers.ts';
 
@@ -136,7 +136,7 @@ test('exact read selection snapshots only the requested file or deletion', async
     withWorkspace(
       cwd,
       { readOnly: true },
-      async (workspace) => (await candidates(workspace, { kind, id })).ops
+      async (workspace) => (await candidates(workspace, kind, [id])).ops
     );
   await writeFile(join(cwd, 'energy.yaml'), '{}');
   await symlink(cwd, join(cwd, 'scripts'));
@@ -192,23 +192,24 @@ const lockedIds = (lock: LockItems, kind: string): string[] => {
 };
 const someHash = '0'.repeat(64);
 
-test('status separates drift from ownership and convergence', () => {
-  for (const [base, local, live, status] of [
-    ['a', 'a', 'a', 'clean'],
-    ['a', 'b', 'a', 'local_modified'],
-    ['a', 'a', 'b', 'remote_modified'],
-    ['a', undefined, 'a', 'local_deleted'],
-    ['a', 'a', undefined, 'remote_deleted'],
-    ['a', 'b', 'b', 'converged'],
-    ['a', undefined, undefined, 'converged_deleted'],
-    ['a', 'b', 'c', 'conflict'],
-    ['a', 'b', undefined, 'conflict'],
-    ['a', undefined, 'b', 'conflict'],
-    [undefined, 'a', undefined, 'local_added'],
-    [undefined, 'a', 'a', 'untracked_match'],
-    [undefined, 'a', 'b', 'takeover']
+test('changes describe each side against the last sync, in every combination', () => {
+  for (const [base, local, live, expected] of [
+    [undefined, 'a', undefined, { local: 'added' }],
+    [undefined, undefined, 'a', { remote: 'added' }],
+    [undefined, 'a', 'a', { local: 'added', remote: 'added', same: true }],
+    [undefined, 'a', 'b', { local: 'added', remote: 'added' }],
+    ['a', 'a', 'a', {}],
+    ['a', 'b', 'a', { local: 'modified' }],
+    ['a', undefined, 'a', { local: 'deleted' }],
+    ['a', 'a', 'b', { remote: 'modified' }],
+    ['a', 'a', undefined, { remote: 'deleted' }],
+    ['a', 'b', 'b', { local: 'modified', remote: 'modified', same: true }],
+    ['a', 'b', 'c', { local: 'modified', remote: 'modified' }],
+    ['a', 'b', undefined, { local: 'modified', remote: 'deleted' }],
+    ['a', undefined, 'b', { local: 'deleted', remote: 'modified' }],
+    ['a', undefined, undefined, { local: 'deleted', remote: 'deleted', same: true }]
   ] as const)
-    assert.equal(classify(base, local, live), status);
+    assert.deepEqual(changesOf(base, live, local), expected);
 });
 
 test('status scopes HA reads, ignores comments and never establishes ownership', async () => {
@@ -222,7 +223,7 @@ test('status scopes HA reads, ignores comments and never establishes ownership',
   await writeFile(file, JSON.stringify(scriptConfig));
   const args = ['sync', 'status', 'script', 'wake_up'];
   assert.deepEqual((await run(args)).json(), [
-    { kind: 'script', id: 'wake_up', status: 'untracked_match' }
+    { kind: 'script', id: 'wake_up', local: 'added', remote: 'added', same: true }
   ]);
   assert.deepEqual(await readdir(cwd), ['scripts']);
   await run(['sync', 'pull', 'script', 'wake_up']);
@@ -230,9 +231,7 @@ test('status scopes HA reads, ignores comments and never establishes ownership',
   const lock = await readFile(lockPath(cwd));
   await writeFile(file, `# comment\n${JSON.stringify(scriptConfig)}`);
   assert.deepEqual((await run(args)).json(), []);
-  assert.deepEqual((await run([...args, '--all'])).json(), [
-    { kind: 'script', id: 'wake_up', status: 'clean' }
-  ]);
+  assert.deepEqual((await run([...args, '--all'])).json(), [{ kind: 'script', id: 'wake_up' }]);
   assert.equal(ssh.calls.length, 0);
   assert.equal(store.events.filter((x) => x.startsWith('POST')).length, 0);
   assert.deepEqual(await readFile(lockPath(cwd)), lock);
@@ -295,9 +294,8 @@ test('forget refuses malformed input and symlinks, then cancels a missing-file d
     {
       kind: 'script',
       id: 'sample',
-      path: 'scripts/sample.yaml',
-      removeLocal: false,
-      dryRun: false
+      operation: 'forget',
+      local: 'deleted'
     }
   ]);
   assert.deepEqual(await readLock(cwd), {});
@@ -310,9 +308,8 @@ test('status reports renamed paths, not two unrelated HA items', async () => {
     {
       kind: 'entity',
       id: 'light.lamp',
-      status: 'remote_renamed',
+      remote: 'renamed',
       newId: 'light.reading_lamp',
-      local: 'unchanged',
       occupied: true
     }
   ]);
@@ -322,7 +319,11 @@ test('a failed second read leaves no partial status and checkpoints only complet
   const { cwd, run, fetch } = await setup(
     new Map([['script:a', saveAsHa('script', 'a', scriptConfig)]])
   );
-  await writeLock(cwd, { script: { a: someHash, b: someHash } });
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, 'scripts/a.yaml'), 'alias: Old\nsequence: []\n');
+  await writeFile(join(cwd, 'scripts/b.yaml'), 'alias: Old\nsequence: []\n');
+  const old = configHash({ alias: 'Old', sequence: [] });
+  await writeLock(cwd, { script: { a: old, b: old } });
   const respond = fetch.respond;
   fetch.respond = (req) =>
     req.url.endsWith('/script/config/b') ? jsonResponse({}, 500) : respond(req);
@@ -332,9 +333,10 @@ test('a failed second read leaves no partial status and checkpoints only complet
   const result = await run(['sync', 'pull']);
   assert.match(result.stderr, /^ha_error/);
   const lock = await readLock(cwd);
-  assert.notEqual(lock['script']?.['a']?.hash, someHash);
-  assert.equal(lock['script']?.['b']?.hash, someHash);
-  assert.deepEqual(await readdir(join(cwd, 'scripts')), ['a.yaml']);
+  assert.notEqual(lock['script']?.['a']?.hash, old);
+  assert.equal(lock['script']?.['b']?.hash, old);
+  assert.match(await readFile(join(cwd, 'scripts/a.yaml'), 'utf8'), /Wake up/);
+  assert.match(await readFile(join(cwd, 'scripts/b.yaml'), 'utf8'), /Old/);
 });
 
 test('forget previews offline, protects edits and prevents the next push from deleting HA', async () => {
@@ -351,9 +353,8 @@ test('forget previews offline, protects edits and prevents the next push from de
     {
       kind: 'script',
       id: 'wake_up',
-      path: 'scripts/wake_up.yaml',
-      dryRun: true,
-      removeLocal: true
+      operation: 'forget',
+      local: 'modified'
     }
   ]);
   assert.ok((await readLock(cwd))['script']);
@@ -373,20 +374,15 @@ test('pulling several items uses one connection and each unique ID once', async 
   const { run, cwd, ha } = await setup(scripts('a', 'b', 'c'));
   const pull = ['sync', 'pull', 'script', 'b', 'a', 'b'];
   assert.deepEqual((await run([...pull, '--dry-run'])).json(), [
-    { kind: 'script', id: 'b', action: 'create' },
-    { kind: 'script', id: 'a', action: 'create' }
+    { kind: 'script', id: 'b', operation: 'create', remote: 'added' },
+    { kind: 'script', id: 'a', operation: 'create', remote: 'added' }
   ]);
   assert.deepEqual(await readdir(cwd), []);
   const connections = ha.urls.length;
-  assert.deepEqual((await run(pull)).json(), {
-    pulled: [
-      { kind: 'script', id: 'b' },
-      { kind: 'script', id: 'a' }
-    ],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual((await run(pull)).json(), [
+    { kind: 'script', id: 'b', operation: 'create', remote: 'added' },
+    { kind: 'script', id: 'a', operation: 'create', remote: 'added' }
+  ]);
   assert.equal(ha.urls.length, connections + 1);
   assert.deepEqual((await readdir(join(cwd, 'scripts'))).sort(), ['a.yaml', 'b.yaml']);
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a', 'b']);
@@ -459,6 +455,8 @@ test('parallel reads stay bounded and report the first failure in order', async 
   const ids = Array.from({ length: 20 }, (_, index) => `s${String(index).padStart(2, '0')}`);
   const { run, cwd, fetch } = await setup(scripts(...ids));
   await writeLock(cwd, { script: Object.fromEntries(ids.map((id) => [id, someHash])) });
+  await run(['sync', 'pull', '--force']);
+  await writeLock(cwd, { script: Object.fromEntries(ids.map((id) => [id, someHash])) });
   const respond = fetch.respond;
   let active = 0;
   let peak = 0;
@@ -505,14 +503,10 @@ test('forgetting several items checks all of them before removing any', async ()
   );
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['a', 'b', 'c']);
   await writeFile(file, original);
-  const rows = (await run([...forget, 'a', 'b'])).json() as { id: string; removeLocal: boolean }[];
-  assert.deepEqual(
-    rows.map(({ id, removeLocal }) => [id, removeLocal]),
-    [
-      ['a', true],
-      ['b', true]
-    ]
-  );
+  assert.deepEqual((await run([...forget, 'a', 'b'])).json(), [
+    { kind: 'script', id: 'a', operation: 'forget' },
+    { kind: 'script', id: 'b', operation: 'forget' }
+  ]);
   assert.deepEqual(await readdir(join(cwd, 'scripts')), ['c.yaml']);
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['c']);
   assert.equal(ha.urls.length, connections);
@@ -549,7 +543,7 @@ test('files outside the kind folders are ignored', async () => {
   await writeLock(cwd, {});
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(result.json(), []);
 });
 
 // --- lock file ---
@@ -641,7 +635,7 @@ test('sync pull component mirrors the live tree', async () => {
   const live = remoteComponent({ 'a.py': 'alpha', 'sub/b.py': 'beta' });
   ssh.respond = () => ({ code: 0, stdout: live.manifestOut });
   assert.deepEqual((await run(['sync', 'pull', 'component', 'my_int', '--dry-run'])).json(), [
-    { kind: 'component', id: 'my_int', action: 'create' }
+    { kind: 'component', id: 'my_int', operation: 'create', remote: 'added' }
   ]);
   assert.deepEqual(await readdir(cwd), []);
   assert.equal(ssh.calls.length, 1);
@@ -750,18 +744,16 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
   await writeFile(join(cwd, 'dashboards', 'keep-board.yaml'), 'title: Keep\n');
   const before = await readFile(lockPath(cwd));
   assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
-    { kind: 'script', id: 'wake_up', action: 'replace' },
-    { kind: 'helper', id: 'input_boolean.guest_mode', action: 'remove' }
+    { kind: 'script', id: 'wake_up', operation: 'update', remote: 'modified' },
+    { kind: 'helper', id: 'input_boolean.guest_mode', operation: 'delete', remote: 'deleted' }
   ]);
   assert.deepEqual(await readFile(lockPath(cwd)), before);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'script', id: 'wake_up' }],
-    removed: [{ kind: 'helper', id: 'input_boolean.guest_mode' }],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'script', id: 'wake_up', operation: 'update', remote: 'modified' },
+    { kind: 'helper', id: 'input_boolean.guest_mode', operation: 'delete', remote: 'deleted' }
+  ]);
   const file = await readFile(join(cwd, 'scripts', 'wake_up.yaml'), 'utf8');
   assert.match(file, /alias: Edited\n/);
   // The gone helper's file and lock entry are removed.
@@ -777,12 +769,15 @@ test('exact push validates selectors offline and never interprets an unknown ite
   const { run, cwd, ha } = await setup();
   await writeLock(cwd, {});
   for (const result of await Promise.all(
-    [['script'], ['energy', 'preferences'], ['statistic', 'foo'], ['script', '../escape']].map(
-      (args) => run(['sync', 'push', ...args])
-    )
+    [
+      ['energy', 'preferences'],
+      ['statistic', 'foo'],
+      ['script', '../escape']
+    ].map((args) => run(['sync', 'push', ...args]))
   ))
     assert.equal(result.exitCode, 252, result.stderr);
   assert.match((await run(['sync', 'push', 'script', 'missing'])).stderr, /^not_found:/);
+  assert.deepEqual((await run(['sync', 'push', 'script'])).json(), []);
   assert.deepEqual(ha.urls, []);
 });
 
@@ -874,17 +869,19 @@ test('pull preview separates lock-only, unchanged and protected local changes', 
   await mkdir(join(cwd, 'scripts'));
   await writeFile(file, JSON.stringify(scriptConfig));
   const row = { kind: 'script', id: 'wake_up' };
-  assert.deepEqual((await run([...target, '--dry-run'])).json(), [{ ...row, action: 'lock' }]);
+  assert.deepEqual((await run([...target, '--dry-run'])).json(), [
+    { ...row, operation: 'lock', local: 'added', remote: 'added', same: true }
+  ]);
   assert.deepEqual(await readdir(cwd), ['scripts']);
   await run(target);
   const preview = ['sync', 'pull', '--dry-run'];
-  assert.deepEqual((await run(preview)).json(), [{ ...row, action: 'noop' }]);
+  assert.deepEqual((await run(preview)).json(), []);
   await writeFile(file, 'alias: Local\nsequence: []\n');
-  assert.deepEqual((await run(preview)).json(), [
-    { ...row, action: 'skip', reason: 'local_edits' }
-  ]);
+  assert.deepEqual((await run(preview)).json(), [{ ...row, operation: 'skip', local: 'modified' }]);
   assert.match((await run([...target, '--dry-run'])).stderr, /^conflict/);
-  assert.deepEqual((await run([...preview, '--force'])).json(), [{ ...row, action: 'replace' }]);
+  assert.deepEqual((await run([...preview, '--force'])).json(), [
+    { ...row, operation: 'update', local: 'modified' }
+  ]);
   assert.match(await readFile(file, 'utf8'), /^alias: Local/);
 });
 
@@ -916,10 +913,9 @@ test('push creates an unlocked file and locks the id', async () => {
   );
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operations: [{ kind: 'script', id: 'wake_up', operation: 'create' }],
-    restartRequired: false
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'script', id: 'wake_up', operation: 'create', local: 'added' }
+  ]);
   assert.ok(store.configs.has('script:wake_up'));
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['wake_up']);
 });
@@ -941,24 +937,25 @@ test('a divergent takeover blocks the whole push unless explicitly forced', asyn
   await writeLock(cwd, { automation: { evening: configHash(liveEvening) } });
   const before = await readFile(lockPath(cwd));
   const blocked = await run(['sync', 'push']);
-  assert.match(blocked.stderr, /^conflict: .*take_over.*takeover/);
+  assert.match(
+    blocked.stderr,
+    /^conflict: .*take_over.*exists in Home Assistant but is not tracked/
+  );
   assert.match(blocked.stderr, /--force.*entire batch/);
   assert.deepEqual(await readFile(lockPath(cwd)), before);
   assert.ok(!store.events.some((event) => event.startsWith('POST')));
   const preview = await run(['sync', 'push', '--dry-run', '--force']);
   assert.partialDeepStrictEqual(preview.json(), [
-    { id: 'take_over', conflict: true },
-    { id: 'evening' }
+    { id: 'take_over', local: 'added', remote: 'added' },
+    { id: 'evening', local: 'modified' }
   ]);
+  assert.doesNotMatch(preview.stdout, /conflict/);
   const result = await run(['sync', 'push', '--force']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operations: [
-      { kind: 'script', id: 'take_over', operation: 'update' },
-      { kind: 'automation', id: 'evening', operation: 'update' }
-    ],
-    restartRequired: false
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'script', id: 'take_over', operation: 'update', local: 'added', remote: 'added' },
+    { kind: 'automation', id: 'evening', operation: 'update', local: 'modified' }
+  ]);
   assert.equal(
     (store.configs.get('automation:evening') as Record<string, unknown>)['alias'],
     'Evening'
@@ -979,10 +976,9 @@ test('push deletes a locked id whose file is gone', async () => {
   await writeLock(cwd, { automation: { evening: configHash(form) } });
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operations: [{ kind: 'automation', id: 'evening', operation: 'delete' }],
-    restartRequired: false
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'automation', id: 'evening', operation: 'delete', local: 'deleted' }
+  ]);
   assert.equal(store.configs.has('automation:evening'), false);
   assert.deepEqual(await readLock(cwd), {});
 });
@@ -1009,7 +1005,7 @@ test('a lock entry removed by hand is no longer managed', async () => {
   await writeLock(cwd, {});
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(result.json(), []);
   assert.ok(store.configs.has('automation:evening'));
 });
 
@@ -1356,10 +1352,15 @@ test('push rechecks a component and reports restartRequired', async () => {
   };
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operations: [{ kind: 'component', id: 'my_int', operation: 'update' }],
-    restartRequired: true
-  });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'component',
+      id: 'my_int',
+      operation: 'update',
+      local: 'modified',
+      restartRequired: true
+    }
+  ]);
   const sent = new Map(parseTar(uploaded!).map((entry) => [entry.path, entry.bytes]));
   const manifest = sent.get('manifest')?.toString('utf8') ?? '';
   assert.doesNotMatch(manifest, /legacy\.py/);
@@ -1425,12 +1426,11 @@ test('lost create reply is uncertain; retry adopts without a second write', asyn
   assert.match(result.stderr, /^unreachable: .*outcome uncertain.*sync status/);
   assert.deepEqual(await readdir(cwd), ['scripts']);
   assert.deepEqual((await run(['sync', 'status'])).json(), [
-    { kind: 'script', id: 'sample', status: 'untracked_match' }
+    { kind: 'script', id: 'sample', local: 'added', remote: 'added', same: true }
   ]);
-  assert.deepEqual((await run(['sync', 'push', 'script', 'sample'])).json(), {
-    operations: [],
-    restartRequired: false
-  });
+  assert.deepEqual((await run(['sync', 'push', 'script', 'sample'])).json(), [
+    { kind: 'script', id: 'sample', operation: 'lock', local: 'added', remote: 'added', same: true }
+  ]);
   assert.equal(store.events.filter((e) => e === 'POST script:sample').length, 1);
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['sample']);
 });
@@ -1487,7 +1487,7 @@ test('a targeted pull --force replaces a locally edited file', async () => {
   assert.deepEqual(await readLock(cwd), { script: { wake_up: { hash: configHash(edited) } } });
 });
 
-test('sync pull lists locally edited files in skipped', async () => {
+test('sync pull lists locally edited files as skipped', async () => {
   const configs = new Map<string, unknown>([
     ['automation:evening', saveAsHa('automation', 'evening', automationConfig)],
     ['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]
@@ -1507,15 +1507,10 @@ test('sync pull lists locally edited files in skipped', async () => {
   const lockBefore = await readFile(lockPath(cwd), 'utf8');
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [],
-    removed: [],
-    renamed: [],
-    skipped: [
-      { kind: 'automation', id: 'evening' },
-      { kind: 'script', id: 'wake_up' }
-    ]
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'automation', id: 'evening', operation: 'skip', local: 'modified', remote: 'deleted' },
+    { kind: 'script', id: 'wake_up', operation: 'skip', local: 'modified', remote: 'modified' }
+  ]);
   assert.equal(await readFile(file, 'utf8'), 'alias: Edited locally\ntrigger: []\naction: []\n');
   assert.equal(await readFile(lockPath(cwd), 'utf8'), lockBefore);
 });
@@ -1531,12 +1526,7 @@ test('a commented file stays byte-identical across a pull', async () => {
   await writeFile(file, commented);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'automation', id: 'evening' }],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), []);
   assert.equal(await readFile(file, 'utf8'), commented);
 });
 
@@ -1556,12 +1546,9 @@ test('a reformatted file is replaced when it differs only in style', async () =>
   store.configs.set('script:wake_up', edited);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'script', id: 'wake_up' }],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'script', id: 'wake_up', operation: 'update', remote: 'modified' }
+  ]);
   assert.match(await readFile(file, 'utf8'), /alias: Edited in HA\n/);
   assert.deepEqual(await readLock(cwd), { script: { wake_up: { hash: configHash(edited) } } });
 });
@@ -1618,7 +1605,7 @@ test('push refuses to delete a script edited in the UI', async () => {
   assert.deepEqual(lockedIds(await readLock(cwd), 'script'), ['wake_up']);
 });
 
-test('push refuses to re-create a helper deleted in the UI', async () => {
+test('push leaves a helper deleted in the UI alone and --force re-creates it', async () => {
   const { run, cwd, store } = await setup();
   store.helpers.set('input_boolean.guest_mode', {
     id: 'guest_mode',
@@ -1628,21 +1615,29 @@ test('push refuses to re-create a helper deleted in the UI', async () => {
   await run(['sync', 'pull', 'helper', 'input_boolean.guest_mode']);
   store.helpers.delete('input_boolean.guest_mode');
   const result = await run(['sync', 'push']);
-  assert.equal(result.exitCode, 1);
-  assert.match(result.stderr, /conflict/);
-  assert.match(result.stderr, /helper "input_boolean.guest_mode"/);
+  assert.deepEqual(result.json(), [
+    { kind: 'helper', id: 'input_boolean.guest_mode', operation: 'skip', remote: 'deleted' }
+  ]);
   assert.equal(store.helpers.has('input_boolean.guest_mode'), false);
   assert.deepEqual(lockedIds(await readLock(cwd), 'helper'), ['input_boolean.guest_mode']);
+  const forced = await run(['sync', 'push', '--force']);
+  assert.equal(forced.exitCode, 0, forced.stderr);
+  assert.equal(store.helpers.has('input_boolean.guest_mode'), true);
 });
 
 test('push --force writes over an automation edited in the UI', async () => {
   const { run, cwd, store } = await divergentAutomation();
   const result = await run(['sync', 'push', '--force']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operations: [{ kind: 'automation', id: 'evening', operation: 'update' }],
-    restartRequired: false
-  });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'automation',
+      id: 'evening',
+      operation: 'update',
+      local: 'modified',
+      remote: 'modified'
+    }
+  ]);
   assert.equal(
     (store.configs.get('automation:evening') as Record<string, unknown>)['alias'],
     'Edited locally'
@@ -1665,7 +1660,16 @@ test('a same edit on both sides stays a noop and re-locks the new hash', async (
   );
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'automation',
+      id: 'evening',
+      operation: 'lock',
+      local: 'modified',
+      remote: 'modified',
+      same: true
+    }
+  ]);
   // The lock now records the shared state, so a later push does not flag it.
   const lock = await readLock(cwd);
   assert.deepEqual(lock['automation']?.['evening'], { hash: configHash(same) });
@@ -1730,22 +1734,10 @@ test('pull then push is all noops and a bare pull skips nothing', async () => {
   /* eslint-enable no-await-in-loop */
   const pushed = await run(['sync', 'push']);
   assert.equal(pushed.exitCode, 0, pushed.stderr);
-  assert.deepEqual(pushed.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(pushed.json(), []);
   const pulled = await run(['sync', 'pull']);
   assert.equal(pulled.exitCode, 0, pulled.stderr);
-  assert.deepEqual(pulled.json(), {
-    pulled: [
-      { kind: 'automation', id: 'evening' },
-      { kind: 'script', id: 'wake_up' },
-      { kind: 'scene', id: 'party' },
-      { kind: 'helper', id: 'input_boolean.guest_mode' },
-      { kind: 'dashboard', id: 'board' },
-      { kind: 'component', id: 'my_int' }
-    ],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(pulled.json(), []);
   // The second pull matched the manifest, so the tree was fetched only once.
   assert.equal(ssh.calls.filter((call) => call.command.includes('tar -cf -')).length, 1);
 });
@@ -1839,12 +1831,9 @@ test('sync pull entity writes the file and locks it with its registry id', async
   const { run, cwd } = await setup();
   const result = await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'entity', id: 'sensor.hall_temp' }],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'entity', id: 'sensor.hall_temp', operation: 'create', remote: 'added' }
+  ]);
   const file = parse(
     await readFile(join(cwd, 'entities', 'sensor.hall_temp.yaml'), 'utf8')
   ) as Record<string, unknown>;
@@ -1897,7 +1886,7 @@ test('a pulled floor, label, area, device and entity push back unchanged', async
   /* eslint-enable no-await-in-loop */
   const pushed = await run(['sync', 'push']);
   assert.equal(pushed.exitCode, 0, pushed.stderr);
-  assert.deepEqual(pushed.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(pushed.json(), []);
   assert.equal(
     store.events.filter((event) => /\/(create|update|delete|remove)$/.test(event)).length,
     0
@@ -2003,7 +1992,9 @@ test('new providers defer runtime references but the script service is known', a
   });
   const preview = JSON.parse((await run(['sync', 'push', '--dry-run'])).stdout);
   assert.deepEqual(
-    preview[0].issues.map((issue: { target: { id: string } }) => issue.target.id),
+    preview
+      .find((row: { id: string }) => row.id === 'caller')
+      .issues.map((issue: { target: { id: string } }) => issue.target.id),
     [helper, script]
   );
 });
@@ -2217,7 +2208,16 @@ test('push stops with ha_error when HA creates an area under another id', async 
   await writeFile(join(cwd, 'areas', 'guest_room.yaml'), 'name: Guest Room\n');
   const retry = await run(['sync', 'push']);
   assert.equal(retry.exitCode, 0, retry.stderr);
-  assert.deepEqual(retry.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(retry.json(), [
+    {
+      kind: 'area',
+      id: 'guest_room',
+      operation: 'lock',
+      local: 'added',
+      remote: 'added',
+      same: true
+    }
+  ]);
   assert.deepEqual(lockedIds(await readLock(cwd), 'area'), ['guest_room']);
 });
 
@@ -2233,7 +2233,7 @@ test('a lock registry id from another instance falls back to the entity id and i
   });
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(result.json(), [{ kind: 'entity', id: 'sensor.hall_temp', operation: 'lock' }]);
   assert.equal((await readLock(cwd))['entity']?.['sensor.hall_temp']?.['id'], 'e2');
 });
 
@@ -2244,13 +2244,232 @@ test('pull refreshes an entity re-registered under a new registry id', async () 
   entry['id'] = 'e99';
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'entity', id: 'sensor.hall_temp' }],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [{ kind: 'entity', id: 'sensor.hall_temp', operation: 'lock' }]);
   assert.equal((await readLock(cwd))['entity']?.['sensor.hall_temp']?.['id'], 'e99');
+});
+
+// --- push sends local changes ---
+
+const script = (id: string, alias: string) => saveAsHa('script', id, { alias, sequence: [] });
+const scriptRow = (id: string, rest: object) => ({ kind: 'script', id, ...rest });
+
+/** Tracked scripts `mine`, `theirs` and `gone`, changed here, in HA and deleted in HA. */
+async function drifted() {
+  const env = await setup(
+    new Map(['mine', 'theirs', 'gone'].map((id) => [`script:${id}`, script(id, 'Old')]))
+  );
+  const pulled = await env.run(['sync', 'pull', 'script', 'mine', 'theirs', 'gone']);
+  assert.equal(pulled.exitCode, 0, pulled.stderr);
+  const edit = (id: string, alias: string) =>
+    writeFile(join(env.cwd, `scripts/${id}.yaml`), `alias: ${alias}\nsequence: []\n`);
+  await edit('mine', 'Mine');
+  env.store.configs.set('script:theirs', script('theirs', 'Theirs'));
+  env.store.configs.delete('script:gone');
+  const alias = (id: string) => env.store.configs.get(`script:${id}`)?.['alias'];
+  return { ...env, edit, alias };
+}
+
+test('push sends local changes past items that changed only in HA, and pull then fetches those', async () => {
+  const { run, cwd, alias } = await drifted();
+  const base = (await readLock(cwd))['script'];
+  const expected = [
+    scriptRow('gone', { operation: 'skip', remote: 'deleted' }),
+    scriptRow('mine', { operation: 'update', local: 'modified' }),
+    scriptRow('theirs', { operation: 'skip', remote: 'modified' })
+  ];
+  const preview = (await run(['sync', 'push', '--dry-run'])).json();
+  assert.partialDeepStrictEqual(preview, expected);
+  assert.deepEqual((await run(['sync', 'push'])).json(), expected);
+  assert.deepEqual(['mine', 'theirs', 'gone'].map(alias), ['Mine', 'Theirs', undefined]);
+  const lock = (await readLock(cwd))['script'];
+  assert.deepEqual([lock?.['theirs'], lock?.['gone']], [base?.['theirs'], base?.['gone']]);
+  assert.deepEqual((await run(['sync', 'pull'])).json(), [
+    scriptRow('gone', { operation: 'delete', remote: 'deleted' }),
+    scriptRow('theirs', { operation: 'update', remote: 'modified' })
+  ]);
+  assert.deepEqual((await run(['sync', 'status'])).json(), []);
+});
+
+test('push --force makes HA match files whose item changed only in HA', async () => {
+  const { run, alias } = await drifted();
+  const expected = [
+    scriptRow('gone', { operation: 'create', remote: 'deleted' }),
+    scriptRow('mine', { operation: 'update', local: 'modified' }),
+    scriptRow('theirs', { operation: 'update', remote: 'modified' })
+  ];
+  const preview = await run(['sync', 'push', '--force', '--dry-run']);
+  assert.partialDeepStrictEqual(preview.json(), expected);
+  assert.doesNotMatch(preview.stdout, /conflict/);
+  assert.deepEqual((await run(['sync', 'push', '--force'])).json(), expected);
+  assert.deepEqual(['mine', 'theirs', 'gone'].map(alias), ['Mine', 'Old', 'Old']);
+  assert.deepEqual((await run(['sync', 'status'])).json(), []);
+});
+
+test('one item changed on both sides blocks the whole push', async () => {
+  const { run, edit, alias } = await drifted();
+  await edit('theirs', 'Both');
+  const result = await run(['sync', 'push']);
+  assert.match(
+    result.stderr,
+    /^conflict: push blocked: script "theirs" \(modified here, modified in Home Assistant\)\n/
+  );
+  assert.equal(result.stdout, '');
+  assert.equal(alias('mine'), 'Old');
+  const check = (await run(['check', '--workspace'])).json();
+  assert.partialDeepStrictEqual(check, {
+    valid: false,
+    issues: [{ id: 'theirs', code: 'conflict' }]
+  });
+});
+
+test('check accepts items that changed only in HA', async () => {
+  const { run } = await drifted();
+  assert.partialDeepStrictEqual((await run(['check', '--workspace'])).json(), {
+    valid: true,
+    checked: 3,
+    issues: []
+  });
+});
+
+test('push skips an unedited file of an entity renamed in HA, also with --force', async () => {
+  const { run, cwd } = await renamedLamp();
+  const before = await readLock(cwd);
+  for (const flags of [[], ['--force']])
+    // eslint-disable-next-line no-await-in-loop -- Both runs share one workspace.
+    assert.deepEqual((await run(['sync', 'push', ...flags])).json(), [
+      {
+        kind: 'entity',
+        id: 'light.lamp',
+        operation: 'skip',
+        remote: 'renamed',
+        newId: 'light.reading_lamp'
+      }
+    ]);
+  assert.deepEqual(await readLock(cwd), before);
+});
+
+test('an item that moved to YAML counts as changed in HA and does not block others', async () => {
+  const { run, store, edit, alias } = await drifted();
+  const id = 'input_boolean.guest';
+  store.helpers.set(id, {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  await run(['sync', 'pull', 'helper', id]);
+  store.helpers.delete(id);
+  store.pushState(id, 'off');
+  store.entities.push({
+    entity_id: id,
+    id: 'e-guest',
+    platform: 'input_boolean',
+    unique_id: 'guest',
+    labels: [],
+    aliases: []
+  });
+  await edit('theirs', 'Theirs');
+  const moved = { kind: 'helper', id, remote: 'modified' };
+  assert.deepEqual((await run(['sync', 'status', 'helper'])).json(), [moved]);
+  const pushed = (await run(['sync', 'push'])).json();
+  assert.partialDeepStrictEqual(pushed, [{ ...moved, operation: 'skip' }]);
+  assert.equal(alias('mine'), 'Mine');
+  assert.match((await run(['sync', 'push', '--force'])).stderr, /^conflict: .*defined in YAML/);
+});
+
+test('push keeps what an item edited in HA still uses, but not its other missing references', async () => {
+  const { run, cwd, store } = await setup();
+  const helper = 'input_boolean.guest';
+  store.helpers.set(helper, {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  store.pushState(helper, 'off');
+  store.entities.push({
+    entity_id: helper,
+    id: 'e-guest',
+    platform: 'input_boolean',
+    unique_id: 'guest',
+    labels: [],
+    aliases: []
+  });
+  store.configs.set('script:user', script('user', 'Old'));
+  await run(['sync', 'pull', 'helper', helper]);
+  await run(['sync', 'pull', 'script', 'user']);
+  const using = (...ids: string[]) =>
+    saveAsHa('script', 'user', {
+      alias: 'New',
+      sequence: [{ action: 'light.turn_on', target: { entity_id: ids } }]
+    });
+  store.configs.set('script:user', using(helper, 'light.nonexistent'));
+  await rm(join(cwd, `helpers/${helper}.yaml`));
+  const preview = await run(['sync', 'push', '--dry-run']);
+  assert.partialDeepStrictEqual(preview.json(), [
+    scriptRow('user', {
+      operation: 'skip',
+      remote: 'modified',
+      issues: [{ target: { kind: 'entity', id: helper } }]
+    }),
+    { id: helper, operation: 'delete' }
+  ]);
+  assert.match((await run(['sync', 'push'])).stderr, /^not_found: entity "input_boolean\.guest"/);
+  assert.ok(store.helpers.has(helper));
+  store.configs.set('script:user', using('light.nonexistent'));
+  const result = await run(['sync', 'push']);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.ok(!store.helpers.has(helper));
+});
+
+test('a deleted file stays deleted on a pull of everything until it is named or forced', async () => {
+  const { run, cwd, store } = await setup(scripts('a', 'b'));
+  await run(['sync', 'pull', 'script', 'a', 'b']);
+  const lock = await readLock(cwd);
+  await rm(join(cwd, 'scripts/a.yaml'));
+  const skipped = [scriptRow('a', { operation: 'skip', local: 'deleted' })];
+  assert.deepEqual((await run(['sync', 'pull'])).json(), skipped);
+  assert.deepEqual(await readdir(join(cwd, 'scripts')), ['b.yaml']);
+  assert.deepEqual(await readLock(cwd), lock);
+  const restored = [scriptRow('a', { operation: 'create', local: 'deleted' })];
+  assert.deepEqual((await run(['sync', 'pull', '--force', '--dry-run'])).json(), restored);
+  assert.deepEqual((await run(['sync', 'pull', 'script', 'a'])).json(), restored);
+  assert.deepEqual(await readdir(join(cwd, 'scripts')), ['a.yaml', 'b.yaml']);
+  assert.ok(store.configs.has('script:a'));
+});
+
+test('status, pull and push take several IDs or a kind, without looking at other items', async () => {
+  const { run, cwd, edit, store } = await drifted();
+  store.helpers.set('input_boolean.guest', {
+    domain: 'input_boolean',
+    id: 'guest',
+    settings: { id: 'guest', name: 'Guest' }
+  });
+  await run(['sync', 'pull', 'helper', 'input_boolean.guest']);
+  const ids = (result: { json: () => unknown }) =>
+    (result.json() as { id: string }[]).map(({ id }) => id);
+  assert.deepEqual(ids(await run(['sync', 'status', 'script', 'theirs', 'mine', 'mine'])), [
+    'mine',
+    'theirs'
+  ]);
+  assert.match(
+    (await run(['sync', 'status', 'script', 'mine', 'nope'])).stderr,
+    /^not_found.*nope/
+  );
+  await edit('gone', 'Again');
+  await writeFile(join(cwd, 'helpers/input_boolean.guest.yaml'), '[broken');
+  await writeFile(join(cwd, 'helpers/notes.txt'), 'not an item');
+  const conflict = await run(['sync', 'push', 'script', 'mine', 'gone']);
+  assert.match(conflict.stderr, /^conflict: .*"gone" \(modified here, deleted in Home Assistant\)/);
+  assert.deepEqual(ids(await run(['sync', 'push', 'script', 'mine', 'theirs', 'mine'])), [
+    'mine',
+    'theirs'
+  ]);
+  assert.deepEqual((await run(['sync', 'pull', 'script'])).json(), [
+    scriptRow('gone', { operation: 'skip', local: 'modified', remote: 'deleted' }),
+    scriptRow('theirs', { operation: 'update', remote: 'modified' })
+  ]);
+  assert.deepEqual(ids(await run(['sync', 'status', 'script'])), ['gone']);
+  const none = await run(['sync', 'pull', 'scene']);
+  assert.match(none.stderr, /^not_found: No tracked scene.*\nhint: .*hactl sync pull scene <id>/);
 });
 
 // --- pull follows entity renames ---
@@ -2285,8 +2504,14 @@ test('status without SSH compares other kinds and lists the ones it could not ch
   assert.deepEqual(
     (result.json() as { kind: string }[]).toSorted((a, b) => a.kind.localeCompare(b.kind)),
     [
-      { kind: 'package', id: 'heating', status: 'unchecked', reason: 'ssh_not_configured' },
-      { kind: 'script', id: 'new', status: 'local_added' }
+      {
+        kind: 'package',
+        id: 'heating',
+        local: 'added',
+        remote: 'unknown',
+        reason: 'ssh_not_configured'
+      },
+      { kind: 'script', id: 'new', local: 'added' }
     ]
   );
   const selected = await status('package');
@@ -2306,7 +2531,7 @@ test('unmanaged status discovers stored items without adopting them or touching 
   assert.equal(result.stderr, '');
   assert.deepEqual(
     JSON.parse(result.stdout).filter((row: { kind: string }) => row.kind === 'automation'),
-    [{ kind: 'automation', id: 'stored', status: 'unmanaged' }]
+    [{ kind: 'automation', id: 'stored', remote: 'added' }]
   );
   assert.deepEqual(await readdir(cwd), []);
   assert.deepEqual(ssh.calls, []);
@@ -2340,17 +2565,17 @@ test('unmanaged status names what a user set on entities and devices, and --all 
   const list = async (...args: string[]) =>
     (await run(['sync', 'status', ...args, '--unmanaged'])).json() as { id: string }[];
   const entities = [
-    { kind: 'entity', id: 'automation.hall_light', status: 'unmanaged', fields: ['aliases'] },
-    { kind: 'entity', id: 'light.kitchen', status: 'unmanaged', fields: ['labels'] },
-    { kind: 'entity', id: 'sensor.hall_temp', status: 'unmanaged', fields: ['name', 'area'] },
-    { kind: 'entity', id: 'switch.hidden_plug', status: 'unmanaged', fields: ['disabled'] }
+    { kind: 'entity', id: 'automation.hall_light', remote: 'added', fields: ['aliases'] },
+    { kind: 'entity', id: 'light.kitchen', remote: 'added', fields: ['labels'] },
+    { kind: 'entity', id: 'sensor.hall_temp', remote: 'added', fields: ['name', 'area'] },
+    { kind: 'entity', id: 'switch.hidden_plug', remote: 'added', fields: ['disabled'] }
   ];
   assert.deepEqual(await list('entity'), entities);
   // Aliases of all entities come in one request.
   assert.equal(ha.sent.filter((m) => String(m['type']).includes('registry/get')).length, 1);
   assert.deepEqual(await list('device'), [
-    { kind: 'device', id: 'dev-kitchen', status: 'unmanaged', fields: ['area'] },
-    { kind: 'device', id: 'dev-plug', status: 'unmanaged', fields: ['name'] }
+    { kind: 'device', id: 'dev-kitchen', remote: 'added', fields: ['area'] },
+    { kind: 'device', id: 'dev-plug', remote: 'added', fields: ['name'] }
   ]);
   const everything = await list('entity', '--all');
   assert.deepEqual(
@@ -2358,7 +2583,7 @@ test('unmanaged status names what a user set on entities and devices, and --all 
     ['script.notify_all', 'sensor.unused'].map((id) => ({
       kind: 'entity',
       id,
-      status: 'unmanaged',
+      remote: 'added',
       fields: []
     }))
   );
@@ -2386,16 +2611,25 @@ test('unmanaged status rejects invalid scope and missing workspace offline', asy
 test('pull moves the file and lock entry of an entity renamed in HA', async () => {
   const { run, cwd } = await renamedLamp();
   assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
-    { kind: 'entity', id: 'light.lamp', action: 'rename', newId: 'light.reading_lamp' }
+    {
+      kind: 'entity',
+      id: 'light.lamp',
+      operation: 'rename',
+      remote: 'renamed',
+      newId: 'light.reading_lamp'
+    }
   ]);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [],
-    removed: [],
-    renamed: [{ kind: 'entity', id: 'light.reading_lamp', from: 'light.lamp' }],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'entity',
+      id: 'light.lamp',
+      operation: 'rename',
+      remote: 'renamed',
+      newId: 'light.reading_lamp'
+    }
+  ]);
   await assert.rejects(readFile(join(cwd, 'entities', 'light.lamp.yaml'), 'utf8'), {
     code: 'ENOENT'
   });
@@ -2409,12 +2643,15 @@ test('a targeted pull of a renamed entity reports the old and new id', async () 
   const { run, cwd } = await renamedLamp();
   const result = await run(['sync', 'pull', 'entity', 'light.lamp']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [],
-    removed: [],
-    renamed: [{ kind: 'entity', id: 'light.reading_lamp', from: 'light.lamp' }],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'entity',
+      id: 'light.lamp',
+      operation: 'rename',
+      remote: 'renamed',
+      newId: 'light.reading_lamp'
+    }
+  ]);
   await assert.rejects(readFile(join(cwd, 'entities', 'light.lamp.yaml'), 'utf8'), {
     code: 'ENOENT'
   });
@@ -2428,12 +2665,16 @@ test('pull skips a renamed entity whose file has local edits', async () => {
   const lockBefore = await readFile(lockPath(cwd), 'utf8');
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [],
-    removed: [],
-    renamed: [],
-    skipped: [{ kind: 'entity', id: 'light.lamp' }]
-  });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'entity',
+      id: 'light.lamp',
+      operation: 'skip',
+      local: 'modified',
+      remote: 'renamed',
+      newId: 'light.reading_lamp'
+    }
+  ]);
   assert.equal(await readFile(file, 'utf8'), 'name: My lamp\n');
   assert.equal(await readFile(lockPath(cwd), 'utf8'), lockBefore);
 });
@@ -2447,12 +2688,16 @@ test('pull skips a renamed entity whose new id already has a file', async () => 
   assert.doesNotMatch(blocked.stderr, /--force/);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [],
-    removed: [],
-    renamed: [],
-    skipped: [{ kind: 'entity', id: 'light.lamp' }]
-  });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'entity',
+      id: 'light.lamp',
+      operation: 'skip',
+      remote: 'renamed',
+      newId: 'light.reading_lamp',
+      occupied: true
+    }
+  ]);
   assert.equal(
     await readFile(join(cwd, 'entities', 'light.reading_lamp.yaml'), 'utf8'),
     'name: Other\n'
@@ -2499,13 +2744,10 @@ test('push creates a helper, then writes the entity file it registered', async (
   await writeFile(join(cwd, 'entities', 'input_boolean.guest_mode.yaml'), 'aliases:\n  - night\n');
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    operations: [
-      { kind: 'helper', id: 'input_boolean.guest_mode', operation: 'create' },
-      { kind: 'entity', id: 'input_boolean.guest_mode', operation: 'update' }
-    ],
-    restartRequired: false
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'helper', id: 'input_boolean.guest_mode', operation: 'create', local: 'added' },
+    { kind: 'entity', id: 'input_boolean.guest_mode', operation: 'update', local: 'added' }
+  ]);
   const entity = store.entities.find((e) => e['entity_id'] === 'input_boolean.guest_mode');
   assert.deepEqual(entity?.['aliases'], ['night']);
   const lock = await readLock(cwd);
@@ -2559,15 +2801,18 @@ test('an entity file for an unknown entity fails not_found when nothing creates 
   );
 });
 
-test('a locked entity HA no longer has fails push with conflict', async () => {
+test('a locked entity HA no longer has is skipped, and --force cannot bring it back', async () => {
   const { run, store } = await setup();
   await run(['sync', 'pull', 'entity', 'sensor.hall_temp']);
   const index = store.entities.findIndex((e) => e['entity_id'] === 'sensor.hall_temp');
   store.entities.splice(index, 1);
   const result = await run(['sync', 'push']);
-  assert.equal(result.exitCode, 1);
+  assert.deepEqual(result.json(), [
+    { kind: 'entity', id: 'sensor.hall_temp', operation: 'skip', remote: 'deleted' }
+  ]);
+  const forced = await run(['sync', 'push', '--force']);
   assert.match(
-    result.stderr,
+    forced.stderr,
     /^conflict: entity "sensor\.hall_temp" no longer exists in Home Assistant/
   );
   assert.equal(store.events.filter((event) => /registry\/(update|remove)/.test(event)).length, 0);
@@ -2589,7 +2834,16 @@ test('a locked device gone on both sides only drops its lock entry', async () =>
   await writeLock(cwd, { device: { 'dev-gone': someHash } });
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(result.json(), [
+    {
+      kind: 'device',
+      id: 'dev-gone',
+      operation: 'lock',
+      local: 'deleted',
+      remote: 'deleted',
+      same: true
+    }
+  ]);
   assert.deepEqual(await readLock(cwd), {});
   assert.equal(
     store.events.filter((event) => /registry\/(update|delete|remove)/.test(event)).length,
@@ -2651,7 +2905,7 @@ test('push ignores a hand-edited header line', async () => {
   await writeFile(file, `# hactl: hand-edited\n${pulled.slice(pulled.indexOf('\n') + 1)}`);
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), { operations: [], restartRequired: false });
+  assert.deepEqual(result.json(), []);
 });
 
 test('the device header shows the HA name, not the user-set name', async () => {
@@ -2702,16 +2956,11 @@ test('pull replaces a stale header and keeps every other byte', async () => {
   const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
   await writeFile(file, `# hactl: Acme X1 Lamp, Old name (zha)\n# my shelf spot\n${body}`);
   assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
-    { kind: 'device', id: 'dev-lamp', action: 'header' }
+    { kind: 'device', id: 'dev-lamp', operation: 'update' }
   ]);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'device', id: 'dev-lamp' }],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), [{ kind: 'device', id: 'dev-lamp', operation: 'update' }]);
   assert.equal(await readFile(file, 'utf8'), `${lampHeader}\n# my shelf spot\n${body}`);
 });
 
@@ -2735,12 +2984,7 @@ test('a current header leaves a matching file byte-for-byte unchanged', async ()
   const before = await readFile(file, 'utf8');
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [{ kind: 'device', id: 'dev-lamp' }],
-    removed: [],
-    renamed: [],
-    skipped: []
-  });
+  assert.deepEqual(result.json(), []);
   assert.equal(await readFile(file, 'utf8'), before);
 });
 
@@ -2753,12 +2997,9 @@ test('a locally edited file keeps its stale header and is skipped', async () => 
   await writeFile(file, edited);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), {
-    pulled: [],
-    removed: [],
-    renamed: [],
-    skipped: [{ kind: 'device', id: 'dev-lamp' }]
-  });
+  assert.deepEqual(result.json(), [
+    { kind: 'device', id: 'dev-lamp', operation: 'skip', local: 'modified' }
+  ]);
   assert.equal(await readFile(file, 'utf8'), edited);
 });
 

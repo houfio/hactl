@@ -33,8 +33,7 @@ test('singleton commands reject IDs and collection flags without contacting HA',
     ['sync', 'forget', 'energy', 'preferences'],
     ['sync', 'status', 'energy', 'preferences'],
     ['apply', 'entity', '--file', '-'],
-    ['sync', 'forget', 'entity'],
-    ['sync', 'pull', 'entity']
+    ['sync', 'forget', 'entity']
   ];
   await Promise.all(
     cases.map(async (args) => assert.match((await run(args, '{}')).stderr, /usage_error/))
@@ -226,7 +225,9 @@ test('Energy sync owns only the root snapshot and never resets on file removal',
   assert.deepEqual(await readdir(cwd), ['other.yaml']);
   const pulled = await run(pull);
   assert.equal(pulled.exitCode, 0, pulled.stderr);
-  assert.deepEqual(JSON.parse(pulled.stdout).pulled, [{ kind: 'energy', id: 'preferences' }]);
+  assert.deepEqual(JSON.parse(pulled.stdout), [
+    { kind: 'energy', id: 'preferences', operation: 'create', remote: 'added' }
+  ]);
   const { hash } = JSON.parse((await run(['get', 'energy'])).stdout);
   assert.deepEqual(JSON.parse(await readFile(lock, 'utf8')), {
     version: 1,
@@ -259,7 +260,9 @@ test('Energy blocks takeover, symlinks and arbitrary lock identities', async () 
   const { cwd, run, writes } = await fixture();
   const path = join(cwd, 'energy.yaml');
   await writeFile(path, '{}');
-  assert.match((await run(['sync', 'status', 'energy'])).stdout, /takeover/);
+  assert.partialDeepStrictEqual(JSON.parse((await run(['sync', 'status', 'energy'])).stdout), [
+    { local: 'added', remote: 'added' }
+  ]);
   assert.match((await run(['sync', 'push'])).stderr, /conflict/);
   await rename(path, join(cwd, 'saved'));
   await symlink('saved', path);

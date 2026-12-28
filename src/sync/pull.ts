@@ -5,22 +5,24 @@ import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigError, ConflictError, HactlError, NotFoundError } from '../core/errors.ts';
 import { errorMessage, mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
-import { syncKind, syncKinds } from '../kinds/index.ts';
+import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { itemReader, type ItemReader } from './ahead.ts';
 import { checkAll } from './batch.ts';
+import { changesOf, renamed, type Changes } from './changes.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
-import { notAWorkspace, type SyncLock, lockEntryOf, locate } from './lock.ts';
+import { notAWorkspace, type SyncLock, lockEntryOf, lockHashOf, locate } from './lock.ts';
 import { headerText, pulledText, refreshHeader } from './serialization.ts';
 import { checkTarget, itemPath, inspectPath, localHash, type Target } from './workspace.ts';
 
-type Preview = Target &
-  (
-    | { action: 'create' | 'replace' | 'remove' | 'header' | 'lock' | 'noop' }
-    | { action: 'rename'; newId: string }
-    | { action: 'skip'; reason: 'occupied' | 'local_edits' }
-  );
+type Row = Target &
+  Changes & {
+    /** What happens to the workspace; `noop` is left out of the output. */
+    operation: 'create' | 'update' | 'delete' | 'rename' | 'lock' | 'skip' | 'noop';
+    newId?: string;
+    occupied?: true;
+  };
 
 async function install(
   root: string,
@@ -58,7 +60,7 @@ interface Pass {
   readonly targeted: boolean;
 }
 
-async function pullItem(pass: Pass, target: Target): Promise<Preview> {
+async function pullItem(pass: Pass, target: Target): Promise<Row> {
   const { env, readItem, files, workspace, lock, removed, dryRun, force, targeted } = pass;
   const { kind: name, id } = target;
   const { root } = workspace;
@@ -84,7 +86,14 @@ async function pullItem(pass: Pass, target: Target): Promise<Preview> {
     }
   }
   const edited = stat !== undefined && (local === undefined || local !== locked?.hash);
-  const skip = (reason: 'occupied' | 'local_edits'): Preview => {
+  // A document that cannot be read is an edit, never a missing file.
+  const content = stat && (local ?? 'invalid');
+  const moved = at.id !== id;
+  const changes =
+    moved && locked
+      ? renamed(locked.hash, content, at.id)
+      : changesOf(locked?.hash, live.absent ? undefined : lockHashOf(kind, live), content);
+  const skip = (reason: 'occupied' | 'local_edits'): Row => {
     if (targeted) {
       const description =
         at.id === id
@@ -100,8 +109,16 @@ async function pullItem(pass: Pass, target: Target): Promise<Preview> {
         'Move the edited item outside the workspace and retry. Use --force only to discard local edits.'
       );
     }
-    return { ...target, action: 'skip', reason };
+    return {
+      ...target,
+      operation: 'skip',
+      ...changes,
+      ...(reason === 'occupied' && { occupied: true as const })
+    };
   };
+  // Bringing a file back would undo a deletion that is still to be pushed.
+  if (changes.local === 'deleted' && !live.absent && !targeted && !force)
+    return skip('local_edits');
   if (live.absent) {
     if (edited && !force) return skip('local_edits');
     if (!dryRun) {
@@ -110,13 +127,13 @@ async function pullItem(pass: Pass, target: Target): Promise<Preview> {
     }
     delete lock[name]?.[id];
     removed.add(file);
-    return { ...target, action: stat ? 'remove' : 'lock' };
+    return { ...target, operation: stat ? 'delete' : 'lock', ...changes };
   }
   if (live.readOnly !== undefined)
     throw new ConflictError(`${name} "${id}" is ${live.readOnly} and cannot be synced`);
   const entry = lockEntryOf(kind, live);
-  let action: Preview['action'] = 'noop';
-  if (at.id !== id) {
+  let operation: Row['operation'] = 'noop';
+  if (moved) {
     checkTarget(name, at.id);
     const dest = join(root, itemPath(name, at.id));
     if (lock[name]?.[at.id] || (!removed.has(dest) && (await inspectPath(dest))))
@@ -139,7 +156,7 @@ async function pullItem(pass: Pass, target: Target): Promise<Preview> {
     removed.add(file);
     delete lock[name]?.[id];
     (lock[name] ??= {})[at.id] = entry;
-    return { ...target, action: 'rename', newId: at.id };
+    return { ...target, operation: 'rename', ...changes, newId: at.id };
   }
   if (local === entry.hash && stat) {
     if ('header' in kind.sync) {
@@ -149,30 +166,31 @@ async function pullItem(pass: Pass, target: Target): Promise<Preview> {
         env.active.secrets
       );
       if (updated !== undefined) {
-        action = 'header';
+        operation = 'update';
         if (!dryRun) await install(root, file, updated, check, stat.mode);
       }
     }
-    if (action === 'noop' && (locked?.hash !== entry.hash || locked.id !== entry.id))
-      action = 'lock';
+    if (operation === 'noop' && (locked?.hash !== entry.hash || locked.id !== entry.id))
+      operation = 'lock';
   } else {
     if (edited && !force) return skip('local_edits');
-    action = stat ? 'replace' : 'create';
+    operation = stat ? 'update' : 'create';
     if (!dryRun) {
       if (kind.sync.pull) await kind.sync.pull(env, file, id, entry.hash, check);
       else await install(root, file, pulledText(kind, live, env.active.secrets), check, stat?.mode);
     }
   }
-  if (action === 'lock' && !dryRun) await check();
+  if (operation === 'lock' && !dryRun) await check();
   (lock[name] ??= {})[id] = entry;
-  return { ...target, action };
+  return { ...target, operation, ...changes };
 }
 
 async function writeItem(pass: Pass, target: Target) {
-  let result: Preview | undefined;
+  let result: Row | undefined;
   try {
     result = await pullItem(pass, target);
-    if (result.action !== 'noop' && result.action !== 'skip') await pass.workspace.save(pass.lock);
+    if (result.operation !== 'noop' && result.operation !== 'skip')
+      await pass.workspace.save(pass.lock);
     return result;
   } catch (error) {
     // Both already say which file or item they are about.
@@ -183,7 +201,7 @@ async function writeItem(pass: Pass, target: Target) {
       throw error;
     }
     const destination =
-      result?.action === 'rename' ? ` to ${itemPath(target.kind, result.newId)}` : '';
+      result?.newId === undefined ? '' : ` to ${itemPath(target.kind, result.newId)}`;
     throw new ConfigError(
       `sync pull failed at ${path}${destination}: ${errorMessage(error)}`,
       'Inspect the workspace and lock with hactl sync status before retrying.'
@@ -191,32 +209,22 @@ async function writeItem(pass: Pass, target: Target) {
   }
 }
 
-function summarize(results: readonly Preview[], { workspace, removed: paths }: Pass) {
-  const pulled: Target[] = [],
-    removed: Target[] = [],
-    skipped: Target[] = [],
-    renamed: (Target & { from: string })[] = [];
-  for (const { kind, id, ...result } of results) {
-    if (result.action === 'skip') skipped.push({ kind, id });
-    else if (result.action === 'rename') renamed.push({ kind, id: result.newId, from: id });
-    else if (paths.has(join(workspace.root, itemPath(kind, id)))) removed.push({ kind, id });
-    else pulled.push({ kind, id });
-  }
-  return { pulled, removed, renamed, skipped };
-}
-
 const copyLock = (lock: SyncLock): SyncLock =>
   Object.fromEntries(
     Object.entries(lock).map(([kind, ids]) => [kind, Object.assign(Object.create(null), ids)])
   );
 
-/** Pulls the wanted items, or refreshes every tracked one. */
+const needed = ({ operation }: Row) => operation !== 'noop';
+
+/** Pulls the named items, or refreshes every tracked one, optionally of one kind. */
 export async function syncPull(
   context: ResourceEnv,
-  wanted: readonly Target[] | undefined,
+  name: SyncKind | undefined,
+  ids: readonly string[],
   force: boolean,
   dryRun = false
 ) {
+  const wanted = name && ids.length ? ids.map((id) => ({ kind: name, id })) : undefined;
   for (const { kind, id } of wanted ?? []) checkTarget(kind, id);
   const targeted = wanted !== undefined;
   return withWorkspace(
@@ -227,7 +235,14 @@ export async function syncPull(
       const lock = workspace.stored ?? {};
       const targets =
         wanted ??
-        syncKinds.flatMap((kind) => Object.keys(lock[kind] ?? {}).map((id) => ({ kind, id })));
+        (name ? [name] : syncKinds).flatMap((kind) =>
+          Object.keys(lock[kind] ?? {}).map((id) => ({ kind, id }))
+        );
+      if (name && !targets.length)
+        throw new NotFoundError(
+          `No tracked ${name} to refresh`,
+          `Start tracking with \`hactl sync pull ${name} <id>\`. Find IDs with \`hactl sync status ${name} --unmanaged\`.`
+        );
       const active = await resolveActiveContext(
         context,
         'read',
@@ -253,7 +268,7 @@ export async function syncPull(
               dryRun: true
             };
             const planned = await checkAll(targets, (target) => pullItem(plan, target));
-            if (dryRun) return planned;
+            if (dryRun) return planned.filter(needed);
           }
           const pass: Pass = {
             ...base,
@@ -261,10 +276,10 @@ export async function syncPull(
             removed: new Set(),
             dryRun: false
           };
-          const results: Preview[] = [];
+          const results: Row[] = [];
           // eslint-disable-next-line no-await-in-loop -- Checkpoint each item before the next.
           for (const target of targets) results.push(await writeItem(pass, target));
-          return summarize(results, pass);
+          return results.filter(needed);
         },
         active
       );

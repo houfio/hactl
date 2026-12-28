@@ -1,14 +1,15 @@
 import { join } from 'node:path';
 import type { ResourceEnv } from '../apply/types.ts';
 import { ConflictError, NotFoundError } from '../core/errors.ts';
-import { mapWithLimit } from '../core/util.ts';
+import { compact, mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { itemReader } from './ahead.ts';
 import { checkAll } from './batch.ts';
+import { changesOf, renamed } from './changes.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
-import { lockHashOf, locate, notAWorkspace, workspaceItems } from './lock.ts';
+import { liveHashOf, locate, notAWorkspace, workspaceItems } from './lock.ts';
 import {
   checkTarget,
   inspectPath,
@@ -17,24 +18,6 @@ import {
   scanWorkspace,
   validId
 } from './workspace.ts';
-
-export function classify(
-  base: string | undefined,
-  local: string | undefined,
-  remote: string | undefined
-) {
-  if (base === undefined) {
-    if (remote === undefined) return 'local_added';
-    return local === remote ? 'untracked_match' : 'takeover';
-  }
-  if (local === remote) {
-    if (local === undefined) return 'converged_deleted';
-    return local === base ? 'clean' : 'converged';
-  }
-  if (local === base) return remote === undefined ? 'remote_deleted' : 'remote_modified';
-  if (remote === base) return local === undefined ? 'local_deleted' : 'local_modified';
-  return 'conflict';
-}
 
 async function unmanagedItems(
   context: ResourceEnv,
@@ -77,7 +60,7 @@ async function unmanagedItems(
         const found = new Map(checked.flatMap((item) => (item ? [[item.id, item.fields]] : [])));
         for (const id of [...found.keys()].sort()) {
           const fields = found.get(id);
-          rows.push({ kind, id, status: 'unmanaged', ...(fields && { fields }) });
+          rows.push({ kind, id, remote: 'added', ...(fields && { fields }) });
         }
       }
       return rows;
@@ -89,22 +72,20 @@ async function unmanagedItems(
 export async function syncStatus(
   context: ResourceEnv,
   name?: SyncKind,
-  id?: string,
+  ids: readonly string[] = [],
   all = false,
   unmanaged = false
 ) {
-  if (name && id !== undefined) checkTarget(name, id);
+  if (name) for (const id of ids) checkTarget(name, id);
   return withWorkspace(context.cwd, { readOnly: true }, async (workspace) => {
     if (unmanaged) return unmanagedItems(context, workspace, name, all);
     const { root, stored } = workspace;
-    const items = await workspaceItems(root, stored);
-    const selected = items.filter(
-      (item) => (!name || name === item.kind) && (id === undefined || id === item.id)
-    );
-    if (!selected.length) {
-      if (id !== undefined) throw new NotFoundError(`No workspace item ${name} "${id}"`);
-      return [];
-    }
+    const items = await workspaceItems(root, stored, name);
+    for (const id of ids)
+      if (!items.some((item) => item.id === id))
+        throw new NotFoundError(`No workspace item ${name} "${id}"`);
+    const selected = ids.length ? items.filter((item) => ids.includes(item.id)) : items;
+    if (!selected.length) return [];
     selected.sort(
       (a, b) =>
         syncKinds.indexOf(a.kind) - syncKinds.indexOf(b.kind) ||
@@ -136,7 +117,15 @@ export async function syncStatus(
         /* eslint-disable no-await-in-loop -- Fail deterministically and bound HA requests. */
         for (const { kind, id: key, local } of inputs) {
           if (unchecked({ kind })) {
-            rows.push({ kind, id: key, status: 'unchecked', reason: 'ssh_not_configured' });
+            const base = stored?.[kind]?.[key]?.hash;
+            const { local: change } = changesOf(base, base, local);
+            rows.push({
+              kind,
+              id: key,
+              ...(change && { local: change }),
+              remote: 'unknown',
+              reason: 'ssh_not_configured'
+            });
             continue;
           }
           const target = syncKind(kind);
@@ -150,22 +139,13 @@ export async function syncStatus(
             rows.push({
               kind,
               id: key,
-              status: 'remote_renamed',
-              newId: at.id,
-              local:
-                local === undefined ? 'missing' : local === locked?.hash ? 'unchanged' : 'modified',
-              occupied
+              ...renamed(locked!.hash, local, at.id),
+              ...(occupied && { occupied: true })
             });
             continue;
           }
-          if (!at.live.absent && at.live.readOnly)
-            throw new ConflictError(`${kind} "${key}" is ${at.live.readOnly}`);
-          const status = classify(
-            locked?.hash,
-            local,
-            at.live.absent ? undefined : lockHashOf(target, at.live)
-          );
-          if (status !== 'clean' || all) rows.push({ kind, id: key, status });
+          const changes = changesOf(locked?.hash, liveHashOf(target, at.live), local);
+          if (all || changes.local || changes.remote) rows.push({ kind, id: key, ...changes });
         }
         /* eslint-enable no-await-in-loop */
         return rows;
@@ -191,15 +171,15 @@ export async function forget(
       const entry = entries[id];
       if (!entry) throw new NotFoundError(`${kind} "${id}" is not tracked`);
       const item = await watchItem(root, kind, id);
-      if (item.stat) {
-        const hash = await localHash({ kind, id, path: item.file });
-        if (hash !== entry.hash && !flags.force)
-          throw new ConflictError(
-            `"${item.label}" has local edits`,
-            'Move the item outside managed folders and retry, or use --force to discard edits.'
-          );
+      const hash = item.stat && (await localHash({ kind, id, path: item.file }));
+      const { local } = changesOf(entry.hash, entry.hash, hash);
+      if (local === 'modified' && !flags.force) {
+        throw new ConflictError(
+          `"${item.label}" has local edits`,
+          'Move the item outside managed folders and retry, or use --force to discard edits.'
+        );
       }
-      return { id, ...item };
+      return { id, local, ...item };
     });
     if (!dryRun) {
       for (const { id, label, file, stat, check } of items) {
@@ -221,12 +201,6 @@ export async function forget(
         /* eslint-enable no-await-in-loop */
       }
     }
-    return items.map(({ id, label, stat }) => ({
-      kind,
-      id,
-      path: label,
-      removeLocal: !!stat,
-      dryRun
-    }));
+    return items.map(({ id, local }) => compact({ kind, id, operation: 'forget', local }));
   });
 }

@@ -5,7 +5,7 @@
 ### Requirement: Pull everything managed
 Without a target, `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched.
 
-Without `--force`, skip locally edited items and keep their files and lock entries even if deleted in HA. Otherwise remove both for deleted items. Check [renames](#requirement-pull-follows-entity-renames-made-in-ha) before treating an ID as deleted.
+Without `--force`, skip items whose file was edited or deleted, and keep their files and lock entries even if deleted in HA. Otherwise remove both for deleted items. Check [renames](#requirement-pull-follows-entity-renames-made-in-ha) before treating an ID as deleted.
 
 #### Scenario: Edited in the UI
 - **GIVEN** a locked script was changed in the HA UI and its file has no local edits
@@ -21,6 +21,11 @@ Without `--force`, skip locally edited items and keep their files and lock entri
 - **GIVEN** a locked helper's file was edited locally and not pushed
 - **WHEN** running `hactl sync pull`
 - **THEN** the file and its lock entry are unchanged and the helper has a `skip` row with `local: "modified"`
+
+#### Scenario: Deletion that is not pushed yet
+- **GIVEN** a locked script's file was deleted and HA still has the script
+- **WHEN** running `hactl sync pull` without IDs
+- **THEN** the file stays deleted and the script has a `skip` row with `local: "deleted"`; naming the script or using `--force` restores the file
 
 ### Requirement: Locked entities are found by their registry ID
 Sync SHALL look up a locked entity by the internal registry ID in its lock entry's `id` first, and by its entity ID when no registry entry has that ID, recording the entity's current registry ID after every pull and verified push operation.
@@ -337,6 +342,33 @@ With one kind and IDs, `sync push` SHALL plan and write only those items as one 
 #### Scenario: Scope guidance
 - **WHEN** reading `sync push --help`
 - **THEN** show exact-item and singleton previews, warn about deletions and point to `check --workspace --references` for unchanged consumers outside the selection
+
+### Requirement: Project workspace selection
+All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or above the caller, relative to that file's directory. Without that key use the caller's directory. Never merge projects, search for locks, or change context discovery or explicit command input paths. `HACTL_CONTEXT` overrides context only. A project file read for sync SHALL be validated even under that override.
+
+#### Scenario: One project, multiple working directories
+- **GIVEN** `/repo/.hactl.json` contains `{"workspace":"ha"}` and no nearer project file exists
+- **WHEN** running pull, push, status or forget from `/repo`, `/repo/tools` or `/repo/ha`
+- **THEN** each uses `/repo/ha` including its lock, writer guard, component trees, packages and `energy.yaml`; messages name paths like `scripts/evening.yaml` relative to that workspace
+
+#### Scenario: Explicit dot versus omission
+- **GIVEN** `/repo/.hactl.json` specifies `workspace` as `.` and the caller is `/repo/tools`
+- **WHEN** running sync
+- **THEN** the root is `/repo`; removing the key or adding `/repo/tools/.hactl.json` containing `{}` selects `/repo/tools` instead
+
+#### Scenario: Environment selects a different context
+- **GIVEN** a valid environment override and a project specifying both settings
+- **WHEN** running sync status
+- **THEN** compare the project's workspace against the environment-selected context; invalid project settings instead fail locally with `config_error`
+
+#### Scenario: No implicit working directory change
+- **WHEN** running `apply`, `flow submit` or another command with an explicit relative input path in a configured project
+- **THEN** resolve it from the caller, even when the sync directory does not exist
+
+#### Scenario: Switch without transferring ownership
+- **GIVEN** a project switches from a populated workspace to an empty directory
+- **WHEN** running `sync push --force`
+- **THEN** fail as outside a workspace, without planning deletions from the old lock or modifying the old workspace
 
 ## ADDED Requirements
 

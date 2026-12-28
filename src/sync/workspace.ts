@@ -67,9 +67,12 @@ export function validId(kind: Syncable, name: string): boolean {
  * workspace is ignored; a wrong entry inside a kind folder is config_error.
  */
 /* eslint-disable no-await-in-loop -- Entries are checked in sorted order so the first bad one is named. */
-export async function scanWorkspace(root: string): Promise<WorkspaceItem[]> {
+export async function scanWorkspace(
+  root: string,
+  kinds: readonly SyncKind[] = syncKinds
+): Promise<WorkspaceItem[]> {
   const items: WorkspaceItem[] = [];
-  for (const name of syncKinds) {
+  for (const name of kinds) {
     const kind = syncKind(name);
     if (kind.singleton) {
       const path = join(root, kind.singleton.path);

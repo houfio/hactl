@@ -42,7 +42,7 @@ export async function checkWorkspace(
     function error(item: Target, code: string, message: string, path = '$') {
       issues.push({ ...location(item, path), severity: 'error', code, message });
     }
-    const { ops, checkLocal } = await candidates(workspace, undefined, (item, exc) => {
+    const { ops, checkLocal } = await candidates(workspace, undefined, [], (item, exc) => {
       const reason = exc.message.match(
         /is not valid YAML: [A-Z_]+(?: at line \d+, column \d+)?|must contain (?:exactly one YAML document|a YAML mapping)|Expected one UTF-8 YAML mapping|exceeds the \d+-byte input limit/
       )?.[0];
@@ -63,11 +63,8 @@ export async function checkWorkspace(
         context,
         async ({ session, read }) => {
           const env = { session, active, context, read };
-          const { ordered, conflicts } = await planPush(
-            env,
-            ops,
-            workspace.stored ?? {},
-            (item, exc) => {
+          const { ordered, conflicts } = await planPush(env, ops, workspace.stored ?? {}, {
+            report: (item, exc) => {
               const reason = exc.message
                 .replace(/"[^"]*"/g, '<field>')
                 .split('\n')[0]
@@ -80,9 +77,9 @@ export async function checkWorkspace(
                   : exc.message
               );
             }
-          );
+          });
           for (const { op } of conflicts)
-            error(op, 'conflict', 'Live configuration differs from the lock or requires takeover');
+            error(op, 'conflict', 'Changed both in the workspace and in Home Assistant');
           for (const { op, plan, type } of ordered) {
             if (!plan) continue;
             for (const problem of plan.errors ?? [])
