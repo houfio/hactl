@@ -1,3 +1,4 @@
+import { rmSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +13,16 @@ import { tarBytes } from '../src/ha/tar.ts';
 import type { Keychain } from '../src/local/keychain/index.ts';
 import { Secret } from '../src/local/secret.ts';
 
-export function tempDir(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'hactl-test-'));
+const tempDirs: string[] = [];
+process.once('exit', () => {
+  for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true });
+});
+
+/** A folder that lasts until the test process ends. */
+export async function tempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), 'hactl-test-'));
+  tempDirs.push(dir);
+  return dir;
 }
 
 export class FakeKeychain implements Keychain {
