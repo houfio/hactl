@@ -120,16 +120,25 @@ export async function syncStatus(
     const active = await resolveActiveContext(
       context,
       'read',
-      selected.some((item) => syncKind(item.kind).write.usesSsh) ? 'both' : 'api'
+      name && syncKind(name).write.usesSsh ? 'both' : 'api'
     );
+    const unchecked = ({ kind }: { kind: SyncKind }) =>
+      !active.context.ssh && syncKind(kind).write.usesSsh;
     return withHa(
       context,
       async ({ session, read }) => {
         const env = { context, active, session, read };
-        const readItem = itemReader(env, inputs);
+        const readItem = itemReader(
+          env,
+          inputs.filter((item) => !unchecked(item))
+        );
         const rows = [];
         /* eslint-disable no-await-in-loop -- Fail deterministically and bound HA requests. */
         for (const { kind, id: key, local } of inputs) {
+          if (unchecked({ kind })) {
+            rows.push({ kind, id: key, status: 'unchecked', reason: 'ssh_not_configured' });
+            continue;
+          }
           const target = syncKind(kind);
           const locked = stored?.[kind]?.[key];
           const at = await locate(env, target, key, locked?.id, readItem);

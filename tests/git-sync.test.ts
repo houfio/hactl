@@ -2272,6 +2272,29 @@ async function renamedLamp() {
   return { run, cwd, store };
 }
 
+test('status without SSH compares other kinds and lists the ones it could not check', async () => {
+  const { run, ssh } = await baseSetup();
+  const cwd = await tempDir();
+  const status = (...args: string[]) => run(['sync', 'status', ...args], undefined, { cwd });
+  await mkdir(join(cwd, 'scripts'));
+  await writeFile(join(cwd, 'scripts/new.yaml'), 'alias: New\nsequence: []\n');
+  await mkdir(join(cwd, 'packages'));
+  await writeFile(join(cwd, 'packages/heating.yaml'), 'input_boolean: {}\n');
+  const result = await status();
+  assert.equal(result.stderr, '');
+  assert.deepEqual(
+    (result.json() as { kind: string }[]).toSorted((a, b) => a.kind.localeCompare(b.kind)),
+    [
+      { kind: 'package', id: 'heating', status: 'unchecked', reason: 'ssh_not_configured' },
+      { kind: 'script', id: 'new', status: 'local_added' }
+    ]
+  );
+  const selected = await status('package');
+  assert.match(selected.stderr, /^ssh_not_configured/);
+  assert.equal(selected.stdout, '');
+  assert.deepEqual(ssh.calls, []);
+});
+
 test('unmanaged status discovers stored items without adopting them or touching SSH', async () => {
   const { run, store, ha, cwd, ssh } = await setup();
   store.pushState('automation.runtime', 'on', { id: 'stored' });

@@ -486,7 +486,12 @@ On success push SHALL print `{ operations, restartRequired }`: `operations` list
 - **THEN** users can find a `{"workspace":"ha"}` example, nearest-file precedence, safe relative paths, omission versus `.`, first pull and preview, workspace-relative results, lock location and how to change context without replacing the workspace
 
 ### Requirement: Status scope
-Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout.
+Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout. When the context has no SSH target, items of kinds that need SSH SHALL be listed as `{ kind, id, status: "unchecked", reason: "ssh_not_configured" }` in their usual place, without `--all`, while other kinds are compared. Selecting such a kind explicitly SHALL fail `ssh_not_configured`.
+
+#### Scenario: Workspace with packages but no SSH
+- **GIVEN** a workspace with a package and a changed script, and a context without SSH
+- **WHEN** running `sync status`
+- **THEN** it reports the script's status and lists the package as `unchecked`, while `sync status package` fails `ssh_not_configured`
 
 #### Scenario: First push
 - **GIVEN** a valid workspace file but no lock
