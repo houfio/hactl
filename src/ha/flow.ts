@@ -11,6 +11,9 @@ import { type ConnectionEnv, getJson, withHa } from './http.ts';
 
 const base = '/api/config/config_entries';
 
+/** HA cancels a step when the connection closes, so allow time to approve a prompt on a device. */
+const stepTimeoutMs = 120_000;
+
 export function identifier(value: unknown): value is string {
   return typeof value === 'string' && /^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$/.test(value);
 }
@@ -58,7 +61,12 @@ export function parseRef(value: string): FlowRef {
   return { namespace, id };
 }
 
-export function uncertain() {
+export function uncertain(cause?: unknown) {
+  if (cause instanceof Error && cause.name === 'TimeoutError')
+    return new HaError(
+      'Flow outcome uncertain: no answer in time. Do not retry blindly.',
+      'The step may have been waiting for approval on the device. Inspect hactl get integration or hactl get helper before continuing.'
+    );
   return new HaError(
     'Flow outcome uncertain. Do not retry blindly.',
     'Inspect hactl get integration or hactl get helper before continuing.'
@@ -136,7 +144,8 @@ export async function flowRequest(env: ConnectionEnv, active: ActiveContext, req
           ? request.input
           : undefined,
     onError: (r) => refusal(request, r),
-    onMissingReply: uncertain
+    onMissingReply: uncertain,
+    ...(request.action === 'abort' ? {} : { timeoutMs: stepTimeoutMs })
   });
   if (!isObject(response)) throw uncertain();
   return response;

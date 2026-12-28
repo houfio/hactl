@@ -58,7 +58,7 @@ interface JsonRequest {
   /** Maps a failed response other than 401 to the thrown error. */
   readonly onError?: (response: Response) => Error | Promise<Error>;
   /** A stateful request may have succeeded despite a lost or unreadable reply. */
-  readonly onMissingReply?: () => Error;
+  readonly onMissingReply?: (cause?: unknown) => Error;
 }
 
 function describeCause(exc: unknown, ms: number): string {
@@ -99,7 +99,7 @@ export async function getJson(
   const { method = 'GET', body, timeoutMs: ms = timeoutMs, onTimeout = 'unreachable' } = request;
   const url = `${baseUrl(context)}${path}`;
   const failed = (exc: unknown) =>
-    request.onMissingReply?.() ?? transportError(exc, active, method, path, url, ms, onTimeout);
+    request.onMissingReply?.(exc) ?? transportError(exc, active, method, path, url, ms, onTimeout);
   const token = await active.bearer();
   let response: Response;
   try {

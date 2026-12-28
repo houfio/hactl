@@ -234,6 +234,38 @@ test('unknown outcome after a single start is never retried', async () => {
   assert.equal(fetch.requests.length, 2);
 });
 
+test('steps get time for approval on a device, and a timeout says so', async (t) => {
+  const { deps, fetch } = await fixture();
+  const limits = new Map<AbortSignal, number>();
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    const signal = timeout(ms);
+    limits.set(signal, ms);
+    return signal;
+  });
+  fetch.respond = ({ url, init }) => {
+    if (url.endsWith('handlers')) return jsonResponse(['custom']);
+    if (init?.method === 'GET') return jsonResponse(form);
+    if (init?.method === 'DELETE') return jsonResponse({ message: 'Flow aborted' });
+    throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+  };
+  await assert.rejects(resumeFlow(deps, ref, { limit: 2 }), {
+    code: 'ha_error',
+    message: /uncertain/,
+    hint: /approval on the device/
+  });
+  await abortFlow(deps, 'config:abc');
+  assert.deepEqual(
+    fetch.requests.map((r) => [r.init?.method, limits.get(r.init!.signal!)]),
+    [
+      ['GET', 120_000],
+      ['GET', 10_000],
+      ['POST', 120_000],
+      ['DELETE', 10_000]
+    ]
+  );
+});
+
 test('an unreadable success reply is uncertain, not a refusal or a retry', async () => {
   const { run, fetch } = await fixture();
   fetch.respond = ({ init }) =>
