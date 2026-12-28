@@ -27,16 +27,16 @@
     "prepublishOnly": "npm run build"
   },
   "devDependencies": {
-    "@ark/aot": "3.0.2",
+    "@ark/aot": "3.0.11",
     "@commander-js/extra-typings": "15.1.0",
-    "@types/node": "26.6.11",
-    "arktype": "3.0.2",
+    "@types/node": "26.6.12",
+    "arktype": "3.0.11",
     "commander": "15.1.0",
     "esbuild": "0.28.2",
     "oauth4webapi": "3.8.9",
-    "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
-    "typescript": "7.0.2",
+    "oxfmt": "0.85.0",
+    "oxlint": "1.100.0",
+    "typescript": "7.1.2",
     "yaml": "2.9.1"
   },
   "engines": {
