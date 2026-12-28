@@ -51,6 +51,8 @@ export const areaRegistry = type({
   area_id: 'string',
   name: 'string',
   'floor_id?': nullableText,
+  'temperature_entity_id?': nullableText,
+  'humidity_entity_id?': nullableText,
   'labels?': 'string[]',
   'aliases?': 'string[]',
   'icon?': nullableText,

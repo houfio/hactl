@@ -296,6 +296,21 @@ class HaStore {
     this.entries = data.entries;
   }
 
+  /** HA only takes sensors that have a state and measure the right thing. */
+  private checkAreaSensors(message: Record<string, unknown>): void {
+    for (const measure of ['temperature', 'humidity']) {
+      const id = message[`${measure}_entity_id`];
+      if (id == null) continue;
+      const state = this.states.find((s) => s['entity_id'] === id);
+      const attributes = state?.['attributes'] as Record<string, unknown> | undefined;
+      if (attributes?.['device_class'] !== measure)
+        throw {
+          code: 'invalid_info',
+          message: `Entity ${String(id)} ${state ? `is not a ${measure} sensor` : 'does not exist'}`
+        } satisfies HaErrorObject;
+    }
+  }
+
   private registry(kind: string): Record<string, unknown>[] {
     return {
       area: this.areas,
@@ -385,6 +400,7 @@ class HaStore {
     const regCreate = /^config\/(area|floor|label)_registry\/create$/.exec(type);
     if (regCreate) {
       const kind = regCreate[1]!;
+      if (kind === 'area') this.checkAreaSensors(message);
       const records = this.registry(kind);
       const field = `${kind}_id`;
       const record = {
@@ -419,6 +435,8 @@ class HaStore {
       if (record === undefined) {
         throw notFound('Registry entry not found');
       }
+      if (kind === 'area') this.checkAreaSensors(message);
+      const enabled = message['disabled_by'] === null && record['disabled_by'] != null;
       for (const [key, value] of Object.entries(message)) {
         if (key === 'id' || key === 'type') {
           continue;
@@ -431,7 +449,11 @@ class HaStore {
           record[key] = value;
         }
       }
-      return record;
+      if (kind !== 'entity') return record;
+      const entry = this.entries.find((e) => e['entry_id'] === record['config_entry_id']);
+      const reload =
+        entry?.['supports_unload'] === false ? { require_restart: true } : { reload_delay: 30 };
+      return { entity_entry: record, ...(enabled && reload) };
     }
     const regDelete = /^config\/(area|floor|label)_registry\/delete$/.exec(type);
     if (regDelete) {

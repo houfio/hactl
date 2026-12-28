@@ -1,6 +1,6 @@
 import type { ReferenceRule } from '../apply/store.ts';
 import { filterSearch, searchFlag, filterFlag, type ListFlags } from '../core/list.ts';
-import { byId, compact, flag, strings } from '../core/util.ts';
+import { byId, compact, strings } from '../core/util.ts';
 import type { deviceRegistry, entityRegistry, states } from '../ha/schemas.ts';
 import { areaTexts } from './area.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
@@ -9,7 +9,9 @@ import {
   entityRecords,
   registryEditHelp,
   registrySync,
-  registryWrite
+  registryWrite,
+  restriction,
+  type Restriction
 } from './registry.ts';
 import { templateEvidence } from './template-evidence.ts';
 
@@ -28,8 +30,8 @@ interface Entity {
   readonly entityCategory?: string;
   readonly attributes?: Readonly<Record<string, unknown>>;
   readonly lastChanged?: string;
-  readonly hidden?: true;
-  readonly disabled?: true;
+  readonly hidden?: Restriction;
+  readonly disabled?: Restriction;
 }
 
 /** Entities with a state, plus registry-only ones when `all` is set. */
@@ -82,8 +84,8 @@ export function toEntities(
         entityCategory: entry?.entity_category ?? undefined,
         attributes: state?.attributes,
         lastChanged: state?.last_changed,
-        hidden: flag(entry?.hidden_by),
-        disabled: flag(entry?.disabled_by)
+        hidden: restriction(entry?.hidden_by),
+        disabled: restriction(entry?.disabled_by)
       });
     })
     .sort(byId);
@@ -180,7 +182,7 @@ export const entity = defineKind({
     help: `Prints a JSON array sorted by "id", or [] if no entities match. With an ID, prints one
 object or fails with not_found. The list covers entities with a state, hidden ones
 included. --all adds registry-only entities (no "state"), which an exact ID finds
-anyway. Only entities marked disabled have "disabled": true. All filters must match,
+anyway. All filters must match,
 even with an exact ID. An unknown --area, --device, --floor or --label is not_found.
 
 --floor keeps entities whose "area" is on that floor. --label keeps entities carrying
@@ -198,6 +200,11 @@ Fields: "id", "name", "state", "area", "areaFrom", "device", "integration" and
 the entity's own area or
 its device's. "areaFrom" says which. When known, "configEntry" on detail is the
 entry ID for hactl get integration <entry-id> or hactl related integration <entry-id>.
+
+"disabled" and "hidden" are true if a user chose it and "integration" if the integration
+did. "disabled" is "device" or "config_entry" if the entity is off because its device or
+config entry is disabled. --config prints every editable field, also those not set, and
+false in that last case, as it describes the entity's own setting.
 
 To see what a camera, image or other entity with a picture shows, use
 hactl download <entity-id> --output <file>.`,

@@ -92,7 +92,7 @@ test('hidden entities are listed and marked; disabled ones only with all', () =>
   assert.equal(entity('switch.hidden_plug')?.hidden, true);
   assert.equal(entity('sensor.unused'), undefined);
   const unused = entity('sensor.unused', true);
-  assert.equal(unused?.disabled, true);
+  assert.equal(unused?.disabled, 'integration');
   assert.equal(unused?.state, undefined);
 });
 
@@ -264,7 +264,40 @@ test('get entity <id> shows a disabled entity in full', async () => {
     configEntry: 'c3',
     labels: [],
     entityCategory: 'diagnostic',
-    disabled: true
+    disabled: 'integration'
+  });
+});
+
+test('get says what disabled or hid an item, and its document only holds its own setting', async () => {
+  const { run, store } = await baseSetup();
+  const get = (...args: string[]) => run(['get', ...args]);
+  const plug = store.entities.find((e) => e['entity_id'] === 'switch.hidden_plug')!;
+  const device = store.devices.find((d) => d['id'] === 'dev-plug')!;
+  const cases = [
+    [null, undefined, false],
+    ['user', true, true],
+    ['integration', 'integration', 'integration'],
+    ['hass', 'integration', 'integration'],
+    ['device', 'device', false],
+    ['config_entry', 'config_entry', false]
+  ] as const;
+  /* eslint-disable no-await-in-loop -- One mutable instance. */
+  for (const [source, shown, own] of cases) {
+    plug['disabled_by'] = device['disabled_by'] = source;
+    for (const [kind, id] of [
+      ['entity', 'switch.hidden_plug'],
+      ['device', 'dev-plug']
+    ] as const) {
+      const read = async (...args: string[]) =>
+        (await get(kind, id, ...args)).json() as { disabled?: unknown };
+      assert.equal((await read()).disabled, shown);
+      assert.equal((await read('--config')).disabled, own);
+    }
+  }
+  plug['hidden_by'] = 'integration';
+  /* eslint-enable no-await-in-loop */
+  assert.partialDeepStrictEqual((await get('entity', 'switch.hidden_plug')).json(), {
+    hidden: 'integration'
   });
 });
 

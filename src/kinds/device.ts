@@ -6,12 +6,19 @@ import {
   filterFlag,
   type ListFlags
 } from '../core/list.ts';
-import { byId, compact, flag, text } from '../core/util.ts';
+import { byId, compact, text } from '../core/util.ts';
 import { getDiagnostics } from '../ha/http.ts';
 import type { deviceRegistry } from '../ha/schemas.ts';
 import { areaTexts } from './area.ts';
 import { type KindDefinition, defineKind, type GetEnv, type HaEnv } from './kind.ts';
-import { checkRegistryFilter, registryEditHelp, registrySync, registryWrite } from './registry.ts';
+import {
+  checkRegistryFilter,
+  registryEditHelp,
+  registrySync,
+  registryWrite,
+  restriction,
+  type Restriction
+} from './registry.ts';
 
 interface Device {
   readonly id: string;
@@ -21,7 +28,7 @@ interface Device {
   readonly model?: string;
   readonly integrations: readonly string[];
   readonly labels?: readonly string[];
-  readonly disabled?: true;
+  readonly disabled?: Restriction;
   readonly via?: string;
   readonly entryType?: string;
 }
@@ -47,7 +54,7 @@ export function toDevices(registry: typeof deviceRegistry.infer): Device[] {
         model: device.model ?? undefined,
         integrations: deviceDomains(device.identifiers),
         labels: device.labels,
-        disabled: flag(device.disabled_by),
+        disabled: restriction(device.disabled_by),
         via: device.via_device_id ?? undefined,
         entryType: device.entry_type ?? undefined
       })
@@ -113,7 +120,9 @@ one object or fails with not_found. Disabled devices are listed.
 Fields: "id", "name", "area", "manufacturer", "model", "integrations" (sorted domains
 from the device's identifiers), "via" (the parent device's ID, for one behind a
 bridge) and "entryType" (e.g. "service"). Unavailable fields are omitted. An ID adds
-"labels" when available and "disabled": true if the device is disabled.
+"labels" when available and "disabled" if the device is disabled: true for a user's
+choice, "integration", or "config_entry" or "device" when it is off because of that.
+--config then has false, as it describes the device's own setting.
 
 Use a domain with hactl get integration --domain <domain> to find config entry IDs.
 
@@ -190,7 +199,7 @@ not_found when no entry of the device offers device diagnostics.`,
       env.read('deviceRegistry')
     ]);
     return toDevices(devices)
-      .filter((entry) => entry.disabled !== true)
+      .filter((entry) => entry.disabled === undefined)
       .map(searchItem(areaTexts(areas)));
   }
 } satisfies KindDefinition<DeviceFlags, Device>);

@@ -51,6 +51,46 @@ describe('apply areas, floors and labels', () => {
     assert.equal(area['floor_id'], undefined);
   });
 
+  it('sets and clears the sensors of an area, and passes on what HA refuses', async () => {
+    const { run, store } = await setup();
+    store.pushState('sensor.temp', '20', { device_class: 'temperature' });
+    store.pushState('sensor.damp', '50', { device_class: 'humidity' });
+    const apply = async (id: string, document: string, ...flags: string[]) =>
+      run(['apply', 'area', id, '--file', '-', ...flags], document);
+    const both = 'temperatureEntity: sensor.temp\nhumidityEntity: sensor.damp\n';
+    assert.equal((await apply('study', `name: Study\n${both}`)).exitCode, 0);
+    assert.equal((await apply('kitchen', `name: Kitchen\n${both}`)).exitCode, 0);
+    for (const id of ['study', 'kitchen'])
+      assert.partialDeepStrictEqual(
+        store.areas.find((a) => a['area_id'] === id),
+        { temperature_entity_id: 'sensor.temp', humidity_entity_id: 'sensor.damp' }
+      );
+    assert.partialDeepStrictEqual(JSON.parse((await run(['get', 'area', 'kitchen'])).stdout), {
+      temperatureEntity: 'sensor.temp',
+      humidityEntity: 'sensor.damp'
+    });
+    const deletion = await run(['related', 'entity', 'sensor.temp', '--references']);
+    assert.partialDeepStrictEqual(JSON.parse(deletion.stdout).references, [
+      { kind: 'area', id: 'kitchen', path: 'temperatureEntity' },
+      { kind: 'area', id: 'study', path: 'temperatureEntity' }
+    ]);
+    const unknown = 'name: Kitchen\ntemperatureEntity: sensor.nope\n';
+    assert.match((await apply('kitchen', unknown)).stderr, /^not_found: .*sensor\.nope/);
+    assert.match(
+      (await apply('kitchen', unknown, '--allow-unknown-refs')).stderr,
+      /^ha_error: .*does not exist/
+    );
+    assert.match(
+      (await apply('kitchen', 'name: Kitchen\ntemperatureEntity: sensor.damp\n')).stderr,
+      /^ha_error: .*is not a temperature sensor/
+    );
+    const area = store.areas.find((a) => a['area_id'] === 'kitchen')!;
+    assert.equal(area['temperature_entity_id'], 'sensor.temp');
+    assert.equal((await apply('kitchen', 'name: Kitchen\n')).exitCode, 0);
+    assert.equal(area['temperature_entity_id'], undefined);
+    assert.equal(area['humidity_entity_id'], undefined);
+  });
+
   it('deletes a label', async () => {
     const { run, store } = await setup();
     const result = await run(['delete', 'label', 'night']);
@@ -63,8 +103,9 @@ describe('apply areas, floors and labels', () => {
 });
 
 describe('apply entity and device metadata', () => {
-  it('preserves HA restrictions and computed names, but clears user overrides', async () => {
+  it('exports a complete document that changes nothing when applied', async () => {
     const { store, run } = await setup();
+    store.labels.push({ label_id: 'lights', name: 'Lights' });
     const entity = store.entities.find((e) => e['entity_id'] === 'light.kitchen')!;
     Object.assign(entity, {
       aliases: [null, 'Lamp'],
@@ -73,23 +114,92 @@ describe('apply entity and device metadata', () => {
     });
     const get = ['get', 'entity', 'light.kitchen', '--config'];
     const args = ['apply', 'entity', 'light.kitchen', '--file', '-'];
-    assert.deepEqual(JSON.parse((await run(get)).stdout), {
+    const exported = (await run(get)).stdout;
+    assert.deepEqual(JSON.parse(exported), {
+      name: null,
+      icon: null,
+      area: null,
       labels: ['lights'],
       aliases: ['Lamp'],
+      hidden: 'integration',
       disabled: true
     });
-    assert.match((await run(args, 'hidden: true')).stderr, /conflict/);
+    assert.equal(JSON.parse((await run(args, exported)).stdout).operation, 'noop');
+    const renamed = { ...JSON.parse(exported), name: 'Lamp' };
+    assert.equal((await run(args, JSON.stringify(renamed))).exitCode, 0);
+    assert.partialDeepStrictEqual(entity, {
+      name: 'Lamp',
+      hidden_by: 'integration',
+      disabled_by: 'user'
+    });
+  });
+
+  it('clears everything that is left out, but keeps computed names', async () => {
+    const { store, run } = await setup();
+    const entity = store.entities.find((e) => e['entity_id'] === 'light.kitchen')!;
+    Object.assign(entity, {
+      aliases: [null, 'Lamp'],
+      hidden_by: 'integration',
+      disabled_by: 'user'
+    });
+    const args = ['apply', 'entity', 'light.kitchen', '--file', '-'];
     const preview = await run([...args, '--dry-run'], 'entityId: light.new_id');
     assert.match(preview.stdout, /not updated/);
-    assert.match(preview.stdout, /disabled/);
     assert.equal(entity['disabled_by'], 'user');
     const reset = await run(args, '{}');
     assert.equal(reset.exitCode, 0, reset.stderr);
     assert.equal(entity['disabled_by'], undefined);
-    assert.equal(entity['hidden_by'], 'integration');
+    assert.equal(entity['hidden_by'], undefined);
     assert.deepEqual(entity['aliases'], [null]);
-    assert.deepEqual(JSON.parse((await run(get)).stdout), { aliases: [], labels: [] });
   });
+
+  for (const [kind, id, flag, field] of [
+    ['entity', 'light.kitchen', 'disabled', 'disabled_by'],
+    ['entity', 'light.kitchen', 'hidden', 'hidden_by'],
+    ['device', 'dev-kitchen', 'disabled', 'disabled_by']
+  ] as const)
+    it(`lifts ${flag} set by the integration of a ${kind}, and cannot restore it`, async () => {
+      const { store, run, ha } = await setup();
+      const records = kind === 'entity' ? store.entities : store.devices;
+      const record = records.find((r) => r[kind === 'entity' ? 'entity_id' : 'id'] === id)!;
+      const apply = async (document: string, ...flags: string[]) =>
+        run(['apply', kind, id, '--file', '-', ...flags], document);
+      const operation = async (document: string) =>
+        JSON.parse((await apply(document)).stdout).operation;
+      /* eslint-disable no-await-in-loop -- One mutable instance. */
+      for (const document of [`${flag}: false`, `${flag}: null`, '{}']) {
+        record[field] = 'integration';
+        assert.match((await apply(document, '--dry-run')).stdout, /integration/);
+        assert.equal(await operation(document), 'update');
+        assert.equal(record[field] ?? null, null);
+        assert.equal(await operation(document), 'noop');
+      }
+      assert.match((await apply(`${flag}: integration`)).stderr, /^conflict: .*cannot restore/);
+      record[field] = 'integration';
+      assert.equal(await operation(`${flag}: true`), 'update');
+      assert.equal(record[field], 'user');
+      assert.match((await apply(`${flag}: device`)).stderr, /^usage_error: .*true, false or integ/);
+      // Off because of its owner: only the owner can change that.
+      if (flag === 'disabled') {
+        record[field] = 'config_entry';
+        ha.sent.length = 0;
+        assert.equal(await operation('disabled: false\nname: null'), 'noop');
+        assert.ok(!ha.sent.some((m) => String(m['type']).endsWith('/update')));
+      }
+      /* eslint-enable no-await-in-loop */
+    });
+
+  it('says when an enabled entity needs a restart', async () => {
+    const { store, run } = await setup();
+    const entity = store.entities.find((e) => e['entity_id'] === 'sensor.unused')!;
+    const entry = store.entries.find((e) => e['entry_id'] === entity['config_entry_id'])!;
+    const args = ['apply', 'entity', 'sensor.unused', '--file', '-'];
+    assert.ok(!('restartRequired' in JSON.parse((await run(args, '{}')).stdout)));
+    entity['disabled_by'] = 'integration';
+    entry['supports_unload'] = false;
+    assert.equal(JSON.parse((await run(args, '{}')).stdout).restartRequired, true);
+  });
+
   it('moves an entity to another area', async () => {
     const { run, store } = await setup();
     const result = await run(['apply', 'entity', 'light.kitchen', '--file', '-'], 'area: hall\n');

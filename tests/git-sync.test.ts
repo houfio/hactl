@@ -1836,9 +1836,12 @@ test('sync pull entity writes the file and locks it with its registry id', async
   ) as Record<string, unknown>;
   assert.deepEqual(file, {
     name: 'Hall temperature',
+    icon: null,
     area: 'hall',
     labels: [],
-    aliases: []
+    aliases: [],
+    hidden: false,
+    disabled: false
   });
   const lock = await readLock(cwd);
   const entry = lock['entity']?.['sensor.hall_temp'];
@@ -1854,8 +1857,96 @@ test('sync pull device writes the file and locks it', async () => {
     string,
     unknown
   >;
-  assert.deepEqual(file, { area: 'kitchen', labels: [] });
+  assert.deepEqual(file, { name: null, area: 'kitchen', labels: [], disabled: false });
   assert.deepEqual(lockedIds(await readLock(cwd), 'device'), ['dev-kitchen']);
+});
+
+test('pull writes every field of a registry item in a fixed order', async () => {
+  const { run, cwd } = await setup();
+  const expected = {
+    'floors/attic': 'name: Attic\nlevel: null\nicon: mdi:home-roof\naliases:\n  - loft\n',
+    'labels/night': 'name: Night\ndescription: Used at night\ncolor: blue\nicon: null\n',
+    'areas/kitchen':
+      'name: Kitchen\nfloor: null\nicon: null\naliases: []\nlabels: []\ntemperatureEntity: null\nhumidityEntity: null\n',
+    'entities/sensor.unused':
+      'name: null\nicon: null\narea: null\nlabels: []\naliases: []\nhidden: false\ndisabled: integration\n'
+  };
+  await run(['sync', 'pull', 'floor', 'attic']);
+  await run(['sync', 'pull', 'label', 'night']);
+  await run(['sync', 'pull', 'area', 'kitchen']);
+  await run(['sync', 'pull', 'entity', 'sensor.unused']);
+  for (const [path, text] of Object.entries(expected))
+    // eslint-disable-next-line no-await-in-loop -- Name the first file that differs.
+    assert.equal(await readFile(join(cwd, `${path}.yaml`), 'utf8'), text, path);
+});
+
+test('a workspace from before complete files stays unchanged, except where a setting was missing', async () => {
+  const { run, cwd, store } = await setup();
+  store.labels.push({ label_id: 'lights', name: 'Lights' });
+  store.areas.find((a) => a['area_id'] === 'hall')!['temperature_entity_id'] = 'sensor.hall_temp';
+  const files = {
+    'entities/light.kitchen': 'labels: [lights]\naliases: []\n',
+    'entities/sensor.unused': 'labels: []\naliases: []\n',
+    'areas/hall': 'name: Hall\nfloor: ground\naliases: []\nlabels: []\n'
+  };
+  const hash = (path: keyof typeof files) => ({ hash: configHash(parse(files[path])) });
+  await mkdir(join(cwd, 'entities'));
+  await mkdir(join(cwd, 'areas'));
+  for (const [path, text] of Object.entries(files))
+    // eslint-disable-next-line no-await-in-loop -- A few small files.
+    await writeFile(join(cwd, `${path}.yaml`), text);
+  const id = (entity: string) =>
+    String(store.entities.find((e) => e['entity_id'] === entity)!['id']);
+  await writeLock(cwd, {
+    area: { hall: hash('areas/hall') },
+    entity: {
+      'light.kitchen': { ...hash('entities/light.kitchen'), id: id('light.kitchen') },
+      'sensor.unused': { ...hash('entities/sensor.unused'), id: id('sensor.unused') }
+    }
+  });
+  const changed = [
+    { kind: 'area', id: 'hall', operation: 'skip', remote: 'modified' },
+    { kind: 'entity', id: 'sensor.unused', operation: 'skip', remote: 'modified' }
+  ];
+  assert.deepEqual((await run(['sync', 'push'])).json(), changed);
+  assert.deepEqual(
+    (await run(['sync', 'pull'])).json(),
+    changed.map((row) => Object.assign({}, row, { operation: 'update' }))
+  );
+  assert.equal(
+    await readFile(join(cwd, 'entities/light.kitchen.yaml'), 'utf8'),
+    files['entities/light.kitchen']
+  );
+  assert.match(
+    await readFile(join(cwd, 'areas/hall.yaml'), 'utf8'),
+    /temperatureEntity: sensor\.hall_temp/
+  );
+  assert.deepEqual((await run(['sync', 'status'])).json(), []);
+});
+
+test('changing integration to false in a pulled file enables the entity on push', async () => {
+  const { run, cwd, store } = await setup();
+  const entity = store.entities.find((e) => e['entity_id'] === 'sensor.unused')!;
+  store.entries.find((e) => e['entry_id'] === entity['config_entry_id'])!['supports_unload'] =
+    false;
+  await run(['sync', 'pull', 'entity', 'sensor.unused']);
+  assert.deepEqual((await run(['sync', 'push'])).json(), []);
+  const path = join(cwd, 'entities/sensor.unused.yaml');
+  const text = await readFile(path, 'utf8');
+  await writeFile(path, text.replace('disabled: integration', 'disabled: false'));
+  assert.deepEqual((await run(['sync', 'push'])).json(), [
+    {
+      kind: 'entity',
+      id: 'sensor.unused',
+      operation: 'update',
+      local: 'modified',
+      restartRequired: true
+    }
+  ]);
+  assert.equal(entity['disabled_by'] ?? null, null);
+  // Switching off its config entry must not turn into a change of the file.
+  entity['disabled_by'] = 'config_entry';
+  assert.deepEqual((await run(['sync', 'status'])).json(), []);
 });
 
 test('a targeted pull of an entity without a registry entry fails not_found with a hint', async () => {
@@ -2868,7 +2959,7 @@ test('sync pull device writes the header line and locks the header-less form', a
   const file = await readFile(join(cwd, 'devices', 'dev-lamp.yaml'), 'utf8');
   assert.ok(file.startsWith(`${lampHeader}\n`), file);
   assert.deepEqual(await readLock(cwd), {
-    device: { 'dev-lamp': { hash: configHash(parse(file)) } }
+    device: { 'dev-lamp': { hash: configHash({ labels: [] }) } }
   });
 });
 

@@ -109,6 +109,8 @@ interface KindWrite<Form = unknown, Raw = unknown, Payload = unknown, Input = un
   readonly usesSsh?: boolean;
   checkId(id: string): void;
   read(env: WriteEnv, id: string): Promise<LiveRead<Form, Raw>>;
+  /** The document people get for a form, when it shows more than what is compared and hashed. */
+  exported?(form: Form): unknown;
   /** Reads several items in one request, in ID order, where HA offers that. */
   readMany?(env: WriteEnv, ids: readonly string[]): Promise<readonly LiveRead<Form, Raw>[]>;
   /** Turns the parsed input plus the live item into the desired file form and write payload. */

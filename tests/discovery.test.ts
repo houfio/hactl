@@ -253,9 +253,15 @@ test('--kind integration matches config entries by entry id, title and domain', 
 });
 
 test('registry-only entities and disabled devices stay out', async () => {
-  const { search } = await discoverySetup();
+  const { search, ha } = await discoverySetup();
   assert.deepEqual((await search('unused', '--kind', 'entity')).json(), []);
   assert.deepEqual((await search('strength', '--kind', 'device')).json(), []);
+  assert.equal(((await search('plug', '--kind', 'device')).json() as unknown[]).length, 1);
+  const devices = fixtures['config/device_registry/list'] as Record<string, unknown>[];
+  ha.results['config/device_registry/list'] = devices.map((device) =>
+    Object.assign({}, device, { disabled_by: 'config_entry' })
+  );
+  assert.deepEqual((await search('plug', '--kind', 'device')).json(), []);
 });
 
 test('search skips YAML hits before the limit and keeps native lists in entity order', async () => {

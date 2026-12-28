@@ -3,7 +3,7 @@ import { type } from 'arktype';
 import { configHash, formDiff, type Reference } from '../apply/store.ts';
 import type { Desired, LiveRead, PresentLive } from '../apply/types.ts';
 import { ConflictError, ConfigError, NotFoundError, UsageError } from '../core/errors.ts';
-import { compact, text } from '../core/util.ts';
+import { compact, isObject, text } from '../core/util.ts';
 import { parseResult, type HaReader } from '../ha/http.ts';
 import { renameKinds, relatedOf } from '../ha/related.ts';
 import type { ReadResults } from '../ha/schemas.ts';
@@ -35,7 +35,7 @@ type RawRecord = Record<string, unknown>;
 interface FieldDef {
   readonly file: string;
   readonly ha: string;
-  readonly type: 'text' | 'int' | 'list' | 'bool';
+  readonly type: 'text' | 'entity' | 'int' | 'list' | 'flag';
 }
 
 const fieldDefs: Record<RegistryKind, readonly FieldDef[]> = {
@@ -44,7 +44,9 @@ const fieldDefs: Record<RegistryKind, readonly FieldDef[]> = {
     { file: 'floor', ha: 'floor_id', type: 'text' },
     { file: 'icon', ha: 'icon', type: 'text' },
     { file: 'aliases', ha: 'aliases', type: 'list' },
-    { file: 'labels', ha: 'labels', type: 'list' }
+    { file: 'labels', ha: 'labels', type: 'list' },
+    { file: 'temperatureEntity', ha: 'temperature_entity_id', type: 'entity' },
+    { file: 'humidityEntity', ha: 'humidity_entity_id', type: 'entity' }
   ],
   floor: [
     { file: 'name', ha: 'name', type: 'text' },
@@ -64,16 +66,32 @@ const fieldDefs: Record<RegistryKind, readonly FieldDef[]> = {
     { file: 'area', ha: 'area_id', type: 'text' },
     { file: 'labels', ha: 'labels', type: 'list' },
     { file: 'aliases', ha: 'aliases', type: 'list' },
-    { file: 'hidden', ha: 'hidden_by', type: 'bool' },
-    { file: 'disabled', ha: 'disabled_by', type: 'bool' }
+    { file: 'hidden', ha: 'hidden_by', type: 'flag' },
+    { file: 'disabled', ha: 'disabled_by', type: 'flag' }
   ],
   device: [
     { file: 'name', ha: 'name_by_user', type: 'text' },
     { file: 'area', ha: 'area_id', type: 'text' },
     { file: 'labels', ha: 'labels', type: 'list' },
-    { file: 'disabled', ha: 'disabled_by', type: 'bool' }
+    { file: 'disabled', ha: 'disabled_by', type: 'flag' }
   ]
 };
+
+/** Why an item is disabled or hidden: `true` for a user, otherwise what did it instead. */
+export type Restriction = true | 'integration' | 'device' | 'config_entry';
+
+export function restriction(source: unknown): Restriction | undefined {
+  if (source == null) return;
+  if (source === 'user') return true;
+  // Every other source is a default from when the item was registered, like the integration's.
+  return source === 'device' || source === 'config_entry' ? source : 'integration';
+}
+
+/** The item's own setting. HA enables an item together with the device or entry that disabled it. */
+function ownRestriction(source: unknown) {
+  const found = restriction(source);
+  return found === 'device' || found === 'config_entry' ? undefined : found;
+}
 
 const idField = (kind: RegistryKind) => (kind === 'device' ? 'id' : `${kind}_id`);
 
@@ -147,7 +165,7 @@ export const registrySync = (kind: RegistryKind, order: number): FileSync => ({
     );
   },
   folder: kind === 'entity' ? 'entities' : `${kind}s`,
-  representation: `Registry metadata as YAML (${fieldNames(kind)}). Push replaces the record: omitted fields are cleared.`,
+  representation: `Registry metadata as YAML (${fieldNames(kind)}), including fields that are not set. Push replaces the record: omitted fields are cleared, just like null.${flagHelp(kind)}`,
   order,
   ...(creatable(kind) ? { provides: (id: string) => [{ kind, id }] } : { keep: true as const }),
   ...(kind === 'entity'
@@ -176,22 +194,32 @@ const fileForm = (kind: RegistryKind, record: RawRecord): Record<string, unknown
         const raw = record[field.ha];
         switch (field.type) {
           case 'text':
+          case 'entity':
             return [field.file, text(raw)];
           case 'int':
             return [field.file, typeof raw === 'number' ? raw : undefined];
           case 'list':
             return [field.file, registryList(kind, field.file, raw)];
-          case 'bool':
-            return [field.file, raw === 'user' ? true : undefined];
+          case 'flag':
+            return [field.file, ownRestriction(raw)];
         }
       })
     )
   ) as Record<string, unknown>;
 
-/** The file fields that hold a value. HA cannot tell a device area a user chose from a suggested one. */
+/** The form with every field, also the unset ones, which mean the same when left out. */
+const completeForm = (kind: RegistryKind, form: Record<string, unknown>) =>
+  Object.fromEntries(
+    fieldDefs[kind].map(({ file, type: fieldType }) => [
+      file,
+      form[file] ?? (fieldType === 'flag' ? false : fieldType === 'list' ? [] : null)
+    ])
+  );
+
+/** The file fields a user gave a value. HA cannot tell a device area a user chose from a suggested one. */
 const setFields = (kind: RegistryKind, record: RawRecord) =>
   Object.entries(fileForm(kind, record))
-    .filter(([, value]) => !Array.isArray(value) || value.length > 0)
+    .filter(([, value]) => value !== 'integration' && (!Array.isArray(value) || value.length > 0))
     .map(([field]) => field);
 
 const entityExtended = type({
@@ -226,21 +254,10 @@ interface RegistryWrite {
 
 /** Validates a file value against its field type and gives the HA param value. */
 const paramValue = (field: FieldDef, value: unknown, source: string): unknown => {
-  const clear = () => {
-    switch (field.type) {
-      case 'list':
-        return [];
-      case 'bool':
-      case 'text':
-      case 'int':
-        return null;
-    }
-  };
-  if (value === null || (field.type === 'bool' && value === false)) {
-    return clear();
-  }
+  if (value === null) return field.type === 'list' ? [] : null;
   switch (field.type) {
     case 'text':
+    case 'entity':
       if (typeof value === 'string') {
         return value;
       }
@@ -255,10 +272,10 @@ const paramValue = (field: FieldDef, value: unknown, source: string): unknown =>
         return value;
       }
       break;
-    case 'bool':
-      if (value === true) {
-        return 'user';
-      }
+    case 'flag':
+      if (value === false) return null;
+      if (value === true) return 'user';
+      if (value === 'integration') return value;
       break;
   }
   const expected =
@@ -266,7 +283,9 @@ const paramValue = (field: FieldDef, value: unknown, source: string): unknown =>
       ? 'a list of strings'
       : field.type === 'int'
         ? 'an integer'
-        : `a ${field.type === 'bool' ? 'boolean' : 'string'} or null`;
+        : field.type === 'flag'
+          ? 'true, false or integration'
+          : 'a string or null';
   throw new UsageError(`${source}: field "${field.file}" must be ${expected}`);
 };
 
@@ -281,6 +300,9 @@ function refsOf(kind: RegistryKind, file: Record<string, unknown>): Reference[] 
     const value = file[field.file];
     if (field.ha === 'floor_id' && typeof value === 'string') {
       refs.push({ path: field.file, kind: 'floor', id: value });
+    }
+    if (field.type === 'entity' && typeof value === 'string') {
+      refs.push({ path: field.file, kind: 'entity', id: value });
     }
     if (field.ha === 'area_id' && typeof value === 'string') {
       refs.push({ path: field.file, kind: 'area', id: value });
@@ -325,9 +347,11 @@ function prepareRegistry(
     }
     const param = params[field.ha];
     const raw = live.absent ? undefined : live.raw[field.ha];
-    if (field.type === 'bool' && raw != null && raw !== 'user') {
-      throw new ConflictError(`${kind} "${id}" has ${field.ha} managed by Home Assistant`);
-    }
+    if (!live.absent && form[field.file] === 'integration')
+      throw new ConflictError(
+        `${kind} "${id}" is not ${field.file} by its integration, and Home Assistant cannot restore that`,
+        `Use ${field.file}: true instead.`
+      );
     // A null alias represents HA's computed name, not an editable string.
     if (
       field.file === 'aliases' &&
@@ -387,13 +411,30 @@ const dependents: Record<
   }
 };
 
+function flagHelp(kind: RegistryKind) {
+  const flags = fieldDefs[kind].filter((field) => field.type === 'flag').map(({ file }) => file);
+  if (!flags.length) return '';
+  return ` ${flags.join(' and ')}: false is the default, true is a user's choice and integration means the integration chose it. Leaving one out means false, so it also enables or shows what the integration disabled or hid. HA cannot return an item to its integration's choice.`;
+}
+
 export function registryEditHelp(kind: RegistryKind) {
-  const note = creatable(kind)
-    ? 'A nonempty name is required even on update. Use the ID assigned by Home Assistant in the result.'
-    : kind === 'entity'
-      ? 'Use entityId to rename the entity. Only orphaned entries can be deleted.'
-      : 'Devices must already exist and cannot be deleted here.';
-  return `Editable fields: ${fieldNames(kind)}. Omitted fields are cleared, just like null for optional fields. ${note}${creatable(kind) ? '' : ' Only user overrides are editable. Omitting disabled may re-enable the item. HA-owned restrictions remain.'}`;
+  const fields = `Editable fields: ${fieldNames(kind)}. Omitted fields are cleared, just like null for optional fields.`;
+  if (creatable(kind)) {
+    const sensors =
+      kind === 'area'
+        ? ' temperatureEntity and humidityEntity name the sensors HA shows for the area. They need a state and must measure the right thing, or HA refuses them.'
+        : '';
+    return `${fields} A nonempty name is required even on update. Use the ID assigned by Home Assistant in the result.${sensors}`;
+  }
+  const own =
+    kind === 'entity'
+      ? ' Use entityId to rename the entity. Only orphaned entries can be deleted.'
+      : ' Devices must already exist and cannot be deleted here.';
+  return `${fields}${own}
+
+${flagHelp(kind).trim()} An item can stay off with disabled: false because its ${kind === 'entity' ? 'device or ' : ''}config entry is disabled; disabled in hactl get ${kind} <id> tells which.
+
+After enabling an item, HA reloads its integration about 30 seconds later, once for several changes. Until then an enabled entity is unavailable, and the reload briefly affects the integration's other entities. restartRequired: true means HA needs a restart instead.`;
 }
 
 function liveRecord(
@@ -409,6 +450,7 @@ export const registryWrite = (
   kind: RegistryKind
 ): WriteMethods<Record<string, unknown>, RawRecord, RegistryWrite, Record<string, unknown>> => ({
   canCreate: creatable(kind),
+  exported: (form) => completeForm(kind, form),
   checksReferences: kind !== 'floor' && kind !== 'label',
   canDelete: kind !== 'device',
   ...(creatable(kind) && {
@@ -517,11 +559,16 @@ export const registryWrite = (
       params['new_entity_id'] = write.newEntityId;
     }
     const idKey = `${kind}_id`;
-    await session.send(`config/${kind}_registry/update`, {
+    const result = await session.send(`config/${kind}_registry/update`, {
       [idKey]: id,
       ...params
     });
-    return write.newEntityId === undefined ? {} : { id: write.newEntityId };
+    return {
+      ...(write.newEntityId !== undefined && { id: write.newEntityId }),
+      // HA reloads the integration of an enabled entity by itself where it can.
+      ...(isObject(result) &&
+        result['require_restart'] === true && { extras: { restartRequired: true } })
+    };
   }
 });
 

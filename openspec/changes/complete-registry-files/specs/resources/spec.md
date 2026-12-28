@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Disabled and hidden states
-`get` SHALL print `disabled` and `hidden` of entities and devices with the values of their [documents](../apply/spec.md#requirement-disabled-and-hidden-values), left out when `false`. When an item is off only because of its owner, `disabled` SHALL be `device` or `config_entry`. Help SHALL say that a document has `false` for these, because it describes the item's own setting.
+`get` SHALL print `disabled` and `hidden` of entities and devices with the values of their [documents](../apply/spec.md#requirement-disabled-and-hidden-values), left out when not set, like any other field. When an item is off only because of its owner, `disabled` SHALL be `device` or `config_entry`. Help SHALL say that a document has `false` for these, because it describes the item's own setting.
 
 #### Scenario: Find entities disabled by default
 - **WHEN** running `hactl get entity --all`
@@ -35,3 +35,16 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 - **GIVEN** a user disabled `sensor.unused`, so it has no state
 - **WHEN** running `hactl get entity --all`
 - **THEN** `sensor.unused` is listed with `disabled: true` and no `state`
+
+### Requirement: Registry items
+`hactl get device` SHALL print `id`, `integrations`, `name`, `area`, `manufacturer`, `model`, `via` and `entryType`, one device adding `labels` and `disabled`, and accept `--area`. Areas SHALL have `id`, `name` and `floor`, floors `id`, `name` and `level`, labels `id`, `name` and `description`; one item adds `labels`, `temperatureEntity` and `humidityEntity` (areas), `aliases`, `icon` and `color` (labels) where HA has them.
+
+#### Scenario: Device behind a bridge
+- **GIVEN** a lamp is connected through a bridge device `b1`
+- **WHEN** running `hactl get device`
+- **THEN** the lamp's summary has `via: "b1"`
+
+#### Scenario: Single label
+- **GIVEN** label `night` with color `blue`
+- **WHEN** running `hactl get label night`
+- **THEN** it prints `night` with `name` and `color`

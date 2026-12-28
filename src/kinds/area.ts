@@ -11,7 +11,9 @@ export function toAreas(registry: typeof areaRegistry.infer) {
         floor: area.floor_id ?? undefined,
         labels: area.labels,
         aliases: area.aliases,
-        icon: area.icon ?? undefined
+        icon: area.icon ?? undefined,
+        temperatureEntity: area.temperature_entity_id ?? undefined,
+        humidityEntity: area.humidity_entity_id ?? undefined
       })
     )
     .sort(byId);
@@ -27,7 +29,7 @@ export const area = namedRegistry('area', {
   list: toAreas,
   id: (entry) => entry.area_id,
   summary: ['id', 'name', 'floor'],
-  details: '"labels", "aliases" and "icon"',
+  details: '"labels", "aliases", "icon", "temperatureEntity" and "humidityEntity"',
   search: 'aliases',
   texts: (entry) => entry.aliases ?? [],
   example: 'Office',

@@ -416,6 +416,25 @@ test('sync help explains workspace risks and shows previews before writes', asyn
     assert.ok(push.includes(fact), fact);
 });
 
+test('entity and device help explains disabled and hidden values', async () => {
+  const read = async (...path: string[]) =>
+    (await offline([...path, '--help'])).replace(/\s+/g, ' ');
+  for (const kind of ['entity', 'device']) {
+    // eslint-disable-next-line no-await-in-loop -- Two pages.
+    const pages = await Promise.all([read('apply', kind), read('sync', 'pull', kind)]);
+    for (const page of pages)
+      assert.match(
+        page,
+        /false is the default, true is a user's choice and integration means.*Leaving one out means false.*cannot return an item/
+      );
+    assert.match(pages[0]!, /about 30 seconds later.*restartRequired: true means/);
+  }
+  assert.match(
+    await read('apply', 'area'),
+    /temperatureEntity and humidityEntity name the sensors/
+  );
+});
+
 test('pull help follows the workspace contract and fails offline for unsupported kinds', async () => {
   const general = await offline(['sync', 'pull', '--help']);
   assert.match(general, /hactl sync pull <kind> --help/);

@@ -29,7 +29,7 @@ export function getResource<F extends ListFlags, I extends { readonly id?: strin
           const live = await file.read({ context, ...ha }, id);
           if (live.absent) throw new NotFoundError(`${name} "${id}" not found`);
           if (live.readOnly) throw new ConflictError(`${name} "${id}" is ${live.readOnly}`);
-          return live.form;
+          return file.exported?.(live.form) ?? live.form;
         },
         active
       );

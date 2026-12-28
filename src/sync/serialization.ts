@@ -25,7 +25,7 @@ export function pulledText(kind: Syncable, live: PresentLive, secrets: Redactor)
     return live.form;
   }
   const header = headerText(kind, live);
-  const body = serializeForm(live.form);
+  const body = serializeForm(kind.write.exported?.(live.form) ?? live.form);
   return scrubText(header === undefined ? body : `${headerMark} ${header}\n${body}`, secrets);
 }
 
