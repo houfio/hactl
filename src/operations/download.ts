@@ -15,6 +15,7 @@ import { parseDuration, startDurationTimer } from '../core/window.ts';
 import { openFile } from '../ha/file.ts';
 import { type ConnectionEnv, type Ha, withHa } from '../ha/http.ts';
 import { browseMedia, mediaScheme, resolveMedia } from '../ha/media.ts';
+import { entityIdPattern } from '../kinds/registry.ts';
 import { resolveActiveContext } from '../local/active.ts';
 
 export const defaultTimeout = '5m';
@@ -30,7 +31,6 @@ type DownloadEnv = ConnectionEnv & {
   readonly onInterrupt: (listener: () => void) => () => void;
 };
 
-const entityId = /^([a-z0-9_]+)\.[a-z0-9_]+$/;
 /** Domains with a route of their own; other entities may show a picture. */
 const stillRoutes: Readonly<Record<string, string>> = {
   camera: '/api/camera_proxy',
@@ -149,7 +149,7 @@ async function save(
 
 export async function download(env: DownloadEnv, id: string, flags: DownloadFlags) {
   const media = id.startsWith(mediaScheme);
-  const domain = entityId.exec(id)?.[1];
+  const domain = entityIdPattern.test(id) ? id.split('.')[0] : undefined;
   if (!media && domain === undefined)
     throw new UsageError(
       `"${id}" is not an entity ID or a media ID starting with ${mediaScheme}`,

@@ -42,6 +42,7 @@ import type { Connect } from './socket.ts';
 import { openHa, type HaSession } from './websocket.ts';
 
 const timeoutMs = 10_000;
+const configPath = '/api/config';
 
 /** Only the fields hactl reads; HA adds fields over time, so the rest is ignored. */
 const haConfig = type({ version: 'string', state: 'string', components: 'string[]' });
@@ -124,6 +125,8 @@ export async function getJson(
     }
   }
   if (!response.ok) {
+    // Checking the token itself has no other request to tell a refusal from a rejection.
+    if (response.status === 401 && path === configPath) throw rejectedToken(active);
     throw response.status !== 401 && request.onError !== undefined
       ? await request.onError(response)
       : await refusedError(fetchFn, active, response, `${method} ${path}`);
@@ -152,14 +155,17 @@ export async function refusedError(
     return new HaError(
       `${request} returned HTTP ${response.status}${await refusalMessage(response)}`
     );
-  // A 401 on a later request while /api/config accepts the token is an admin refusal.
-  if (request !== 'GET /api/config' && (await tokenAccepted(fetchFn, active)))
-    return new AdminRequiredError(`${request} needs an admin token`, adminHint(active));
-  return new UnauthorizedError(
+  // A 401 while the token itself is accepted is an admin refusal.
+  return (await tokenAccepted(fetchFn, active))
+    ? new AdminRequiredError(`${request} needs an admin token`, adminHint(active))
+    : rejectedToken(active);
+}
+
+const rejectedToken = (active: ActiveContext) =>
+  new UnauthorizedError(
     `the token for context "${active.context.name}" was rejected (HTTP 401)`,
     unauthorizedHint(active)
   );
-}
 
 /** HA explains refusals in a JSON `message`; a body without one, or unreadable, adds nothing. */
 async function refusalMessage(response: Response): Promise<string> {
@@ -204,9 +210,9 @@ export async function getDiagnostics(
 }
 
 export async function getConfig(fetchFn: typeof fetch, active: ActiveContext): Promise<HaConfig> {
-  const body = haConfig(await getJson(fetchFn, active, '/api/config'));
+  const body = haConfig(await getJson(fetchFn, active, configPath));
   if (body instanceof type.errors) {
-    throw notHa(active.context, '/api/config');
+    throw notHa(active.context, configPath);
   }
   return body;
 }

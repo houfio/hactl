@@ -295,7 +295,7 @@ function refsOf(kind: RegistryKind, file: Record<string, unknown>): Reference[] 
   return refs;
 }
 
-const entityIdPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
+export const entityIdPattern = /^[a-z0-9_]+\.[a-z0-9_]+$/;
 
 function prepareRegistry(
   kind: RegistryKind,
