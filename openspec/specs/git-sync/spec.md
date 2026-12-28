@@ -110,9 +110,9 @@ Registry files SHALL use the complete managed document rules of `apply`, includi
 - **THEN** the pull fails without writing any of them, and repeating the command can complete all three
 
 ### Requirement: Pull everything managed
-Bare `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched. Bare and targeted pulls SHALL print `{ pulled, removed, renamed, skipped }` as lists of `{ kind, id }` (`renamed` adds `from`).
+Without a target, `hactl sync pull` SHALL refresh every locked ID from HA, leaving unmanaged files untouched.
 
-Without `--force`, skip locally edited items and keep their files and lock entries even if deleted in HA. Otherwise remove both for deleted items. Check [renames](#requirement-pull-follows-entity-renames-made-in-ha) before treating an ID as deleted.
+Without `--force`, skip items whose file was edited or deleted, and keep their files and lock entries even if deleted in HA. Otherwise remove both for deleted items. Check [renames](#requirement-pull-follows-entity-renames-made-in-ha) before treating an ID as deleted.
 
 #### Scenario: Edited in the UI
 - **GIVEN** a locked script was changed in the HA UI and its file has no local edits
@@ -127,14 +127,19 @@ Without `--force`, skip locally edited items and keep their files and lock entri
 #### Scenario: Unpushed local edit
 - **GIVEN** a locked helper's file was edited locally and not pushed
 - **WHEN** running `hactl sync pull`
-- **THEN** the file and its lock entry are unchanged and the helper is listed in `skipped`
+- **THEN** the file and its lock entry are unchanged and the helper has a `skip` row with `local: "modified"`
+
+#### Scenario: Deletion that is not pushed yet
+- **GIVEN** a locked script's file was deleted and HA still has the script
+- **WHEN** running `hactl sync pull` without IDs
+- **THEN** the file stays deleted and the script has a `skip` row with `local: "deleted"`; naming the script or using `--force` restores the file
 
 ### Requirement: Locked entities are found by their registry ID
 Sync SHALL look up a locked entity by the internal registry ID in its lock entry's `id` first, and by its entity ID when no registry entry has that ID, recording the entity's current registry ID after every pull and verified push operation.
 
 #### Scenario: Workspace pushed to another instance
 - **GIVEN** `light.kitchen` is locked with a registry ID another instance does not have, and that instance has `light.kitchen`
-- **WHEN** the user pushes to that instance
+- **WHEN** the user pushes to that instance with `--force`
 - **THEN** push updates `light.kitchen` and the lock records that instance's registry ID
 
 #### Scenario: Entity re-registered under the same entity ID
@@ -143,22 +148,22 @@ Sync SHALL look up a locked entity by the internal registry ID in its lock entry
 - **THEN** its file is refreshed from `light.kitchen` and the lock records the new registry ID
 
 ### Requirement: Pull follows entity renames made in HA
-When a locked entity's registry ID carries another entity ID, pull SHALL move its file and lock entry to the new ID and refresh it. Local edits block the move unless forced. A file or lock entry at the destination always blocks it. A blocked move SHALL preserve both paths and entries: bare pull reports `skipped`, targeted pull of the old ID fails `conflict`.
+When a locked entity's registry ID carries another entity ID, pull SHALL move its file and lock entry to the new ID and refresh it. Local edits block the move unless forced. A file or lock entry at the destination always blocks it. A blocked move SHALL preserve both paths and entries: pull without IDs reports `skip`, targeted pull of the old ID fails `conflict`.
 
 #### Scenario: Renamed in the UI
 - **GIVEN** locked `entities/light.lamp.yaml` has no local edits, and the entity was renamed to `light.reading_lamp` in the HA UI
 - **WHEN** running `hactl sync pull`
-- **THEN** the file and lock move to `light.reading_lamp` and `renamed` includes `from: light.lamp`
+- **THEN** the file and lock move to `light.reading_lamp`, with a `rename` row for `light.lamp` that has that `newId`
 
 #### Scenario: Targeted pull of the old ID
 - **GIVEN** the rename from "Renamed in the UI"
 - **WHEN** running `hactl sync pull entity light.lamp`
-- **THEN** the file and lock entry move to `light.reading_lamp` and `renamed` includes `from: light.lamp`
+- **THEN** the file and lock entry move to `light.reading_lamp`, with the same `rename` row
 
 #### Scenario: Renamed in the UI with local edits
 - **GIVEN** locked `entities/light.lamp.yaml` was edited locally, and the entity was renamed in the HA UI
 - **WHEN** running `hactl sync pull`
-- **THEN** the file and lock entry are unchanged and `light.lamp` is listed in `skipped`
+- **THEN** the file and lock entry are unchanged and `light.lamp` has a `skip` row
 
 #### Scenario: Occupied destination
 - **WHEN** forcing a targeted pull to a destination already in the lock
@@ -238,7 +243,7 @@ For kinds that define a header, when a file matches the live item, pull SHALL br
 #### Scenario: Edited file keeps its header
 - **GIVEN** a locked device file with local edits and a stale header
 - **WHEN** running `hactl sync pull`
-- **THEN** the file is unchanged and listed in `skipped`
+- **THEN** the file is unchanged and has a `skip` row
 
 ### Requirement: Local edits
 An existing file SHALL count as locally edited if it differs from HA and either lacks a lock entry or differs from its lock hash. Compare file-form content, ignoring formatting and comments.
@@ -272,11 +277,12 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** they are written as `kitchen`, `12` and `true` without quotes
 
 ### Requirement: Push operations
-`hactl sync push` SHALL plan one `hactl apply` per managed item in scope (all by default, one for targeted push), subject to existing kind protections and conflict checks:
+`hactl sync push` SHALL plan one `hactl apply` per item in scope, subject to kind protections and conflict checks:
 
 | File | Locked | Plan |
 | --- | --- | --- |
-| Present | Yes | Update or no-op; recreation requires conflict resolution |
+| Changed | Yes | Update; recreation requires conflict resolution |
+| Unchanged | Yes | Skip if HA changed, otherwise nothing |
 | Present | No | Create if absent, adopt if equal, otherwise require explicit takeover |
 | Missing | Yes | Delete if present, otherwise unlock |
 | Missing | No | Unmanaged: never read or change |
@@ -296,7 +302,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** `kitchen_motion` is not changed or deleted
 
 ### Requirement: Push preview
-`sync push --dry-run` SHALL return a JSON array of [apply previews](../apply/spec.md#requirement-dry-run-preview) without HA, workspace or lock changes. Mark conflicts with `conflict: true`. Report pending references in `deferred` using the same shape as `issues` plus `reason: "entity_registration"`. Include every change and any no-op with deferred checks, issues or errors.
+`sync push --dry-run` SHALL extend its [rows](#requirement-operation-rows) with the details of [apply previews](../apply/spec.md#requirement-dry-run-preview), without HA, workspace or lock changes. Mark what a run with the same options would refuse with `conflict: true`. Report pending references in `deferred` using the same shape as `issues` plus `reason: "entity_registration"`. Include a `noop` for an unchanged item only when it has deferred checks, issues or errors.
 
 #### Scenario: Review before pushing
 - **WHEN** running `hactl sync push --dry-run` after editing one automation
@@ -305,7 +311,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 #### Scenario: Preview a conflict
 - **GIVEN** a locked automation was edited locally and in the HA UI
 - **WHEN** running `hactl sync push --dry-run`
-- **THEN** its `update` has `conflict: true` and nothing changes
+- **THEN** its `update` has `local` and `remote` set to `modified` and `conflict: true`, and nothing changes; with `--force` the preview has no `conflict`
 
 #### Scenario: Preview an invalid automation
 - **GIVEN** a changed automation file puts `alias` inside a `repeat` block
@@ -356,7 +362,7 @@ Push SHALL recognize selected area, floor and label IDs and direct script servic
 - **THEN** push fails with `not_found` naming the reference and writes nothing
 
 ### Requirement: Push refuses HA-side edits
-Push SHALL flag non-noop items whose live content differs from the lock (including deletion) and differing unlocked files with live counterparts. Preview SHALL mark these `conflict: true` even with `--force`. Before any write, push SHALL name all such conflicts and fail `conflict` unless forced. Force accepts only these known content conflicts. A matching item SHALL only refresh or establish its lock.
+Push SHALL refuse an item that changed both in the workspace and in HA with different results, including deletions, and an unlocked file that differs from a live item. Before any write it SHALL name all such conflicts and fail with `conflict` unless forced. Force accepts only these known content conflicts. A matching item SHALL only refresh or establish its lock.
 
 #### Scenario: UI edit not pulled
 - **GIVEN** a locked automation was edited in the HA UI after the last pull, and its file was edited locally
@@ -371,7 +377,7 @@ Push SHALL flag non-noop items whose live content differs from the lock (includi
 #### Scenario: Deleted in the UI but still in the workspace
 - **GIVEN** a locked helper was deleted in HA and its file is unchanged
 - **WHEN** the user pushes
-- **THEN** push fails with `conflict` instead of re-creating it
+- **THEN** it is skipped instead of re-created; `--force` re-creates it
 
 #### Scenario: Forced push
 - **GIVEN** the automation from "UI edit not pulled"
@@ -393,7 +399,7 @@ Push SHALL flag non-noop items whose live content differs from the lock (includi
 - **THEN** record its lock without writing HA, even without force
 
 ### Requirement: Push refuses entities renamed in HA
-Before its first write, push SHALL fail with `conflict`, even with `--force`, when a locked entity's registry ID now carries another entity ID, naming both IDs and hinting to run `hactl sync pull`.
+When a locked entity's registry ID now carries another entity ID and its file has local changes, push SHALL fail before its first write with `conflict`, even with `--force`, naming both IDs and hinting to run `hactl sync pull`. Without local changes it SHALL be skipped, also with `--force`.
 
 #### Scenario: Push after a UI rename
 - **GIVEN** locked `light.lamp` was renamed to `light.reading_lamp` in the HA UI and its file was edited locally
@@ -427,7 +433,7 @@ When HA creates an area, floor or label under another ID than its file name, pus
 - **THEN** push takes over `guest_room` as a no-op, locks it, and writes the remaining operations
 
 ### Requirement: Entities and devices are never created
-An entity or device file whose item HA does not have SHALL fail push before writing with `not_found`, or with `conflict` when its ID is locked. An unlocked entity file is the exception when the same push creates a helper, script, scene or automation: it SHALL be checked again right before its write and fail then if the entity is still absent. `push --dry-run` SHALL mark it `pending: true`.
+An entity or device file whose item HA does not have SHALL fail push before writing with `not_found`, or with `conflict` when its ID is locked and the file changed. An unlocked entity file is the exception when the same push creates a helper, script, scene or automation: it SHALL be checked again right before its write and fail then if the entity is still absent. `push --dry-run` SHALL mark it `pending: true`.
 
 #### Scenario: Metadata for a helper the push creates
 - **GIVEN** the workspace adds `helpers/input_boolean.guest_mode.yaml` and `entities/input_boolean.guest_mode.yaml` with aliases
@@ -452,7 +458,7 @@ An entity or device file whose item HA does not have SHALL fail push before writ
 #### Scenario: Managed entity removed in HA
 - **GIVEN** `light.kitchen` is locked, its file is unchanged, and HA no longer has the entity
 - **WHEN** the user pushes
-- **THEN** push fails with `conflict` naming it and writes nothing
+- **THEN** it is skipped with `remote: "deleted"`, and other changes are written; with `--force` push fails with `conflict`
 
 ### Requirement: Entities and devices are never deleted
 A locked entity or device without a file SHALL fail push before writing with `config_error`, hinting to restore the file or remove the ID from the lock. When HA no longer has the item, push SHALL only drop its lock entry.
@@ -468,11 +474,11 @@ A locked entity or device without a file SHALL fail push before writing with `co
 - **THEN** its lock entry is dropped and nothing is written to HA
 
 ### Requirement: Push result
-On success push SHALL print `{ operations, restartRequired }`: `operations` lists `{ kind, id, operation }` for every write in order, omitting no-ops, and `restartRequired` is `true` when a component or package changed. Push SHALL NOT reload, check the configuration or restart HA.
+Push SHALL print one [row](#requirement-operation-rows) per write in order, and one per skipped item. A row SHALL have `restartRequired: true` when its item needs a restart to take effect, such as a component or package. Push SHALL NOT reload, check the configuration or restart HA.
 
 #### Scenario: Component updated
 - **WHEN** a push updates a custom component
-- **THEN** the result has `restartRequired: true` and HA is not restarted
+- **THEN** its row has `restartRequired: true` and HA is not restarted
 
 ### Requirement: Sync help
 `hactl sync --help` SHALL explain lock hashes, push and pull conflicts or skips, recovery with `sync pull`, `git diff` or `--force`, and recommend `sync push --dry-run` and a committed project `.hactl.json` for context and optional workspace selection. Sync and context help SHALL explain both project settings without relying on external documentation.
@@ -493,7 +499,7 @@ Sync help SHALL say that device files only apply to the instance they came from,
 - **THEN** it says that push fails with `conflict` while a locked device is gone, and that a plain pull removes its unedited file
 
 ### Requirement: Status scope
-Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting `clean` unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout.
+Without `--unmanaged`, `hactl sync status [kind] [ids...] [--all]` SHALL compare the union of workspace paths and locked IDs against live HA, filtered before remote reads. It SHALL NOT write, invoke Git or discover unrelated HA items. Print a JSON array ordered by lock kind order then ID (ordinal), omitting unchanged items unless `--all`. Completed comparisons exit 0 even for conflicts. Invalid inputs or failed reads SHALL fail without partial stdout.
 
 #### Scenario: First push
 - **GIVEN** a valid workspace file but no lock
@@ -510,38 +516,38 @@ Without `--unmanaged`, `hactl sync status [<kind> [<id>]] [--all]` SHALL compare
 - **THEN** the command propagates the error, not a deletion or a partial list
 
 ### Requirement: Status without SSH
-When the context has no SSH target, `sync status` SHALL list items of kinds that need SSH as `{ kind, id, status: "unchecked", reason: "ssh_not_configured" }` in their usual place, without `--all`, while other kinds are compared. Selecting such a kind explicitly SHALL fail `ssh_not_configured`.
+When the context has no SSH target, `sync status` SHALL list items of kinds that need SSH with `remote: "unknown"` and `reason: "ssh_not_configured"` in their usual place, without `--all`, while other kinds are compared. Selecting such a kind explicitly SHALL fail `ssh_not_configured`.
 
 #### Scenario: Workspace with packages but no SSH
 - **GIVEN** a workspace with a package and a changed script, and a context without SSH
 - **WHEN** running `sync status`
-- **THEN** it reports the script's status and lists the package as `unchecked`, while `sync status package` fails `ssh_not_configured`
+- **THEN** it reports the script's status and lists the package with `remote: "unknown"`, while `sync status package` fails `ssh_not_configured`
 
 ### Requirement: Status classification
-Each ordinary status row SHALL contain `{ kind, id, status }`. Compare file forms to v1: exact package bytes, component manifests, otherwise canonical JSON. Report observed state, not permission to perform an operation. Unlocked files SHALL report `local_added` if absent remotely, `untracked_match` if identical, or `takeover` if different. Locked items follow the cases below, with tracked renames taking precedence.
+Each status row SHALL contain `{ kind, id }` and the [change fields](#requirement-change-fields). Compare file forms to v1: exact package bytes, component manifests, otherwise canonical JSON. Report observed state, not permission to perform an operation. Tracked renames take precedence over other changes in HA.
 
 #### Scenario: One side changed
-- **WHEN** only one side differs from the base
-- **THEN** report `local_modified`, `local_deleted`, `remote_modified` or `remote_deleted` according to side and presence, even for protected records
+- **WHEN** only one side differs from the last sync
+- **THEN** the row has only `local` or only `remote`, even for protected records
 
 #### Scenario: Both sides compared
-- **WHEN** both sides match the base or both differ from it
-- **THEN** report `clean` for two base matches, `converged` for the same edit, `converged_deleted` for two absences and `conflict` for divergent edits or edit versus deletion
+- **WHEN** both sides differ from the last sync
+- **THEN** the row has both fields, and `same: true` if they changed to the same content or are both gone
 
 #### Scenario: Registry rename
 - **WHEN** the stable registry ID resolves to a different entity ID
-- **THEN** the old ID reports `remote_renamed` with `newId`, `local` (`unchanged`, `modified` or `missing`) and `occupied` (destination file or lock exists), even if the old ID was reused
+- **THEN** the old ID reports `remote: "renamed"` with `newId`, `local` if the file changed or is missing, and `occupied: true` if a file or lock entry exists at the destination, even if the old ID was reused
 
 #### Scenario: Not a validation pass
 - **WHEN** a new file targets an absent device
-- **THEN** status reports `local_added` but push still cannot create the device
+- **THEN** status reports `local: "added"` but push still cannot create the device
 
 ### Requirement: Pull preview
-Bare and targeted `sync pull --dry-run` SHALL return an ordered JSON array of `{ kind, id, action }` for the same targets and decisions as execution, without changing HA, files, directories or lock. Actions are `create`, `replace`, `remove`, `rename`, `header`, `lock`, `skip` or `noop`. Include `newId` on rename and `reason` (`local_edits` or `occupied`) on skips. Preserve targeted errors and respect `--force`.
+`sync pull --dry-run` SHALL print the same [rows](#requirement-operation-rows) as execution for the same targets and decisions, without changing HA, files, directories or lock. Rewriting only the first line of a file is an `update`. A rename blocked by its destination SHALL be a `skip` with `occupied: true`. Preserve targeted errors and respect `--force`.
 
 #### Scenario: Actual effects, not just processed IDs
 - **WHEN** previewing matching content with a stale header, matching content with only a stale lock, and an unchanged item
-- **THEN** report `header`, `lock` and `noop` respectively; file actions take precedence over lock maintenance
+- **THEN** report `update` and `lock` for the first two and leave out the third
 
 #### Scenario: First component pull
 - **WHEN** previewing a targeted component not yet present locally
@@ -549,14 +555,14 @@ Bare and targeted `sync pull --dry-run` SHALL return an ordered JSON array of `{
 
 #### Scenario: Conflict parity
 - **WHEN** a local edit prevents replacement
-- **THEN** a bare preview reports `skip` with `local_edits`, a targeted preview fails `conflict`, and a forced preview shows the actual replacement if otherwise safe
+- **THEN** a preview without IDs reports `skip` with `local: "modified"`, a targeted preview fails `conflict`, and a forced preview shows the actual replacement if otherwise safe
 
 ### Requirement: Forget items
-`sync forget <kind> <id>...` SHALL remove only those lock entries and their local files or component trees, never contacting HA, SSH, Git or the keychain. Require a valid workspace lock and tracked IDs. Check every ID before the first removal and name all refused items. Print an array of `{ kind, id, path, removeLocal, dryRun }` with booleans indicating path removal and preview. `--dry-run` SHALL perform the same checks without writing. Keep the version 1 lock even when empty.
+`sync forget <kind> <id>...` SHALL remove only those lock entries and their local files or component trees, never contacting HA, SSH, Git or the keychain. Require a valid workspace lock and tracked IDs. Check every ID before the first removal and name all refused items. Print a `forget` [row](#requirement-operation-rows) per ID. `--dry-run` SHALL perform the same checks without writing. Keep the version 1 lock even when empty.
 
 #### Scenario: No longer managing an item
 - **WHEN** forgetting a matching script
-- **THEN** `removeLocal` is true and the next push neither recreates nor deletes the script
+- **THEN** its file and lock entry are removed and the next push neither recreates nor deletes the script
 
 #### Scenario: Several items
 - **WHEN** forgetting three scripts of which one has local edits
@@ -564,7 +570,7 @@ Bare and targeted `sync pull --dry-run` SHALL return an ordered JSON array of `{
 
 #### Scenario: Cancel a pending deletion
 - **WHEN** forgetting a locked ID whose path is already absent
-- **THEN** remove only the entry and report `removeLocal: false`; no lock fails `config_error` and an untracked ID fails `not_found` without touching its path
+- **THEN** remove only the entry and report `local: "deleted"`; no lock fails `config_error` and an untracked ID fails `not_found` without touching its path
 
 #### Scenario: Local edits
 - **WHEN** a valid file or component manifest differs from its base
@@ -621,7 +627,7 @@ Pull SHALL checkpoint each completed change to the lock before advancing. Sync S
 
 #### Scenario: Existing file on upgrade
 - **WHEN** an unlocked `energy.yaml` differs from configured preferences
-- **THEN** status reports `takeover` and unforced push refuses the batch
+- **THEN** status reports `added` for both sides and unforced push refuses the batch
 
 ### Requirement: Source package sync
 `sync pull package <id>` SHALL store original bytes at `packages/<id>.yaml` without a header. Status, push, pull and offline forget SHALL use the same bytes and v1 `{ hash }` base. Validate the whole batch before writing; never predict entities from packages. Missing tracked source means deletion on push subject to normal drift checks. Only checkpoint verified changes.
@@ -640,7 +646,7 @@ All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or
 #### Scenario: One project, multiple working directories
 - **GIVEN** `/repo/.hactl.json` contains `{"workspace":"ha"}` and no nearer project file exists
 - **WHEN** running pull, push, status or forget from `/repo`, `/repo/tools` or `/repo/ha`
-- **THEN** each uses `/repo/ha` including its lock, writer guard, component trees, packages and `energy.yaml`; forget reports paths like `scripts/evening.yaml` relative to that workspace
+- **THEN** each uses `/repo/ha` including its lock, writer guard, component trees, packages and `energy.yaml`; messages name paths like `scripts/evening.yaml` relative to that workspace
 
 #### Scenario: Explicit dot versus omission
 - **GIVEN** `/repo/.hactl.json` specifies `workspace` as `.` and the caller is `/repo/tools`
@@ -724,7 +730,7 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 - **THEN** it explains that ordinary status compares files and lock entries while `--unmanaged` explicitly discovers additional HA items, and directs users to `sync pull --dry-run` for local effects including skipped edits
 
 ### Requirement: Unmanaged inventory
-`sync status [kind] --unmanaged` SHALL list live pull candidates absent from both workspace paths and lock entries, as `{kind,id,status:"unmanaged"}` in status order. Exclude renamed locked entities by registry identity. Use the existing safe workspace directory even if empty. Do not write or invoke Git. Reject an ID with `usage_error` offline. Failed reads produce no partial list.
+`sync status [kind] --unmanaged` SHALL list live pull candidates absent from both workspace paths and lock entries, as rows with `remote: "added"` in status order. Exclude renamed locked entities by registry identity. Use the existing safe workspace directory even if empty. Do not write or invoke Git. Reject an ID with `usage_error` offline. Failed reads produce no partial list.
 
 #### Scenario: Inventory before adoption
 - **WHEN** running `sync status automation --unmanaged` in an empty directory
@@ -750,11 +756,11 @@ Unfiltered unmanaged status SHALL enumerate API-backed sync kinds only. Explicit
 - **THEN** unfiltered discovery avoids SSH and `sync status package --unmanaged` fails `ssh_not_configured`
 
 ### Requirement: Exact push target
-`sync push <kind> [id]` SHALL accept exactly one syncable item using targeted pull identity rules, no ID for singletons. Reject unsupported kinds, wrong arity and invalid IDs offline with `usage_error`. Resolve only its safe path and lock entry before item reads. Fail `not_found` without HA access if neither file nor entry exists in a valid workspace. Preview and execution SHALL keep their existing JSON shapes and safety checks.
+With one kind and IDs, `sync push` SHALL plan and write only those items as one batch, using the shared [targets](#requirement-sync-targets). Resolve only their safe paths and lock entries before item reads. Fail `not_found` without HA access if neither file nor entry exists for an ID in a valid workspace.
 
 #### Scenario: Unrelated work
 - **GIVEN** a malformed dashboard file, an unrelated remote edit and an independent changed automation
-- **WHEN** previewing and pushing only the automation
+- **WHEN** previewing and pushing only the automation by its ID
 - **THEN** preview only that automation and update only its HA configuration and lock entry; do not parse or refresh the other items
 
 #### Scenario: Dependency not selected
@@ -847,3 +853,61 @@ For a supported configured layout with N package files, a successful deployed re
 #### Scenario: Unavailable sources
 - **WHEN** SSH is not configured or a package layout is unsupported
 - **THEN** retain the existing [reference source selection](../discovery/spec.md#requirement-reference-source-selection) coverage rules, distinguishing omissions from failed reads
+
+### Requirement: Change fields
+A row SHALL have `local` when the workspace changed since the last sync and `remote` when HA did: `added` without a lock entry, `modified` or `deleted`. An entity renamed in HA has `remote: "renamed"` and `newId`. When both changes give the same content or both sides are gone, the row SHALL have `same: true`. An unchanged item SHALL have none of these fields.
+
+#### Scenario: Changed in the workspace
+- **WHEN** a locked script's file was edited and HA still has the last synced version
+- **THEN** its row has `local: "modified"` and no `remote`
+
+#### Scenario: Existing item without a lock entry
+- **WHEN** a file without a lock entry has the ID of an item in HA
+- **THEN** both fields are `added`, with `same: true` only if the content matches
+
+### Requirement: Operation rows
+Pull, push and forget SHALL print one JSON array in processing order, with the same rows for a preview and a run: `{ kind, id, operation }` plus the change fields. `operation` SHALL be `create`, `update`, `delete`, `rename`, `forget`, `lock` when only the lock entry changes, or `skip`. It describes the workspace for pull and HA for push. Items that need nothing SHALL be left out.
+
+#### Scenario: Preview and run agree
+- **WHEN** running a pull or push with `--dry-run` and then without, with no change in between
+- **THEN** both list the same items with the same operations
+
+#### Scenario: Nothing to do
+- **WHEN** pulling a workspace that matches HA
+- **THEN** it prints `[]`
+
+### Requirement: Sync targets
+Status, pull and push SHALL accept `[kind] [ids...]`. Without a kind they SHALL cover the whole workspace. A kind alone SHALL select its locked items, and for status and push also its files. Repeated IDs SHALL count once. Forget SHALL require a kind and IDs. Singletons take no ID. Unsupported kinds and invalid IDs SHALL fail with `usage_error` before connecting.
+
+#### Scenario: One kind
+- **WHEN** running `hactl sync pull automation` in a workspace that tracks two automations and a script
+- **THEN** it refreshes the two automations and does not start tracking others
+
+#### Scenario: Kind without tracked items
+- **WHEN** running `hactl sync pull scene` without a locked scene
+- **THEN** it fails with `not_found` and a hint to name the scenes to start tracking
+
+#### Scenario: Several items
+- **WHEN** pushing two named automations of which one conflicts
+- **THEN** push names it and writes neither
+
+### Requirement: Push sends local changes
+Push SHALL send only items whose file was added, changed or deleted since the last sync. A locked item with an unchanged file that changed in HA SHALL get a `skip` row, keep its lock entry and not affect other items. `--force` SHALL write the file to HA instead, where the kind allows it. Help SHALL say that a push without `--force` can leave such differences.
+
+#### Scenario: Unrelated change in HA
+- **GIVEN** one script was edited in the workspace and another in the HA UI
+- **WHEN** running `hactl sync push`
+- **THEN** the first is written, and the second has a `skip` row with `remote: "modified"`
+
+#### Scenario: Files must win
+- **GIVEN** the same two scripts
+- **WHEN** running `hactl sync push --force`
+- **THEN** HA has the workspace version of both
+
+### Requirement: Skipped items keep their references
+When push deletes an item that a skipped item in HA still references, it SHALL fail with `not_found` naming the reference and write nothing, as for any other item in the plan. Other missing references of a skipped item SHALL NOT fail the push.
+
+#### Scenario: Automation edited in Home Assistant
+- **GIVEN** a helper's file was deleted, and an automation that uses the helper was edited only in the HA UI
+- **WHEN** running `hactl sync push`
+- **THEN** push fails naming the automation's reference and the helper still exists
