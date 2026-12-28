@@ -9,7 +9,7 @@ Pulled registry files leave out every field that is not set. An enabled entity a
 - **BREAKING** `sync pull` and `get --config` write every managed field of areas, floors, labels, entities and devices, including unset ones.
 - **BREAKING** `disabled` and `hidden` are `false`, `true` for a user's choice or `integration`. Leaving them out means `false`, like any other default, so it also enables an item that its integration disabled.
 - **BREAKING** Manage `temperatureEntity` and `humidityEntity` of areas. Leaving them out clears them.
-- Show who disabled or hid an entity or device in `get`.
+- **BREAKING** `get` uses the same values for `disabled` and `hidden`, plus `device` and `config_entry` for an item that is off because of its owner.
 - Report when enabling an item needs a restart.
 
 Out of scope: writing defaults for automations, scripts, scenes, helpers and dashboards, returning an item to its integration's choice, and managing other entity settings, such as display units, voice exposure and categories, or area pictures.
@@ -24,7 +24,7 @@ None.
 
 - `apply`: Enable items that their integration disabled or hid, and manage area sensors.
 - `git-sync`: Write complete registry files.
-- `resources`: Export complete registry documents and show the source of a disabled or hidden state.
+- `resources`: Export complete registry documents and show disabled and hidden states with the values used in files.
 
 ## Impact
 

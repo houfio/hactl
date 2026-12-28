@@ -23,13 +23,14 @@ Areas have `temperature_entity_id` and `humidity_entity_id`. HA checks on every 
 5. **Separate the exported document from the hashed form.** A typed hook on the kind adds the unset fields for pull and `get --config`. Adding them to the form would make every existing lock entry stale. Kinds without the hook export their form as before.
 6. **Accept drift instead of a lock migration.** Only `integration` and the area sensors are new in the form, and only when set. Affected items show up as changed in HA and the existing conflict guard protects them until a pull. A lock migration could not add the values, because they are only in HA.
 7. **Treat area sensors as normal entity references.** Reference checks, impact previews and deletions then cover them without extra code. Nothing that one push creates can provide such a sensor, so the push order stays the same.
-8. **Do not count `integration` as customised.** Unmanaged discovery lists what a user set.
+8. **One vocabulary for `get` and files.** A separate `disabledBy` would state the same fact in another way. Only owner sources differ: `get` describes the current state and a file the item's own setting. Values stay truthy, so filters on `disabled` still find every item that is off.
+9. **Do not count `integration` as customised.** Unmanaged discovery lists what a user set.
 
 ## Risks / Trade-offs
 
 - [A short document enables an item by surprise] → The preview shows it, and help recommends starting from an export. Push is guarded by the lock.
 - [A new installation applies the integration's choice again] → It shows as changed in HA, like a lost name or area. Restoring all of them needs a forced push, as today.
 - [Enabling reloads the integration] → HA waits 30 seconds after the last change and reloads once, also for many entities. Help explains the interruption.
-- [`false` while the device or config entry is off] → The item stays off and apply reports `noop`. `disabledBy` in `get` tells why, and help points there.
+- [`false` while the device or config entry is off] → The item stays off and apply reports `noop`. `disabled` in `get` tells why, and help points there.
 - [Short and complete files exist side by side] → Rewriting matching files would touch the whole workspace and break the rule that pull leaves them alone.
 - [An area sensor that is enabled in the same push has no state yet] → HA refuses it. Pushing again after the reload works.

@@ -2,7 +2,7 @@
 
 ## 1. Show and lift restrictions
 
-- [ ] 1.1 Add `disabledBy` to entity lists and detail and to device detail, and `hiddenBy` to entity detail. Test the user, integration, device and config entry sources.
+- [ ] 1.1 Print `disabled` and `hidden` of entities and devices with their source: `true`, `integration`, `device` or `config_entry`. Test each source, omission when off, that search still skips disabled devices, and help.
 - [ ] 1.2 Add `integration` to the flags of entities and devices. Test both flags and kinds, `false`, null and omission, `true` replacing it, unchanged round trips, setting it where it does not apply, an invalid value, owner restrictions as a `noop` without a request for the flag, and that it does not count as customised.
 - [ ] 1.3 Report `restartRequired` in apply and push results when HA asks for a restart. Test both.
 - [ ] 1.4 Explain the values, the delayed reload and restarts in apply help. Verify with the help tests.

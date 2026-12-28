@@ -36,7 +36,7 @@
 - **THEN** it fails with `conflict` without writing
 
 ### Requirement: Restrictions from an owner
-An item that is off only because its device or config entry is disabled SHALL count as `false`, because HA enables it together with its owner. Applying `false` SHALL be a `noop`. Help SHALL point to `disabledBy` in `get` for the reason an item is still off.
+An item that is off only because its device or config entry is disabled SHALL count as `false`, because HA enables it together with its owner. Applying `false` SHALL be a `noop`. Help SHALL point to `disabled` in `get` for the reason an item is still off.
 
 #### Scenario: Integration is disabled
 - **GIVEN** a config entry is disabled, and with it all of its entities
