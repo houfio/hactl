@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.25.0](https://github.com/houfio/hactl/compare/v0.24.0...v0.25.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **registry:** disabled and hidden can be "integration", in files and in get, and leaving them out lifts that restriction. get also prints "device" or "config_entry" for items that are off because of their owner. Area documents without temperatureEntity and humidityEntity clear them.
+* **sync:** sync push skips items that changed only in Home Assistant unless --force is given. Status prints local and remote instead of status. Pull, push and forget print one list of rows with kind, id and operation, both for --dry-run and for the real run. A pull without IDs no longer restores deleted files.
+* **sync:** sync status --unmanaged omits untouched entities and devices unless --all is given.
+
+### Features
+
+* **media:** browse media and download images and recordings ([f5d19ff](https://github.com/houfio/hactl/commit/f5d19ff360577665e288f2366b026168fe463e3d))
+* **registry:** write complete files and enable what an integration disabled ([f122cb8](https://github.com/houfio/hactl/commit/f122cb83b1cadc1e1899f5a07f98212248641102))
+* **sync:** check what works in status when the context has no SSH ([b04b30c](https://github.com/houfio/hactl/commit/b04b30c5a5f7b1d10a1746850540abd71b8e73f8))
+* **sync:** list only customised entities and devices as unmanaged ([c0dbb81](https://github.com/houfio/hactl/commit/c0dbb8176344932660d2c50ac0cac4e05a8b4216))
+* **sync:** send only local changes and describe both sides the same way ([ee77b2e](https://github.com/houfio/hactl/commit/ee77b2ee0b6032867c35672abe4ab16f274c5b16))
+
+
+### Bug Fixes
+
+* **flow:** wait for approval on a device before giving up on a step ([24b5ec6](https://github.com/houfio/hactl/commit/24b5ec69e9e746d0aab716a8889890e525556fef))
+* **history:** print changes recorded without a state as null ([d51b977](https://github.com/houfio/hactl/commit/d51b977ab08e0fe6426c7d7146b5d260c5b2823e))
+* **integration:** show in help how to reload an entry ([12d5f7a](https://github.com/houfio/hactl/commit/12d5f7af0fb6da37c073e8c3ffa4f3c9f6d89bc1))
+* **sync:** explain in help that device files belong to one instance ([8a817f8](https://github.com/houfio/hactl/commit/8a817f8315a99c295ee0d8f306c5d51f42e309b8))
+
+
+### Performance Improvements
+
+* **sync:** read items in bulk or in parallel instead of one by one ([47c5235](https://github.com/houfio/hactl/commit/47c5235a73201151eb6747fefe58042e2f0e8e41))
+
 ## [0.24.0](https://github.com/houfio/hactl/compare/v0.23.0...v0.24.0) (2026-12-24)
 
 
