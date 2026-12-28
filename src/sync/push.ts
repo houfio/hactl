@@ -1,4 +1,10 @@
-import { commitPlan, validatePlans, planApply, previewPlan } from '../apply/apply.ts';
+import {
+  commitPlan,
+  validatePlans,
+  planApply,
+  previewPlan,
+  type ApplyPlan
+} from '../apply/apply.ts';
 import { liveReferences, referenceLocation, unknownRefs } from '../apply/refs.ts';
 import type { ResourceEnv } from '../apply/types.ts';
 import {
@@ -9,16 +15,19 @@ import {
   UnreachableError
 } from '../core/errors.ts';
 import { freshReader, withHa } from '../ha/http.ts';
-import { syncKind, type SyncKind } from '../kinds/index.ts';
+import { syncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
 import { resolveActiveContext } from '../local/active.ts';
 import { addImpact } from '../operations/impact.ts';
 import { candidates } from './candidates.ts';
-import type { Changes } from './changes.ts';
+import type { Row } from './changes.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
 import { type SyncLock, type LockEntry, lockEntryOf, locate } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
+import type { Selection } from './selection.ts';
 import { itemPath } from './workspace.ts';
+
+type PushRow = Row<ApplyPlan['operation'] | 'lock' | 'skip'> & { restartRequired?: true };
 
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(
@@ -29,14 +38,12 @@ export async function syncPush(
     readonly allowUnknownRefs?: boolean;
     readonly force?: boolean;
   },
-  kind?: SyncKind,
-  ids: readonly string[] = []
+  selection: Selection = {}
 ) {
   return withWorkspace(context.cwd, { readOnly: flags.dryRun === true }, async (workspace) => {
-    const { stored } = workspace;
-    const { ops, checkLocal } = await candidates(workspace, kind, ids);
+    const { ops, checkLocal } = await candidates(workspace, selection);
     if (!ops.length) return [];
-    const lock = stored ?? {};
+    const lock = workspace.stored ?? {};
     const active = await resolveActiveContext(
       context,
       flags.dryRun === true ? 'read' : 'write',
@@ -104,6 +111,7 @@ async function recheckLive(env: WriteEnv, step: Step, lock: SyncLock) {
       'Review hactl sync status and preview again. --force cannot bypass a stale plan.'
     );
 }
+
 /** The entry an unchanged item should have, or undefined when it already does. */
 function staleEntry({ op, plan }: Step, lock: SyncLock): LockEntry | undefined {
   if (!plan || plan.live.absent) return;
@@ -143,12 +151,10 @@ async function previewPush(
     )
       continue;
     // eslint-disable-next-line no-await-in-loop -- Preserve write order and first error.
-    const { operation, kind: _kind, id: _id, ...details } = await previewPlan(env, plan);
+    const details = await previewPlan(env, plan);
     const preview = {
-      kind,
-      id,
-      operation: stale ? 'lock' : operation,
       ...details,
+      operation: stale ? 'lock' : details.operation,
       ...changes,
       ...(waiting && {
         deferred: waiting.map((ref) =>
@@ -164,6 +170,7 @@ async function previewPush(
   if (references) await addImpact(env, planned);
   return rows;
 }
+
 async function executePush(
   env: WriteEnv,
   workspace: Workspace,
@@ -172,12 +179,17 @@ async function executePush(
   checkLocal: (op: Candidate) => Promise<void>,
   allowUnknownRefs = false
 ) {
-  const rows: ({ kind: SyncKind; id: string; operation: string } & Changes)[] = [];
+  const rows: PushRow[] = [];
   let written = 0;
   /* eslint-disable no-await-in-loop -- Writes run one at a time in dependency order, stopping at the first failure. */
   for (const step of ordered) {
     const { op, changes } = step;
-    const row = (operation: string) => ({ kind: op.kind, id: op.id, operation, ...changes });
+    const row = (operation: PushRow['operation']): PushRow => ({
+      kind: op.kind,
+      id: op.id,
+      operation,
+      ...changes
+    });
     if (step.type === 'skip') {
       rows.push(row('skip'));
       continue;
@@ -222,8 +234,10 @@ async function executePush(
             );
           }
           written++;
-          const restart = extras['restartRequired'] === true && { restartRequired: true };
-          rows.push({ ...row(ready.operation), ...restart });
+          rows.push({
+            ...row(ready.operation),
+            ...(extras['restartRequired'] === true && { restartRequired: true })
+          });
           if (ready.operation === 'delete') {
             delete lock[op.kind]?.[op.id];
           } else if (back !== undefined) {

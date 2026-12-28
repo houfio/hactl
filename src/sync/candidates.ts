@@ -1,31 +1,23 @@
-import { type ConfigError, ConflictError, NotFoundError } from '../core/errors.ts';
-import type { SyncKind } from '../kinds/index.ts';
+import { type ConfigError, ConflictError } from '../core/errors.ts';
 import { watchItem, type Workspace } from './guard.ts';
-import { workspaceItems } from './lock.ts';
 import type { Candidate } from './plan.ts';
-import { checkTarget, localHash, readSyncInput, InvalidInput, type Target } from './workspace.ts';
+import { selectedItems, type Selection } from './selection.ts';
+import { localHash, readSyncInput, InvalidInput, type Target } from './workspace.ts';
 
-/** One operation per selected item: the whole workspace, one kind, or the given IDs of a kind. */
+/** One operation per selected item. */
 export async function candidates(
   workspace: Workspace,
-  kindOnly?: SyncKind,
-  ids: readonly string[] = [],
+  selection: Selection,
   invalid?: (item: Target, error: ConfigError) => void
 ) {
-  const { root, stored } = workspace;
-  const named = kindOnly ? ids.map((id) => ({ kind: kindOnly, id })) : [];
-  for (const { kind, id } of named) checkTarget(kind, id);
-  const items = named.length ? named : await workspaceItems(root, stored, kindOnly);
+  const { root } = workspace;
+  const items = await selectedItems(workspace, selection);
   const ops: Candidate[] = [];
   const snapshots = new Map<Candidate, () => Promise<void>>();
   /* eslint-disable no-await-in-loop -- Snapshot each file before parsing it in inventory order. */
-  for (const entry of items) {
-    const { kind, id } = entry;
+  for (const { kind, id, path } of items) {
     const { stat, file, check } = await watchItem(root, kind, id);
-    if ('path' in entry && !!entry.path !== !!stat)
-      throw new ConflictError(`${kind} "${id}" changed during workspace scan`);
-    if (!stat && !stored?.[kind]?.[id])
-      throw new NotFoundError(`No workspace item ${kind} "${id}"`);
+    if (!path !== !stat) throw new ConflictError(`${kind} "${id}" changed during workspace scan`);
     let op: Candidate;
     if (!stat) op = { kind, id, type: 'missing' };
     else {

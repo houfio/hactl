@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { runWrite } from '../src/apply/apply.ts';
+import { configHash } from '../src/apply/store.ts';
 import { withHa } from '../src/ha/http.ts';
 import {
   kinds,
@@ -147,15 +148,17 @@ test('sync previews the execution order without touching live or workspace state
   );
   const locked = await readLock(root);
   assert.ok(locked?.entity?.[id]?.id);
-  await syncPull(context, undefined, [], false);
+  await syncPull(context, {});
   assert.deepEqual(await readLock(root), locked);
   assert.deepEqual(await syncPush(context, {}), []);
 });
 
 test('push planning resolves new references and puts missing items in reverse order', async () => {
   const { context, store } = await environment();
-  store.configs.set('script:old', { alias: 'Old', sequence: [] });
-  store.configs.set('automation:old', { id: 'old', alias: 'Old', triggers: [], actions: [] });
+  const script = { alias: 'Old', sequence: [] };
+  const automation = { id: 'old', alias: 'Old', triggers: [], actions: [] };
+  store.configs.set('script:old', script);
+  store.configs.set('automation:old', automation);
   const hash = async () => 'local';
   const plan = await withHa(context, async (ha) =>
     planPush(
@@ -176,7 +179,11 @@ test('push planning resolves new references and puts missing items in reverse or
         },
         { type: 'file', kind: 'helper', id: 'input_boolean.guest', input: { name: 'Guest' }, hash }
       ],
-      {}
+      {
+        script: { old: { hash: configHash(script) } },
+        automation: { old: { hash: configHash(automation) } },
+        scene: { gone: { hash: configHash({}) } }
+      }
     )
   );
   assert.deepEqual(

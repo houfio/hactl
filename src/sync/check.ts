@@ -42,7 +42,7 @@ export async function checkWorkspace(
     function error(item: Target, code: string, message: string, path = '$') {
       issues.push({ ...location(item, path), severity: 'error', code, message });
     }
-    const { ops, checkLocal } = await candidates(workspace, undefined, [], (item, exc) => {
+    const { ops, checkLocal } = await candidates(workspace, {}, (item, exc) => {
       const reason = exc.message.match(
         /is not valid YAML: [A-Z_]+(?: at line \d+, column \d+)?|must contain (?:exactly one YAML document|a YAML mapping)|Expected one UTF-8 YAML mapping|exceeds the \d+-byte input limit/
       )?.[0];

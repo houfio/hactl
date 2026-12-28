@@ -12,33 +12,27 @@ import {
 import type { HaReader } from '../ha/http.ts';
 import { referenceRules, syncKind, syncWriteOrder } from '../kinds/index.ts';
 import type { Identity, WriteEnv } from '../kinds/kind.ts';
-import { ahead, itemReader, type ItemReader } from './ahead.ts';
-import { changesOf, isConflict, renamed, type Changes } from './changes.ts';
-import { type SyncLock, liveHashOf, locate } from './lock.ts';
+import { ahead, itemReader } from './ahead.ts';
+import { compare, isConflict, type Changes } from './changes.ts';
+import type { SyncLock } from './lock.ts';
 import { itemPath, type Target } from './workspace.ts';
 
 export type Candidate = Target &
   ({ type: 'file'; input: unknown; hash: () => Promise<string> } | { type: 'missing' });
-interface SkipStep {
-  type: 'skip';
-  op: Candidate;
-  plan: undefined;
-  changes: Changes;
-  /** What the item that stays in HA uses, and which of it this push would delete. */
-  refs: readonly Reference[];
-  issues: Reference[];
-}
-export type Step = { changes: Changes } & (
-  | SkipStep
-  | { type: 'unlock'; op: Candidate; plan: undefined }
-  | { type: 'refresh' | 'write' | 'delete'; op: Candidate; plan: ApplyPlan; waiting?: Reference[] }
+
+export type Step = { readonly op: Candidate; readonly changes: Changes } & (
   | {
-      type: 'deferred';
-      op: Candidate;
-      plan: ApplyPlan;
-      input: unknown;
+      type: 'skip';
+      plan: undefined;
+      /** What the item that stays in HA uses, and which of it this push would delete. */
+      refs: readonly Reference[];
+      issues: readonly Reference[];
     }
+  | { type: 'unlock'; plan: undefined }
+  | { type: 'refresh' | 'write' | 'delete'; plan: ApplyPlan; waiting?: Reference[] }
+  | { type: 'deferred'; plan: ApplyPlan; input: unknown }
 );
+
 const key = ({ kind, id }: Identity) => `${kind}:${id}`;
 async function providedKeys(op: Target, read: HaReader) {
   const refs = await syncKind(op.kind).sync.provides?.(op.id, read);
@@ -116,16 +110,6 @@ export async function resolveReferences(
   });
 }
 
-async function current(env: WriteEnv, op: Candidate, lock: SyncLock, read: ItemReader) {
-  const at = await locate(env, syncKind(op.kind), op.id, lock[op.kind]?.[op.id]?.id, read);
-  if (at.id !== op.id)
-    throw new ConflictError(
-      `${op.kind} "${op.id}" was renamed to "${at.id}" in Home Assistant`,
-      'Run `hactl sync pull` to move its file and lock entry.'
-    );
-  return at;
-}
-
 interface PushOptions {
   /** Also send files whose item changed only in HA. */
   readonly force?: boolean | undefined;
@@ -133,36 +117,11 @@ interface PushOptions {
   readonly report?: ((op: Candidate, error: HactlError) => void) | undefined;
 }
 
-const fileHash = async (op: Candidate) => (op.type === 'file' ? op.hash() : undefined);
-
-/** The step for an item whose file did not change while HA did, or undefined. */
-async function skipped(
-  env: WriteEnv,
-  op: Candidate,
-  lock: SyncLock,
-  read: ItemReader,
-  force: boolean
-) {
-  const target = syncKind(op.kind);
-  const base = lock[op.kind]?.[op.id];
-  if (!base || op.type === 'missing') return;
-  const at = await locate(env, target, op.id, base.id, read);
-  const moved = at.id !== op.id;
-  const live = liveHashOf(target, at.live);
-  if ((!moved && (force || live === base.hash)) || (await op.hash()) !== base.hash) return;
-  const step: SkipStep = {
-    type: 'skip',
-    op,
-    plan: undefined,
-    changes: moved ? renamed(base.hash, base.hash, at.id) : changesOf(base.hash, live, base.hash),
-    refs: [],
-    issues: []
-  };
-  if (!at.live.absent && !at.live.readOnly && target.write.input.type === 'file') {
-    const kept = await target.write.prepare(at.id, at.live.form, at.live, referenceRules);
-    step.refs = kept.refs;
-  }
-  return step;
+/** The references of an item as it is in HA. */
+async function liveRefs({ kind, id }: Target, live: LiveRead) {
+  const { write } = syncKind(kind);
+  if (live.absent || live.readOnly !== undefined || write.input.type !== 'file') return [];
+  return (await write.prepare(id, live.form, live, referenceRules)).refs;
 }
 
 export async function planPush(
@@ -185,81 +144,52 @@ export async function planPush(
     report(op, error);
   }
   const readItem = itemReader(env, ops);
-  // Remove ops resolve first: `keep` kinds fail, and the reference sets below
-  // subtract only what still-live items provide.
-  const liveOf = new Map<Candidate, LiveRead>();
-  const gone = new Set<Candidate>();
-  /* eslint-disable no-await-in-loop -- Live reads run in scan order; the first failure stops the push. */
-  for (const op of ops) {
-    if (op.type === 'file') {
-      continue;
-    }
-    try {
-      const target = syncKind(op.kind);
-      const at = await current(env, op, lock, readItem);
-      if (at.live.absent) {
-        gone.add(op);
-        continue;
-      }
-      if (target.sync.keep === true) {
-        throw new ConfigError(
-          `${op.kind} "${at.id}" is locked but "${itemPath(op.kind, op.id)}" is missing: sync never deletes it`,
-          `Restore the file, or remove "${op.id}" from the ${op.kind} lock entries using hactl sync forget ${op.kind}${target.singleton ? '' : ` ${op.id}`}.`
-        );
-      }
-      liveOf.set(op, at.live);
-    } catch (error) {
-      reject(op, error);
-    }
-  }
-  /* eslint-enable no-await-in-loop */
 
-  type FileOp = Extract<Candidate, { type: 'file' }>;
-  type Pending = { type: 'pending'; op: FileOp; live: LiveRead; changes: Changes };
-  const describe = async (op: Candidate, live: LiveRead) =>
-    changesOf(
-      lock[op.kind]?.[op.id]?.hash,
-      liveHashOf(syncKind(op.kind), live),
-      await fileHash(op)
-    );
-  async function planOp(op: Candidate): Promise<Step | Pending | undefined> {
-    const target = syncKind(op.kind);
-    if (op.type === 'missing') {
-      if (gone.has(op))
-        return {
-          type: 'unlock',
-          op,
-          plan: undefined,
-          changes: await describe(op, { absent: true })
-        };
-      const live = liveOf.get(op);
-      return (
-        live && {
-          type: 'delete',
-          op,
-          changes: await describe(op, live),
-          plan: await planApply(env, target, true, op.id, undefined, { live })
-        }
-      );
+  type Pending = {
+    type: 'pending';
+    op: Extract<Candidate, { type: 'file' }>;
+    live: LiveRead;
+    changes: Changes;
+  };
+  async function planOp(op: Candidate): Promise<Step | Pending> {
+    const { kind, id } = op;
+    const target = syncKind(kind);
+    const entry = lock[kind]?.[id];
+    const file = op.type === 'file' ? await op.hash() : undefined;
+    const { live, changes } = await compare(env, op, entry, file, readItem);
+    const renamed = changes.remote === 'renamed';
+    if (!changes.local && changes.remote && (renamed || !force)) {
+      const refs = await liveRefs({ kind, id: changes.newId ?? id }, live);
+      return { type: 'skip', op, changes, plan: undefined, refs, issues: [] };
     }
-    const skip = await skipped(env, op, lock, readItem, force);
-    if (skip) return skip;
-    const { live } = await current(env, op, lock, readItem);
-    const changes = await describe(op, live);
+    if (renamed)
+      throw new ConflictError(
+        `${kind} "${id}" was renamed to "${changes.newId}" in Home Assistant`,
+        'Run `hactl sync pull` to move its file and lock entry.'
+      );
+    if (op.type === 'missing') {
+      if (live.absent) return { type: 'unlock', op, changes, plan: undefined };
+      if (target.sync.keep === true)
+        throw new ConfigError(
+          `${kind} "${id}" is locked but "${itemPath(kind, id)}" is missing: sync never deletes it`,
+          `Restore the file, or remove "${id}" from the ${kind} lock entries using hactl sync forget ${kind}${target.singleton ? '' : ` ${id}`}.`
+        );
+      const plan = await planApply(env, target, true, id, undefined, { live });
+      return { type: 'delete', op, changes, plan };
+    }
     if (live.absent && !target.write.canCreate) {
-      if (lock[op.kind]?.[op.id] !== undefined) {
+      if (entry)
         throw new ConflictError(
-          `${op.kind} "${op.id}" no longer exists in Home Assistant`,
+          `${kind} "${id}" no longer exists in Home Assistant`,
           'Restore it there, or run `hactl sync pull` to drop its file and lock entry.'
         );
-      }
       if (target.sync.awaitsEntities === true) return { type: 'pending', op, live, changes };
     }
-    const plan = await planApply(env, target, false, op.id, op.input, {
+    const plan = await planApply(env, target, false, id, op.input, {
       deferReferences: true,
       live
     });
-    return { type: plan.operation === 'noop' ? 'refresh' : 'write', op, plan, changes };
+    return { type: plan.operation === 'noop' ? 'refresh' : 'write', op, changes, plan };
   }
 
   /* eslint-disable no-await-in-loop -- Take plans in scan order, so the first failure is always the same. */
@@ -269,8 +199,8 @@ export async function planPush(
   for (const op of ops) {
     try {
       const step = await planAhead(op);
-      if (step?.type === 'pending') deferred.push(step);
-      else if (step) planned.push(step);
+      if (step.type === 'pending') deferred.push(step);
+      else planned.push(step);
     } catch (error) {
       reject(op, error);
     }

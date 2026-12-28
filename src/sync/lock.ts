@@ -7,7 +7,7 @@ import { isSyncKind, syncKind, syncKinds, type Syncable, type SyncKind } from '.
 import type { WriteEnv } from '../kinds/kind.ts';
 import { isNotFound } from '../local/json-file.ts';
 import type { ItemReader } from './ahead.ts';
-import { scanWorkspace, validId } from './workspace.ts';
+import { validId } from './workspace.ts';
 
 const lockName = 'hactl-lock.json';
 
@@ -121,7 +121,7 @@ export function lockDocument(lock: SyncLock) {
 }
 
 /** The lock hash of a live read: the kind's own hook, else the file form's hash. */
-export function lockHashOf(kind: Syncable, live: PresentLive): string {
+function lockHashOf(kind: Syncable, live: PresentLive): string {
   return kind.sync.lockHash?.(live) ?? configHash(live.form);
 }
 
@@ -160,18 +160,4 @@ export async function locate(
     return { id: moved, live: await read(kind, moved) };
   }
   return { id, live };
-}
-
-/** Files and locked items of the workspace, or of one kind. */
-export async function workspaceItems(root: string, stored: SyncLock | undefined, only?: SyncKind) {
-  const kinds = only ? [only] : syncKinds;
-  const items = await scanWorkspace(root, kinds);
-  if (!stored && !items.length) throw notAWorkspace();
-  const present = new Set(items.map(({ kind, id }) => `${kind}:${id}`));
-  const missing = kinds.flatMap((kind) =>
-    Object.keys(stored?.[kind] ?? {})
-      .filter((id) => !present.has(`${kind}:${id}`))
-      .map((id) => ({ kind, id, path: undefined }))
-  );
-  return [...items, ...missing];
 }

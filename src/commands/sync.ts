@@ -13,10 +13,12 @@ import {
   targetIds,
   type SyncKind
 } from '../kinds/index.ts';
+import { forget } from '../sync/forget.ts';
 import { syncPull } from '../sync/pull.ts';
 import { syncPush } from '../sync/push.ts';
-import { forget, syncStatus } from '../sync/status.ts';
-import { checkTarget, itemPath } from '../sync/workspace.ts';
+import type { Selection } from '../sync/selection.ts';
+import { syncStatus } from '../sync/status.ts';
+import { itemPath } from '../sync/workspace.ts';
 
 const kindNames = joinOr(syncKinds);
 const singletons = syncKinds.filter((name) => syncKind(name).singleton).join(', ');
@@ -29,13 +31,11 @@ const parseKind = (input: string): SyncKind => {
   return input;
 };
 
-/** The named IDs once each. A singleton always names its one item. */
-function selectedIds(kind: SyncKind | undefined, ids: readonly string[]) {
-  if (!kind) return [];
-  if (syncKind(kind).singleton) return targetIds(syncKind(kind), ids);
-  for (const id of ids) checkTarget(kind, id);
-  return [...new Set(ids)];
-}
+/** Each named ID once. A singleton always names its one item. */
+const selection = (kind: SyncKind | undefined, ids: readonly string[]): Selection =>
+  kind === undefined
+    ? {}
+    : { kind, ids: syncKind(kind).singleton ? targetIds(syncKind(kind), ids) : [...new Set(ids)] };
 
 const layoutItems = syncKinds.map((name) => {
   const kind = syncKind(name);
@@ -52,7 +52,7 @@ const model = `Sync compares each file and its item in HA with the last synced v
 
 If both changed to the same content, only the lock is updated. A deleted file counts as a change: push deletes the item in HA, except for entities, devices and Energy, which cannot be deleted. A file without a lock entry is adopted if it matches HA and is a conflict if it differs.`;
 const rows = `local and remote say what changed since the last sync, in the workspace and in HA: added (no lock entry), modified or deleted. remote is renamed, with newId, for an entity renamed in HA. same: true means both ended up equal.`;
-const targets = `Without a kind it covers the whole workspace. A kind alone covers its tracked items`;
+const targets = `Without a kind it covers the whole workspace. A kind alone covers its tracked items and files. IDs select exactly those items.`;
 const sensitive = `Storage configs cannot use !secret. Files may contain credentials such as webhook IDs. Check hactl context list before syncing. Commit .hactl.json to select a profile for the project; HACTL_CONTEXT takes precedence.`;
 const layout = `Files in the workspace: ${joinAnd(layoutItems)}. See hactl apply <kind> --help for each input. Components and packages need SSH. Components mirror exactly; packages track source bytes, not runtime entities. Stored configs need an admin token.`;
 const workspace = `By default sync uses the current directory. To run from anywhere in a project, put {"workspace":"ha"} in its .hactl.json. Only the nearest file applies. Paths start at that file's directory: "." selects it; omitting workspace keeps the caller's directory. Use / between folders. No absolute paths, .., home shortcuts or symlinks. HACTL_CONTEXT changes the context only.
@@ -110,7 +110,7 @@ ${layout}`
           'hactl sync status automation evening --all',
           'hactl sync status --unmanaged'
         ],
-        details: `${targets} and files. Use an admin token for stored configs. An ID without a file or lock entry fails not_found. Without --unmanaged, no lock and no files: config_error.
+        details: `${targets} Use an admin token for stored configs. An ID without a file or lock entry fails not_found. Without --unmanaged, no lock and no files: config_error.
 
 Prints JSON [{ kind, id, local, remote }] in lock kind and ID order, only for items that changed. ${rows} Only local: push sends it. Only remote: pull fetches it. Both: a conflict, unless same. occupied: true means a renamed entity's new ID already has a file or lock entry. Changes and conflicts exit 0. --all adds unchanged items without these fields.
 
@@ -134,10 +134,7 @@ Status does not validate writes. Preview with hactl sync pull --dry-run or hactl
     .action(async (kind, ids, flags) => {
       if (flags.unmanaged && ids.length)
         throw new UsageError('--unmanaged cannot be combined with IDs');
-      printJson(
-        ctx,
-        await syncStatus(ctx, kind, selectedIds(kind, ids), flags.all, flags.unmanaged)
-      );
+      printJson(ctx, await syncStatus(ctx, selection(kind, ids), flags.all, flags.unmanaged));
     });
   group
     .command('forget')
@@ -182,7 +179,7 @@ Prints a JSON array of { kind, id, operation: "forget" }, one per item, also wit
         ],
         details: `Sends only what changed in the workspace. Items that changed only in HA are skipped and listed, so a push can leave differences. Use --force where the files must win, for example to set up a new instance.
 
-${targets} and files. IDs select exactly those items. Selected items are planned, checked and written as one batch over one connection.
+${targets} Selected items are planned, checked and written as one batch over one connection.
 
 Prints a JSON array of { kind, id, operation } in write order: create, update or delete in HA, lock when only the lock entry changes, or skip. ${rows} restartRequired: true marks an item that needs a restart. Unchanged items are left out.
 
@@ -221,7 +218,7 @@ ${sensitive}`,
     .action(async (kind, ids, flags) => {
       if (flags.references && !flags.dryRun)
         throw new UsageError('--references requires --dry-run');
-      printJson(ctx, await syncPush(ctx, flags, kind, selectedIds(kind, ids)));
+      printJson(ctx, await syncPush(ctx, flags, selection(kind, ids)));
     });
   const pull = group
     .command('pull')
@@ -255,8 +252,7 @@ For workspace paths and prerequisites see hactl sync --help.`
     .option('--dry-run', 'Print the plan without writing')
     .option('--force', 'Overwrite files with local edits instead of skipping or failing');
   async function execute(kind?: SyncKind, ids: readonly string[] = []) {
-    const flags = pull.opts();
-    printJson(ctx, await syncPull(ctx, kind, selectedIds(kind, ids), !!flags.force, flags.dryRun));
+    printJson(ctx, await syncPull(ctx, selection(kind, ids), pull.opts()));
   }
   checkKindHelp(pull, 'sync pull');
   pull.action(() => execute());

@@ -33,7 +33,7 @@ export interface Target {
   readonly id: string;
 }
 
-export interface WorkspaceItem extends Target {
+interface WorkspaceItem extends Target {
   readonly path: string;
 }
 

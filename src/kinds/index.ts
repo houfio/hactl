@@ -48,7 +48,7 @@ export function validateRoutes(entries: readonly Pick<Kind, 'name'>[]) {
 }
 validateRoutes(definitions);
 export const kinds: readonly Kind[] = definitions;
-export function targetId(kind: Kind, id: string | undefined): string {
+function targetId(kind: Kind, id: string | undefined): string {
   if (kind.singleton) {
     if (id !== undefined) throw new UsageError(`${kind.name} takes no ID`);
     return kind.singleton.id;

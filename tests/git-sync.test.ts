@@ -136,7 +136,7 @@ test('exact read selection snapshots only the requested file or deletion', async
     withWorkspace(
       cwd,
       { readOnly: true },
-      async (workspace) => (await candidates(workspace, kind, [id])).ops
+      async (workspace) => (await candidates(workspace, { kind, ids: [id] })).ops
     );
   await writeFile(join(cwd, 'energy.yaml'), '{}');
   await symlink(cwd, join(cwd, 'scripts'));

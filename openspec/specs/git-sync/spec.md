@@ -283,7 +283,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 | --- | --- | --- |
 | Changed | Yes | Update; recreation requires conflict resolution |
 | Unchanged | Yes | Skip if HA changed, otherwise nothing |
-| Present | No | Create if absent, adopt if equal, otherwise require explicit takeover |
+| Present | No | Create if absent, adopt if equal, otherwise a conflict |
 | Missing | Yes | Delete if present, otherwise unlock |
 | Missing | No | Unmanaged: never read or change |
 
@@ -715,9 +715,9 @@ Pull help and conflict hints SHALL distinguish preserving edits from replacing t
 - **THEN** the hint directs the user to inspect and resolve the destination before retrying and does not recommend forcing the pull
 
 ### Requirement: Sync decisions and recovery
-Offline sync help SHALL distinguish observed drift from planned actions, show previews before mutations and explain ownership, force limits and interrupted-operation recovery. Conflict hints SHALL identify the item and safe next step, distinguishing remote changes, divergent edits, takeover and stale plans. Help SHALL NOT imply that previews reserve resources or that forced pushes affect only one file.
+Offline sync help SHALL distinguish observed drift from planned actions, show previews before mutations and explain ownership, force limits and interrupted-operation recovery. Conflict hints SHALL identify the item and safe next step, distinguishing changes on both sides, untracked items and stale plans. Help SHALL NOT imply that previews reserve resources or that forced pushes affect only one file.
 
-#### Scenario: Review a takeover
+#### Scenario: Item that is not tracked yet
 - **WHEN** a push would overwrite a different unlocked item
 - **THEN** the diagnostic identifies an untracked live ID, points to status and `sync push --dry-run`, and warns that force covers the entire batch
 
@@ -736,7 +736,7 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 - **WHEN** running `sync status automation --unmanaged` in an empty directory
 - **THEN** list discoverable stored automations, not YAML-only items, without creating a lock or changing what bare pull manages
 
-#### Scenario: Do not rediscover renames or takeovers
+#### Scenario: Do not rediscover renames or untracked files
 - **WHEN** one live item has an unlocked file and another is a renamed locked entity
 - **THEN** neither appears as unmanaged; ordinary status retains its existing classifications
 

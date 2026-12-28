@@ -7,7 +7,7 @@ import type { GetEnv, Kind } from '../kinds/kind.ts';
 import { inspectYaml, type EvidenceDocument } from '../local/evidence.ts';
 import { parseYamlMapping } from '../local/input.ts';
 import { withWorkspace } from '../sync/guard.ts';
-import { workspaceItems } from '../sync/lock.ts';
+import { workspaceItems } from '../sync/selection.ts';
 import { itemPath } from '../sync/workspace.ts';
 import { scanDocuments, documentKinds } from './documents.ts';
 

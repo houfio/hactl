@@ -190,9 +190,9 @@ export async function previewPlan(env: WriteEnv, plan: ApplyPlan) {
       ? { diff: formDiff(live.absent ? {} : live.form, desired?.form ?? {}) }
       : await kind.write.diff(env, id, live, desired);
   return compact({
-    operation,
     kind: kind.name,
     id,
+    operation,
     hash: live.absent ? undefined : live.hash,
     diff,
     issues: issues.map(referenceLocation),
@@ -253,9 +253,9 @@ async function writeItem(
   }
   if (operation === 'noop') {
     return compact({
-      operation,
       kind: kind.name,
       id,
+      operation,
       hash: live.absent ? undefined : live.hash,
       verified: true
     });
@@ -266,9 +266,9 @@ async function writeItem(
     extras
   } = await commitPlan({ ...env, read: freshReader(env.session) }, plan);
   return compact({
-    operation,
     kind: kind.name,
     id: writtenId,
+    operation,
     hash: back?.hash,
     verified: true,
     ...extras
