@@ -18,31 +18,30 @@
 - **THEN** clear the user's name, area, labels and disable override without modifying integration-provided details
 
 #### Scenario: Integration-owned restriction
-- **WHEN** exporting and updating unrelated metadata on an entity hidden or disabled by HA rather than a user
-- **THEN** omit those reasons from user settings, send no reset for them and reject `true` for such a flag with `conflict`
+- **WHEN** exporting an entity that its integration disabled, changing only its name and applying the result
+- **THEN** set the name, leave the entity disabled and send no reset for it
 
 ## ADDED Requirements
 
-### Requirement: Lift an integration's restriction
-For `entity` and `device`, an explicit `false` for `disabled` or `hidden` SHALL lift a restriction the integration set, while an omitted or null flag SHALL keep it. The preview SHALL report `update` with a `diff` entry giving the source as `live` and `false` as `local`. The write SHALL fail with `ha_error` if the restriction remains.
+### Requirement: Disabled and hidden values
+`disabled` and `hidden` SHALL be `false` for the default, `true` for a user's choice or `integration` for a restriction the integration set. Null and omission SHALL mean `false`, which lifts either restriction. `true` SHALL replace `integration`. `integration` SHALL be accepted only where it already applies and otherwise fail with `conflict`, because HA cannot restore it. Another value SHALL fail with `usage_error`.
 
-#### Scenario: Entity disabled by default
+#### Scenario: Enable an entity disabled by default
 - **GIVEN** an integration added `sensor.load` disabled
-- **WHEN** applying a document with `disabled: false`
-- **THEN** the entity is enabled and applying it again is a `noop`
+- **WHEN** applying a document with `disabled: false`, or without `disabled`
+- **THEN** the preview shows `disabled` changing from `integration`, the write enables the entity, and applying it again is a `noop`
 
-#### Scenario: Flag left out
-- **GIVEN** the same entity
-- **WHEN** applying a document with only a name
-- **THEN** set the name and leave the entity disabled
+#### Scenario: Back to the integration's choice
+- **WHEN** applying `disabled: integration` to an enabled entity
+- **THEN** it fails with `conflict` without writing
 
-### Requirement: Restrictions from a device or config entry
-When an item is disabled because its device or config entry is, an explicit `disabled: false` SHALL NOT change it or fail, because HA enables the item together with its owner. The result and preview SHALL add `disabledBy` with that source.
+### Requirement: Restrictions from an owner
+An item that is off only because its device or config entry is disabled SHALL count as `false`, because HA enables it together with its owner. Applying `false` SHALL be a `noop`. Help SHALL point to `disabledBy` in `get` for the reason an item is still off.
 
 #### Scenario: Integration is disabled
 - **GIVEN** a config entry is disabled, and with it all of its entities
 - **WHEN** applying `disabled: false` to one of them
-- **THEN** report `noop` with `disabledBy: "config_entry"`
+- **THEN** report `noop` and send nothing to HA
 
 ### Requirement: Restart after enabling
 When HA says that enabling an item needs a restart, the apply result SHALL have `restartRequired: true`. Help SHALL say that HA otherwise reloads the integration about 30 seconds later, that the entity has no state before that, and that the reload briefly affects the integration's other entities.

@@ -14,4 +14,4 @@ For areas, floors, labels, entities and devices, `get <kind> <id> --config` SHAL
 
 #### Scenario: Export an entity its integration disabled
 - **WHEN** exporting it with `--config`
-- **THEN** the document has `disabled: null`, and applying it leaves the entity disabled
+- **THEN** the document has `disabled: integration`, and applying it leaves the entity disabled
