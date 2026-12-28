@@ -46,7 +46,7 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 - **THEN** its `area` is `kitchen`, and `areaFrom` is `device`
 
 #### Scenario: All entities
-- **GIVEN** `sensor.unused` is disabled and has no state
+- **GIVEN** a user disabled `sensor.unused`, so it has no state
 - **WHEN** running `hactl get entity --all`
 - **THEN** `sensor.unused` is listed with `disabled: true` and no `state`
 
@@ -62,7 +62,7 @@ An entity summary SHALL have `id`, `name`, `state`, `area`, `areaFrom`, `device`
 - **THEN** it fails with `not_found` naming the area
 
 ### Requirement: Registry items
-`hactl get device` SHALL print `id`, `integrations`, `name`, `area`, `manufacturer`, `model`, `via` and `entryType`, one device adding `labels` and `disabled`, and accept `--area`. Areas SHALL have `id`, `name` and `floor`, floors `id`, `name` and `level`, labels `id`, `name` and `description`; one item adds `labels` (areas), `aliases`, `icon` and `color` (labels) where HA has them.
+`hactl get device` SHALL print `id`, `integrations`, `name`, `area`, `manufacturer`, `model`, `via` and `entryType`, one device adding `labels` and `disabled`, and accept `--area`. Areas SHALL have `id`, `name` and `floor`, floors `id`, `name` and `level`, labels `id`, `name` and `description`; one item adds `labels`, `temperatureEntity` and `humidityEntity` (areas), `aliases`, `icon` and `color` (labels) where HA has them.
 
 #### Scenario: Device behind a bridge
 - **GIVEN** a lamp is connected through a bridge device `b1`
@@ -258,3 +258,22 @@ An ID that does not start with `media-source://` SHALL fail with `usage_error` b
 #### Scenario: Browse a file
 - **WHEN** running `hactl get media` with the ID of an image file
 - **THEN** it fails with `ha_error`, prints nothing on standard output and points to `hactl download`
+
+### Requirement: Disabled and hidden states
+`get` SHALL print `disabled` and `hidden` of entities and devices with the values of their [documents](../apply/spec.md#requirement-disabled-and-hidden-values), left out when not set, like any other field. When an item is off only because of its owner, `disabled` SHALL be `device` or `config_entry`. Help SHALL say that a document has `false` for these, because it describes the item's own setting.
+
+#### Scenario: Find entities disabled by default
+- **WHEN** running `hactl get entity --all`
+- **THEN** an entity that its integration disabled has `disabled: "integration"`, and one that a user disabled has `disabled: true`
+
+#### Scenario: Integration is off
+- **GIVEN** an entity is off because its config entry is disabled
+- **WHEN** running `hactl get entity <id>` with and without `--config`
+- **THEN** the detail has `disabled: "config_entry"` and the document has `disabled: false`
+
+### Requirement: Complete registry export
+For areas, floors, labels, entities and devices, `get <kind> <id> --config` SHALL print the same complete document that a first pull writes, including unset fields. Applying it unchanged SHALL be a `noop`.
+
+#### Scenario: Export an entity its integration disabled
+- **WHEN** exporting it with `--config`
+- **THEN** the document has `disabled: integration`, and applying it leaves the entity disabled
