@@ -96,7 +96,7 @@ export const entityReference: ReferenceRule = {
 };
 
 /** Live entity IDs: states plus registry-only entries. */
-export async function entityIds(env: HaEnv): Promise<ReadonlySet<string>> {
+async function entityIds(env: HaEnv): Promise<ReadonlySet<string>> {
   const [current, registry] = await Promise.all([env.read('states'), env.read('entityRegistry')]);
   return new Set([
     ...current.map((state) => state.entity_id),

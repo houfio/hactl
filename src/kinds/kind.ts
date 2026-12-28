@@ -225,7 +225,7 @@ interface DirSync extends KindSyncBase {
 export type KindSync = FileSync | DirSync;
 
 /** The kind as a reference target in configs. */
-export interface KindReference {
+interface KindReference {
   template?(source: string): {
     matches: { id: string; form: string; offset: number }[];
     unresolved: number[];

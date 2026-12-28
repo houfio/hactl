@@ -1001,7 +1001,7 @@ export function remoteComponent(files: Record<string, string>): RemoteComponent 
   return { manifestOut, archive, hash };
 }
 
-/** Queues `ssh.respond` answers in call order. */
+/** Queues the answers to manifest calls (text ssh) in call order; the tree export is a binary call. */
 export const answerManifests = (
   ssh: FakeSsh,
   ...answers: Partial<{ code: number; stdout: string; stderr: string }>[]

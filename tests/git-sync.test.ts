@@ -11,8 +11,14 @@ import { parseTar } from '../src/ha/tar.ts';
 import { candidates } from '../src/sync/candidates.ts';
 import { changesOf } from '../src/sync/changes.ts';
 import { withWorkspace } from '../src/sync/guard.ts';
-import type { FakeSsh } from './helpers.ts';
-import { jsonResponse, remoteComponent, saveAsHa, setup as baseSetup, tempDir } from './helpers.ts';
+import {
+  answerManifests,
+  jsonResponse,
+  remoteComponent,
+  saveAsHa,
+  setup as baseSetup,
+  tempDir
+} from './helpers.ts';
 
 const now = Temporal.Instant.from('2026-01-01T09:00:00.000Z');
 
@@ -95,15 +101,6 @@ test('editable export rejects incompatible options before connecting', async () 
   );
   assert.deepEqual(store.events, []);
 });
-
-/** Answers the manifest calls (text ssh) from the queue; the tree export is a binary call. */
-const answerManifests = (
-  ssh: FakeSsh,
-  ...answers: Partial<{ code: number; stdout: string; stderr: string }>[]
-) => {
-  const queue = [...answers];
-  ssh.respond = () => queue.shift() ?? {};
-};
 
 async function setup(configs?: Map<string, unknown>) {
   const env = await baseSetup({

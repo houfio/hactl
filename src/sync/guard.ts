@@ -46,7 +46,7 @@ async function fingerprint(path: string): Promise<string | undefined> {
   return sha256(JSON.stringify(entries));
 }
 
-export async function watchPath(path: string, expectedPresent?: boolean) {
+async function watchPath(path: string, expectedPresent?: boolean) {
   const before = await fingerprint(path);
   if (expectedPresent !== undefined && expectedPresent !== (before !== undefined)) {
     throw new ConflictError(

@@ -1,6 +1,6 @@
 import { isMap, isScalar, isSeq, LineCounter, type Document } from 'yaml';
 
-export interface Omission {
+interface Omission {
   path: string;
   reason: string;
   line?: number;
