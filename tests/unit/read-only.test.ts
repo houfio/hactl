@@ -3,7 +3,8 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../temp-dir.ts';
-import { jsonResponse, setup } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { setup } from './helpers.ts';
 
 test('the selected profile blocks writes before keychain access or token resolution', async () => {
   const { run, keychain, ha } = await setup({

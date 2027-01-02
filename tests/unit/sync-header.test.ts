@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { configHash } from '../../src/apply/store.ts';
-import { saveAsHa } from './helpers.ts';
+import { saveAsHa } from './fake-ha.ts';
 import { automationConfig, setup, readLock } from './sync-helpers.ts';
 
 const lampDevice = {

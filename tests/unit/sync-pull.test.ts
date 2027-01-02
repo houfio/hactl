@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { configHash } from '../../src/apply/store.ts';
 import { tempDir } from '../temp-dir.ts';
-import { answerManifests, jsonResponse, remoteComponent, saveAsHa } from './helpers.ts';
+import { jsonResponse, saveAsHa } from './fake-ha.ts';
+import { answerManifests, remoteComponent } from './helpers.ts';
 import {
   automationConfig,
   scriptConfig,
@@ -220,11 +221,7 @@ test('sync pull refreshes locked files and removes items HA no longer has', asyn
     ['script:wake_up', saveAsHa('script', 'wake_up', scriptConfig)]
   ]);
   const { run, cwd, store } = await setup(configs);
-  store.helpers.set('input_boolean.guest_mode', {
-    id: 'guest_mode',
-    domain: 'input_boolean',
-    settings: { id: 'guest_mode', name: 'Guest mode' }
-  });
+  store.addHelper('input_boolean.guest_mode', { name: 'Guest mode' });
   await run(['sync', 'pull', 'script', 'wake_up']);
   await run(['sync', 'pull', 'helper', 'input_boolean.guest_mode']);
   // A UI edit on the script and the helper deleted in the UI.
@@ -415,19 +412,9 @@ test('pull then push is all noops and a bare pull skips nothing', async () => {
     ['scene:party', saveAsHa('scene', 'party', sceneConfig)]
   ]);
   const { run, ssh, store } = await setup(configs);
-  store.helpers.set('input_boolean.guest_mode', {
-    id: 'guest_mode',
-    domain: 'input_boolean',
-    settings: { id: 'guest_mode', name: 'Guest mode' }
-  });
-  store.dashboards.set('board', {
-    itemId: 'board-item',
-    url_path: 'board',
+  store.addHelper('input_boolean.guest_mode', { name: 'Guest mode' });
+  store.addDashboard('board', {
     title: 'Board',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
-    mode: 'storage',
     body: { views: [{ title: 'Home' }] }
   });
   const live = remoteComponent({ 'a.py': 'alpha', 'sub/b.py': 'beta' });

@@ -3,7 +3,7 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { configHash } from '../../src/apply/store.ts';
-import { saveAsHa } from './helpers.ts';
+import { saveAsHa } from './fake-ha.ts';
 import { setup, readLock, writeLock, lockedIds, script, scriptRow } from './sync-helpers.ts';
 
 test('an unchanged consumer cannot hide a blocking dependency in the preview', async () => {
@@ -215,11 +215,7 @@ test('new providers defer runtime references but the script service is known', a
     }))
   );
   assert.deepEqual(proposed[2].issues, []);
-  store.helpers.set(helper, {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper(helper, { name: 'Guest' });
   store.configs.set('script:remind', { sequence: [] });
   assert.partialDeepStrictEqual((await run(check)).json(), {
     valid: false,
@@ -309,11 +305,7 @@ test('a renamed helper provides only its actual entity and loses it on removal',
   const { run, cwd, store } = await setup();
   const id = 'input_boolean.guest',
     runtime = 'input_boolean.visitors';
-  store.helpers.set(id, {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper(id, { name: 'Guest' });
   store.entities.push({
     entity_id: runtime,
     platform: 'input_boolean',
@@ -377,11 +369,7 @@ test('push fails when a file still references a helper it deletes', async () => 
   });
   const configs = new Map<string, unknown>([['automation:guest', form]]);
   const { run, cwd, store } = await setup(configs);
-  store.helpers.set('input_boolean.guest_mode', {
-    id: 'guest_mode',
-    domain: 'input_boolean',
-    settings: { id: 'guest_mode', name: 'Guest mode' }
-  });
+  store.addHelper('input_boolean.guest_mode', { name: 'Guest mode' });
   store.entities.push({
     entity_id: 'input_boolean.guest_mode',
     platform: 'input_boolean',
@@ -419,11 +407,7 @@ test('push fails when a file still references a helper it deletes', async () => 
 test('push keeps what an item edited in HA still uses, but not its other missing references', async () => {
   const { run, cwd, store } = await setup();
   const helper = 'input_boolean.guest';
-  store.helpers.set(helper, {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper(helper, { name: 'Guest' });
   store.pushState(helper, 'off');
   store.entities.push({
     entity_id: helper,

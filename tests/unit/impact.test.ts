@@ -101,11 +101,7 @@ test('editor removals resolve registry identities separately from script service
 test('storage settings stay readable without attributing an unknown or ambiguous entity', async () => {
   const { run, store } = await setup();
   const id = 'input_boolean.guest';
-  store.helpers.set(id, {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper(id, { name: 'Guest' });
   const check = async () => {
     assert.partialDeepStrictEqual((await run(['get', 'helper', id])).json(), {
       entities: [],
@@ -171,11 +167,7 @@ test('targeted removal keeps live consumers while a full preview overlays select
   const local = (...args: string[]) => run(args, undefined, { cwd });
   const helper = 'input_boolean.guest',
     entity = 'input_boolean.visitors';
-  store.helpers.set(helper, {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper(helper, { name: 'Guest' });
   store.entities.push({ platform: 'input_boolean', unique_id: 'guest', entity_id: entity });
   store.pushState('script.check', 'off');
   store.configs.set('script:check', {
@@ -227,14 +219,8 @@ test('targeted removal keeps live consumers while a full preview overlays select
   assert.equal(both.length, 2);
   for (const row of both) assert.deepEqual(row.impact.references, []);
   assert.equal(ha.sent.filter((m) => m['type'] === energy).length, 1);
-  store.dashboards.set('meter-view', {
-    itemId: 'main',
-    url_path: 'meter-view',
+  store.addDashboard('meter-view', {
     title: 'Meter',
-    mode: 'storage',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
     body: { views: [{ cards: [{ type: 'statistic', entity }] }] }
   });
   const direct = JSON.parse((await run(['delete', 'helper', helper, ...inspect])).stdout).impact;

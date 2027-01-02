@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type FakeHa, setup as baseSetup, speedUp } from './helpers.ts';
+import type { FakeHa } from './fake-ha.ts';
+import { setup as baseSetup, speedUp } from './helpers.ts';
 
 interface Outcome {
   readonly restarted?: boolean;

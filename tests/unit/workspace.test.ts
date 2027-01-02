@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { withWorkspace } from '../../src/sync/guard.ts';
 import { tempDir } from '../temp-dir.ts';
-import { jsonResponse, remoteComponent, setup } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { remoteComponent, setup } from './helpers.ts';
 
 const project = (cwd: string, workspace?: string) =>
   writeFile(join(cwd, '.hactl.json'), JSON.stringify({ workspace }));

@@ -6,7 +6,8 @@ import { candidates } from '../../src/sync/candidates.ts';
 import { changesOf } from '../../src/sync/changes.ts';
 import { withWorkspace } from '../../src/sync/guard.ts';
 import { tempDir } from '../temp-dir.ts';
-import { saveAsHa, setup as baseSetup } from './helpers.ts';
+import { saveAsHa } from './fake-ha.ts';
+import { setup as baseSetup } from './helpers.ts';
 import {
   automationConfig,
   scriptConfig,
@@ -347,14 +348,8 @@ test('workspace check collects independent parse, native and ownership failures 
 
 test('workspace checks unchanged dashboards against proposed providers and do not invent misses', async () => {
   const { run, cwd, store, ha } = await setup();
-  store.dashboards.set('guest-room', {
-    itemId: 'main',
-    url_path: 'guest-room',
+  store.addDashboard('guest-room', {
     title: 'Guest',
-    mode: 'storage',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
     body: { views: [{ cards: [{ entity: 'input_boolean.guest' }] }] }
   });
   assert.equal((await run(['sync', 'pull', 'dashboard', 'guest-room'])).exitCode, 0);
@@ -417,11 +412,7 @@ test('check accepts items that changed only in HA', async () => {
 
 test('status, pull and push take several IDs or a kind, without looking at other items', async () => {
   const { run, cwd, edit, store } = await drifted();
-  store.helpers.set('input_boolean.guest', {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper('input_boolean.guest', { name: 'Guest' });
   await run(['sync', 'pull', 'helper', 'input_boolean.guest']);
   const ids = (result: { json: () => unknown }) =>
     (result.json() as { id: string }[]).map(({ id }) => id);

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tempDir } from '../temp-dir.ts';
-import { saveAsHa, setup as baseSetup } from './helpers.ts';
+import { saveAsHa } from './fake-ha.ts';
+import { setup as baseSetup } from './helpers.ts';
 
 const now = Temporal.Instant.from('2026-01-01T09:00:00.000Z');
 

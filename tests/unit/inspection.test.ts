@@ -3,7 +3,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../temp-dir.ts';
-import { saveAsHa, setup } from './helpers.ts';
+import { saveAsHa } from './fake-ha.ts';
+import { setup } from './helpers.ts';
 
 for (const phase of ['guard', 'verification']) {
   test(`device ${phase} ignores the preflight snapshot`, async () => {
@@ -72,14 +73,8 @@ test('inspection inventories are bounded independently of managed device count',
     await pull('automation', id);
   }
   for (const id of ['first-panel', 'second-panel']) {
-    store.dashboards.set(id, {
-      itemId: id,
-      url_path: id,
+    store.addDashboard(id, {
       title: id,
-      mode: 'storage',
-      icon: null,
-      require_admin: false,
-      show_in_sidebar: true,
       body: { views: [{ title: id }] }
     });
     await pull('dashboard', id);

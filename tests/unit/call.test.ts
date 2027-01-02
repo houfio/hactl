@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildServiceData } from '../../src/kinds/service.ts';
-import { jsonResponse, setup as baseSetup } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { setup as baseSetup } from './helpers.ts';
 
 const state = (entity_id: string, value: string, attributes: Record<string, unknown> = {}) => ({
   entity_id,

@@ -19,16 +19,8 @@ import type { ContextDefinition } from '../../src/local/contexts.ts';
 import { Secret } from '../../src/local/secret.ts';
 import { fixedLogin, type Login } from '../../src/local/session.ts';
 import { tempDir } from '../temp-dir.ts';
-import {
-  FakeFetch,
-  FakeHa,
-  FakeKeychain,
-  FakeSsh,
-  fakeTool,
-  hactl,
-  jsonResponse,
-  setup
-} from './helpers.ts';
+import { FakeHa, jsonResponse } from './fake-ha.ts';
+import { FakeFetch, FakeKeychain, FakeSsh, fakeTool, hactl, setup } from './helpers.ts';
 
 const token = new Secret('abc.def.ghi');
 

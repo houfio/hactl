@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import { resolveActiveContext } from '../../src/local/active.ts';
 import { decodeCredential, encodeCredential } from '../../src/local/credential.ts';
 import { Secret } from '../../src/local/secret.ts';
-import { hactl, jsonResponse, saveAsHa, setup, speedUp } from './helpers.ts';
+import { jsonResponse, saveAsHa } from './fake-ha.ts';
+import { hactl, setup, speedUp } from './helpers.ts';
 
 const clientId = 'http://127.0.0.1:34343/hactl';
 const now = Temporal.Now.instant();

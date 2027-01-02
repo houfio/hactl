@@ -100,15 +100,9 @@ config:
 
   it('fails with conflict for a YAML-mode dashboard', async () => {
     const { run, store } = await setup();
-    store.dashboards.set('yaml-dash', {
-      itemId: 'd1',
-      url_path: 'yaml-dash',
+    store.addDashboard('yaml-dash', {
       title: 'Yaml',
-      icon: null,
-      require_admin: false,
-      show_in_sidebar: true,
-      mode: 'yaml',
-      body: { views: [] }
+      mode: 'yaml'
     });
     const result = await run(['apply', 'dashboard', 'yaml-dash', '--file', '-'], dashboardFile);
     assert.ok(result.stderr.includes('conflict'), result.stderr);

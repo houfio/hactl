@@ -9,7 +9,8 @@ import type { ContextDefinition } from '../../src/local/contexts.ts';
 import { decodeCredential, encodeCredential } from '../../src/local/credential.ts';
 import { Secret, scrubText, scrubBytes } from '../../src/local/secret.ts';
 import { tempDir } from '../temp-dir.ts';
-import { FakeFetch, FakeHa, FakeKeychain, FakeSsh, hactl, jsonResponse } from './helpers.ts';
+import { FakeHa, jsonResponse } from './fake-ha.ts';
+import { FakeFetch, FakeKeychain, FakeSsh, hactl } from './helpers.ts';
 
 const token = 'lit.eral-token';
 

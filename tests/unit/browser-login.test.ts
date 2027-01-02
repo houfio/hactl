@@ -6,7 +6,8 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import { browserLogin } from '../../src/local/browser.ts';
 import { readTokenInput } from '../../src/local/token-input.ts';
-import { FakeFetch, hactl, jsonResponse, setup } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { FakeFetch, hactl, setup } from './helpers.ts';
 
 const context = {
   name: 'example',

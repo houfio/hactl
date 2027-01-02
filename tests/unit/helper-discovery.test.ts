@@ -140,11 +140,7 @@ test('invalid helper workspace file rejects the batch before connecting', async 
 
 test('storage and YAML keep their stable IDs across renames and targeted reads skip discovery', async () => {
   const { store, run, ha } = await setup();
-  store.helpers.set('input_boolean.guest', {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper('input_boolean.guest', { name: 'Guest' });
   for (const id of ['guest', 'yaml']) {
     const entity_id = `input_boolean.new_${id}`;
     store.entities.push({ entity_id, platform: 'input_boolean', unique_id: id, original_name: id });

@@ -285,21 +285,11 @@ test('search skips YAML hits before the limit and keeps native lists in entity o
 
 test('helper and dashboard hits match owned entities and titles', async () => {
   const { run, store } = await baseSetup();
-  store.dashboards.set('main-panel', {
-    url_path: 'main-panel',
+  store.addDashboard('main-panel', {
     title: 'Guest',
-    itemId: 'd1',
-    mode: 'storage',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
     body: null
   });
-  store.helpers.set('input_boolean.guest', {
-    id: 'guest',
-    domain: 'input_boolean',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper('input_boolean.guest', { name: 'Guest' });
   const result = await run(['search', 'guest', '--kind', 'helper', '--kind', 'dashboard']);
   assert.deepEqual(
     JSON.parse(result.stdout).map((hit: Hit) => hit.id),
@@ -339,14 +329,8 @@ test('configuration search caps after ranking and fails closed on a denied dashb
   }
   const args = ['search', 'report', '--config'];
   assert.equal(JSON.parse((await run(args)).stdout).length, 20);
-  store.dashboards.set('test-panel', {
-    itemId: 'test',
-    url_path: 'test-panel',
+  store.addDashboard('test-panel', {
     title: 'Report',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
-    mode: 'storage',
     body: {}
   });
   ha.failures['lovelace/config'] = { code: 'unauthorized', message: 'denied' };
@@ -392,14 +376,8 @@ test('literal references find missing IDs, scene keys, dashboard cards and servi
   });
   store.pushState('scene.runtime', 'off', { id: 'party' });
   store.configs.set('scene:party', { entities: { 'light.gone': { state: 'off' } } });
-  store.dashboards.set('my-home', {
-    itemId: 'main',
-    url_path: 'my-home',
-    mode: 'storage',
+  store.addDashboard('my-home', {
     title: 'Home',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
     body: { views: [{ title: 'light.gone', cards: [{ entity: 'light.gone' }] }] }
   });
   const lookup = async (kind: string, id: string) => JSON.parse((await refs(kind, id)).stdout);

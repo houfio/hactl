@@ -3,7 +3,8 @@ import { createServer, type RequestListener } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test, type TestContext } from 'node:test';
 import { openHttpStream, type HttpStream } from '../../src/ha/stream.ts';
-import { FakeFetch, FakeHa, hactl, jsonResponse, setup as baseSetup } from './helpers.ts';
+import { FakeHa, jsonResponse } from './fake-ha.ts';
+import { FakeFetch, hactl, setup as baseSetup } from './helpers.ts';
 
 const token = 'abc.def.ghi';
 

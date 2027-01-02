@@ -42,14 +42,8 @@ test('chart alternatives share locations without treating ordinary cards as stat
       }
     ]
   };
-  store.dashboards.set('meter-view', {
-    itemId: 'main',
-    url_path: 'meter-view',
+  store.addDashboard('meter-view', {
     title: 'Meter',
-    mode: 'storage',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
     body
   });
   const cwd = await tree({ 'dashboards/meter-view.yaml': JSON.stringify({ config: body }) });

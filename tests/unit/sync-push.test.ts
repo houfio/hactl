@@ -6,7 +6,8 @@ import { test } from 'node:test';
 import { parse } from 'yaml';
 import { configHash } from '../../src/apply/store.ts';
 import { parseTar } from '../../src/ha/tar.ts';
-import { answerManifests, jsonResponse, remoteComponent, saveAsHa } from './helpers.ts';
+import { jsonResponse, saveAsHa } from './fake-ha.ts';
+import { answerManifests, remoteComponent } from './helpers.ts';
 import {
   automationConfig,
   scriptConfig,
@@ -484,11 +485,7 @@ test('push refuses to delete a script edited in the UI', async () => {
 
 test('push leaves a helper deleted in the UI alone and --force re-creates it', async () => {
   const { run, cwd, store } = await setup();
-  store.helpers.set('input_boolean.guest_mode', {
-    id: 'guest_mode',
-    domain: 'input_boolean',
-    settings: { id: 'guest_mode', name: 'Guest mode' }
-  });
+  store.addHelper('input_boolean.guest_mode', { name: 'Guest mode' });
   await run(['sync', 'pull', 'helper', 'input_boolean.guest_mode']);
   store.helpers.delete('input_boolean.guest_mode');
   const result = await run(['sync', 'push']);
@@ -852,11 +849,7 @@ test('push skips an unedited file of an entity renamed in HA, also with --force'
 test('an item that moved to YAML counts as changed in HA and does not block others', async () => {
   const { run, store, edit, alias } = await drifted();
   const id = 'input_boolean.guest';
-  store.helpers.set(id, {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
+  store.addHelper(id, { name: 'Guest' });
   await run(['sync', 'pull', 'helper', id]);
   store.helpers.delete(id);
   store.pushState(id, 'off');

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { test } from 'node:test';
-import { saveAsHa } from './helpers.ts';
+import { saveAsHa } from './fake-ha.ts';
 import { automationConfig, scriptConfig, sceneConfig, setup } from './sync-helpers.ts';
 
 test('editable JSON round trips without a workspace or writes', async () => {
@@ -9,20 +9,9 @@ test('editable JSON round trips without a workspace or writes', async () => {
   store.configs.set('automation:evening', saveAsHa('automation', 'evening', automationConfig));
   store.configs.set('script:wake_up', saveAsHa('script', 'wake_up', scriptConfig));
   store.configs.set('scene:party', saveAsHa('scene', 'party', sceneConfig));
-  store.helpers.set('input_boolean.guest', {
-    domain: 'input_boolean',
-    id: 'guest',
-    settings: { id: 'guest', name: 'Guest' }
-  });
-  store.dashboards.set('my-home', {
-    itemId: 'd1',
-    url_path: 'my-home',
-    title: 'Home',
-    icon: null,
-    mode: 'storage',
-    show_in_sidebar: true,
-    require_admin: false,
-    body: { views: [] }
+  store.addHelper('input_boolean.guest', { name: 'Guest' });
+  store.addDashboard('my-home', {
+    title: 'Home'
   });
   const items = [
     ['automation', 'evening'],

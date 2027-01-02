@@ -6,7 +6,8 @@ import { optionsDomain, parseRef } from '../../src/ha/flow.ts';
 import { resolveActiveContext } from '../../src/local/active.ts';
 import { checkFields, formFields } from '../../src/operations/flow-fields.ts';
 import { abortFlow, availableFlows, resumeFlow, startFlow } from '../../src/operations/flow.ts';
-import { jsonResponse, setup } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { setup } from './helpers.ts';
 
 async function fixture() {
   const env = await setup();

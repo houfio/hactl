@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { jsonResponse, setup as baseSetup } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { setup as baseSetup } from './helpers.ts';
 
 const apiConfig = JSON.parse(
   await readFile(new URL('fixtures/api-config.json', import.meta.url), 'utf8')
@@ -26,14 +27,8 @@ test('deployed chart issues distinguish missing statistics, missing entities and
   ha.results[metadata] = [
     { statistic_id: 'meter:import', source: 'meter', mean_type: 0, has_sum: true }
   ];
-  store.dashboards.set('meter-view', {
-    itemId: 'main',
-    url_path: 'meter-view',
+  store.addDashboard('meter-view', {
     title: 'Meter',
-    mode: 'storage',
-    icon: null,
-    require_admin: false,
-    show_in_sidebar: true,
     body: {
       views: [
         {

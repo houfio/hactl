@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FakeHa, haFixtures, hactl, setup as baseSetup, speedUp } from './helpers.ts';
+import { FakeHa } from './fake-ha.ts';
+import { haFixtures, hactl, setup as baseSetup, speedUp } from './helpers.ts';
 
 const TIME = '2026-12-02T10:00:00.000000+00:00';
 

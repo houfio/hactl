@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import pkg from '../../package.json' with { type: 'json' };
 import { tempDir } from '../temp-dir.ts';
-import { FakeFetch, hactl, jsonResponse } from './helpers.ts';
+import { jsonResponse } from './fake-ha.ts';
+import { FakeFetch, hactl } from './helpers.ts';
 
 const script = (version: string) => `#!/bin/sh\necho ${version}\n`;
 const sha256 = (data: string) => createHash('sha256').update(data).digest('hex');
