@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { link, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { ConfigError, ConflictError } from '../core/errors.ts';
 import { errorMessage, jsonText, sha256 } from '../core/util.ts';
@@ -13,8 +14,50 @@ const guardName = '.hactl-sync.guard';
 const busy = () =>
   new ConflictError(
     `workspace busy: ${guardName}`,
-    `Wait for the writer. If it stopped, inspect partial changes before removing only ${guardName} and running hactl sync status.`
+    `Wait for the writer. If you are sure it stopped, for example on another machine, remove ${guardName} and run hactl sync status.`
   );
+
+/** The content of a guard whose process ended without removing it. */
+async function abandonedGuard(guard: string): Promise<string | undefined> {
+  if (!(await inspectPath(guard))?.isFile()) return;
+  const content = await readFile(guard, 'utf8').catch(() => '');
+  const [pid = '', host] = content.split(' ');
+  // A process ID says nothing about a process on another machine.
+  if (host !== hostname() || !/^[1-9]\d*$/.test(pid)) return;
+  try {
+    process.kill(Number(pid), 0);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ESRCH') return content;
+  }
+}
+
+/** Moves an abandoned guard away, unless another writer replaced it in the meantime. */
+async function clearAbandoned(guard: string): Promise<void> {
+  const abandoned = await abandonedGuard(guard);
+  if (abandoned === undefined) throw busy();
+  const aside = `${guard}.${randomUUID()}`;
+  await rename(guard, aside).catch(() => {
+    throw busy();
+  });
+  const cleared = (await readFile(aside, 'utf8')) === abandoned;
+  if (!cleared) await link(aside, guard).catch(() => undefined);
+  await rm(aside);
+  if (!cleared) throw busy();
+}
+
+async function createGuard(guard: string, owner: string): Promise<void> {
+  const create = () =>
+    writeFile(guard, owner, { flag: 'wx', mode: 0o600 }).then(
+      () => true,
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === 'EEXIST') return false;
+        throw new ConfigError(`Cannot guard workspace: ${error.message}`);
+      }
+    );
+  if (await create()) return;
+  await clearAbandoned(guard);
+  if (!(await create())) throw busy();
+}
 
 export async function watchItem(root: string, name: SyncKind, id: string) {
   const kind = syncKind(name);
@@ -100,17 +143,14 @@ async function guardWorkspace<T>(
   run: (workspace: Workspace) => Promise<T>
 ) {
   const guard = join(root, guardName);
-  const owner = `${process.pid} ${randomUUID()}`;
+  const owner = `${process.pid} ${hostname()} ${randomUUID()}`;
   const ownsGuard = async () =>
     (await inspectPath(guard))?.isFile() && (await readFile(guard, 'utf8')) === owner;
-  if (!readOnly) {
-    await writeFile(guard, owner, { flag: 'wx', mode: 0o600 }).catch(
-      (error: NodeJS.ErrnoException) => {
-        if (error.code === 'EEXIST') throw busy();
-        throw new ConfigError(`Cannot guard workspace: ${error.message}`);
-      }
-    );
-  }
+  const blocked = async () =>
+    readOnly
+      ? (await inspectPath(guard)) && (await abandonedGuard(guard)) === undefined
+      : !(await ownsGuard());
+  if (!readOnly) await createGuard(guard, owner);
   try {
     const lockPath = join(root, lockName);
     const stat = await inspectPath(lockPath);
@@ -118,7 +158,7 @@ async function guardWorkspace<T>(
     let expected = await fingerprint(lockPath);
     const check = async () => {
       await checkRoot();
-      if (readOnly ? await inspectPath(guard) : !(await ownsGuard())) throw busy();
+      if (await blocked()) throw busy();
       if (expected !== (await fingerprint(lockPath)))
         throw new ConflictError(
           'hactl-lock.json changed during sync',

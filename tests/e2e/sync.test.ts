@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { readFile, rm } from 'node:fs/promises';
+import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -97,8 +97,7 @@ test('a killed push keeps its progress and the next one finishes the rest', asyn
   push.kill('SIGKILL');
   await closed;
 
-  assert.match(await failure(['sync', 'push'], { cwd }), /^conflict: workspace busy/);
-  await rm(join(cwd, '.hactl-sync.guard'));
+  assert.ok((await readdir(cwd)).includes('.hactl-sync.guard'));
   const rest = await sync('push');
   assert.ok(rest.length > 0 && rest.length < ids.length, `${rest.length} items were left`);
   assert.deepEqual(await sync('status'), []);

@@ -597,11 +597,23 @@ Each status row SHALL contain `{ kind, id }` and the [change fields](#requiremen
 - **THEN** the original path still exists; an interrupted forget never leaves a newly missing path with a live lock entry that could trigger HA deletion
 
 ### Requirement: Workspace writer exclusion
-Mutating sync commands SHALL exclude each other in the same workspace before planning through the last checkpoint. A busy or abandoned guard SHALL fail with `conflict` and recovery guidance, never overridden by `--force`. Status and previews SHALL NOT create a guard and SHALL refuse an observed active writer. Independent workspaces SHALL NOT block each other.
+Mutating sync commands SHALL exclude each other in the same workspace before planning through the last checkpoint. A busy guard SHALL fail with `conflict`, never overridden by `--force`. Status and previews SHALL NOT create or remove a guard and SHALL refuse an observed active writer. Independent workspaces SHALL NOT block each other.
 
 #### Scenario: Second writer
 - **WHEN** a second process tries to forget an item during push
 - **THEN** it fails before side effects; the first process releases its guard on normal exit or handled failure
+
+### Requirement: Guard of a stopped writer
+A guard whose process no longer runs on this machine SHALL block nothing, and the next writer SHALL replace it. A guard from another machine or of unknown origin SHALL count as busy, with recovery guidance.
+
+#### Scenario: Interrupted writer
+- **GIVEN** a push was killed after writing some items
+- **WHEN** running `sync status` and then `sync push` on the same machine
+- **THEN** both work without manual cleanup and the push finishes the remaining items
+
+#### Scenario: Several writers after an interruption
+- **WHEN** several processes find the guard of a stopped writer at once
+- **THEN** at most one writes at a time and the others fail with `conflict` or follow it
 
 ### Requirement: Stale plans
 Before each mutation sync SHALL recheck the affected local input, destination and lock against the plan, accounting for its own completed steps. Push SHALL also check fresh live identity, existence and content immediately before each HA write. Unexpected drift SHALL stop execution with `conflict` even with `--force`. Deferred entity checks still run after their providers are created.

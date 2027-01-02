@@ -84,7 +84,7 @@ export function addSyncCommand(parent: Command, ctx: HactlContext) {
 
 Status, pull and push take [kind] [ids...]. Pull, push and forget print the same rows for --dry-run and for the real run: { kind, id, operation } with local and remote. Status prints only what changed. To find items that are not tracked yet, use hactl sync status --unmanaged.
 
-Only one writer per workspace. If interrupted, confirm the writer stopped before removing a stale .hactl-sync.guard. Inspect partial changes, run hactl sync status and preview again. Previews reserve nothing. Verify uncertain writes in HA before retrying.
+Only one writer per workspace. After an interruption, run hactl sync status and preview again: finished items are locked and the rest can be repeated. The next writer clears the .hactl-sync.guard of a stopped one, except from another machine. Confirm that one stopped before removing it. Previews reserve nothing. Verify uncertain writes in HA before retrying.
 
 Sync never invokes Git or restarts HA. To stop managing an item, use hactl sync forget <kind> <id>.
 

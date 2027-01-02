@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { candidates } from '../../src/sync/candidates.ts';
@@ -114,17 +116,63 @@ test('writer guard refuses overlap and external changes, then releases on failur
   assert.deepEqual(await readdir(cwd), ['hactl-lock.json']);
 });
 
-test('a writer leaves other workspaces alone, and an abandoned guard still blocks', async () => {
+test('a guard left by a stopped process blocks nothing, and only one writer takes it over', async () => {
+  const { run, cwd } = await setup(scripts('one'));
+  const guard = join(cwd, '.hactl-sync.guard');
+  const stopped = spawnSync(process.execPath, ['--version']).pid;
+  const abandoned = `${stopped} ${hostname()} id`;
+  await writeFile(guard, abandoned);
+  const preview = await run(['sync', 'pull', 'script', 'one', '--dry-run']);
+  assert.equal(preview.exitCode, 0, preview.stderr);
+  assert.equal(await readFile(guard, 'utf8'), abandoned);
+  const pulled = await run(['sync', 'pull', 'script', 'one']);
+  assert.equal(pulled.exitCode, 0, pulled.stderr);
+  assert.deepEqual((await readdir(cwd)).sort(), ['hactl-lock.json', 'scripts']);
+
+  await writeFile(guard, abandoned);
+  let active = 0;
+  const attempts = await Promise.allSettled(
+    Array.from({ length: 20 }, () =>
+      withWorkspace(cwd, { readOnly: false }, async () => {
+        assert.equal(++active, 1);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        active--;
+      })
+    )
+  );
+  assert.ok(attempts.some(({ status }) => status === 'fulfilled'));
+  for (const attempt of attempts)
+    if (attempt.status === 'rejected') assert.match(String(attempt.reason), /workspace busy/);
+  assert.deepEqual((await readdir(cwd)).sort(), ['hactl-lock.json', 'scripts']);
+});
+
+test('a guard of a running process, another machine or unknown origin still blocks', async () => {
+  const { run, cwd } = await setup(scripts('one'));
+  const stopped = spawnSync(process.execPath, ['--version']).pid;
+  const guard = join(cwd, '.hactl-sync.guard');
+  /* eslint-disable no-await-in-loop -- One guard at a time. */
+  for (const content of [
+    `${process.pid} ${hostname()} id`,
+    `${stopped} another-machine id`,
+    `${stopped} id`,
+    ''
+  ]) {
+    await writeFile(guard, content);
+    for (const flag of ['--force', '--dry-run']) {
+      const result = await run(['sync', 'pull', 'script', 'one', flag]);
+      assert.match(result.stderr, /^conflict: workspace busy/);
+    }
+    assert.equal(await readFile(guard, 'utf8'), content);
+  }
+  /* eslint-enable no-await-in-loop */
+});
+
+test('a writer leaves other workspaces alone', async () => {
   const { cwd } = await setup();
   const other = await tempDir();
   await withWorkspace(cwd, { readOnly: false }, async () => {
     await withWorkspace(other, { readOnly: false }, async () => {});
   });
-  await writeFile(join(cwd, '.hactl-sync.guard'), 'abandoned');
-  await assert.rejects(
-    withWorkspace(cwd, { readOnly: false }, async () => {}),
-    /workspace busy/
-  );
 });
 
 test('forget refuses malformed input and symlinks, then cancels a missing-file deletion', async () => {
