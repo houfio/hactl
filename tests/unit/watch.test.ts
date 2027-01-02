@@ -1,0 +1,277 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { FakeHa, haFixtures, hactl, setup as baseSetup, speedUp } from './helpers.ts';
+
+const TIME = '2026-12-02T10:00:00.000000+00:00';
+
+const stateBody = (
+  entity: string,
+  state: string | null,
+  attributes: Readonly<Record<string, unknown>> = {}
+) =>
+  state === null
+    ? null
+    : { entity_id: entity, state, attributes, last_changed: TIME, last_updated: TIME };
+
+const change = (
+  entity: string,
+  state: string | null,
+  from: string | null = 'off',
+  attributes?: Readonly<Record<string, unknown>>,
+  before?: Readonly<Record<string, unknown>>
+) => ({
+  event_type: 'state_changed',
+  data: {
+    entity_id: entity,
+    old_state: stateBody(entity, from, before ?? {}),
+    new_state: stateBody(entity, state, attributes ?? {})
+  },
+  time_fired: TIME,
+  origin: 'LOCAL',
+  context: { id: 'ctx-change', parent_id: 'ctx-parent', user_id: 'u1' }
+});
+
+const alarm = (state: string) => ({
+  entity_id: 'input_text.alarm',
+  state,
+  attributes: { mode: 'text', friendly_name: 'Alarm' },
+  last_changed: TIME,
+  context: { id: 'ctx-set' }
+});
+
+async function setup() {
+  const { ha, keychain, home, run } = await baseSetup();
+  ha.results = { ...(await haFixtures()), extract_from_target: { referenced_entities: [] } };
+  const watch = (...args: string[]) => run(['watch', ...args]);
+  const lines = (result: { stdout: string }) =>
+    result.stdout
+      .split('\n')
+      .filter((line) => line !== '')
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+  /** Emits `events` once the subscription is in place. */
+  const afterSubscribe = (...events: unknown[]) => {
+    ha.onCommand = (command) => {
+      if (command === 'subscribe_events') {
+        setTimeout(() => events.forEach((event) => ha.emit(event)), 0);
+      }
+    };
+  };
+  return { watch, ha, keychain, home, lines, afterSubscribe };
+}
+
+test('a state change line holds the changed attributes, context and parentContext', async () => {
+  const { watch, lines, afterSubscribe } = await setup();
+  afterSubscribe(
+    change(
+      'light.kitchen',
+      'on',
+      'off',
+      { brightness: 200, friendly_name: 'Kitchen ceiling' },
+      { brightness: 180, friendly_name: 'Kitchen ceiling', last_dimmed: 'x' }
+    )
+  );
+  const result = await watch('--entity', 'light.kitchen', '--count', '1');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(lines(result), [
+    {
+      time: TIME,
+      id: 'light.kitchen',
+      from: 'off',
+      state: 'on',
+      attributes: { brightness: 200, last_dimmed: null },
+      context: 'ctx-change',
+      parentContext: 'ctx-parent'
+    }
+  ]);
+});
+
+test('target filters narrow the stream to covered entities', async () => {
+  const { watch, ha, lines, afterSubscribe } = await setup();
+  ha.results['extract_from_target'] = { referenced_entities: ['light.kitchen'] };
+  afterSubscribe(change('light.kitchen', 'off'), change('sensor.hall_temp', '20'));
+  // Each watch call gets the same two events on its own connection.
+  const byEntity = await watch('--entity', 'light.kitchen', '--count', '1');
+  assert.equal(byEntity.exitCode, 0, byEntity.stderr);
+  const byArea = await watch('--area', 'kitchen', '--count', '1');
+  assert.equal(byArea.exitCode, 0, byArea.stderr);
+  const byDomain = await watch('--domain', 'light', '--count', '1');
+  assert.equal(byDomain.exitCode, 0, byDomain.stderr);
+  for (const result of [byEntity, byArea, byDomain]) {
+    assert.deepEqual(
+      lines(result).map((line) => line['id']),
+      ['light.kitchen']
+    );
+  }
+});
+
+test('an unknown entity, area or domain fails not_found before subscribing', async () => {
+  const { watch, ha } = await setup();
+  const cases: [string, string][] = [
+    ['--entity', 'light.nope'],
+    ['--area', 'nope'],
+    ['--domain', 'nope'],
+    ['--device', 'nope'],
+    ['--floor', 'nope'],
+    ['--label', 'nope']
+  ];
+  const results = await Promise.all(cases.map(async ([flag, id]) => watch(flag, id)));
+  for (const [index, result] of results.entries()) {
+    const [flag, id] = cases[index] as [string, string];
+    const kind = flag.slice(2);
+    assert.equal(result.exitCode, 1, `${flag} ${id}`);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, new RegExp(`not_found: ${kind} "${id}"`), `${flag} ${id}`);
+  }
+  assert.equal(
+    ha.sent.find((message) => message['type'] === 'subscribe_events'),
+    undefined
+  );
+});
+
+test('--event prints the event line with its data', async () => {
+  const { watch, lines, afterSubscribe } = await setup();
+  afterSubscribe({
+    event_type: 'automation_triggered',
+    data: { name: 'Hall light', entity_id: 'automation.hall_light' },
+    time_fired: TIME,
+    context: { id: 'ctx-auto', parent_id: null }
+  });
+  const result = await watch('--event', 'automation_triggered', '--count', '1');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(lines(result), [
+    {
+      time: TIME,
+      event: 'automation_triggered',
+      data: { name: 'Hall light', entity_id: 'automation.hall_light' },
+      context: 'ctx-auto'
+    }
+  ]);
+});
+
+test('a refused event subscription names the admin token requirement', async () => {
+  const { watch, ha } = await setup();
+  ha.failures['subscribe_events'] = { code: 'unauthorized', message: 'Unauthorized' };
+  const result = await watch('--event', 'automation_triggered', '--count', '1');
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^ha_error: /);
+  assert.match(result.stderr, /admin/);
+  assert.match(result.stderr, /\nhint: /);
+});
+
+test('target filters or --until combined with --event fail usage_error without connecting', async () => {
+  const { watch, ha } = await setup();
+  const cases = [
+    ['--event', 'call_service', '--area', 'kitchen'],
+    ['--event', 'call_service', '--until', 'on']
+  ];
+  const results = await Promise.all(cases.map(async (args) => watch(...args)));
+  for (const [index, result] of results.entries()) {
+    assert.match(result.stderr, /usage_error/, cases[index]?.join(' '));
+    assert.equal(result.stdout, '');
+  }
+  assert.equal(ha.urls.length, 0);
+});
+
+test('--timeout alone exits 0 when it expires', async (t) => {
+  speedUp(t);
+  const { watch } = await setup();
+  const result = await watch('--entity', 'light.kitchen', '--timeout', '1s');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, '');
+});
+
+test('--until already satisfied prints the initial state line and exits', async () => {
+  const { watch, lines } = await setup();
+  const result = await watch('--entity', 'light.kitchen', '--until', 'on', '--timeout', '5s');
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.deepEqual(lines(result), [
+    {
+      time: '2026-12-01T14:02:11.000000+00:00',
+      id: 'light.kitchen',
+      state: 'on',
+      context: '01J'
+    }
+  ]);
+});
+
+test('--until fails with timeout when the state never arrives', async (t) => {
+  speedUp(t);
+  const { watch } = await setup();
+  const result = await watch('--entity', 'light.kitchen', '--until', 'off', '--timeout', '1s');
+  assert.equal(result.exitCode, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /timeout: "off" was not reached within 1s/);
+  assert.match(
+    result.stderr,
+    /hint: Check the target with `hactl get entity` or try a longer --timeout\./
+  );
+});
+
+test('--until matches the current state, initially and for events', async () => {
+  const { watch, ha, lines } = await setup();
+  ha.results['get_states'] = [alarm('armed')];
+  const initial = await watch('--entity', 'input_text.alarm', '--until', 'armed');
+  assert.equal(initial.exitCode, 0, initial.stderr);
+  assert.deepEqual(lines(initial), [
+    { time: TIME, id: 'input_text.alarm', state: 'armed', context: 'ctx-set' }
+  ]);
+  ha.results['get_states'] = [alarm('')];
+  const ha2 = ha;
+  ha2.onCommand = (command) => {
+    if (command === 'subscribe_events') {
+      setTimeout(
+        () =>
+          ha2.emit(
+            change('input_text.alarm', 'armed', '', {
+              mode: 'text',
+              friendly_name: 'Alarm'
+            })
+          ),
+        0
+      );
+    }
+  };
+  const streamed = await watch('--entity', 'input_text.alarm', '--until', 'armed');
+  assert.equal(streamed.exitCode, 0, streamed.stderr);
+  assert.equal(lines(streamed)[0]?.['state'], 'armed');
+  assert.equal(lines(streamed)[0]?.['from'], '');
+});
+
+test('a closed pipe and an interrupt both exit 0', async () => {
+  const { ha, keychain, home } = await setup();
+  const piped = await hactl(['watch', '--entity', 'light.kitchen'], {
+    home,
+    keychain,
+    ha,
+    stdoutClosed: () =>
+      new Promise<void>((resolve) => {
+        ha.onCommand = (command) => {
+          if (command === 'subscribe_events') {
+            setTimeout(() => resolve(), 0);
+          }
+        };
+      })
+  });
+  assert.equal(piped.exitCode, 0, piped.stderr);
+  assert.equal(piped.stderr, '');
+  const ha2 = new FakeHa();
+  ha2.results = { ...(await haFixtures()), extract_from_target: { referenced_entities: [] } };
+  let interrupt!: () => void;
+  ha2.onCommand = (command) => {
+    if (command === 'subscribe_events') {
+      setTimeout(() => interrupt(), 0);
+    }
+  };
+  const interrupted = await hactl(['watch', '--entity', 'light.kitchen'], {
+    home,
+    keychain,
+    ha: ha2,
+    onInterrupt: (listener) => {
+      interrupt = listener;
+      return () => undefined;
+    }
+  });
+  assert.equal(interrupted.exitCode, 0, interrupted.stderr);
+  assert.equal(interrupted.stderr, '');
+});

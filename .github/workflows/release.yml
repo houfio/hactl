@@ -11,7 +11,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+    permissions:
+      contents: read
+
+  # Runs after the checks, so a broken commit never gets a tag or a package.
   release-please:
+    needs: check
     runs-on: ubuntu-latest
     permissions:
       contents: write

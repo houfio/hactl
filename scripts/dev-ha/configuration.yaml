@@ -13,3 +13,6 @@ schedule:
 automation: !include automations.yaml
 script: !include scripts.yaml
 scene: !include scenes.yaml
+logbook:
+recorder:
+  commit_interval: 0

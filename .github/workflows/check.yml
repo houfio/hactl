@@ -1,0 +1,62 @@
+name: Check
+
+on:
+  pull_request:
+  workflow_call:
+  # New Home Assistant versions can break hactl without a commit here. Betas usually start on a Wednesday.
+  schedule:
+    - cron: '34 2 * * 4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    # Scheduled and manual runs only look for changes in Home Assistant.
+    if: ${{ !contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run check
+
+      # Linting and formatting fix files instead of failing.
+      - run: git diff --exit-code
+
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Empty is the version pinned in scripts/ha-instance.ts.
+        home-assistant: ${{ fromJSON(contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '["stable", "beta"]' || '[""]') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run test:e2e
+        env:
+          HA_VERSION: ${{ matrix.home-assistant }}
+
+      - if: failure()
+        run: cat .cache/e2e-ha.log

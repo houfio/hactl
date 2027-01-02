@@ -17,5 +17,8 @@
 - Organize specs around cohesive capabilities, not individual commands or resource kinds. Extend an existing capability unless the new behaviour has an independent responsibility.
 - Give each observable rule one home in the specs. Reference shared rules, state exceptions explicitly and keep scenarios that clarify distinct outcomes. A refactor alone does not change requirements.
 - Prefer local code. Extract a helper or module when it removes real duplication, protects an invariant or isolates an independent responsibility, not for symmetry or hypothetical reuse.
+- A test is a unit test (`tests/unit`) unless only a real Home Assistant can prove it. Unit tests run in one process against fakes and own every edge case, error and help text. E2e tests (`tests/e2e`) run the built program against a fresh instance and own what HA accepts, stores and does, plus process behaviour such as signals. Test each outcome in one of them, not both.
+- Keep both suites fast: no real waiting in unit tests (`speedUp`), and one e2e scenario per contract with HA instead of one per option. Prefix e2e IDs with the file name, as all files share one instance.
+- Before finishing, run `npm run check`, and `npm run test:e2e` when a change touches communication with HA, SSH or sync.
 - Keep tests that catch a plausible regression or meaningfully isolate its cause. Test outcomes independently of the implementation; share setup without hiding the action or expected result.
 - Aim for neutral or negative source growth in refactors. Report source and test changes separately after substantial work and explain significant growth. Never trade clarity or safety for a count.

@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { createServer, type RequestListener } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { test, type TestContext } from 'node:test';
+import { openHttpStream, type HttpStream } from '../../src/ha/stream.ts';
+import { FakeFetch, FakeHa, hactl, jsonResponse, setup as baseSetup } from './helpers.ts';
+
+const token = 'abc.def.ghi';
+
+async function setup() {
+  const env = await baseSetup({ name: 'home-a', url: 'https://a.example' });
+  return { home: env.home, keychain: env.keychain };
+}
+
+const withLines = (...lines: string[]) => {
+  const ha = new FakeHa();
+  ha.logs = lines;
+  return ha;
+};
+
+test('the Core log is printed as plain lines', async () => {
+  const ha = withLines('\x1b[33mone\x1b[0m', 'two');
+  const result = await hactl(['logs'], { ...(await setup()), ha });
+  assert.equal(result.stdout, 'one\ntwo\n');
+  assert.equal(result.exitCode, 0);
+  assert.equal(ha.closes, 1);
+});
+
+test('--lines counts lines of text, and takes what there is', async () => {
+  const options = await setup();
+  const ha = () => withLines('a', 'b\nc\nd');
+  assert.equal((await hactl(['logs', '--lines', '2'], { ...options, ha: ha() })).stdout, 'c\nd\n');
+  assert.equal(
+    (await hactl(['logs', '--lines', '1000'], { ...options, ha: ha() })).stdout,
+    'a\nb\nc\nd\n'
+  );
+});
+
+test('--integration is passed on, and an unknown one is not_found', async () => {
+  const options = await setup();
+  const ha = withLines('x');
+  await hactl(['logs', '--integration', 'demo'], { ...options, ha });
+  assert.equal(ha.sent.at(-1)?.['integration'], 'demo');
+  const unknown = new FakeHa();
+  unknown.failures['system_log/subscribe_raw'] = {
+    code: 'not_found',
+    message: 'Integration not found'
+  };
+  const result = await hactl(['logs', '--integration', 'nope'], { ...options, ha: unknown });
+  assert.match(result.stderr, /^not_found: .*nope/);
+  assert.equal(result.stdout, '');
+});
+
+test('a refused non-admin fails with ha_error naming the admin token', async () => {
+  const ha = new FakeHa();
+  ha.failures['system_log/subscribe_raw'] = { code: 'unauthorized', message: 'Unauthorized' };
+  const result = await hactl(['logs'], { ...(await setup()), ha });
+  assert.match(result.stderr, /^ha_error: .*admin/);
+  assert.equal(result.stdout, '');
+});
+
+test('--follow prints new records and fails with unreachable when the connection drops', async () => {
+  const ha = withLines('old');
+  ha.onLogs = () => {
+    ha.emit(['new line']);
+    ha.drop();
+  };
+  const result = await hactl(['logs', '--follow', '--lines', '1'], { ...(await setup()), ha });
+  assert.equal(result.stdout, 'old\nnew line\n');
+  assert.match(result.stderr, /^unreachable: /);
+  assert.equal(result.exitCode, 1);
+});
+
+test('--follow ends quietly when the reader closes the output', async () => {
+  const ha = withLines('old');
+  let close: () => void = () => undefined;
+  ha.onLogs = () => close();
+  const result = await hactl(['logs', '--follow'], {
+    ...(await setup()),
+    ha,
+    stdoutClosed: () => new Promise((resolve) => (close = resolve))
+  });
+  assert.deepEqual([result.stdout, result.stderr, result.exitCode], ['old\n', '', 0]);
+});
+
+const supervised = () => {
+  const fetch = new FakeFetch();
+  fetch.respond = () =>
+    jsonResponse({ version: '1', state: 'RUNNING', components: ['hassio', 'api'] });
+  const ha = new FakeHa();
+  ha.results['supervisor/api'] = { addons: [{ slug: 'example_app' }] };
+  return { fetch, ha };
+};
+
+test(
+  'Ctrl+C during Supervisor log startup ignores late errors and closes the stream',
+  { timeout: 5000 },
+  async () => {
+    const fetch = new FakeFetch();
+    const config = Promise.withResolvers<Response>();
+    fetch.respond = () => config.promise;
+    const opening = Promise.withResolvers<Awaited<ReturnType<HttpStream>>>();
+    const started = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<void>();
+    let interrupt = () => {};
+    const result = hactl(['logs', 'supervisor', '--follow'], {
+      ...(await setup()),
+      fetch,
+      onInterrupt(listener) {
+        interrupt = listener;
+        return () => {};
+      },
+      httpStream() {
+        started.resolve();
+        return opening.promise;
+      }
+    });
+    await started.promise;
+    interrupt();
+    const output = await result;
+    assert.deepEqual([output.stdout, output.stderr, output.exitCode], ['', '', 0]);
+    config.reject(new Error('connection lost'));
+    opening.resolve({
+      status: 200,
+      body: (async function* () {
+        yield 'ignored\n';
+      })(),
+      close: closed.resolve
+    });
+    await closed.promise;
+  }
+);
+
+function fakeStream(chunks: readonly string[], status = 200) {
+  const requests: { url: string; headers: Readonly<Record<string, string>> }[] = [];
+  let closes = 0;
+  const httpStream: HttpStream = async (url, headers) => {
+    requests.push({ url, headers });
+    return {
+      status,
+      body: (async function* () {
+        yield* chunks;
+      })(),
+      close: () => {
+        closes += 1;
+      }
+    };
+  };
+  return {
+    requests,
+    httpStream,
+    get closed() {
+      return closes;
+    }
+  };
+}
+
+test('supervisor and app logs print 100 lines by default, joining split lines', async () => {
+  const options = await setup();
+  await Promise.all(
+    (
+      [
+        ['supervisor', 'supervisor'],
+        ['example_app', 'addons/example_app']
+      ] as const
+    ).map(async ([source, root]) => {
+      const stream = fakeStream(['\x1b[32mfir', 'st\x1b[0m\nmid\nla', 'st\n']);
+      const result = await hactl(['logs', source], { ...options, ...supervised(), ...stream });
+      assert.equal(result.stdout, 'first\nmid\nlast\n');
+      assert.deepEqual(stream.requests, [
+        {
+          url: `https://a.example/api/hassio/${root}/logs?lines=100`,
+          headers: { Authorization: `Bearer ${token}` }
+        }
+      ]);
+    })
+  );
+});
+
+test('no Supervisor, an unknown app and a non-admin', async () => {
+  const options = await setup();
+  const plain = supervised();
+  plain.fetch.respond = () => jsonResponse({ version: '1', state: 'RUNNING', components: [] });
+  const none = await hactl(['logs', 'supervisor'], { ...options, ...plain });
+  assert.match(none.stderr, /^ha_error: .*needs Supervisor/);
+  const sources = ['supervisor', 'example_app'];
+  const streams = sources.map(() => fakeStream(['x\n']));
+  const results = await Promise.all(
+    sources.map((source, index) =>
+      hactl(['logs', source], { ...options, ...plain, ...streams[index] })
+    )
+  );
+  results.forEach((result, index) => {
+    assert.match(result.stderr, /^ha_error: .*needs Supervisor/, sources[index]);
+    assert.equal(result.stdout, '');
+    assert.equal(streams[index]?.closed, 1, sources[index]);
+  });
+
+  const missing = supervised();
+  const stream = fakeStream(['x\n']);
+  const unknownApp = await hactl(['logs', 'nope'], { ...options, ...missing, ...stream });
+  assert.match(unknownApp.stderr, /^not_found: app "nope" is not installed/);
+  assert.equal(stream.closed, 1);
+
+  const refused = await hactl(['logs', 'supervisor'], {
+    ...options,
+    ...supervised(),
+    ...fakeStream([], 401)
+  });
+  assert.match(refused.stderr, /^ha_error: .*admin/);
+
+  const app = supervised();
+  app.ha.failures['supervisor/api'] = { code: 'unauthorized', message: 'Unauthorized' };
+  assert.match((await hactl(['logs', 'x'], { ...options, ...app })).stderr, /^ha_error: .*admin/);
+  for (const result of [none, unknownApp, refused]) {
+    assert.equal(result.stdout, '');
+  }
+});
+
+async function serve(t: TestContext, listener: RequestListener): Promise<string> {
+  const server = createServer(listener);
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+}
+
+const read = async (body: AsyncIterable<string>) => {
+  let text = '';
+  for await (const chunk of body) {
+    text += chunk;
+  }
+  return text;
+};
+
+test('the stream sends the token only as a header and outlasts the header timeout', async (t) => {
+  let seen: [string | undefined, string | undefined] = [undefined, undefined];
+  const url = await serve(t, (request, response) => {
+    seen = [request.url, request.headers.authorization];
+    response.write('fir');
+    setTimeout(() => response.end('st\n'), 250);
+  });
+  const response = await openHttpStream(`${url}logs?lines=2`, { Authorization: 'Bearer t' }, 100);
+  assert.equal(await read(response.body), 'first\n');
+  assert.deepEqual(seen, ['/logs?lines=2', 'Bearer t']);
+});
+
+test('the stream reports statuses, follows no redirect and times out without headers', async (t) => {
+  let requests = 0;
+  const url = await serve(t, (request, response) => {
+    requests++;
+    if (request.url === '/silent') {
+      return;
+    }
+    response.writeHead(request.url === '/401' ? 401 : 302, { location: '/elsewhere' }).end();
+  });
+  assert.equal((await openHttpStream(`${url}401`, {})).status, 401);
+  assert.equal((await openHttpStream(`${url}302`, {})).status, 302);
+  assert.equal(requests, 2);
+  await assert.rejects(openHttpStream(`${url}silent`, {}, 20), /no answer/);
+});
