@@ -9,7 +9,7 @@ export interface WorkspaceOptions {
   targetedPull?: boolean;
 }
 
-async function configuredPaths(cwd: string) {
+export async function configuredPaths(cwd: string) {
   const project = await findProjectFile(cwd);
   if (!project) return { root: cwd, paths: [] };
   const settings = await readProject(project);

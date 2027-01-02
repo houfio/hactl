@@ -9,7 +9,7 @@ import { isNotFound } from '../local/json-file.ts';
 import type { ItemReader } from './ahead.ts';
 import { validId } from './workspace.ts';
 
-const lockName = 'hactl-lock.json';
+export const lockName = 'hactl-lock.json';
 
 export const notAWorkspace = (): ConfigError =>
   new ConfigError(

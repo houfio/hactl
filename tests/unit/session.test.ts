@@ -247,6 +247,7 @@ async function expiringSync(moment: 'read' | 'write' | 'verify') {
   const env = await fixture(100_000);
   await env.run('context', 'set', 'home', '--mode', 'read-write');
   await mkdir(join(env.home, 'scripts'));
+  await writeFile(join(env.home, '.hactl.json'), '{"context":"home"}');
   const old = env.ha.token;
   const options = { ...env, now };
   const respond = env.fetch.respond;

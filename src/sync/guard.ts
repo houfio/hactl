@@ -5,7 +5,7 @@ import { ConfigError, ConflictError } from '../core/errors.ts';
 import { errorMessage, jsonText, sha256 } from '../core/util.ts';
 import { syncKind, type SyncKind } from '../kinds/index.ts';
 import { writeJsonFile } from '../local/json-file.ts';
-import { readLock, lockDocument, type SyncLock } from './lock.ts';
+import { lockName, readLock, lockDocument, type SyncLock } from './lock.ts';
 import { withRoot, type WorkspaceOptions } from './root.ts';
 import { inspectFolder, inspectPath, itemPath } from './workspace.ts';
 
@@ -112,7 +112,7 @@ async function guardWorkspace<T>(
     );
   }
   try {
-    const lockPath = join(root, 'hactl-lock.json');
+    const lockPath = join(root, lockName);
     const stat = await inspectPath(lockPath);
     if (stat && !stat.isFile()) throw new ConfigError('hactl-lock.json must be a regular file');
     let expected = await fingerprint(lockPath);

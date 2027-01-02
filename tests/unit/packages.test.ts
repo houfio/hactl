@@ -5,8 +5,7 @@ import { test } from 'node:test';
 import { sha256 } from '../../src/core/util.ts';
 import { runTool } from '../../src/ha/run.ts';
 import type { ConfigScope } from '../../src/ha/ssh.ts';
-import { tempDir } from '../temp-dir.ts';
-import { setup, tree } from './helpers.ts';
+import { setup, tree, syncFolder } from './helpers.ts';
 
 const include = 'homeassistant:\n  packages: !include_dir_named packages\n';
 const source = '# Kitchen\r\ninput_boolean:\r\n  guest:\r\n    name: !secret guest_name';
@@ -20,7 +19,7 @@ async function fixture(ssh: ConfigScope = { target: 'lab', install: 'haos' }, co
   );
   const folder = join(root, 'packages');
   const file = join(folder, 'heating.yaml');
-  const cwd = await tempDir();
+  const cwd = await syncFolder();
   const calls: string[] = [];
   // Run the actual remote shell against an isolated config directory.
   env.ssh.run = async (_, command, input) => {

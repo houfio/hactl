@@ -95,9 +95,10 @@ export interface SyncRow {
   readonly newId?: string;
 }
 
-/** An empty sync workspace. */
+/** An empty sync workspace of the e2e context. */
 export async function workspace() {
   const cwd = await tempDir();
+  await hactl(['context', 'use', 'e2e', '--project'], { cwd });
   return {
     cwd,
     sync: (...args: string[]) => json<SyncRow[]>(['sync', ...args], { cwd }),

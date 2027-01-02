@@ -21,6 +21,7 @@ import {
   setGlobalContext,
   setProjectContext
 } from '../local/settings.ts';
+import { checkWorkspaceOwner } from '../sync/context.ts';
 
 export interface SetFlags {
   readonly url?: string;
@@ -159,7 +160,10 @@ export async function selectContext(
 ) {
   const selected = await updateConfiguration(deps, undefined, async (folder, contexts) => {
     const definition = requireContext(contexts, name);
-    if (flags.project) return { definition, selection: await setProjectContext(deps, name) };
+    if (flags.project) {
+      await checkWorkspaceOwner(deps.cwd, name);
+      return { definition, selection: await setProjectContext(deps, name) };
+    }
     const selection = await loadSelection(deps, { name, source: 'global' });
     await setGlobalContext(folder, name);
     return { definition, selection };

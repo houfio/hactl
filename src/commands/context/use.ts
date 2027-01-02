@@ -19,7 +19,8 @@ selection files for this process. Warns on standard error if either override kee
 another context active.
 
 --project preserves workspace in the current file. A new project file does not
-inherit a parent workspace. See hactl sync --help.
+inherit a parent workspace. It refuses to move a sync
+workspace to another context. See hactl sync --help.
 
 Prints the named context as JSON with its effective "auth". "active" with its source and
 path appears only if that context is active (see \`hactl context list --help\`). Replace

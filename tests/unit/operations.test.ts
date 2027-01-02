@@ -21,7 +21,7 @@ import { readLock } from '../../src/sync/lock.ts';
 import { planPush } from '../../src/sync/plan.ts';
 import { syncPull } from '../../src/sync/pull.ts';
 import { syncPush } from '../../src/sync/push.ts';
-import { haFixtures, setup } from './helpers.ts';
+import { haFixtures, setup, syncFolder } from './helpers.ts';
 
 type AssertFalse<T extends false> = T;
 type Domain = Filters<{ domain?: string }>['domain'];
@@ -45,7 +45,7 @@ async function environment(options: Parameters<typeof setup>[0] = {}) {
     context: {
       env: {},
       homedir: home,
-      cwd: home,
+      cwd: await syncFolder(),
       keychain,
       scrubToken: () => {},
       connect: ha.connect,

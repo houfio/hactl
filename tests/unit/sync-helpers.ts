@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { tempDir } from '../temp-dir.ts';
 import { saveAsHa } from './fake-ha.ts';
-import { setup as baseSetup } from './helpers.ts';
+import { setup as baseSetup, syncFolder } from './helpers.ts';
 
 const now = Temporal.Instant.from('2026-01-01T09:00:00.000Z');
 
@@ -30,7 +29,7 @@ export async function setup(configs?: Map<string, unknown>) {
   for (const [key, value] of configs ?? []) {
     env.store.configs.set(key, value as Record<string, unknown>);
   }
-  const cwd = await tempDir();
+  const cwd = await syncFolder();
   /** Command names (REST `METHOD url` or `ws <command>`) in the order HA saw them. */
   const events: string[] = [];
   const respond = env.fetch.respond;

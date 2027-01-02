@@ -7,10 +7,11 @@ import { errorMessage, mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind, syncKinds } from '../kinds/index.ts';
 import type { GetEnv } from '../kinds/kind.ts';
-import { resolveActiveContext } from '../local/active.ts';
+import { nameProjectContext } from '../local/settings.ts';
 import { itemReader, type ItemReader } from './ahead.ts';
 import { checkAll } from './batch.ts';
 import { compare, type Row } from './changes.ts';
+import { workspaceContext } from './context.ts';
 import { removeLocal, watchItem, withWorkspace, type Workspace } from './guard.ts';
 import { notAWorkspace, type SyncLock, lockEntryOf } from './lock.ts';
 import { namedItems, type Selection } from './selection.ts';
@@ -55,6 +56,8 @@ interface Pass {
   readonly removed: Set<string>;
   readonly dryRun: boolean;
   readonly force: boolean;
+  /** Ties a new workspace to the context it is pulled from. */
+  readonly nameContext: () => Promise<void>;
   /** The user named the items, so one that cannot be pulled is refused instead of skipped. */
   readonly targeted: boolean;
 }
@@ -178,8 +181,11 @@ async function writeItem(pass: Pass, target: Target) {
   let result: PullRow | undefined;
   try {
     result = await pullItem(pass, target);
-    if (result.operation !== 'noop' && result.operation !== 'skip')
+    if (result.operation !== 'noop' && result.operation !== 'skip') {
+      // Before the lock exists, so a workspace never has one without naming its context.
+      await pass.nameContext();
       await pass.workspace.save(pass.lock);
+    }
     return result;
   } catch (error) {
     // Both already say which file or item they are about.
@@ -230,10 +236,12 @@ export async function syncPull(
           `No tracked ${only} to refresh`,
           `Start tracking with \`hactl sync pull ${only} <id>\`. Find IDs with \`hactl sync status ${only} --unmanaged\`.`
         );
-      const active = await resolveActiveContext(
+      const active = await workspaceContext(
         context,
+        workspace,
         'read',
-        targets.some((t) => syncKind(t.kind).write.usesSsh) ? 'both' : 'api'
+        targets.some((t) => syncKind(t.kind).write.usesSsh) ? 'both' : 'api',
+        true
       );
       return withHa(
         context,
@@ -245,7 +253,11 @@ export async function syncPull(
           const files = new Map(watched.map((item) => [item.label, item]));
           // Pull changes nothing in HA, so both passes can share one snapshot.
           const readItem = itemReader(env, targets);
-          const base = { env, readItem, files, workspace, force, targeted };
+          const nameContext = async () => {
+            if (!workspace.stored)
+              await nameProjectContext(context.cwd, workspace.root, active.context.name);
+          };
+          const base = { env, readItem, files, workspace, force, targeted, nameContext };
           // One item is refused before its own write; a refresh skips what it cannot pull.
           if (dryRun || (targeted && targets.length > 1)) {
             const plan: Pass = {

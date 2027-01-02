@@ -3,8 +3,8 @@ import type { ResourceEnv } from '../apply/types.ts';
 import { ConfigInvalidError } from '../core/errors.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind } from '../kinds/index.ts';
-import { resolveActiveContext } from '../local/active.ts';
 import { candidates } from './candidates.ts';
+import { workspaceContext } from './context.ts';
 import { withWorkspace } from './guard.ts';
 import { resolveReferences, planPush } from './plan.ts';
 import { itemPath, type Target } from './workspace.ts';
@@ -54,8 +54,9 @@ export async function checkWorkspace(
     });
     const checked = ops.length + issues.length;
     if (ops.length) {
-      const active = await resolveActiveContext(
+      const active = await workspaceContext(
         context,
+        workspace,
         'read',
         ops.some((op) => syncKind(op.kind).write.usesSsh) ? 'both' : 'api'
       );

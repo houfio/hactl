@@ -178,6 +178,15 @@ export async function setup(options: SetupOptions = {}): Promise<Setup> {
   return { home, keychain, ha, fetch, ssh, store, run: runHactl };
 }
 
+/** An empty folder for a workspace of `context`, named in the folder above it to keep it empty. */
+export async function syncFolder(context = 'home'): Promise<string> {
+  const project = await tempDir();
+  await writeFile(join(project, '.hactl.json'), JSON.stringify({ context }));
+  const folder = join(project, 'ha');
+  await mkdir(folder);
+  return folder;
+}
+
 /** Runs the real command tree against a fake context. */
 export async function hactl(args: readonly string[], options: RunOptions): Promise<RunResult> {
   let stdout = '';

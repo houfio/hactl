@@ -7,7 +7,7 @@ import { changesOf } from '../../src/sync/changes.ts';
 import { withWorkspace } from '../../src/sync/guard.ts';
 import { tempDir } from '../temp-dir.ts';
 import { saveAsHa } from './fake-ha.ts';
-import { setup as baseSetup } from './helpers.ts';
+import { setup as baseSetup, syncFolder } from './helpers.ts';
 import {
   automationConfig,
   scriptConfig,
@@ -444,7 +444,7 @@ test('status, pull and push take several IDs or a kind, without looking at other
 
 test('status without SSH compares other kinds and lists the ones it could not check', async () => {
   const { run, ssh } = await baseSetup();
-  const cwd = await tempDir();
+  const cwd = await syncFolder();
   const status = (...args: string[]) => run(['sync', 'status', ...args], undefined, { cwd });
   await mkdir(join(cwd, 'scripts'));
   await writeFile(join(cwd, 'scripts/new.yaml'), 'alias: New\nsequence: []\n');

@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { type } from 'arktype';
-import { ConfigError } from '../core/errors.ts';
+import { ConfigError, ConflictError } from '../core/errors.ts';
 import { errorMessage } from '../core/util.ts';
 import { withProject } from './guard.ts';
 import { isNotFound, readJsonFile, writeJsonFile, type Schema } from './json-file.ts';
@@ -128,6 +128,18 @@ export async function setProjectContext(
     // Not secret, and often committed, so it gets the same mode as any other project file.
     await writeJsonFile(path, { ...project, context: name }, 0o666);
     return selection;
+  });
+}
+
+/** Names the context in the project file that applies to `cwd`, or in a new one in `folder`. */
+export async function nameProjectContext(cwd: string, folder: string, name: string) {
+  const path = (await findProjectFile(cwd)) ?? join(folder, projectFileName);
+  await withProject(path, async () => {
+    const project = await readProject(path);
+    if (project?.context === name) return;
+    if (project?.context !== undefined)
+      throw new ConflictError(`${path} selected "${project.context}" during sync`);
+    await writeJsonFile(path, { ...project, context: name }, 0o666);
   });
 }
 

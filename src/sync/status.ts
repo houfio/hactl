@@ -3,9 +3,9 @@ import type { ResourceEnv } from '../apply/types.ts';
 import { mapWithLimit } from '../core/util.ts';
 import { withHa } from '../ha/http.ts';
 import { syncKind, syncKinds, type SyncKind } from '../kinds/index.ts';
-import { resolveActiveContext } from '../local/active.ts';
 import { itemReader } from './ahead.ts';
 import { changesOf, compare, localChange } from './changes.ts';
+import { workspaceContext } from './context.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
 import { selectedItems, type Selection } from './selection.ts';
 import {
@@ -20,16 +20,19 @@ import {
 
 async function unmanagedItems(
   context: ResourceEnv,
-  { root, stored }: Workspace,
+  workspace: Workspace,
   name: SyncKind | undefined,
   all: boolean
 ) {
+  const { root, stored } = workspace;
   const files = await scanWorkspace(root);
   const selected = name ? [name] : syncKinds.filter((k) => !syncKind(k).write.usesSsh);
-  const active = await resolveActiveContext(
+  const active = await workspaceContext(
     context,
+    workspace,
     'read',
-    name && syncKind(name).write.usesSsh ? 'both' : 'api'
+    name && syncKind(name).write.usesSsh ? 'both' : 'api',
+    true
   );
   return withHa(
     context,
@@ -89,8 +92,9 @@ export async function syncStatus(
     for (const { kind, id, path } of items)
       // eslint-disable-next-line no-await-in-loop -- Validate local inputs in output order before connecting.
       inputs.push({ kind, id, file: path && (await localHash({ kind, id, path })) });
-    const active = await resolveActiveContext(
+    const active = await workspaceContext(
       context,
+      workspace,
       'read',
       only && syncKind(only).write.usesSsh ? 'both' : 'api'
     );

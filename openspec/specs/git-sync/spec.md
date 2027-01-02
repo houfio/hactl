@@ -50,7 +50,7 @@ The resolved workspace SHALL hold `<id>.yaml` files in `packages`, `floors`, `la
 - **THEN** `entities/light.kitchen.yaml` holds its metadata as `hactl apply entity` accepts it, the lock lists it under `entity` with its hash and internal registry ID, and no other entity is pulled
 
 ### Requirement: Workspace without a lock
-The resolved directory without `hactl-lock.json` SHALL NOT count as a workspace: `hactl sync pull` without arguments, and `hactl sync push` when no kind folder holds an item either, SHALL fail with `config_error` and a hint to start one with `hactl sync pull <kind> <id>`, without contacting HA or writing anything. A targeted pull or a push with item files SHALL start the workspace and create the lock.
+The resolved directory without `hactl-lock.json` SHALL NOT count as a workspace: `hactl sync pull` without arguments, and `hactl sync push` when no kind folder holds an item either, SHALL fail with `config_error` and a hint to start one with `hactl sync pull <kind> <id>`, without contacting HA or writing anything. A targeted pull, or a push with item files and a [named context](#requirement-workspace-context), SHALL start the workspace and create the lock.
 
 #### Scenario: Bare pull outside a workspace
 - **GIVEN** the resolved directory has no `hactl-lock.json`
@@ -641,7 +641,7 @@ Pull SHALL checkpoint each completed change to the lock before advancing. Sync S
 - **THEN** the first push verifies the file and reports restart required; the second has no operations or restart requirement
 
 ### Requirement: Project workspace selection
-All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or above the caller, relative to that file's directory. Without that key use the caller's directory. Never merge projects, search for locks, or change context discovery or explicit command input paths. `HACTL_CONTEXT` overrides context only. A project file read for sync SHALL be validated even under that override.
+All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or above the caller, relative to that file's directory. Without that key use the caller's directory. Never merge projects, search for locks, or change context discovery or explicit command input paths. A project file read for sync SHALL be validated even when `HACTL_CONTEXT` is set.
 
 #### Scenario: One project, multiple working directories
 - **GIVEN** `/repo/.hactl.json` contains `{"workspace":"ha"}` and no nearer project file exists
@@ -653,11 +653,6 @@ All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or
 - **WHEN** running sync
 - **THEN** the root is `/repo`; removing the key or adding `/repo/tools/.hactl.json` containing `{}` selects `/repo/tools` instead
 
-#### Scenario: Environment selects a different context
-- **GIVEN** a valid environment override and a project specifying both settings
-- **WHEN** running sync status
-- **THEN** compare the project's workspace against the environment-selected context; invalid project settings instead fail locally with `config_error`
-
 #### Scenario: No implicit working directory change
 - **WHEN** running `apply`, `flow submit` or another command with an explicit relative input path in a configured project
 - **THEN** resolve it from the caller, even when the sync directory does not exist
@@ -666,6 +661,35 @@ All sync commands SHALL resolve `workspace` from the nearest `.hactl.json` at or
 - **GIVEN** a project switches from a populated workspace to an empty directory
 - **WHEN** running `sync push --force`
 - **THEN** fail as outside a workspace, without planning deletions from the old lock or modifying the old workspace
+
+### Requirement: Workspace context
+A workspace SHALL belong to the `context` in the `.hactl.json` that applies to the caller. Sync commands that read HA and `check --workspace` SHALL fail with `config_error` before resolving credentials when it names none or another context is selected, also with `--force` or `--dry-run`. The error SHALL name both contexts or how to choose one. Commands that only read local files, such as `forget`, SHALL work under any context.
+
+#### Scenario: Wrong instance selected
+- **GIVEN** a workspace pulled from `home-a`, whose items do not exist in `home-b`
+- **WHEN** running `sync pull`, `sync push --force` or `sync status` with `HACTL_CONTEXT=home-b`
+- **THEN** each fails with `config_error` naming both contexts, without contacting HA or changing a file
+
+#### Scenario: Workspace without a context
+- **GIVEN** a folder with `hactl-lock.json` or item files and no named context
+- **WHEN** running a sync command that reads HA
+- **THEN** it fails with `config_error` and points to `hactl context use <name> --project`, after which the command works
+
+### Requirement: Keeping the workspace context
+`hactl context use <name> --project` SHALL fail with `config_error` and write nothing when it would give a workspace with a lock another context, naming the current one and the file to edit for a deliberate move. Other folders in the project SHALL still accept their own selection.
+
+#### Scenario: Select another context inside a workspace
+- **GIVEN** `/repo/.hactl.json` contains `{"workspace":"ha","context":"home-a"}` and `/repo/ha` holds a lock
+- **WHEN** running `hactl context use home-b --project` in `/repo` or `/repo/ha`
+- **THEN** it fails naming `home-a` and `/repo/.hactl.json`; in `/repo/tools` it succeeds and the workspace keeps `home-a`
+
+### Requirement: Naming the workspace context
+Without a lock and a named context, a targeted pull and `sync status --unmanaged` SHALL use the selected context. Before creating the lock, that pull SHALL add the context to the project file that applies, keeping its other settings, or to a new one in the workspace. A preview, or a pull that writes nothing, SHALL leave it out.
+
+#### Scenario: First pull
+- **GIVEN** `/repo/.hactl.json` contains `{"workspace":"ha"}` and `home-a` is selected globally
+- **WHEN** pulling the first item
+- **THEN** the project file holds both `workspace` and `"context": "home-a"`, and a later global selection of `home-b` does not change which instance sync uses
 
 ### Requirement: Workspace path safety and initialization
 `workspace` SHALL be `.` or a nonblank relative directory path beneath the project. Reject absolute, drive-qualified, home-relative and parent-traversing paths. Sync SHALL reject symlinks and non-directories in the configured path before HA access or writes. Fail with `config_error` naming the problematic setting or path, never fall back, even with `--force`. Only a targeted pull may initialize a missing root.

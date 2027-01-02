@@ -17,10 +17,10 @@ import {
 import { freshReader, withHa } from '../ha/http.ts';
 import { syncKind } from '../kinds/index.ts';
 import type { WriteEnv } from '../kinds/kind.ts';
-import { resolveActiveContext } from '../local/active.ts';
 import { addImpact } from '../operations/impact.ts';
 import { candidates } from './candidates.ts';
 import type { Row } from './changes.ts';
+import { workspaceContext } from './context.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
 import { type SyncLock, type LockEntry, lockEntryOf, locate } from './lock.ts';
 import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
@@ -44,8 +44,9 @@ export async function syncPush(
     const { ops, checkLocal } = await candidates(workspace, selection);
     if (!ops.length) return [];
     const lock = workspace.stored ?? {};
-    const active = await resolveActiveContext(
+    const active = await workspaceContext(
       context,
+      workspace,
       flags.dryRun === true ? 'read' : 'write',
       ops.some((op) => syncKind(op.kind).write.usesSsh === true) ? 'both' : 'api'
     );

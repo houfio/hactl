@@ -212,6 +212,7 @@ const safetyFacts: readonly [page: string, fact: RegExp][] = [
   ['delete', /without confirmation or backup/],
   ['restart', /No --dry-run/],
   ['context', /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i],
+  ['sync', /A workspace belongs to one context/],
   ['sync', /deleted file counts as a change: push deletes the item/],
   ['sync', /!secret.*webhook|webhook.*!secret/],
   ['sync pull', /!secret.*webhook|webhook.*!secret/],

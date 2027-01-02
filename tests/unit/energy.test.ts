@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, rename, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { tempDir } from '../temp-dir.ts';
-import { setup } from './helpers.ts';
+import { setup, syncFolder } from './helpers.ts';
 
 const get = 'energy/get_prefs';
 const save = 'energy/save_prefs';
@@ -59,7 +58,7 @@ async function fixture() {
     writes.push(fields);
     ha.results[get] = { ...(ha.results[get] as object), ...fields };
   };
-  const cwd = await tempDir();
+  const cwd = await syncFolder();
   return { ha, writes, cwd, run: (args: string[], input?: string) => run(args, input, { cwd }) };
 }
 

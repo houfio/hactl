@@ -51,6 +51,9 @@ hactl get automation
 hactl sync pull automation evening
 ```
 
+The first pull also creates `.hactl.json`, which ties these files to this context.
+Commit it too.
+
 Edit `automations/evening.yaml`, then compare your edit with the original
 and preview what would change on the active instance:
 
