@@ -1,7 +1,7 @@
 import { planApply, type ApplyPlan, type Checked } from '../apply/apply.ts';
-import { liveReferences, unknownRefs } from '../apply/refs.ts';
+import { liveReferences, referenceLocation, unknownRefs } from '../apply/refs.ts';
 import type { Reference } from '../apply/store.ts';
-import type { LiveRead } from '../apply/types.ts';
+import type { ConfigProblem, LiveRead } from '../apply/types.ts';
 import {
   ConfigError,
   ConflictError,
@@ -20,6 +20,8 @@ import { itemPath, type Target } from './workspace.ts';
 export type Candidate = Target &
   ({ type: 'file'; input: unknown; hash: () => Promise<string> } | { type: 'missing' });
 
+export type Warning = ConfigProblem | ReturnType<typeof referenceLocation>;
+
 export type Step = { readonly op: Candidate; readonly changes: Changes } & (
   | {
       type: 'skip';
@@ -29,7 +31,14 @@ export type Step = { readonly op: Candidate; readonly changes: Changes } & (
       issues: readonly Reference[];
     }
   | { type: 'unlock'; plan: undefined }
-  | { type: 'refresh' | 'write' | 'delete'; plan: ApplyPlan; waiting?: Reference[] }
+  | {
+      type: 'refresh';
+      plan: ApplyPlan;
+      waiting?: Reference[];
+      /** Problems of a file that push does not write, so they block nothing. */
+      warnings: readonly Warning[];
+    }
+  | { type: 'write' | 'delete'; plan: ApplyPlan; waiting?: Reference[] }
   | { type: 'deferred'; plan: ApplyPlan; input: unknown }
 );
 
@@ -189,7 +198,9 @@ export async function planPush(
       deferReferences: true,
       live
     });
-    return { type: plan.operation === 'noop' ? 'refresh' : 'write', op, changes, plan };
+    return plan.operation === 'noop'
+      ? { type: 'refresh', op, changes, plan, warnings: [] }
+      : { type: 'write', op, changes, plan };
   }
 
   /* eslint-disable no-await-in-loop -- Take plans in scan order, so the first failure is always the same. */
@@ -232,6 +243,11 @@ export async function planPush(
 
   const waitsOnPeer = new Set<Step>();
   if (!report) {
+    for (const step of planned) {
+      if (step.type !== 'refresh') continue;
+      step.warnings = step.plan.errors ?? [];
+      step.plan = { ...step.plan, errors: undefined };
+    }
     const findings = await resolveReferences(env, planned);
     for (const [step, rows] of Map.groupBy(findings, (row) => row.step)) {
       if (step.type === 'skip') step.issues = rows.map(({ ref }) => ref);
@@ -241,7 +257,9 @@ export async function planPush(
         if (step.type !== 'deferred' && status === 'entity_registration') {
           (step.waiting ??= []).push(ref);
           if (mayRegister(step.op, ref)) waitsOnPeer.add(step);
-        } else issues.push(ref);
+        } else if (step.type === 'refresh' && status !== 'removed')
+          step.warnings = [...step.warnings, referenceLocation(ref)];
+        else issues.push(ref);
       }
       step.plan = { ...step.plan, issues };
     }

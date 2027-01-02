@@ -302,7 +302,7 @@ Except for verbatim package source, every YAML file `sync pull` writes SHALL quo
 - **THEN** `kitchen_motion` is not changed or deleted
 
 ### Requirement: Push preview
-`sync push --dry-run` SHALL extend its [rows](#requirement-operation-rows) with the details of [apply previews](../apply/spec.md#requirement-dry-run-preview), without HA, workspace or lock changes. Mark what a run with the same options would refuse with `conflict: true`. Report pending references in `deferred` using the same shape as `issues` plus `reason: "entity_registration"`. Include a `noop` for an unchanged item only when it has deferred checks, issues or errors.
+`sync push --dry-run` SHALL extend its [rows](#requirement-operation-rows) with the details of [apply previews](../apply/spec.md#requirement-dry-run-preview) and change nothing. Mark what a run with the same options would refuse with `conflict: true`. Report pending references in `deferred`, shaped like `issues` plus `reason: "entity_registration"`. Include a `noop` for an unchanged item only when it has deferred checks, issues or [warnings](#requirement-problems-in-unchanged-files).
 
 #### Scenario: Review before pushing
 - **WHEN** running `hactl sync push --dry-run` after editing one automation
@@ -335,8 +335,24 @@ Before its first write, push SHALL parse every selected file and run all availab
 - **WHEN** the user pushes
 - **THEN** push fails with `config_invalid` naming the automation's first problem, writes nothing and leaves the lock unchanged
 
+### Requirement: Problems in unchanged files
+Missing references and validation errors in a file whose content already matches HA SHALL NOT block a push. Its row SHALL list them in `warnings`, as `{ path, target }` or `{ path, message }`, in the preview and the run. References to something the push deletes SHALL still block.
+
+#### Scenario: Entity renamed in HA
+- **GIVEN** an entity was renamed in HA and an unchanged automation still uses its old ID
+- **WHEN** the user edits an area and pushes the whole workspace
+- **THEN** the area is updated and the automation has a `noop` row with the old ID in `warnings`
+
+#### Scenario: The push creates what was missing
+- **WHEN** an unchanged automation misses a helper that the push creates
+- **THEN** the preview lists it in `deferred`, and the run warns only if it is still missing afterwards
+
+#### Scenario: The file is edited
+- **WHEN** that automation is then edited without correcting the ID
+- **THEN** push fails with `not_found` and writes nothing
+
 ### Requirement: Push references to items it creates or deletes
-Push SHALL recognize selected area, floor and label IDs and direct script services, never infer runtime IDs from storage keys, and treat confirmed removals as missing. Defer an unresolved entity only if no alternative resolves it and an earlier creation can register its domain. Never defer removals. Check deferred IDs against fresh HA states and registry data before each consumer, even a no-op.
+Push SHALL recognize selected area, floor and label IDs and direct script services, never infer runtime IDs from storage keys, and treat confirmed removals as missing. Defer an unresolved entity only if no alternative resolves it and an earlier creation can register its domain. Never defer removals. Check deferred IDs against fresh HA states and registry data before each consumer.
 
 #### Scenario: Independent provider of the same kind
 - **WHEN** a new script references only live entities and another needs a missing script entity
@@ -890,7 +906,7 @@ A row SHALL have `local` when the workspace changed since the last sync and `rem
 - **THEN** both fields are `added`, with `same: true` only if the content matches
 
 ### Requirement: Operation rows
-Pull, push and forget SHALL print one JSON array in processing order, with the same rows for a preview and a run: `{ kind, id, operation }` plus the change fields. `operation` SHALL be `create`, `update`, `delete`, `rename`, `forget`, `lock` when only the lock entry changes, or `skip`. It describes the workspace for pull and HA for push. Items that need nothing SHALL be left out.
+Pull, push and forget SHALL print one JSON array in processing order, with the same rows for a preview and a run: `{ kind, id, operation }` plus the change fields. `operation` SHALL be `create`, `update`, `delete`, `rename`, `forget`, `lock` when only the lock entry changes, or `skip`. It describes the workspace for pull and HA for push. Items that need nothing SHALL be left out, except a `noop` with warnings.
 
 #### Scenario: Preview and run agree
 - **WHEN** running a pull or push with `--dry-run` and then without, with no change in between

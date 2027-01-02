@@ -82,10 +82,11 @@ test('an unchanged Energy snapshot checks references and requires Recorder', asy
     target: { kind: 'statistic', id: 'sensor.sun' }
   };
   assert.partialDeepStrictEqual((await run([...push, '--dry-run'])).json(), [
-    { operation: 'noop', issues: [issue] }
+    { operation: 'noop', issues: [], warnings: [issue] }
   ]);
-  assert.match((await run(push)).stderr, /not_found: .*sensor.sun/);
-  assert.match((await run(['sync', 'push'])).stderr, /not_found: .*sensor.sun/);
+  assert.partialDeepStrictEqual((await run(push)).json(), [
+    { operation: 'noop', warnings: [issue] }
+  ]);
   const input = JSON.stringify({ energy_sources: initial.energy_sources });
   assert.partialDeepStrictEqual((await run([...apply, '--dry-run'], input)).json(), {
     issues: [issue]

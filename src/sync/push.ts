@@ -23,11 +23,14 @@ import type { Row } from './changes.ts';
 import { workspaceContext } from './context.ts';
 import { withWorkspace, type Workspace } from './guard.ts';
 import { type SyncLock, type LockEntry, lockEntryOf, locate } from './lock.ts';
-import { planPush, type PushPlan, type Candidate, type Step } from './plan.ts';
+import { planPush, type PushPlan, type Candidate, type Step, type Warning } from './plan.ts';
 import type { Selection } from './selection.ts';
 import { itemPath } from './workspace.ts';
 
-type PushRow = Row<ApplyPlan['operation'] | 'lock' | 'skip'> & { restartRequired?: true };
+type PushRow = Row<ApplyPlan['operation'] | 'lock' | 'skip'> & {
+  restartRequired?: true;
+  warnings?: readonly Warning[];
+};
 
 /** `sync push`: plans one apply per workspace file or orphaned lock id and writes in order. */
 export async function syncPush(
@@ -143,13 +146,8 @@ async function previewPush(
     }
     const waiting = step.type === 'deferred' ? undefined : step.waiting;
     const stale = step.type === 'refresh' && staleEntry(step, lock) !== undefined;
-    if (
-      step.type === 'refresh' &&
-      !stale &&
-      !waiting &&
-      !plan.issues.length &&
-      !plan.errors?.length
-    )
+    const warnings = step.type === 'refresh' ? step.warnings : [];
+    if (step.type === 'refresh' && !stale && !waiting && !plan.issues.length && !warnings.length)
       continue;
     // eslint-disable-next-line no-await-in-loop -- Preserve write order and first error.
     const details = await previewPlan(env, plan);
@@ -162,6 +160,7 @@ async function previewPush(
           Object.assign(referenceLocation(ref), { reason: 'entity_registration' })
         )
       }),
+      ...(warnings.length && { warnings }),
       ...(!force && conflicts.includes(step) && { conflict: true }),
       ...(step.type === 'deferred' && { pending: true })
     };
@@ -197,12 +196,19 @@ async function executePush(
     }
     let writing = false;
     try {
-      if (step.type !== 'unlock' && step.type !== 'deferred' && step.waiting) {
-        const issues = await unknownRefs(step.waiting, liveReferences(env.session, env.read));
-        validatePlans([{ ...step.plan, issues }], allowUnknownRefs);
-      }
+      const missing =
+        'waiting' in step && step.waiting
+          ? await unknownRefs(step.waiting, liveReferences(env.session, env.read))
+          : [];
+      const warnings =
+        step.type === 'refresh' ? [...step.warnings, ...missing.map(referenceLocation)] : [];
+      if (step.type === 'write')
+        validatePlans([{ ...step.plan, issues: missing }], allowUnknownRefs);
       const stale = step.type === 'refresh' ? staleEntry(step, lock) : undefined;
-      if (step.type === 'refresh' && !stale) continue;
+      if (step.type === 'refresh' && !stale) {
+        if (warnings.length) rows.push({ ...row('noop'), warnings });
+        continue;
+      }
       if (step.type !== 'deferred') await recheckLive(env, step, lock);
       await checkLocal(op);
       if (step.type === 'unlock') {
@@ -248,7 +254,7 @@ async function executePush(
       } else if (stale) {
         // Nothing to write, but the lock has to learn about equal content on both sides.
         (lock[op.kind] ??= {})[op.id] = stale;
-        rows.push(row('lock'));
+        rows.push({ ...row('lock'), ...(warnings.length && { warnings }) });
       }
       await checkLocal(op);
       await workspace.save(lock);

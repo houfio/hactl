@@ -6,18 +6,65 @@ import { configHash } from '../../src/apply/store.ts';
 import { saveAsHa } from './fake-ha.ts';
 import { setup, readLock, writeLock, lockedIds, script, scriptRow } from './sync-helpers.ts';
 
-test('an unchanged consumer cannot hide a blocking dependency in the preview', async () => {
-  const { run } = await setup(
+test('problems of an unchanged file warn without blocking the rest of a push', async () => {
+  const { run, cwd, store } = await setup(
     new Map([
-      ['script:one', saveAsHa('script', 'one', { sequence: [{ action: 'script.missing' }] })]
+      ['script:old', saveAsHa('script', 'old', { sequence: [{ action: 'script.missing' }] })]
     ])
   );
-  assert.equal((await run(['sync', 'pull', 'script', 'one'])).exitCode, 0);
-  const args = ['sync', 'push', 'script', 'one'];
-  assert.partialDeepStrictEqual((await run([...args, '--dry-run'])).json(), [
-    { operation: 'noop', issues: [{ target: { id: 'script.missing' } }] }
+  assert.equal((await run(['sync', 'pull', 'script', 'old'])).exitCode, 0);
+  store.configValidation['actions'] = {
+    valid: false,
+    error: 'no longer valid',
+    errors: [{ message: 'no longer valid', path: [0] }]
+  };
+  await mkdir(join(cwd, 'areas'));
+  await writeFile(join(cwd, 'areas/attic.yaml'), 'name: Attic');
+  const warnings = [
+    { path: 'sequence[0]', message: 'no longer valid' },
+    { path: 'sequence[0].action', target: { kind: 'service', id: 'script.missing' } }
+  ];
+  const [, previewed] = (await run(['sync', 'push', '--dry-run'])).json() as object[];
+  assert.partialDeepStrictEqual(previewed, { operation: 'noop', issues: [], warnings });
+  assert.ok(!('errors' in previewed!));
+  const pushed = await run(['sync', 'push']);
+  assert.equal(pushed.exitCode, 0, pushed.stderr);
+  assert.deepEqual(pushed.json(), [
+    { kind: 'area', id: 'attic', operation: 'create', local: 'added' },
+    { kind: 'script', id: 'old', operation: 'noop', warnings }
   ]);
-  assert.match((await run(args)).stderr, /^not_found:/);
+
+  // Once the file itself is edited, the same problems count.
+  store.configValidation = {};
+  await writeFile(
+    join(cwd, 'scripts/old.yaml'),
+    'sequence: [{action: script.missing}]\nmode: queued'
+  );
+  assert.match((await run(['sync', 'push'])).stderr, /^not_found: .*script\.missing/);
+});
+
+test('an unchanged file is checked again after the push created what it was missing', async () => {
+  const helper = 'input_boolean.guest';
+  const sequence = [{ condition: 'state', entity_id: helper, state: 'on' }];
+  const { run, cwd, store } = await setup(
+    new Map([
+      [
+        'automation:old',
+        saveAsHa('automation', 'old', { triggers: [], conditions: sequence, actions: [] })
+      ]
+    ])
+  );
+  assert.equal((await run(['sync', 'pull', 'automation', 'old'])).exitCode, 0);
+  await mkdir(join(cwd, 'helpers'));
+  await writeFile(join(cwd, `helpers/${helper}.yaml`), 'name: Guest');
+  assert.partialDeepStrictEqual((await run(['sync', 'push', '--dry-run'])).json(), [
+    { id: helper, operation: 'create' },
+    { id: 'old', operation: 'noop', deferred: [{ target: { id: helper } }] }
+  ]);
+  assert.deepEqual((await run(['sync', 'push'])).json(), [
+    { kind: 'helper', id: helper, operation: 'create', local: 'added' }
+  ]);
+  assert.ok(store.helpers.has(helper));
 });
 
 test('only providers selected for deployment satisfy new dependencies', async () => {

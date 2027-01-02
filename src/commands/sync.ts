@@ -183,9 +183,9 @@ Prints a JSON array of { kind, id, operation: "forget" }, one per item, also wit
 
 ${targets} Selected items are planned, checked and written as one batch over one connection.
 
-Prints a JSON array of { kind, id, operation } in write order: create, update or delete in HA, lock when only the lock entry changes, or skip. ${rows} restartRequired: true marks an item that needs a restart. Unchanged items are left out.
+Prints a JSON array of { kind, id, operation } in write order: create, update or delete in HA, lock when only the lock entry changes, or skip. ${rows} restartRequired: true marks an item that needs a restart. Unchanged items are left out, unless they have warnings: missing references and validation errors in a file this push does not write. Warnings block nothing, but deleting what an unchanged file still uses does.
 
---dry-run prints the same rows with diff, issues and validation "errors" where applicable, and writes nothing. noop appears only for issues, errors or deferred references. conflict: true marks what a run with the same options refuses. pending marks an entity file to recheck.
+--dry-run prints the same rows with diff, issues and validation "errors" where applicable, and writes nothing. noop appears only with warnings, issues or deferred references. conflict: true marks what a run with the same options refuses. pending marks an entity file to recheck.
 
 Registry files describe the entire record: omitted fields are cleared. Rename entities in HA or with hactl apply entity, not entityId in a file. Sync never creates or deletes devices or entities. Missing locked files fail with config_error. An edited or new file fails if HA has no such item. An earlier create can register a pending entity; if still absent at write time it fails.
 
