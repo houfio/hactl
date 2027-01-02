@@ -17,77 +17,99 @@ const lampDevice = {
 
 const lampHeader = '# hactl: Acme X1 Lamp, Desk lamp (zha)';
 
-test('sync pull device writes the header line and locks the header-less form', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  const result = await run(['sync', 'pull', 'device', 'dev-lamp']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const file = await readFile(join(cwd, 'devices', 'dev-lamp.yaml'), 'utf8');
-  assert.ok(file.startsWith(`${lampHeader}\n`), file);
+for (const [label, device, first] of [
+  ['describes the device', lampDevice, lampHeader],
+  ['is one line, also for a name with a line break', { name: 'Desk\nlamp' }, '# hactl: Desk lamp'],
+  [
+    'shows the HA name, not the name a user set',
+    { name: 'Desk lamp', name_by_user: 'Reading light' },
+    '# hactl: Desk lamp'
+  ],
+  ['holds only a name when nothing else is known', { name: 'Backup' }, '# hactl: Backup'],
+  ['is left out when there is nothing to describe', { name: null, model: null }, undefined]
+] as const)
+  test(`the header of a pulled device ${label}`, async () => {
+    const { run, cwd, store } = await setup();
+    store.devices.push({ labels: [], ...device, id: 'dev-lamp' });
+    const result = await run(['sync', 'pull', 'device', 'dev-lamp']);
+    assert.equal(result.exitCode, 0, result.stderr);
+    const file = await readFile(join(cwd, 'devices', 'dev-lamp.yaml'), 'utf8');
+    assert.deepEqual(
+      file.split('\n').filter((line) => line.startsWith('#')),
+      first === undefined ? [] : [first]
+    );
+    if (first !== undefined) assert.ok(file.startsWith(`${first}\n`), file);
+  });
+
+/** A pulled lamp, its file and the file's content below the header. */
+async function pulledLamp() {
+  const env = await setup();
+  env.store.devices.push({ ...lampDevice });
+  await env.run(['sync', 'pull', 'device', 'dev-lamp']);
+  const file = join(env.cwd, 'devices', 'dev-lamp.yaml');
+  const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
+  return { ...env, file, body };
+}
+
+const stale = '# hactl: Acme X1 Lamp, Old name (zha)';
+const crlf = (text: string) => text.replaceAll('\n', '\r\n');
+
+for (const [label, before, after] of [
+  [
+    'leaves a current header alone',
+    (body: string) => `${lampHeader}\n${body}`,
+    (body: string) => `${lampHeader}\n${body}`
+  ],
+  [
+    'replaces a stale header and keeps every other byte',
+    (body: string) => `${stale}\n# my shelf spot\n${body}`,
+    (body: string) => `${lampHeader}\n# my shelf spot\n${body}`
+  ],
+  [
+    'inserts the header above a user comment',
+    (body: string) => `# under the desk\n${body}`,
+    (body: string) => `${lampHeader}\n# under the desk\n${body}`
+  ],
+  [
+    'inserts the header after a BOM',
+    (body: string) => `\uFEFF${body}`,
+    (body: string) => `\uFEFF${lampHeader}\n${body}`
+  ],
+  [
+    'inserts the header before a document marker',
+    (body: string) => `---\n${body}`,
+    (body: string) => `${lampHeader}\n---\n${body}`
+  ],
+  [
+    'replaces a header with CRLF line endings',
+    (body: string) => crlf(`${stale}\n${body}`),
+    (body: string) => crlf(`${lampHeader}\n${body}`)
+  ],
+  [
+    'inserts a header with CRLF line endings',
+    (body: string) => crlf(body),
+    (body: string) => crlf(`${lampHeader}\n${body}`)
+  ]
+] as const)
+  test(`pull ${label}`, async () => {
+    const { run, file, body } = await pulledLamp();
+    await writeFile(file, before(body));
+    const rows =
+      before(body) === after(body) ? [] : [{ kind: 'device', id: 'dev-lamp', operation: 'update' }];
+    assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), rows);
+    assert.deepEqual((await run(['sync', 'pull'])).json(), rows);
+    assert.equal(await readFile(file, 'utf8'), after(body));
+  });
+
+test('the lock and push ignore the header', async () => {
+  const { run, cwd, file, body } = await pulledLamp();
   assert.deepEqual(await readLock(cwd), {
     device: { 'dev-lamp': { hash: configHash({ labels: [] }) } }
   });
-});
-
-test('a kind without a header gets no hactl line', async () => {
-  const configs = new Map<string, unknown>([
-    ['automation:evening', saveAsHa('automation', 'evening', automationConfig)]
-  ]);
-  const { run, cwd } = await setup(configs);
-  const result = await run(['sync', 'pull', 'automation', 'evening']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const file = await readFile(join(cwd, 'automations', 'evening.yaml'), 'utf8');
-  assert.doesNotMatch(file, /# hactl:/);
-});
-
-test('a header text with a line break is written as one line', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ id: 'dev-nl', name: 'Desk\nlamp', labels: [] });
-  const result = await run(['sync', 'pull', 'device', 'dev-nl']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const file = await readFile(join(cwd, 'devices', 'dev-nl.yaml'), 'utf8');
-  assert.ok(file.startsWith('# hactl: Desk lamp\n'), file);
-  assert.equal(file.split('\n').filter((line) => line.startsWith('#')).length, 1);
-});
-
-test('push ignores a hand-edited header line', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const pulled = await readFile(file, 'utf8');
-  await writeFile(file, `# hactl: hand-edited\n${pulled.slice(pulled.indexOf('\n') + 1)}`);
+  await writeFile(file, `# hactl: hand-edited\n${body}`);
   const result = await run(['sync', 'push']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.deepEqual(result.json(), []);
-});
-
-test('the device header shows the HA name, not the user-set name', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ id: 'dev-lamp', name: 'Desk lamp', name_by_user: 'Reading light' });
-  const result = await run(['sync', 'pull', 'device', 'dev-lamp']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const file = await readFile(join(cwd, 'devices', 'dev-lamp.yaml'), 'utf8');
-  assert.ok(file.startsWith('# hactl: Desk lamp\n'), file);
-  assert.match(file, /\nname: Reading light\n/);
-});
-
-test('a device with only a name gets a name-only header', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ id: 'dev-backup', name: 'Backup' });
-  const result = await run(['sync', 'pull', 'device', 'dev-backup']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const file = await readFile(join(cwd, 'devices', 'dev-backup.yaml'), 'utf8');
-  assert.ok(file.startsWith('# hactl: Backup\n'), file);
-});
-
-test('a device with nothing to describe gets no header line', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ id: 'dev-blank', name: null, manufacturer: null, model: null });
-  const result = await run(['sync', 'pull', 'device', 'dev-blank']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const file = await readFile(join(cwd, 'devices', 'dev-blank.yaml'), 'utf8');
-  assert.doesNotMatch(file, /# hactl:/);
 });
 
 test('pull removes a leftover header when the item has nothing to describe', async () => {
@@ -102,114 +124,28 @@ test('pull removes a leftover header when the item has nothing to describe', asy
   assert.equal(await readFile(file, 'utf8'), body);
 });
 
-test('pull replaces a stale header and keeps every other byte', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
-  await writeFile(file, `# hactl: Acme X1 Lamp, Old name (zha)\n# my shelf spot\n${body}`);
-  assert.deepEqual((await run(['sync', 'pull', '--dry-run'])).json(), [
-    { kind: 'device', id: 'dev-lamp', operation: 'update' }
-  ]);
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), [{ kind: 'device', id: 'dev-lamp', operation: 'update' }]);
-  assert.equal(await readFile(file, 'utf8'), `${lampHeader}\n# my shelf spot\n${body}`);
-});
-
-test('pull inserts the header above a user comment first line', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
-  await writeFile(file, `# under the desk\n${body}`);
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(await readFile(file, 'utf8'), `${lampHeader}\n# under the desk\n${body}`);
-});
-
-test('a current header leaves a matching file byte-for-byte unchanged', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const before = await readFile(file, 'utf8');
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), []);
-  assert.equal(await readFile(file, 'utf8'), before);
-});
-
 test('a locally edited file keeps its stale header and is skipped', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const edited = '# hactl: Acme X1 Lamp, Old name (zha)\nname: Elsewhere\nlabels: []\n';
+  const { run, file } = await pulledLamp();
+  const edited = `${stale}\nname: Elsewhere\nlabels: []\n`;
   await writeFile(file, edited);
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(result.json(), [
+  assert.deepEqual((await run(['sync', 'pull'])).json(), [
     { kind: 'device', id: 'dev-lamp', operation: 'skip', local: 'modified' }
   ]);
   assert.equal(await readFile(file, 'utf8'), edited);
 });
 
-test('a hactl line in a kind without a header stays untouched', async () => {
+test('a kind without a header gets none and keeps a similar comment', async () => {
   const configs = new Map<string, unknown>([
     ['automation:evening', saveAsHa('automation', 'evening', automationConfig)]
   ]);
   const { run, cwd } = await setup(configs);
   await run(['sync', 'pull', 'automation', 'evening']);
   const file = join(cwd, 'automations', 'evening.yaml');
-  const commented = `# hactl: notes\n${await readFile(file, 'utf8')}`;
+  const pulled = await readFile(file, 'utf8');
+  assert.doesNotMatch(pulled, /# hactl:/);
+  const commented = `# hactl: notes\n${pulled}`;
   await writeFile(file, commented);
   const result = await run(['sync', 'pull']);
   assert.equal(result.exitCode, 0, result.stderr);
   assert.equal(await readFile(file, 'utf8'), commented);
-});
-
-test('the header goes after a leading BOM', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
-  await writeFile(file, `\uFEFF${body}`);
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(await readFile(file, 'utf8'), `\uFEFF${lampHeader}\n${body}`);
-});
-
-test('a CRLF file keeps its line endings', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const body = (await readFile(file, 'utf8'))
-    .split('\n')
-    .slice(1)
-    .join('\n')
-    .replaceAll('\n', '\r\n');
-  await writeFile(file, `# hactl: Acme X1 Lamp, Old name (zha)\r\n${body}`);
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(await readFile(file, 'utf8'), `${lampHeader}\r\n${body}`);
-  await writeFile(file, body);
-  await run(['sync', 'pull']);
-  assert.equal(await readFile(file, 'utf8'), `${lampHeader}\r\n${body}`);
-});
-
-test('the header goes before a --- document marker', async () => {
-  const { run, cwd, store } = await setup();
-  store.devices.push({ ...lampDevice });
-  await run(['sync', 'pull', 'device', 'dev-lamp']);
-  const file = join(cwd, 'devices', 'dev-lamp.yaml');
-  const body = (await readFile(file, 'utf8')).split('\n').slice(1).join('\n');
-  await writeFile(file, `---\n${body}`);
-  const result = await run(['sync', 'pull']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal(await readFile(file, 'utf8'), `${lampHeader}\n---\n${body}`);
 });

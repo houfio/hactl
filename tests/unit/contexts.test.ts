@@ -109,62 +109,26 @@ test('the schema rejects invalid contexts', () => {
   }
 });
 
-test('a docker context without a container fails with config_error naming the file and container', async () => {
-  const folder = await tempDir();
-  const path = join(folder, 'contexts.json');
-  await writeFile(
-    path,
-    JSON.stringify({
-      contexts: [
-        {
-          name: 'a',
-          mode: 'read-only',
-          url: 'https://x',
-          ssh: { target: 'host', install: 'docker' }
-        }
-      ]
-    })
-  );
-  await assert.rejects(loadContexts(folder), (error: unknown) => {
-    assert.ok(error instanceof ConfigError);
-    assert.ok(error.message.includes(path));
-    assert.match(error.message, /container/);
-    return true;
+for (const [field, extra] of [
+  ['container', { ssh: { target: 'host', install: 'docker' } }],
+  ['components', { components: ['../x'] }],
+  ['bogus', { bogus: true }]
+] as const)
+  test(`contexts.json with an invalid ${field} fails naming both and stays unchanged`, async () => {
+    const folder = await tempDir();
+    const path = join(folder, 'contexts.json');
+    const content = JSON.stringify({
+      contexts: [{ name: 'a', mode: 'read-only', url: 'https://x', ...extra }]
+    });
+    await writeFile(path, content);
+    await assert.rejects(loadContexts(folder), (error: unknown) => {
+      assert.ok(error instanceof ConfigError);
+      assert.ok(error.message.includes(path));
+      assert.ok(error.message.includes(field));
+      return true;
+    });
+    assert.equal(await readFile(path, 'utf8'), content);
   });
-});
-
-test('an invalid contexts.json fails with config_error naming file and field, and is left unchanged', async () => {
-  const folder = await tempDir();
-  const path = join(folder, 'contexts.json');
-  const content = JSON.stringify({
-    contexts: [{ name: 'a', mode: 'read-only', url: 'https://x', bogus: true }]
-  });
-  await writeFile(path, content);
-  await assert.rejects(loadContexts(folder), (error: unknown) => {
-    assert.ok(error instanceof ConfigError);
-    assert.match(error.message, new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-    assert.match(error.message, /bogus/);
-    return true;
-  });
-  assert.equal(await readFile(path, 'utf8'), content);
-});
-
-test('an invalid component domain fails with config_error naming file and components', async () => {
-  const folder = await tempDir();
-  const path = join(folder, 'contexts.json');
-  await writeFile(
-    path,
-    JSON.stringify({
-      contexts: [{ name: 'a', mode: 'read-only', url: 'https://x', components: ['../x'] }]
-    })
-  );
-  await assert.rejects(loadContexts(folder), (error: unknown) => {
-    assert.ok(error instanceof ConfigError);
-    assert.ok(error.message.includes(path));
-    assert.match(error.message, /components/);
-    return true;
-  });
-});
 
 test('a URL with credentials is rejected without repeating them', async () => {
   const home = await tempDir();
@@ -338,35 +302,21 @@ test('a settings read failure is a config_error naming the path', async () => {
   });
 });
 
-test('a components key in .hactl.json fails with config_error naming file and key', async () => {
-  const root = await tempDir();
-  const path = join(root, '.hactl.json');
-  await writeFile(path, JSON.stringify({ components: ['my_int'] }));
-  await assert.rejects(
-    loadSelection({ env: {}, cwd: root, homedir: await tempDir() }),
-    (error: unknown) => {
-      assert.ok(error instanceof ConfigError);
-      assert.ok(error.message.includes(path));
-      assert.match(error.message, /components/);
-      return true;
-    }
-  );
-});
-
-test('an unknown key in .hactl.json fails with config_error naming file and key', async () => {
-  const root = await tempDir();
-  const path = join(root, '.hactl.json');
-  await writeFile(path, JSON.stringify({ context: 'home-b', url: 'https://x' }));
-  await assert.rejects(
-    loadSelection({ env: {}, cwd: root, homedir: await tempDir() }),
-    (error: unknown) => {
-      assert.ok(error instanceof ConfigError);
-      assert.ok(error.message.includes(path));
-      assert.match(error.message, /url/);
-      return true;
-    }
-  );
-});
+for (const key of ['components', 'url'])
+  test(`the unknown key ${key} in .hactl.json fails naming file and key`, async () => {
+    const root = await tempDir();
+    const path = join(root, '.hactl.json');
+    await writeFile(path, JSON.stringify({ context: 'home-b', [key]: 'x' }));
+    await assert.rejects(
+      loadSelection({ env: {}, cwd: root, homedir: await tempDir() }),
+      (error: unknown) => {
+        assert.ok(error instanceof ConfigError);
+        assert.ok(error.message.includes(path));
+        assert.ok(error.message.includes(key));
+        return true;
+      }
+    );
+  });
 
 /** Any call fails, so a successful resolution proves the keychain was never touched. */
 const forbiddenKeychain: Keychain = {
@@ -508,32 +458,18 @@ test('HACTL_TOKEN is the token of the context HACTL_CONTEXT names, without a key
   assert.equal(transport.calls, 1);
 });
 
-test('the environment token wins over a stored one', async () => {
-  const { home, keychain, transport } = await activeSetup();
-  keychain.tokens.set('home-b', 'stored');
-  const active = await useHa(
-    {
-      env: { HACTL_CONTEXT: 'home-b', HACTL_TOKEN: 'env-token' },
-      cwd: home,
-      homedir: home,
-      keychain
-    },
-    transport
-  );
-  assert.equal((await active.bearer()).reveal(), 'env-token');
-  assert.equal(active.source, 'env');
-});
-
-test('a context from the environment without HACTL_TOKEN uses the stored token', async () => {
-  const { home, keychain, transport } = await activeSetup();
-  keychain.tokens.set('home-b', 'stored');
-  const active = await useHa(
-    { env: { HACTL_CONTEXT: 'home-b' }, cwd: home, homedir: home, keychain },
-    transport
-  );
-  assert.equal((await active.bearer()).reveal(), 'stored');
-  assert.equal(active.source, 'token');
-});
+for (const [token, source, env] of [
+  ['env-token', 'env', { HACTL_TOKEN: 'env-token' }],
+  ['stored', 'token', {}]
+] as const)
+  test(`a context from the environment uses the ${source} token when one is stored`, async () => {
+    const { home, keychain, transport } = await activeSetup();
+    keychain.tokens.set('home-b', 'stored');
+    const environment = { HACTL_CONTEXT: 'home-b', ...env };
+    const active = await useHa({ env: environment, cwd: home, homedir: home, keychain }, transport);
+    assert.equal((await active.bearer()).reveal(), token);
+    assert.equal(active.source, source);
+  });
 
 test('a command in a project folder sends the selected context token only to its url', async () => {
   const home = await tempDir();

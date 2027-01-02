@@ -245,22 +245,6 @@ test('first setup respects overrides and does not reselect after deletion', asyn
   assert.deepEqual(await readJson(path), {});
 });
 
-test('a mode-only update keeps the connection and SSH details', async () => {
-  const home = await tempDir();
-  await hactl(dockerB, { home });
-  const result = await hactl(['context', 'set', 'home-b', '--mode', 'read-write'], { home });
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.equal((result.json() as { mode: string }).mode, 'read-write');
-  assert.deepEqual(await storedContexts(home), [
-    {
-      name: 'home-b',
-      url: 'https://b.example/',
-      mode: 'read-write',
-      ssh: { target: 'lex@server', install: 'docker', container: 'ha' }
-    }
-  ]);
-});
-
 for (const mode of [undefined, 'unknown']) {
   test(`context set cannot rewrite a file with mode ${mode}`, async () => {
     const { home } = await withContexts('home-a');
@@ -275,57 +259,22 @@ for (const mode of [undefined, 'unknown']) {
   });
 }
 
-test('context set updates only the given fields', async () => {
-  const home = await tempDir();
-  await hactl(dockerB, { home });
-  assert.equal(
-    (await hactl(['context', 'set', 'home-b', '--ssh', 'lex@other'], { home })).exitCode,
-    0
-  );
-  assert.deepEqual(await storedContexts(home), [
-    {
-      name: 'home-b',
-      mode: 'read-only',
-      url: 'https://b.example/',
-      ssh: { target: 'lex@other', install: 'docker', container: 'ha' }
-    }
-  ]);
-  assert.equal(
-    (await hactl(['context', 'set', 'home-b', '--container', 'ha2'], { home })).exitCode,
-    0
-  );
-  assert.deepEqual((await storedContexts(home))[0], {
-    name: 'home-b',
-    mode: 'read-only',
-    url: 'https://b.example/',
-    ssh: { target: 'lex@other', install: 'docker', container: 'ha2' }
+for (const [flags, changed] of [
+  [['--ssh', 'lex@other'], { ssh: { target: 'lex@other', install: 'docker', container: 'ha' } }],
+  [['--container', 'ha2'], { ssh: { target: 'lex@server', install: 'docker', container: 'ha2' } }],
+  [['--install', 'haos'], { ssh: { target: 'lex@server', install: 'haos' } }],
+  [['--mode', 'read-write'], { mode: 'read-write' }],
+  [['--no-ssh'], { ssh: undefined }]
+] as const)
+  test(`context set ${flags.join(' ')} keeps the other fields`, async () => {
+    const home = await tempDir();
+    await hactl(dockerB, { home });
+    const [before] = (await storedContexts(home)) as object[];
+    const result = await hactl(['context', 'set', 'home-b', ...flags], { home });
+    assert.equal(result.exitCode, 0, result.stderr);
+    const expected = { ...before, ...changed };
+    assert.deepEqual(await storedContexts(home), [JSON.parse(JSON.stringify(expected))]);
   });
-});
-
-test('context set --install haos drops the container', async () => {
-  const home = await tempDir();
-  await hactl(dockerB, { home });
-  const result = await hactl(['context', 'set', 'home-b', '--install', 'haos'], { home });
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((await storedContexts(home))[0], {
-    name: 'home-b',
-    mode: 'read-only',
-    url: 'https://b.example/',
-    ssh: { target: 'lex@server', install: 'haos' }
-  });
-});
-
-test('context set --no-ssh removes ssh and keeps the other fields', async () => {
-  const home = await tempDir();
-  await hactl(dockerB, { home });
-  const result = await hactl(['context', 'set', 'home-b', '--no-ssh'], { home });
-  assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual((await storedContexts(home))[0], {
-    name: 'home-b',
-    mode: 'read-only',
-    url: 'https://b.example/'
-  });
-});
 
 test('context set --no-ssh with --ssh fails with usage_error and writes nothing', async () => {
   const home = await tempDir();

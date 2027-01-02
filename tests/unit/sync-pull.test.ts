@@ -194,71 +194,26 @@ test('sync pull component mirrors the live tree', async () => {
   assert.equal(ssh.calls.length, count);
 });
 
-test('sync pull quotes a string a YAML 1.1 parser reads as a sexagesimal number', async () => {
-  const form = saveAsHa('automation', 'evening', {
-    ...automationConfig,
-    trigger: [{ platform: 'sun', event: 'sunset', offset: '0:00:00' }]
+for (const [label, value, written] of [
+  ['quotes what YAML 1.1 reads as a sexagesimal number', '0:00:00', '"0:00:00"'],
+  ['quotes what YAML 1.1 reads as a boolean', 'on', '"on"'],
+  ['quotes what only YAML 1.2 reads as a number', '0o12', '"0o12"'],
+  ['writes an unambiguous string plain', 'kitchen', 'kitchen'],
+  ['writes a number plain', 12, '12'],
+  ['writes a boolean plain', true, 'true']
+] as const)
+  test(`sync pull ${label}`, async () => {
+    const form = saveAsHa('script', 'wake_up', {
+      sequence: [{ action: 'light.turn_on', data: { value } }]
+    });
+    const { run, cwd } = await setup(new Map([['script:wake_up', form]]));
+    const result = await run(['sync', 'pull', 'script', 'wake_up']);
+    assert.equal(result.exitCode, 0, result.stderr);
+    const text = await readFile(join(cwd, 'scripts', 'wake_up.yaml'), 'utf8');
+    assert.ok(text.includes(`value: ${written}\n`), text);
+    assert.deepEqual(parse(text), form);
+    assert.deepEqual(parse(text, { version: '1.1' }), form);
   });
-  const { run, cwd } = await setup(new Map([['automation:evening', form]]));
-  const result = await run(['sync', 'pull', 'automation', 'evening']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const text = await readFile(join(cwd, 'automations', 'evening.yaml'), 'utf8');
-  assert.match(text, /offset: "0:00:00"\n/);
-  assert.deepEqual(parse(text), form);
-  assert.deepEqual(parse(text, { version: '1.1' }), form);
-});
-
-test('sync pull quotes a string a YAML 1.1 parser reads as a boolean', async () => {
-  const form = saveAsHa('automation', 'evening', {
-    ...automationConfig,
-    condition: [{ condition: 'state', entity_id: 'light.kitchen', state: 'on' }]
-  });
-  const { run, cwd } = await setup(new Map([['automation:evening', form]]));
-  const result = await run(['sync', 'pull', 'automation', 'evening']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const text = await readFile(join(cwd, 'automations', 'evening.yaml'), 'utf8');
-  assert.match(text, /state: "on"\n/);
-  assert.deepEqual(parse(text), form);
-  assert.deepEqual(parse(text, { version: '1.1' }), form);
-});
-
-test('sync pull quotes a string only a YAML 1.2 parser reads as a number', async () => {
-  const { run, cwd, store } = await setup();
-  const form = { name: 'Code', initial: '0o12' };
-  store.helpers.set('input_text.code', {
-    id: 'code',
-    domain: 'input_text',
-    settings: { id: 'code', ...form }
-  });
-  const result = await run(['sync', 'pull', 'helper', 'input_text.code']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const text = await readFile(join(cwd, 'helpers', 'input_text.code.yaml'), 'utf8');
-  assert.match(text, /initial: "0o12"\n/);
-  assert.deepEqual(parse(text), form);
-  assert.deepEqual(parse(text, { version: '1.1' }), form);
-});
-
-test('sync pull writes unambiguous strings, numbers and booleans plain', async () => {
-  const form = saveAsHa('script', 'wake_up', {
-    ...scriptConfig,
-    sequence: [
-      {
-        action: 'light.turn_on',
-        target: { entity_id: 'light.kitchen' },
-        data: { name: 'kitchen', count: 12, flag: true }
-      }
-    ]
-  });
-  const { run, cwd } = await setup(new Map([['script:wake_up', form]]));
-  const result = await run(['sync', 'pull', 'script', 'wake_up']);
-  assert.equal(result.exitCode, 0, result.stderr);
-  const text = await readFile(join(cwd, 'scripts', 'wake_up.yaml'), 'utf8');
-  assert.match(text, /name: kitchen\n/);
-  assert.match(text, /count: 12\n/);
-  assert.match(text, /flag: true\n/);
-  assert.deepEqual(parse(text), form);
-  assert.deepEqual(parse(text, { version: '1.1' }), form);
-});
 
 test('sync pull refreshes locked files and removes items HA no longer has', async () => {
   const configs = new Map<string, unknown>([

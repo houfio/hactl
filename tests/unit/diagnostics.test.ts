@@ -284,25 +284,11 @@ test('a device with no entry offering device diagnostics fails not_found', async
   assert.equal(result.stderr, 'not_found: device "d-hue" offers no diagnostics\n');
 });
 
-test('--diagnostics without an ID is a usage_error without connecting', async () => {
+test('--diagnostics without an ID or with a filter is a usage_error without connecting', async () => {
   const { run, ha } = await baseSetup();
   const cases = [
     ['get', 'integration', '--diagnostics'],
-    ['get', 'device', '--diagnostics']
-  ] as const;
-  await Promise.all(
-    cases.map(async (args) => {
-      const result = await run(args);
-      assert.match(result.stderr, /^usage_error: /, args.join(' '));
-      assert.equal(result.stdout, '', args.join(' '));
-    })
-  );
-  assert.equal(ha.urls.length, 0);
-});
-
-test('--diagnostics combined with a filter is a usage_error without connecting', async () => {
-  const { run, ha } = await baseSetup();
-  const cases = [
+    ['get', 'device', '--diagnostics'],
     ['get', 'device', 'd1', '--diagnostics', '--area', 'kitchen'],
     ['get', 'integration', 'e1', '--diagnostics', '--domain', 'mqtt'],
     ['get', 'integration', 'e1', '--diagnostics', '--limit', '1']
