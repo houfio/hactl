@@ -254,6 +254,12 @@ const dashboardWrite: WriteMethods<
     if (meta.title === null) {
       throw new UsageError('creating a dashboard requires "title" in the file');
     }
+    if (id === 'lovelace') {
+      throw new UsageError(
+        'only Home Assistant can create the default dashboard "lovelace"',
+        'Edit the default dashboard in the HA UI and restart HA, then repeat the command.'
+      );
+    }
     if (!id.includes('-')) {
       throw new UsageError(`dashboard URL path "${id}" must contain a hyphen`);
     }
@@ -352,8 +358,8 @@ exist.
 path, and they cannot be combined.
 
 With a URL path, resolves that exact path in Home Assistant's dashboard list and fails
-with not_found if absent. The default dashboard is not in that list and is never
-targeted. For a listed dashboard, prints { "id", "mode", "hash", "title", "icon",
+with not_found if absent. The default dashboard is listed as lovelace once someone
+edited it and HA restarted. Until then HA generates it. For a listed dashboard, prints { "id", "mode", "hash", "title", "icon",
 "sidebar", "requireAdmin", "config" }: everything after "hash" is exactly the file
 \`hactl apply dashboard <url-path> --file\` accepts — "config" is the saved body
 (a mapping, or a raw string if HA stored one), omitted when no body is saved. "hash"
@@ -390,7 +396,7 @@ Review the output before sharing it.`,
       if (live.absent) {
         throw new NotFoundError(
           `dashboard "${id}" does not exist`,
-          'Run `hactl get dashboard` to list named dashboards. The default dashboard is not managed by hactl.'
+          'Run `hactl get dashboard` to list named dashboards. The default one is listed as lovelace once it was edited and HA restarted.'
         );
       }
       return compact({
@@ -404,8 +410,9 @@ Review the output before sharing it.`,
   write: {
     order: 4,
     exampleId: 'wall-panel',
-    deleteHelp: 'Only storage dashboards can be removed. YAML dashboards are read-only.',
-    help: 'Use the URL path of a storage dashboard. Supply title, icon, sidebar, requireAdmin and config (omit config for no saved body). Creation needs a title and a hyphenated path not used by another panel. YAML dashboards are read-only. For statistic and statistics-graph cards, use hactl get statistic to verify external or retired series. Other entity fields still require entities.',
+    deleteHelp:
+      'Only storage dashboards can be removed. YAML dashboards are read-only. Removing lovelace brings back the generated default dashboard, and hactl cannot create it again.',
+    help: 'Use the URL path of a storage dashboard. Supply title, icon, sidebar, requireAdmin and config (omit config for no saved body). Creation needs a title and a hyphenated path not used by another panel. YAML dashboards are read-only. The default dashboard, lovelace, can be changed but not created. For statistic and statistics-graph cards, use hactl get statistic to verify external or retired series. Other entity fields still require entities.',
     input: { type: 'file', example: 'title: Wall panel' },
     ...dashboardWrite
   },
@@ -420,7 +427,7 @@ Review the output before sharing it.`,
         }
       })),
     representation:
-      'Storage dashboard settings and saved body as YAML. Use the URL path of a named dashboard, not the default or a YAML dashboard.',
+      'Storage dashboard settings and saved body as YAML. Use a listed URL path, not a YAML dashboard. The default dashboard is lovelace, if listed.',
     order: 9,
     item: '<url-path>'
   }

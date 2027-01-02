@@ -771,7 +771,7 @@ Offline sync help SHALL distinguish observed drift from planned actions, show pr
 
 #### Scenario: Item that is not tracked yet
 - **WHEN** a push would overwrite a different unlocked item
-- **THEN** the diagnostic identifies an untracked live ID, points to status and `sync push --dry-run`, and warns that force covers the entire batch
+- **THEN** the diagnostic identifies an untracked live ID, points to `sync push --dry-run` and shows how to force that one item in either direction
 
 #### Scenario: Forget safely
 - **WHEN** running `hactl sync forget --help` without configuration

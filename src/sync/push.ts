@@ -75,7 +75,7 @@ export async function syncPush(
           );
           throw new ConflictError(
             `push blocked: ${reasons.join(', ')}`,
-            'Compare with `hactl sync push --dry-run`. Back up your edits, then take the version in HA with `hactl sync pull <kind> <id> --force`, or send yours with `hactl sync push --force`, which covers the entire batch.'
+            'Compare with `hactl sync push --dry-run`. Then decide per item: take the version in HA with `hactl sync pull <kind> <id> --force`, or send yours with `hactl sync push <kind> <id> --force`. Each discards the other version.'
           );
         }
 

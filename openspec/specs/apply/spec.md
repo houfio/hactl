@@ -146,6 +146,10 @@ For `dashboard`, `<id>` SHALL be the exact URL path of a named storage dashboard
 - **WHEN** the user applies `dashboard wall-tablet` with a file holding `title` and `config`, and the path is not listed
 - **THEN** it creates the dashboard with that metadata and body and verifies both
 
+#### Scenario: Default dashboard
+- **WHEN** the user applies `dashboard lovelace`
+- **THEN** it updates the default dashboard if HA lists it, and otherwise fails with `usage_error`, explaining that HA only creates it after an edit in the UI and a restart
+
 #### Scenario: Built-in panel path
 - **WHEN** the user applies `dashboard energy-x` and HA already serves that path as a panel
 - **THEN** it fails with `conflict` without writing

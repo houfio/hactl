@@ -90,6 +90,21 @@ config:
     assert.ok(noHyphen.stderr.includes('usage_error'), noHyphen.stderr);
   });
 
+  it('updates the default dashboard, but leaves creating it to HA', async () => {
+    const { run, store } = await setup();
+    const apply = ['apply', 'dashboard', 'lovelace', '--file', '-'];
+    const missing = await run(apply, dashboardFile);
+    assert.match(
+      missing.stderr,
+      /^usage_error: only Home Assistant can create .*\nhint: .*restart/
+    );
+    store.addDashboard('lovelace', { title: 'Overview' });
+    assert.partialDeepStrictEqual((await run(apply, dashboardFile)).json(), {
+      operation: 'update',
+      verified: true
+    });
+  });
+
   it('fails with conflict when HA already serves a panel at the path', async () => {
     const { run, store } = await setup();
     store.panels = { 'energy-x': {} };

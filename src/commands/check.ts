@@ -49,7 +49,9 @@ packages and \`!secret\` included, not config entries or integration runtime
 setup. Use \`hactl overview\` for runtime health. Nothing is reloaded or restarted. No answer within 60
 seconds fails timeout. Only deployed files are checked, not a local candidate.
 With --strict, any warning (even an unrelated one) fails config_invalid with
-exit 1, warning text on stderr and empty stdout. A clean check cannot prove
+exit 1, warning text on stderr and empty stdout. HA only finds new components when
+it starts, so a package that uses one gives a warning until then: check without
+--strict, restart and check again. A clean check cannot prove
 runtime activation. Restore known-good source and check again before restarting.
 
 --references scans listed stored automations, scripts, scenes and named storage

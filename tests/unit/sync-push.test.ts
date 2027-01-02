@@ -147,7 +147,7 @@ test('a divergent takeover blocks the whole push unless explicitly forced', asyn
     blocked.stderr,
     /^conflict: .*take_over.*exists in Home Assistant but is not tracked/
   );
-  assert.match(blocked.stderr, /--force.*entire batch/);
+  assert.match(blocked.stderr, /sync pull <kind> <id> --force.*sync push <kind> <id> --force/);
   assert.deepEqual(await readFile(lockPath(cwd)), before);
   assert.ok(!store.events.some((event) => event.startsWith('POST')));
   const preview = await run(['sync', 'push', '--dry-run', '--force']);
