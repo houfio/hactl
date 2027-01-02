@@ -76,4 +76,4 @@ Add `--help` to any command for examples, permissions, output and side effects.
 Most commands print JSON. See `hactl --help` for headless setup and `hactl --errors`
 for recovery steps.
 
-[Run a local Home Assistant for development](scripts/README.md)
+[Run a local Home Assistant for development](scripts/ha/README.md)

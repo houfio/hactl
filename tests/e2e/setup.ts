@@ -6,10 +6,9 @@ import { fileURLToPath } from 'node:url';
 import {
   instanceLog,
   instanceName,
-  readPublicKey,
   removeInstance,
   startInstance
-} from '../../scripts/ha-instance.ts';
+} from '../../scripts/ha/instance.ts';
 import { hactl } from './harness.ts';
 
 const name = instanceName('e2e');
@@ -23,7 +22,7 @@ async function prepare(): Promise<void> {
   folder = await mkdtemp(join(tmpdir(), 'hactl-e2e-'));
   const key = join(folder, 'key');
   execFileSync('ssh-keygen', ['-q', '-t', 'ed25519', '-N', '', '-f', key]);
-  const { url, ssh, token } = await startInstance(name, readPublicKey(`${key}.pub`));
+  const { url, ssh, signIn } = await startInstance(name, `${key}.pub`);
   const config = join(folder, 'ssh-config');
   await writeFile(join(folder, 'known-hosts'), `[127.0.0.1]:${ssh!.port} ${ssh!.hostKey}\n`);
   await writeFile(
@@ -43,7 +42,7 @@ async function prepare(): Promise<void> {
     mode: 0o755
   });
   // The runner passes its environment on to every test file.
-  Object.assign(process.env, { E2E_FOLDER: folder, E2E_TOKEN: await token() });
+  Object.assign(process.env, { E2E_FOLDER: folder, E2E_TOKEN: await signIn() });
   const connection = ['--url', url.origin, '--ssh', 'e2e', '--install', 'docker'];
   await hactl([
     'context',
