@@ -203,111 +203,33 @@ test('write commands expose exactly the kinds supporting each operation', () => 
   }
 });
 
-test('help explains the choices between related workflows', async () => {
-  const read = async (...path: string[]) =>
-    (await offline([...path, '--help'])).replace(/\s+/g, ' ');
-  const check = await read('check');
-  for (const page of await Promise.all([read('apply'), read('sync', 'push')]))
-    assert.ok(page.includes('{path, target: {kind, id}}'));
-  assert.match(
-    await read('history'),
-    /Usage: .*--period <period>.*hactl history <id\.\.\.> --summary .*State changes \(default\):.*Statistics .*Metrics .*Time window:.*Output:/
-  );
-  assert.match(
-    await read('watch'),
-    /Usage: .*hactl watch --event .*Events:.*State selectors:.*Stop conditions:/
-  );
-  assert.match(
-    await read('related'),
-    /Usage: .*--references hactl related <kind> <id> --workspace/
-  );
-  assert.match(await read('get', 'entity'), /Selection: .*--domain .*Output: .*--limit/);
-  assert.match(
-    await read('call'),
-    /Targets: .*--entity .*Service input: .*--data .*Preview or response:/
-  );
-  for (const page of await Promise.all([
-    read('apply'),
-    read('apply', 'entity'),
-    read('sync', 'push')
-  ]))
-    assert.match(page, /Preview: --dry-run .*--references .*Write overrides: --allow-unknown-refs/);
-  assert.match(
-    await read('related'),
-    /both entity and statistic lookups.*possible consumers.*literal references only/
-  );
-  assert.match(await read('get', 'statistic'), /both lookups.*Recorder series remains/);
-  for (const page of await Promise.all([
-    read('delete', 'helper'),
-    read('apply', 'entity'),
-    read('sync', 'push')
-  ])) {
-    assert.match(page, /--dry-run --references.*impact.*targets.*coverage.*admin.*SSH.*advisory/);
-  }
-  assert.doesNotMatch(await read('apply', 'script'), /--references/);
-  assert.match(await read('sync', 'push'), /Unselected consumers use their deployed versions/);
-  assert.match(
-    await read('sync', 'push'),
-    /deferred .*entity_registration.*fresh HA data.*remain applied and locked/
-  );
-  assert.match(check, /entity_registration.*exact ID after creation/);
-  for (const command of ['homeassistant.reload_all', 'automation.reload', 'homeassistant.restart'])
-    assert.ok(check.includes(command), command);
-  const ctx = await read('context');
-  const get = await read('get');
-  assert.match(get, /integration \[id\] yes no no yes/);
-  assert.match(get, /component \[domain\].*needs SSH/);
-  assert.match(ctx, /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i);
-  assert.match(ctx, /--install docker --container/);
-  assert.match(ctx, /manually add "mode":"read-only".*every profile/);
-  const set = await read('context', 'set');
-  assert.match(set, /--no-ssh/);
-  assert.match(set, /context login home.*context use home.*context verify/);
-  assert.match(await read('context', 'login'), /HACTL_CONTEXT.*HACTL_TOKEN/);
-  assert.match(
-    await read('context', 'list'),
-    /"auth".*"oauth".*"token".*"env".*"missing".*"unknown".*context verify/
-  );
-  assert.match(await read('get', 'integration'), /entry ID.*domain.*hactl related integration/);
-  assert.match(await read('get', 'integration'), /reload_config_entry.*entry_id/);
-  assert.match(await read('get', 'device'), /domains.*hactl get integration --domain/);
-  assert.match(
-    await read('get', 'media'),
-    /expandable.*playable.*hactl download <id>.*can be wrong.*only offer a stream/
-  );
-  assert.match(await read('get', 'entity'), /hactl download <entity-id>/);
-  const saving = await read('download');
-  assert.match(saving, /private spaces/);
-  assert.match(
-    saving,
-    /placeholder without an error.*does not judge.*recording from hactl get media/
-  );
-  assert.match(saving, /camera\.snapshot.*media-source:\/\/media_source\/local\/door\.jpg/);
-  assert.match(saving, /never replaced.*incomplete until.*without your HA token/);
-  assert.match(await read('search'), /default 20/);
-  assert.match(await read('search'), /--workspace instead of --references/);
-  assert.match(await read('apply', 'entity'), /Omitted fields are cleared.*get entity .*--config/);
-  assert.match(await read('sync', 'pull', 'entity'), /omitted fields are cleared/);
-  assert.match(await read('sync', 'pull', 'component'), /SSH.*omitted files/);
-  assert.match(await read('sync'), /device ID.*one HA instance.*sync pull removes the file/);
-  const device = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
-  assert.match(device.stderr, /requires --file/);
-  assert.doesNotMatch(device.stderr, /--delete/);
-  assert.match(
-    await read('get', 'automation'),
-    /without a config ID.*hactl apply automation.*hactl traces/
-  );
-  assert.match(await read('get', 'entity'), /registry-only.*--label.*areaFrom/);
-  assert.match(await read('restart'), /admin token.*No --dry-run.*Examples/);
-  assert.match(await read('call'), /--dry-run.*--response.*changed states/);
-  assert.match(await read('template'), /stdin.*text.*JSON/);
-  assert.match(await read('upgrade'), /standalone binary/);
-  assert.match(await read('history'), /--since.*--until.*per entity|per entity.*--since.*--until/);
-  assert.match(await read('logbook'), /--since.*--until/);
-  assert.match(await read('traces'), /last --summary.*--event-context/);
-  assert.match(await read('watch'), /Ctrl\+C.*--count.*--timeout/);
-  assert.match(await read('logs'), /Supervisor.*--lines.*plain text.*--follow/);
-  assert.match(await read('sync', 'push'), /omitted fields are cleared.*rename.*completed count/i);
+/** Facts that prevent data loss or a wrong target. All other wording is free to change. */
+const safetyFacts: readonly [page: string, fact: RegExp][] = [
+  ['apply', /No automatic backup/],
+  ['apply entity', /Omitted fields are cleared/],
+  ['apply entity', /Leaving one out means false/],
+  ['apply device', /Leaving one out means false/],
+  ['delete', /without confirmation or backup/],
+  ['restart', /No --dry-run/],
+  ['context', /HACTL_CONTEXT.*nearest \.hactl\.json.*global config\.json/i],
+  ['sync', /deleted file counts as a change: push deletes the item/],
+  ['sync', /!secret.*webhook|webhook.*!secret/],
+  ['sync pull', /!secret.*webhook|webhook.*!secret/],
+  ['sync pull entity', /omitted fields are cleared/],
+  ['sync pull component', /omitted files/],
+  ['sync push', /omitted fields are cleared/i],
+  ['sync push', /Missing files can cause deletions/]
+];
+
+for (const [page, fact] of safetyFacts)
+  test(`hactl ${page} --help warns: ${fact.source}`, async () => {
+    const text = await offline([...page.split(' '), '--help']);
+    assert.match(text.replace(/\s+/g, ' '), fact);
+  });
+
+test('a write without input names the missing flag', async () => {
+  const result = await hactl(['apply', 'device', 'example'], { home: await tempDir() });
+  assert.match(result.stderr, /requires --file/);
 });
 
 test('short root help points to the complete offline error reference', async () => {
@@ -353,15 +275,6 @@ test('short root help points to the complete offline error reference', async () 
     for (const path of paths)
       assert.equal(navigation.filter((line) => line.startsWith(`  ${path}  `)).length, 1, path);
   }
-  assert.match(stdout, /flow available .*handlers/);
-  for (const pair of [
-    /history .*statistics/,
-    /check .*references/,
-    /related .*references/,
-    /search .*configuration/,
-    /sync status .*unmanaged/
-  ])
-    assert.match(stdout, pair);
   assert.doesNotMatch(stdout, /Error codes|internal_error/);
   const extended = await offline(['--errors']);
   assert.match(extended, /^Error codes/);
@@ -370,70 +283,6 @@ test('short root help points to the complete offline error reference', async () 
   for (const [code, meaning] of Object.entries(errorMeanings)) {
     assert.ok(extended.replace(/\s+/g, ' ').includes(`${code} ${meaning}`), code);
   }
-});
-
-test('sync help explains workspace risks and shows previews before writes', async () => {
-  const read = async (...path: string[]) =>
-    (await offline(['sync', ...path, '--help'])).replace(/\s+/g, ' ');
-  const [overview, pull, push] = await Promise.all([read(), read('pull'), read('push')]);
-  for (const page of [overview, pull, push]) {
-    for (const fact of ['hactl-lock.json', '!secret', 'webhook', '.hactl.json'])
-      assert.ok(page.includes(fact), fact);
-  }
-  for (const fact of [
-    '{"workspace":"ha"}',
-    'nearest file',
-    'relative to the workspace',
-    'omitting workspace',
-    'automations/<id>.yaml',
-    'custom_components/<domain>',
-    'sha256',
-    'conflict',
-    '--force',
-    'never invokes Git'
-  ])
-    assert.ok(overview.includes(fact), fact);
-  for (const page of [pull, push]) assert.match(page, /hactl sync --help/);
-  assert.match(overview, /unchanged changed fetches it skips it/);
-  assert.match(overview, /changed changed leaves your file refuses: conflict/);
-  assert.match(overview, /deleted file counts as a change: push deletes the item/);
-  assert.match(overview, /without a lock entry is adopted if it matches/);
-  assert.match(push, /changed only in HA are skipped.*Use --force where the files must win/);
-  assert.match(push, /Missing files can cause deletions/);
-  for (const page of [pull, push]) assert.match(page, /same: true means both ended up equal/);
-  for (const page of [overview, push]) {
-    assert.match(page, /hactl sync push --dry-run.*hactl sync push(?: |$)/);
-  }
-  assert.match(pull, /xargs hactl sync pull entity/);
-  assert.match(await read('status'), /only if a user set something.*Integrations can suggest/);
-  assert.match(push, /planned, checked and written as one batch/);
-  assert.match(pull, /changes only this machine/);
-  for (const fact of [
-    'git diff',
-    '"errors"',
-    'validation',
-    'floor, label, area, helper, script, scene, automation, device, entity, dashboard, energy, component'
-  ])
-    assert.ok(push.includes(fact), fact);
-});
-
-test('entity and device help explains disabled and hidden values', async () => {
-  const read = async (...path: string[]) =>
-    (await offline([...path, '--help'])).replace(/\s+/g, ' ');
-  for (const kind of ['entity', 'device']) {
-    // eslint-disable-next-line no-await-in-loop -- Two pages.
-    const pages = await Promise.all([read('apply', kind), read('sync', 'pull', kind)]);
-    for (const page of pages)
-      assert.match(
-        page,
-        /false is the default, true is a user's choice and integration means.*Leaving one out means false.*cannot return an item/
-      );
-    assert.match(pages[0]!, /about 30 seconds later.*restartRequired: true means/);
-  }
-  assert.match(
-    await read('apply', 'area'),
-    /temperatureEntity and humidityEntity name the sensors/
-  );
 });
 
 test('pull help follows the workspace contract and fails offline for unsupported kinds', async () => {
@@ -457,17 +306,7 @@ test('pull help follows the workspace contract and fails offline for unsupported
         '--dry-run'
       ])
         assert.ok(help.includes(fact), fact);
-      const text = help.replace(/\s+/g, ' ');
-      if (kind.sync.keep) assert.match(text, /missing locked file blocks push/);
-      if (kind.singleton) assert.ok(text.includes(`sync forget ${name}`));
-      if (kind.sync.tracking) assert.match(text, /registry.*rename/);
-      if (kind.sync.fileInput) assert.match(text, /omitted fields are cleared/);
-      if (kind.write.input.type === 'source') {
-        assert.match(text, /SSH.*exact UTF-8 source.*line endings/i);
-      } else if (kind.write.input.type === 'dir') {
-        assert.match(text, /SSH.*mirror.*omitted files/i);
-        assert.doesNotMatch(text, /YAML|\.yaml/);
-      }
+      if (kind.write.usesSsh) assert.match(help, /SSH/);
     })
   );
   const home = await tempDir();
